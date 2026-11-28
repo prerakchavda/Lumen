@@ -1537,6 +1537,22 @@ data class UiStrings(
         internal set
     var playerPausedLabel: String = "Paused"
         internal set
+    var playerMoreLikeThis: String = "More Like This"
+        internal set
+    var actionRateLike: String = "I Like This"
+        internal set
+    var actionRateDislike: String = "Not for Me"
+        internal set
+    var actionRateLiked: String = "Liked · Undo"
+        internal set
+    var actionRateDisliked: String = "Not for Me · Undo"
+        internal set
+    var detailsRatingSaved: String = "Thanks, we'll use this to pick titles for you."
+        internal set
+    var detailsRatingCleared: String = "Rating removed."
+        internal set
+    var detailsRatingFailed: String = "Couldn't save your rating: %s"
+        internal set
 }
 
 val SupportedLanguages = listOf(
@@ -2385,6 +2401,14 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         searchClearRecent = "Borrar"
         playerYoureWatching = "Estás viendo"
         playerPausedLabel = "En pausa"
+        playerMoreLikeThis = "Más títulos similares"
+        actionRateLike = "Me gusta"
+        actionRateDislike = "No es para mí"
+        actionRateLiked = "Te gusta · Deshacer"
+        actionRateDisliked = "No es para mí · Deshacer"
+        detailsRatingSaved = "Gracias, lo tendremos en cuenta para elegir títulos para ti."
+        detailsRatingCleared = "Valoración eliminada."
+        detailsRatingFailed = "No se pudo guardar la valoración: %s"
     }
     "fr" -> UiStrings(
         languageCode = "fr",
@@ -3223,6 +3247,14 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         searchClearRecent = "Effacer"
         playerYoureWatching = "Vous regardez"
         playerPausedLabel = "En pause"
+        playerMoreLikeThis = "Titres similaires"
+        actionRateLike = "J'aime"
+        actionRateDislike = "Pas pour moi"
+        actionRateLiked = "Aimé · Annuler"
+        actionRateDisliked = "Pas pour moi · Annuler"
+        detailsRatingSaved = "Merci, nous en tiendrons compte pour vos suggestions."
+        detailsRatingCleared = "Note supprimée."
+        detailsRatingFailed = "Impossible d'enregistrer la note : %s"
     }
     "de" -> UiStrings(
         languageCode = "de",
@@ -4061,6 +4093,14 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         searchClearRecent = "Löschen"
         playerYoureWatching = "Du siehst gerade"
         playerPausedLabel = "Pausiert"
+        playerMoreLikeThis = "Ähnliche Titel"
+        actionRateLike = "Gefällt mir"
+        actionRateDislike = "Nichts für mich"
+        actionRateLiked = "Gefällt dir · Rückgängig"
+        actionRateDisliked = "Nichts für mich · Rückgängig"
+        detailsRatingSaved = "Danke, das fließt in deine Vorschläge ein."
+        detailsRatingCleared = "Bewertung entfernt."
+        detailsRatingFailed = "Bewertung konnte nicht gespeichert werden: %s"
     }
     "ja" -> UiStrings(
         languageCode = "ja",
@@ -4899,6 +4939,14 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         searchClearRecent = "消去"
         playerYoureWatching = "視聴中"
         playerPausedLabel = "一時停止中"
+        playerMoreLikeThis = "似ている作品"
+        actionRateLike = "好き"
+        actionRateDislike = "好みではない"
+        actionRateLiked = "好き · 取り消す"
+        actionRateDisliked = "好みではない · 取り消す"
+        detailsRatingSaved = "ありがとうございます。おすすめに反映します。"
+        detailsRatingCleared = "評価を取り消しました。"
+        detailsRatingFailed = "評価を保存できませんでした: %s"
     }
     else -> UiStrings()
 }

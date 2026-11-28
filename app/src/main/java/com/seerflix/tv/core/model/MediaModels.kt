@@ -288,6 +288,8 @@ data class UnifiedMediaItem(
     val runtimeTicks: Long = 0L,
     val isWatched: Boolean = false,
     val isInMyList: Boolean = false,
+    /** Thumbs rating from Jellyfin: true = liked, false = not for me, null = not rated. */
+    val userLikes: Boolean? = null,
     val isReminderSet: Boolean = false,
     val mediaBadges: List<String> = emptyList(),
     val episodeLabel: String? = null,

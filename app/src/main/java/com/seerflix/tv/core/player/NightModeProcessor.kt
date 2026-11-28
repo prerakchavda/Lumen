@@ -28,6 +28,9 @@ import kotlin.math.tanh
 class NightModeCompressor {
     private var sampleRate = 48_000
     private var channels = 2
+
+    /** Channel count the compressor is configured for. */
+    val channelCount: Int get() = channels
     private var envelope = 0f
     private var mix = 0f
     private var attackCoef = 0f
@@ -146,7 +149,8 @@ class NightModeProcessor : BaseAudioProcessor() {
         ) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
-        compressor.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
+        // The new format only takes effect at the next flush (old-format buffers may still arrive
+        // until then), so the compressor is reconfigured in onFlush(), not here.
         return inputAudioFormat
     }
 
@@ -160,6 +164,8 @@ class NightModeProcessor : BaseAudioProcessor() {
             return
         }
         val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        // Defensive: never step through a buffer with a channel count the compressor wasn't set up for.
+        if (channels != compressor.channelCount) compressor.configure(inputAudioFormat.sampleRate, channels)
         val in16 = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT
         val bytesPerSample = if (in16) 2 else 4
         val samples = remaining / bytesPerSample
@@ -186,7 +192,8 @@ class NightModeProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
-        compressor.reset()
+        // inputAudioFormat is the newly configured format from here on.
+        compressor.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
     }
 
     override fun onReset() {

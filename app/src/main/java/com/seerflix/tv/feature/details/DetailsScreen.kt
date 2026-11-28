@@ -33,6 +33,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -199,6 +203,7 @@ fun DetailsScreen(
         onPlayTrailer = onPlayTrailer,
         onToggleMyList = viewModel::toggleMyList,
         onToggleReminder = viewModel::toggleReminder,
+        onRate = viewModel::rate,
         onToggleWatched = viewModel::toggleWatched,
         onOpenExternalPlayer = { viewModel.openExternalPlayer(context) },
         onOpenReportIssue = viewModel::openReportIssueModal,
@@ -257,6 +262,7 @@ fun DetailsContent(
     onPlayTrailer: (title: String, youtubeKey: String?, localTrailerId: String?) -> Unit = { _, k, _ -> k?.let(onWatchTrailer) },
     onToggleMyList: () -> Unit = {},
     onToggleReminder: () -> Unit = {},
+    onRate: (Boolean) -> Unit = {},
     onToggleWatched: () -> Unit = {},
     onOpenExternalPlayer: () -> Unit = {},
     onOpenReportIssue: () -> Unit = {},
@@ -405,6 +411,7 @@ fun DetailsContent(
                             },
                             onToggleMyList = onToggleMyList,
                             onToggleReminder = onToggleReminder,
+                            onRate = onRate,
                             onToggleWatched = onToggleWatched,
                             onOpenExternalPlayer = onOpenExternalPlayer,
                             onOpenReportIssue = onOpenReportIssue,
@@ -1184,6 +1191,7 @@ private fun DetailsHeaderSection(
     onWatchTrailer: () -> Unit,
     onToggleMyList: () -> Unit,
     onToggleReminder: () -> Unit,
+    onRate: (Boolean) -> Unit = {},
     onToggleWatched: () -> Unit,
     onOpenExternalPlayer: () -> Unit,
     onOpenReportIssue: () -> Unit,
@@ -1515,6 +1523,22 @@ private fun DetailsHeaderSection(
                                 close(onToggleWatched)
                             )
                         )
+                        if (item.jellyfinId != null) {
+                            add(
+                                MoreAction(
+                                    if (item.userLikes == true) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                                    if (item.userLikes == true) strings.actionRateLiked else strings.actionRateLike,
+                                    close { onRate(true) }
+                                )
+                            )
+                            add(
+                                MoreAction(
+                                    if (item.userLikes == false) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                                    if (item.userLikes == false) strings.actionRateDisliked else strings.actionRateDislike,
+                                    close { onRate(false) }
+                                )
+                            )
+                        }
                         if (showRemind) add(
                             MoreAction(
                                 if (item.isReminderSet) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,

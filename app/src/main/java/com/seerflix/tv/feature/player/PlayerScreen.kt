@@ -172,6 +172,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
@@ -582,14 +583,25 @@ fun PlayerScreen(
                 .build()
 
             override fun seekToNext() {
-                if (viewModel.uiState.value.session?.isLiveTv == true) return
+                val s = viewModel.uiState.value.session ?: return
+                // In Watch Together, changing title on one TV would split the group.
+                if (s.isLiveTv || viewModel.isSyncPlayActive()) return
+                if (s.isCinemaIntro) {
+                    viewModel.skipCinemaIntros()
+                    return
+                }
                 viewModel.playNextInQueueOrEpisode(currentPosMs = player.currentPosition.coerceAtLeast(0L))
             }
 
             override fun seekToNextMediaItem() = seekToNext()
 
             override fun seekToPrevious() {
-                if (viewModel.uiState.value.session?.isLiveTv == true) return
+                val s = viewModel.uiState.value.session ?: return
+                if (s.isLiveTv || s.isCinemaIntro) return
+                if (viewModel.isSyncPlayActive()) {
+                    seekTo(0L) // restart only; seekTo tells the group
+                    return
+                }
                 if (player.currentPosition > PREVIOUS_RESTARTS_AFTER_MS ||
                     !viewModel.playPreviousInQueue(currentPosMs = player.currentPosition.coerceAtLeast(0L))
                 ) {
@@ -983,6 +995,8 @@ fun PlayerScreen(
             val startMs = candidate.startTicks / 10_000L
             val targetMs = candidate.endTicks / 10_000L
             seekExact(targetMs)
+            // Watch Together: keep the group on the same frame as this TV.
+            if (viewModel.isSyncPlayActive()) viewModel.notifySyncPlaySeek(targetMs)
             currentPosMs = targetMs
             autoSkipUndoPrompt = candidate.type to startMs
         }
@@ -1028,6 +1042,31 @@ fun PlayerScreen(
                     playbackEnded
                 )
         }
+    }
+
+    // Post-play for movies: from the credits (or the end, without credits markers) "More Like This"
+    // offers titles the server has, instead of leaving the player on the last frame.
+    var postPlayDismissedFor by remember { mutableStateOf<String?>(null) }
+    val inPostPlayWindow by remember {
+        derivedStateOf {
+            val s = state.session ?: return@derivedStateOf false
+            val isMovie = s.seriesId == null && !s.isTrailer && !s.isLiveTv && !s.isCinemaIntro &&
+                s.nextEpisodeId == null && !state.hasQueueNext
+            isMovie && (playbackEnded || (s.creditsStartTicks != null && currentPosMs * 10_000L >= s.creditsStartTicks))
+        }
+    }
+    LaunchedEffect(inPostPlayWindow) {
+        if (inPostPlayWindow) viewModel.loadPostPlay()
+    }
+    val showPostPlay = inPostPlayWindow && session != null &&
+        state.postPlayForItemId == session.itemId && state.postPlayItems.isNotEmpty() &&
+        postPlayDismissedFor != session.itemId && activeSheet == null && !showEpisodesDrawer &&
+        !state.showStillWatchingPrompt && !state.isLoading &&
+        // Starting another title on one TV would split a Watch Together group.
+        !viewModel.isSyncPlayActive()
+    val latestShowPostPlay by rememberUpdatedState(showPostPlay)
+    LaunchedEffect(showPostPlay) {
+        if (showPostPlay) osdVisible = false
     }
 
     val activeChapterName by remember {
@@ -1107,6 +1146,14 @@ fun PlayerScreen(
             // Keep the Up Next card up when autoplay is off/cancelled but something comes next;
             // only leave automatically when there's nothing to go to next.
             delay(1500L)
+            // A movie's "More Like This" may still be loading (no credits markers): give it a moment,
+            // and stay on it once it's up.
+            if (s.seriesId == null) {
+                kotlinx.coroutines.withTimeoutOrNull(POST_PLAY_WAIT_MS) {
+                    snapshotFlow { state.postPlayForItemId == s.itemId }.first { it }
+                }
+                if (latestShowPostPlay) return@LaunchedEffect
+            }
             if (playbackEnded) exitPlayer()
         }
     }
@@ -1120,7 +1167,9 @@ fun PlayerScreen(
         val s = state.session
         if (isPlaying || state.isLoading || activeSheet != null || showEpisodesDrawer ||
             state.showStillWatchingPrompt || playbackEnded || s == null ||
-            s.isTrailer || s.isCinemaIntro || s.isLiveTv
+            s.isTrailer || s.isCinemaIntro || s.isLiveTv ||
+            // Watch Together pauses while the group waits for everyone; that isn't the user's pause.
+            viewModel.isSyncPlayActive()
         ) {
             showPauseInfo = false
             return@LaunchedEffect
@@ -1349,6 +1398,10 @@ fun PlayerScreen(
                     }
                     // Loading spinner / error screen: let the Retry/Back buttons get normal key handling.
                     if (!playerSurfaceActive) return@onPreviewKeyEvent false
+                    // Post-play: the D-pad and OK move through and pick "More Like This" titles.
+                    if (showPostPlay && keyEvent.nativeKeyEvent.keyCode in POST_PLAY_NAV_KEYS) {
+                        return@onPreviewKeyEvent false
+                    }
                     // "Still watching?" prompt: its buttons get OK / D-pad, and the paused video
                     // must not seek or toggle the OSD underneath it.
                     if (state.showStillWatchingPrompt) return@onPreviewKeyEvent false
@@ -1377,16 +1430,25 @@ fun PlayerScreen(
                             true
                         }
                         KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                            if (session?.isLiveTv != true && session?.isCinemaIntro != true) {
-                                skipToNextItem()
-                            } else if (session?.isCinemaIntro == true) {
+                            if (session?.isCinemaIntro == true) {
                                 viewModel.skipCinemaIntros()
+                            } else if (session?.isLiveTv != true && !viewModel.isSyncPlayActive()) {
+                                // In Watch Together, changing title on one TV would split the group.
+                                skipToNextItem()
                             }
                             osdVisible = true
                             true
                         }
                         KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                            if (session?.isLiveTv != true && session?.isCinemaIntro != true) skipToPreviousItem()
+                            if (session?.isLiveTv != true && session?.isCinemaIntro != true) {
+                                if (viewModel.isSyncPlayActive()) {
+                                    seekExact(0L)
+                                    viewModel.notifySyncPlaySeek(0L)
+                                    currentPosMs = 0L
+                                } else {
+                                    skipToPreviousItem()
+                                }
+                            }
                             osdVisible = true
                             true
                         }
@@ -1623,7 +1685,8 @@ fun PlayerScreen(
                             }
                         )
                     }
-                    activeSkipSegment?.let { segment ->
+                    // Post-play has its own "Watch Credits"; don't stack a Skip Credits pill on it.
+                    activeSkipSegment?.takeUnless { showPostPlay && it.type == SkipSegmentType.CREDITS }?.let { segment ->
                         HeroPillButton(
                             text = when (segment.type) {
                                 SkipSegmentType.RECAP -> strings.playerSkipRecap
@@ -2144,6 +2207,23 @@ fun PlayerScreen(
                 }
 
                 AnimatedVisibility(
+                    visible = showPostPlay,
+                    enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(400)),
+                    exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
+                ) {
+                    PostPlayOverlay(
+                        items = state.postPlayItems,
+                        ended = playbackEnded,
+                        onPlay = { item ->
+                            viewModel.playPostPlayItem(item, currentPosMs, buildLiveReportState())
+                        },
+                        onDismiss = {
+                            if (playbackEnded) exitPlayer() else postPlayDismissedFor = session?.itemId
+                        }
+                    )
+                }
+
+                AnimatedVisibility(
                     visible = showPauseInfo && !showPausedScreensaver && session != null,
                     enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(600)),
                     exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(250))
@@ -2166,6 +2246,72 @@ fun PlayerScreen(
 }
 
 private fun Modifier.wrapAlignEnd(): Modifier = this
+
+/** "More Like This" after a movie: a row of titles to play next, plus Watch Credits / Close. */
+@Composable
+private fun PostPlayOverlay(
+    items: List<com.seerflix.tv.core.model.UnifiedMediaItem>,
+    ended: Boolean,
+    onPlay: (com.seerflix.tv.core.model.UnifiedMediaItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    val strings = AppStrings.current
+    val firstCardFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80L)
+        runCatching { firstCardFocus.requestFocus() }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.35f to Color.Black.copy(alpha = 0.35f),
+                    1f to Color.Black.copy(alpha = 0.92f)
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(start = 48.dp, bottom = 36.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 48.dp)) {
+                Text(
+                    text = strings.playerMoreLikeThis,
+                    color = colors.white,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                HeroPillButton(
+                    text = if (ended) strings.commonClose else strings.playerWatchCredits,
+                    icon = if (ended) Icons.Filled.Close else Icons.Filled.PlayArrow,
+                    isPrimary = false,
+                    onClick = onDismiss
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(end = 48.dp)
+            ) {
+                items(items.size, key = { items[it].id }) { idx ->
+                    val item = items[idx]
+                    com.seerflix.tv.ui.components.NetflixPosterCard(
+                        item = item,
+                        onFocus = {},
+                        onClick = { onPlay(item) },
+                        modifier = if (idx == 0) Modifier.focusRequester(firstCardFocus) else Modifier
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** "You're watching" pause screen: title, episode line and synopsis over a dimmed frame. */
 @Composable
@@ -4111,6 +4257,13 @@ private fun TrackChoiceRow(
 
 private const val SUBTITLE_OFFSET_RELOAD_DEBOUNCE_MS = 800L
 private const val SCRUB_SEEK_DEBOUNCE_MS = 300L
+/** How long the end of a movie waits for its "More Like This" titles before leaving the player. */
+private const val POST_PLAY_WAIT_MS = 4_000L
+/** Keys the post-play row handles itself instead of the player's hidden-controls shortcuts. */
+private val POST_PLAY_NAV_KEYS = setOf(
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER
+)
 /** How long a pause lasts with no key presses before the "You're watching" screen appears. */
 private const val PAUSE_INFO_DELAY_MS = 8_000L
 /** Previous restarts the current title after this much playback, otherwise goes to the previous item. */

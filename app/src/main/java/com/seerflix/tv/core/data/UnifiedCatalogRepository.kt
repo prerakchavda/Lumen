@@ -668,6 +668,19 @@ class UnifiedCatalogRepository @Inject constructor(
         home = { jellyfinApi.searchItems(userId, query).items }
     )
 
+    /**
+     * Saves a thumbs rating for [item] on its server: true = liked, false = not for me, null = clear.
+     * Returns the rating now stored.
+     */
+    suspend fun setUserRating(userId: String, item: UnifiedMediaItem, likes: Boolean?): Result<Boolean?> = runCatchingCancellable {
+        val scopedId = item.jellyfinId ?: error("Not on a Jellyfin server")
+        invalidateDetailsCache()
+        val session = requireSession(scopedId, userId)
+        if (likes == null) session.api.deleteUserItemRating(session.userId, session.raw(scopedId))
+        else session.api.updateUserItemRating(session.userId, session.raw(scopedId), likes)
+        likes
+    }
+
     private suspend fun setFavorite(userId: String, scopedId: String, favorite: Boolean) {
         val session = requireSession(scopedId, userId)
         if (favorite) session.api.addFavorite(session.userId, session.raw(scopedId))
@@ -1318,8 +1331,9 @@ class UnifiedCatalogRepository @Inject constructor(
         val personalizedDeferred = async {
             val resumeRaw = resumeDeferred.await()
             val playedRaw = playedDeferred.await()
-            val recentSeed = resumeItemsDeferred.await().firstOrNull { it.tmdbId != null || it.jellyfinId != null }
-                ?: playedRaw.firstOrNull()?.let { mapJellyfinItem(it) }
+            // A title rated "Not for me" never seeds recommendations.
+            val recentSeed = resumeItemsDeferred.await().firstOrNull { (it.tmdbId != null || it.jellyfinId != null) && it.userLikes != false }
+                ?: playedRaw.firstOrNull { it.userData?.likes != false }?.let { mapJellyfinItem(it) }
                 ?: return@async null
             val seedIsEpisode = recentSeed.mediaType == MediaType.EPISODE
             val seedType = if (seedIsEpisode) MediaType.SERIES else recentSeed.mediaType
@@ -1340,7 +1354,7 @@ class UnifiedCatalogRepository @Inject constructor(
                     activeProfile = activeProfile
                 )
             }.getOrDefault(emptyList())
-                .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
+                .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) && it.userLikes != false }
             seedName to personalized
         }
         val topMoviesNowDeferred = async {
@@ -4305,6 +4319,7 @@ class UnifiedCatalogRepository @Inject constructor(
             runtimeTicks = dto.runTimeTicks ?: 0L,
             isWatched = dto.userData?.played == true,
             isInMyList = dto.userData?.isFavorite == true,
+            userLikes = dto.userData?.likes,
             lastPlayedMs = CrossServerMerge.parseDateMs(dto.userData?.lastPlayedDate),
             seriesJellyfinId = dto.seriesId,
             mediaBadges = badges,
@@ -4581,6 +4596,7 @@ class UnifiedCatalogRepository @Inject constructor(
             runtimeTicks = matchedJf?.runTimeTicks ?: 0L,
             isWatched = matchedJf?.userData?.played == true,
             isInMyList = matchedJf?.userData?.isFavorite == true,
+            userLikes = matchedJf?.userData?.likes,
             mediaBadges = matchedJf?.let { extractMediaBadges(it.mediaStreams) }.orEmpty(),
             isAdult = res.adult
         )
@@ -4630,6 +4646,7 @@ class UnifiedCatalogRepository @Inject constructor(
             runtimeTicks = jf?.runTimeTicks ?: 0L,
             isWatched = jf?.userData?.played == true,
             isInMyList = jf?.userData?.isFavorite == true,
+            userLikes = jf?.userData?.likes,
             mediaBadges = jf?.let { extractMediaBadges(it.mediaStreams) }.orEmpty(),
             youtubeTrailerKey = pickBestYouTubeTrailer(seerr.relatedVideos)
                 ?: extractYouTubeKey(jf?.remoteTrailers?.firstOrNull()?.url),
@@ -4728,6 +4745,7 @@ class UnifiedCatalogRepository @Inject constructor(
             hdRequestId = info?.requests?.firstOrNull { !it.is4k }?.id,
             uhdRequestId = info?.requests?.firstOrNull { it.is4k }?.id,
             isInMyList = jf?.userData?.isFavorite == true,
+            userLikes = jf?.userData?.likes,
             mediaBadges = jf?.let { extractMediaBadges(it.mediaStreams) }.orEmpty(),
             youtubeTrailerKey = pickBestYouTubeTrailer(seerr.relatedVideos)
                 ?: extractYouTubeKey(jf?.remoteTrailers?.firstOrNull()?.url),
