@@ -137,10 +137,27 @@ class SyncPlayManager @Inject constructor(
     suspend fun createGroup(groupName: String): Result<SyncPlayGroup?> = runCatching {
         val clean = groupName.trim().ifBlank { strings.syncPlayDefaultRoom }
         socket.start()
-        jellyfinApi.createSyncPlayGroup(JellyfinCreateSyncPlayRequest(groupName = clean))
+        val existingIds = runCatching { jellyfinApi.getSyncPlayGroups().map { it.groupId }.toSet() }
+            .getOrDefault(emptySet())
+        val previousGroup = _activeGroup.value
+        _activeGroup.value = null
+        try {
+            jellyfinApi.createSyncPlayGroup(JellyfinCreateSyncPlayRequest(groupName = clean))
+        } catch (t: Throwable) {
+            // Not created: the server still has us in the previous room.
+            if (_activeGroup.value == null) _activeGroup.value = previousGroup
+            throw t
+        }
         val groups = jellyfinApi.getSyncPlayGroups().map { it.toModel() }
         _availableGroups.value = groups
-        val created = groups.firstOrNull { it.groupName.equals(clean, ignoreCase = true) }
+        // The server's GroupJoined (over the socket) may already have named our group; otherwise
+        // take the group that didn't exist before. Matching by name picked another household's
+        // room with the same (default) name, and every command for ours was then ignored.
+        val joinedViaSocket = _activeGroup.value?.groupId
+        val created = groups.firstOrNull { it.groupId == joinedViaSocket }
+            ?: groups.filter { it.groupId !in existingIds }
+                .let { fresh -> fresh.singleOrNull() ?: fresh.firstOrNull { it.groupName.equals(clean, ignoreCase = true) } }
+            ?: groups.firstOrNull { it.groupName.equals(clean, ignoreCase = true) }
             ?: groups.lastOrNull()
         _activeGroup.value = created
         startClockSync()

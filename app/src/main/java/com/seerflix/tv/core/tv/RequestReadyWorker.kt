@@ -44,13 +44,20 @@ class RequestReadyWorker(
         val requests = repo.loadRequestsHub().getOrNull() ?: return Result.success()
 
         val previouslyTracked = prefs.getTrackedPendingRequestIds()
+        val seenOwner = "${activeProfile.id}|${prefs.cachedSeerrLocalUrl}|${prefs.cachedSeerrUrl}"
+        val previouslySeen = prefs.getSeenRequestIds(seenOwner)
         val currentlyPendingOrProcessing = requests
             .filter { it.mediaStatus == AvailabilityTier.PENDING || it.mediaStatus == AvailabilityTier.PROCESSING }
             .map { it.requestId }
             .toSet()
 
+        // Pending at the last check and in the library now, or requested *and* fulfilled since
+        // the last check (a movie that downloads in minutes never shows up as pending here).
+        // (Unseen ones only when fully available: a new season of a partly available show is
+        // "partly available" before anything of it has downloaded.)
         val newlyAvailable = requests.filter { req ->
-            req.mediaStatus.isInLibrary && req.requestId in previouslyTracked
+            (req.mediaStatus.isInLibrary && req.requestId in previouslyTracked) ||
+                (req.mediaStatus == AvailabilityTier.AVAILABLE && previouslySeen != null && req.requestId !in previouslySeen)
         }
 
         if (newlyAvailable.isNotEmpty()) {
@@ -69,12 +76,21 @@ class RequestReadyWorker(
             prefs.addReadyRequestAlerts(alerts)
             // The launcher's Watch Next row is shared by every profile: never put another
             // member's request there while a restricted (Kids / rating-limited) profile is active.
-            if (!activeProfile.isRestricted) alerts.forEach { tvSync.promoteNewReleaseToWatchNext(it) }
+            // A PIN-locked profile's titles stay off it too (the launcher needs no PIN).
+            if (!activeProfile.isRestricted && !activeProfile.hasPin) {
+                alerts.forEach { tvSync.promoteNewReleaseToWatchNext(it) }
+            }
         }
 
         prefs.saveTrackedPendingRequestIds(currentlyPendingOrProcessing)
+        // Remembered across runs (not just this page) so requests sliding into the 50-item window
+        // from further back aren't mistaken for new ones.
+        prefs.saveSeenRequestIds(seenOwner, ((previouslySeen ?: emptySet()) + requests.map { it.requestId }).takeLastIds())
         return Result.success()
     }
+
+    private fun Set<Int>.takeLastIds(max: Int = 2_000): Set<Int> =
+        if (size <= max) this else sortedDescending().take(max).toSet()
 
     companion object {
         const val WORK_NAME = "seerflix_request_ready_poll"

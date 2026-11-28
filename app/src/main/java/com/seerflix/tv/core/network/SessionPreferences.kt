@@ -92,6 +92,8 @@ class SessionPreferences private constructor(
         val PROFILES_JSON = stringPreferencesKey("profiles_json")
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
         val TRACKED_REQUESTS_JSON = stringPreferencesKey("tracked_requests_json")
+        val SEEN_REQUESTS_JSON = stringPreferencesKey("seen_requests_json")
+        val SEEN_REQUESTS_OWNER = stringPreferencesKey("seen_requests_owner")
         val READY_ALERTS_JSON = stringPreferencesKey("ready_alerts_json")
         val MATCH_DEVICE_CAPS = stringPreferencesKey("match_device_capabilities")
         val SOFTWARE_AUDIO_DECODING = stringPreferencesKey("software_audio_decoding")
@@ -150,6 +152,56 @@ class SessionPreferences private constructor(
 
     fun setImmediateSeerrCookie(cookie: String?) {
         cachedSeerrCookie = cookie
+    }
+
+    /** The active profile's Seerr user id (null = not known yet). */
+    @Volatile
+    var cachedSeerrUserId: Int? = null
+        private set
+
+    /** Kids / rating-limited profile: never lets the admin API key act on its behalf. */
+    @Volatile
+    var cachedProfileRestricted: Boolean = false
+        private set
+
+    /** The active profile is a Jellyfin administrator (and not restricted). */
+    @Volatile
+    var cachedProfileIsAdmin: Boolean = false
+        private set
+
+    fun setImmediateSeerrUserId(id: Int?) {
+        cachedSeerrUserId = id
+    }
+
+    private fun installSeerrIdentity(profile: UserProfile?) {
+        cachedSeerrUserId = profile?.seerrUserId
+        cachedProfileRestricted = profile?.isRestricted == true
+        cachedProfileIsAdmin = profile?.isAdmin == true
+    }
+
+    /** Another Seerr server (or key): the stored Seerr user ids belong to the old one. */
+    suspend fun clearSeerrUserIds() {
+        cachedSeerrUserId = null
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.PROFILES_JSON]?.let {
+                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
+            } ?: return@edit
+            if (current.none { it.seerrUserId != null }) return@edit
+            prefs[Keys.PROFILES_JSON] = json.encodeToString(current.map { it.copy(seerrUserId = null) })
+        }
+    }
+
+    suspend fun updateProfileSeerrUserId(profileId: String, seerrUserId: Int) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.PROFILES_JSON]?.let {
+                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
+            } ?: return@edit
+            if (current.none { it.id == profileId }) return@edit
+            prefs[Keys.PROFILES_JSON] = json.encodeToString(
+                current.map { if (it.id == profileId) it.copy(seerrUserId = seerrUserId) else it }
+            )
+            if (prefs[Keys.ACTIVE_PROFILE_ID] == profileId) cachedSeerrUserId = seerrUserId
+        }
     }
 
     // ---- Multiple Jellyfin servers ----
@@ -279,6 +331,7 @@ class SessionPreferences private constructor(
     }
 
     private fun installActiveProfile(profile: UserProfile?) {
+        installSeerrIdentity(profile)
         val creds = profile?.serverCredentials.orEmpty()
         val homeUser = profile?.jellyfinUserId.orEmpty()
         if (creds != cachedServerCredentials || homeUser != cachedHomeUserId) {
@@ -561,6 +614,7 @@ class SessionPreferences private constructor(
                 val keepLocalTracks = existing.hasLocalTrackPreferenceOverride
                 profile.copy(
                     seerrCookie = effectiveCookie,
+                    seerrUserId = profile.seerrUserId ?: existing.seerrUserId,
                     pinHash = existing.pinHash,
                     autoplayNextEpisode = existing.autoplayNextEpisode,
                     autoplayPreviews = existing.autoplayPreviews,
@@ -761,6 +815,25 @@ class SessionPreferences private constructor(
     suspend fun getTrackedPendingRequestIds(): Set<Int> {
         val raw = dataStore.data.first()[Keys.TRACKED_REQUESTS_JSON] ?: return emptySet()
         return runCatching { json.decodeFromString<Set<Int>>(raw) }.getOrDefault(emptySet())
+    }
+
+    /**
+     * Every request id the ready check saw last time for [owner] (profile + Seerr server); null
+     * before its first run for that owner. Another profile or server sees a different set of
+     * requests, so comparing against a set saved for someone else would flood "ready" alerts.
+     */
+    suspend fun getSeenRequestIds(owner: String): Set<Int>? {
+        val data = dataStore.data.first()
+        if (data[Keys.SEEN_REQUESTS_OWNER] != owner) return null
+        val raw = data[Keys.SEEN_REQUESTS_JSON] ?: return null
+        return runCatching { json.decodeFromString<Set<Int>>(raw) }.getOrNull()
+    }
+
+    suspend fun saveSeenRequestIds(owner: String, ids: Set<Int>) {
+        dataStore.edit { prefs ->
+            prefs[Keys.SEEN_REQUESTS_OWNER] = owner
+            prefs[Keys.SEEN_REQUESTS_JSON] = json.encodeToString(ids)
+        }
     }
 
     suspend fun saveTrackedPendingRequestIds(ids: Set<Int>) {

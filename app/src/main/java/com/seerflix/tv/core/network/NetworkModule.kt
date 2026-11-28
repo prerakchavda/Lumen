@@ -74,6 +74,24 @@ private const val EXTRA_SERVER_READ_TIMEOUT_S = 20
  * always [ServerScopedId.HOME] unless [resolveServerFromHost] is set (the Jellyfin client), in which
  * case it is read from the placeholder host of the per-server Retrofit instance.
  */
+/**
+ * Whether a failed attempt may be repeated on the next candidate URL: always for reads, and for
+ * writes only when the request provably never reached a server (it failed while connecting).
+ */
+internal fun isSafeToRetryElsewhere(method: String, error: IOException): Boolean {
+    if (method.equals("GET", ignoreCase = true) || method.equals("HEAD", ignoreCase = true)) return true
+    return when (error) {
+        is java.net.ConnectException,
+        is java.net.UnknownHostException,
+        is java.net.NoRouteToHostException,
+        is javax.net.ssl.SSLHandshakeException,
+        // e.g. a domain certificate on the https://<LAN IP> address: fails before anything is sent.
+        is javax.net.ssl.SSLPeerUnverifiedException -> true
+        is java.net.SocketTimeoutException -> error.message.orEmpty().contains("connect", ignoreCase = true)
+        else -> false
+    }
+}
+
 internal class FailoverBaseUrlInterceptor(
     private val resolveServerFromHost: Boolean = false,
     private val candidatesProvider: (serverId: String) -> List<String>,
@@ -106,6 +124,10 @@ internal class FailoverBaseUrlInterceptor(
                 lastError = io
                 // A cancelled call must not fan out to the next candidate URL.
                 if (idx == candidates.lastIndex || chain.call().isCanceled()) throw io
+                // A POST that may already have reached the server (e.g. a Seerr request that
+                // timed out waiting on Sonarr) must not be sent again to the next address: the
+                // user then gets "already requested" for a request that worked.
+                if (!isSafeToRetryElsewhere(original.method, io)) throw io
             }
         }
         throw lastError ?: IOException("Unable to reach server URL")
@@ -147,7 +169,12 @@ internal class JellyfinAuthInterceptor(
             path.endsWith("/QuickConnect/Connect", ignoreCase = true)
         // Each server only ever sees its own token (the routing interceptor tagged the request).
         val serverId = chain.request().tag(JellyfinServerTag::class.java)?.serverId ?: ServerScopedId.HOME
-        val token = if (isSignInCall) null else prefs.tokenFor(serverId)
+        // Public endpoints (also used to test a URL typed into Server settings, which may be a
+        // typo or someone else's host) never get the signed-in profile's token.
+        val isPublicProbe = path.endsWith("/System/Info/Public", ignoreCase = true) ||
+            path.endsWith("/Users/Public", ignoreCase = true) ||
+            path.endsWith("/System/Ping", ignoreCase = true)
+        val token = if (isSignInCall || isPublicProbe) null else prefs.tokenFor(serverId)
         val authHeader = buildJellyfinAuthHeader(prefs.cachedDeviceId, token)
         val request = chain.request().newBuilder()
             .header("Authorization", authHeader)
@@ -168,15 +195,69 @@ internal fun buildJellyfinAuthHeader(deviceId: String, token: String?): String =
     }
 }
 
+internal sealed interface SeerrKeyMode {
+    /** No API key: the profile's own Seerr session cookie (if any) authenticates the call. */
+    data object NONE : SeerrKeyMode
+    /** The API key alone, which Seerr treats as its admin (user 1). */
+    data object ADMIN : SeerrKeyMode
+    /** The API key acting as this Seerr user (`X-API-User`), with that user's permissions. */
+    data class AsUser(val seerrUserId: Int) : SeerrKeyMode
+}
+
+/**
+ * Which identity a Seerr call goes out as. Seerr lets the API key override the session cookie, so
+ * sending it alone made every profile (Kids included) the Seerr admin: auto-approved requests,
+ * no quotas, and everyone's requests shown as the admin's.
+ */
+internal fun seerrKeyMode(
+    marker: String?,
+    hasApiKey: Boolean,
+    seerrUserId: Int?,
+    profileRestricted: Boolean,
+    profileIsAdmin: Boolean = false,
+    isWrite: Boolean = false
+): SeerrKeyMode = when {
+    !hasApiKey || marker == "1" -> SeerrKeyMode.NONE
+    marker == "0" -> SeerrKeyMode.ADMIN
+    // The household's Jellyfin admin manages requests (approve / decline) as the Seerr admin.
+    profileIsAdmin && !profileRestricted -> SeerrKeyMode.ADMIN
+    seerrUserId != null -> SeerrKeyMode.AsUser(seerrUserId)
+    // Not linked to a Seerr account: Kids / rating-limited profiles may still browse through
+    // the key, but never request, approve, decline or report as the admin.
+    profileRestricted -> if (isWrite) SeerrKeyMode.NONE else SeerrKeyMode.ADMIN
+    // Unrestricted profiles keep working through the key (the behaviour before 1.0).
+    else -> SeerrKeyMode.ADMIN
+}
+
 private class SeerrAuthInterceptor(
     private val prefs: SessionPreferences
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
-        val builder = chain.request().newBuilder()
+        val original = chain.request()
+        val marker = original.header(SEERR_SESSION_ONLY_HEADER)
+        val builder = original.newBuilder()
+            .removeHeader(SEERR_SESSION_ONLY_HEADER)
             .header("Accept", "application/json")
-        val apiKey = prefs.cachedSeerrApiKey
-        if (apiKey.isNotBlank()) {
-            builder.header("X-Api-Key", apiKey)
+        // A pasted key with an invisible / non-ASCII character makes OkHttp throw from header(),
+        // which kills the process on an async call. Skip it; Seerr then answers 401 instead.
+        val apiKey = prefs.cachedSeerrApiKey.trim().takeIf { key -> key.all { it in ' '..'~' } }.orEmpty()
+        val isWrite = !original.method.equals("GET", ignoreCase = true) &&
+            !original.method.equals("HEAD", ignoreCase = true)
+        when (
+            val mode = seerrKeyMode(
+                marker = marker,
+                hasApiKey = apiKey.isNotBlank(),
+                seerrUserId = prefs.cachedSeerrUserId,
+                profileRestricted = prefs.cachedProfileRestricted,
+                profileIsAdmin = prefs.cachedProfileIsAdmin,
+                isWrite = isWrite
+            )
+        ) {
+            SeerrKeyMode.NONE -> Unit
+            SeerrKeyMode.ADMIN -> builder.header("X-Api-Key", apiKey)
+            is SeerrKeyMode.AsUser -> builder
+                .header("X-Api-Key", apiKey)
+                .header("X-API-User", mode.seerrUserId.toString())
         }
         return chain.proceed(builder.build())
     }
@@ -201,6 +282,8 @@ private class SeerrSessionCookieJar(
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        // The status probe also tests URLs typed into Server settings: don't hand them a session.
+        if (url.encodedPath.endsWith("/api/v1/status")) return emptyList()
         val saved = prefs.cachedSeerrCookie ?: return emptyList()
         val parts = saved.split("=", limit = 2)
         if (parts.size != 2) return emptyList()
