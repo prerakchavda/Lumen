@@ -9,6 +9,9 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 #### Netflix Preset (Default) — Top Tab Bar, Top 10 Ranking & Tall Billboard
 ![Home Screen (Netflix Preset)](screenshots/home.png)
 
+#### Netflix Preset — Cards Expand on Focus
+![Expanded Card (Netflix Preset)](screenshots/home-expanded-card.png)
+
 #### Apple TV+ Preset — Floating Glass Pill Bar & 16:9 Widescreen Cards
 ![Apple TV+ Preset](screenshots/home-apple-tv.png)
 

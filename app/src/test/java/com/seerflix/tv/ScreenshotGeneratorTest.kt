@@ -9,7 +9,10 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,6 +70,7 @@ import com.seerflix.tv.feature.search.SearchContent
 import com.seerflix.tv.feature.search.SearchUiState
 import com.seerflix.tv.feature.setup.SetupContent
 import com.seerflix.tv.feature.setup.SetupUiState
+import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.components.UiPresetPickerCard
 import com.seerflix.tv.ui.theme.NetflixColors
 import com.seerflix.tv.ui.theme.SeerflixTheme
@@ -848,6 +852,52 @@ class ScreenshotGeneratorTest {
                 onTogglePreviewMute = {},
                 onItemFocused = {}
             )
+        }
+    }
+
+    @Test
+    fun homeNetflixExpandedCard() {
+        val expandedItem = samplePosterItem(
+            "x2", "Stranger Things", "art://poster/st/STRANGER THINGS/0xFF2A090D/0xFFE50914",
+            hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jfx2",
+            backdropUrl = "art://backdrop/st/STRANGER THINGS/0xFF2A090D/0xFFE50914",
+            isTop10 = true, netflixBadgeLabel = "New Season"
+        ).copy(releaseYear = "2016", maturityRating = "TV-14", voteAverage = 8.6, runtimeMinutes = 51, mediaBadges = listOf("4K"))
+        val items = listOf(
+            samplePosterItem("x1", "Severance", "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8", hd = AvailabilityTier.AVAILABLE, jfId = "jfx1"),
+            expandedItem,
+            samplePosterItem("x3", "One Piece", "art://poster/op/ONE PIECE/0xFF4D2908/0xFFFFC107", hd = AvailabilityTier.AVAILABLE, jfId = "jfx3", netflixBadgeLabel = "Recently Added"),
+            samplePosterItem("x4", "Arcane", "art://poster/arcane/ARCANE/0xFF1D1038/0xFFE91E63", hd = AvailabilityTier.AVAILABLE, jfId = "jfx4"),
+            samplePosterItem("x5", "Andor", "art://poster/andor/ANDOR/0xFF1F242D/0xFFFF7043", hd = AvailabilityTier.AVAILABLE, jfId = "jfx5")
+        )
+        snapshotScreen("home_netflix_expanded_card") {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(SeerflixTokens.colors.background)
+                    .padding(start = 48.dp, top = 160.dp)
+            ) {
+                Column {
+                    androidx.compose.material3.Text(
+                        text = "Today's Top Picks for You",
+                        color = SeerflixTokens.colors.textPrimary,
+                        fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items.forEach { item ->
+                            NetflixPosterCard(
+                                item = item,
+                                onFocus = {},
+                                onClick = {},
+                                expandOnFocus = true,
+                                expandedPreview = item.id == "x2"
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

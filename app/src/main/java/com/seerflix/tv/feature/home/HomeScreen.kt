@@ -2431,6 +2431,8 @@ private fun CatalogRowSection(
                             onClick = { onItemClick(item) },
                             onOptionsMenu = { onPosterOptions(item) },
                             modifier = cardModifier(cardKey, idx)
+                        ,
+                            expandOnFocus = spec.preset == UiPreset.NETFLIX
                         )
                     }
                 }

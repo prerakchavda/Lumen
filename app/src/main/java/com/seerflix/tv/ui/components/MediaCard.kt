@@ -1,7 +1,12 @@
 package com.seerflix.tv.ui.components
 
 import android.view.KeyEvent
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -224,7 +229,14 @@ fun NetflixPosterCard(
     onClick: () -> Unit,
     onOptionsMenu: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    forcePortrait: Boolean = false
+    forcePortrait: Boolean = false,
+    /**
+     * Netflix-style: after resting on the card for a moment it widens to the title's backdrop with
+     * its name and details. Only for horizontal rows: it changes the card's width.
+     */
+    expandOnFocus: Boolean = false,
+    /** Draws the card already expanded (previews and screenshots, which have no focus). */
+    expandedPreview: Boolean = false
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
@@ -343,12 +355,44 @@ fun NetflixPosterCard(
     }
 
     val cardWidth = if (spec.preset == UiPreset.DISNEY_PLUS) 142.dp else 136.dp
+    val cardHeight = cardWidth * 1.5f
+    val canExpand = (expandOnFocus || expandedPreview) && !isWidescreen
+    val expandedWidth = cardWidth * EXPANDED_CARD_WIDTH_FACTOR
+    var expanded by remember { mutableStateOf(expandedPreview) }
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    if (expandOnFocus && !expandedPreview) {
+        LaunchedEffect(focused) {
+            if (!focused) {
+                expanded = false
+                return@LaunchedEffect
+            }
+            // Only expand once the user rests here, so scrolling quickly along a row doesn't
+            // animate (and re-lay out the row for) every card it passes.
+            delay(EXPAND_DWELL_MS)
+            expanded = true
+            // The row scrolled the narrow card into view; keep the wide one fully on screen.
+            delay(EXPAND_ANIM_MS.toLong())
+            runCatching { bringIntoViewRequester.bringIntoView() }
+        }
+    }
+    val animatedWidth by animateDpAsState(
+        targetValue = if (canExpand && expanded) expandedWidth else cardWidth,
+        animationSpec = tween(durationMillis = if (expandedPreview) 0 else EXPAND_ANIM_MS),
+        label = "posterExpand"
+    )
+    val expandFraction = if (canExpand) {
+        ((animatedWidth - cardWidth) / (expandedWidth - cardWidth)).coerceIn(0f, 1f)
+    } else 0f
+    val showExpandedLayer = expandFraction > 0f
     Column(
         modifier = modifier
-            .width(cardWidth)
+            .width(animatedWidth)
+            .then(if (canExpand) Modifier.bringIntoViewRequester(bringIntoViewRequester) else Modifier)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                // A wide card zoomed 7% would overlap its neighbours; ease the zoom off as it widens.
+                val s = 1f + (scale - 1f) * (1f - 0.7f * expandFraction)
+                scaleX = s
+                scaleY = s
             }
             .onFocusChanged {
                 val isNowFocused = it.isFocused || it.hasFocus
@@ -372,29 +416,44 @@ fun NetflixPosterCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(2f / 3f)
+            .height(cardHeight)
             .clip(corner)
             .background(colors.surface)
             .then(
-                if (focused) {
+                if (focused || expandedPreview) {
                     Modifier.border(2.5.dp, colors.focusBorder, corner)
                 } else {
                     Modifier.border(1.dp, Color(0x22FFFFFF), corner)
                 }
             )
     ) {
-        CardArtwork(
-            url = item.posterUrl ?: item.backdropUrl,
-            item = item,
-            width = cardWidth,
-            height = cardWidth * 1.5f
-        )
+        // The poster keeps its own width; while the card widens, the backdrop fades in over it.
+        Box(modifier = Modifier.width(cardWidth).fillMaxHeight()) {
+            CardArtwork(
+                url = item.posterUrl ?: item.backdropUrl,
+                item = item,
+                width = cardWidth,
+                height = cardHeight
+            )
+        }
+        if (showExpandedLayer) {
+            ExpandedPosterLayer(
+                item = item,
+                width = expandedWidth,
+                height = cardHeight,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = expandFraction }
+            )
+        }
 
-        val hasUpcomingBadge = !item.upcomingBadgeLabel.isNullOrBlank()
+        // The expanded card shows these labels above its title instead.
+        val hasUpcomingBadge = !item.upcomingBadgeLabel.isNullOrBlank() && !showExpandedLayer
         val hasNetflixBadge = !hasUpcomingBadge &&
             !item.netflixBadgeLabel.isNullOrBlank() &&
             spec.preset == UiPreset.NETFLIX &&
-            item.boxSetId == null
+            item.boxSetId == null &&
+            !showExpandedLayer
         val hasBottomBadge = hasUpcomingBadge || hasNetflixBadge
         if (hasBottomBadge) {
             // Legibility gradient, only when something is drawn over the bottom of the poster.
@@ -513,6 +572,82 @@ fun NetflixPosterCard(
             overflow = TextOverflow.Ellipsis
         )
     }
+    }
+}
+
+/** How much wider than the poster the expanded card gets (136 dp -> ~300 dp, same height). */
+private const val EXPANDED_CARD_WIDTH_FACTOR = 2.2f
+/** How long focus has to rest on a card before it expands. */
+private const val EXPAND_DWELL_MS = 350L
+private const val EXPAND_ANIM_MS = 200
+
+/**
+ * The expanded poster card's content: the backdrop, and the title's status tag, name and
+ * metadata line over a bottom scrim.
+ */
+@Composable
+private fun ExpandedPosterLayer(
+    item: UnifiedMediaItem,
+    width: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier
+) {
+    val colors = SeerflixTokens.colors
+    val strings = AppStrings.current
+    Box(modifier = modifier.background(colors.surface)) {
+        CardArtwork(
+            url = item.backdropUrl ?: item.posterUrl,
+            item = item,
+            width = width,
+            height = height
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height * 0.62f)
+                .align(Alignment.BottomCenter)
+                .background(rememberBottomScrim(colors.deepBlack, 0.92f))
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 12.dp, end = 12.dp, bottom = if (item.watchProgressFraction > 0f) 12.dp else 10.dp)
+        ) {
+            val tag = remember(item.upcomingBadgeLabel, item.netflixBadgeLabel, item.boxSetId, strings) {
+                item.upcomingBadgeLabel?.takeIf { it.isNotBlank() }
+                    ?.let { UpcomingDateFormatter.localizeBadge(it, strings) }
+                    ?: item.netflixBadgeLabel?.takeIf { it.isNotBlank() && item.boxSetId == null }?.let { label ->
+                        when (label) {
+                            "Recently Added" -> strings.badgeRecentlyAdded
+                            "New Season" -> strings.badgeNewSeason
+                            "New Episode" -> strings.badgeNewEpisode
+                            else -> label
+                        }
+                    }
+            }
+            if (tag != null) {
+                Text(
+                    text = tag,
+                    color = colors.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+            }
+            Text(
+                text = item.title,
+                color = colors.white,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                lineHeight = 20.sp,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            TitleMetaLine(item = item, fontSize = 11.sp, maxBadges = 0)
+        }
     }
 }
 
