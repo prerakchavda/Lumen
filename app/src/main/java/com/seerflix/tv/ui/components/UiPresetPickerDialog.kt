@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -259,40 +260,43 @@ private fun UiPresetMiniPreview(preset: UiPreset) {
     ) {
         when (preset) {
             UiPreset.NETFLIX -> {
-                Row(modifier = Modifier.fillMaxWidth().fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .width(10.dp)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color(0xFF0A0A0A))
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    // Top tab bar: red mark + text tabs, over a tall billboard.
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .padding(top = 4.dp, start = 2.dp)
-                                .size(5.dp)
-                                .clip(CircleShape)
+                                .size(width = 3.dp, height = 5.dp)
                                 .background(accent)
                         )
+                        repeat(4) { i ->
+                            Box(
+                                modifier = Modifier
+                                    .width(if (i == 0) 9.dp else 7.dp)
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(if (i == 0) secondary else Color(0xFF6B6B6B))
+                            )
+                        }
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(20.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(accent.copy(alpha = 0.28f))
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            repeat(4) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(17.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(Color(0xFF2B2B2B))
-                                )
-                            }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(19.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(accent.copy(alpha = 0.28f))
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        repeat(5) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(12.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color(0xFF2B2B2B))
+                            )
                         }
                     }
                 }

@@ -25,11 +25,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -157,6 +153,9 @@ fun AvailabilityBadge(
 ) {
     val colors = SeerflixTokens.colors
     val strings = AppStrings.current
+    // Modern Netflix shows no "in your library" / "4K" stickers: the metadata line already lists
+    // 4K, so only states that change what OK does (downloading, requested, request) get a badge.
+    val hideLibraryBadges = SeerflixTokens.spec.preset == UiPreset.NETFLIX
     val activeDownload = item.activeDownload
     val isRequestableBadge = activeDownload == null &&
         item.overallAvailability == AvailabilityTier.UNKNOWN &&
@@ -178,12 +177,13 @@ fun AvailabilityBadge(
             Triple(strings.commonRequested, colors.pendingAmber.copy(alpha = 0.92f), colors.deepBlack)
         }
         item.has4k -> {
+            if (hideLibraryBadges) return
             Triple(if (compact) "4K" else strings.detailsTierAvailable.format("4K"), colors.matchGreen.copy(alpha = 0.9f), colors.deepBlack)
         }
         item.hasHd -> {
             // On cards "it's in your library" is the normal case, so it gets no badge at all
             // (a PLAY badge on every poster told you nothing). Banner / Details still say it.
-            if (compact) return
+            if (compact || hideLibraryBadges) return
             Triple(strings.commonInLibrary, colors.accent.copy(alpha = 0.92f), colors.white)
         }
         item.overallAvailability == AvailabilityTier.PARTIALLY_AVAILABLE -> {
@@ -956,26 +956,6 @@ fun ContinueWatchingCard(
                     .align(Alignment.BottomCenter)
                     .background(rememberBottomScrim(colors.deepBlack, 0.85f))
             )
-
-            // Netflix-style centered circular Play button indicator
-            if (spec.preset == UiPreset.NETFLIX) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(if (focused) 44.dp else 40.dp)
-                        .clip(CircleShape)
-                        .background(Color(if (focused) 0xCC000000 else 0x8C000000))
-                        .border(1.5.dp, colors.white.copy(alpha = if (focused) 1f else 0.88f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = colors.white,
-                        modifier = Modifier.size(if (focused) 26.dp else 24.dp)
-                    )
-                }
-            }
 
             if (focused && onOptionsMenu != null) {
                 Box(

@@ -14,7 +14,7 @@ enum class UiPreset(
     NETFLIX(
         displayName = "Netflix",
         shortLabel = "Netflix",
-        subtitle = "Left icon rail • Vertical posters • Top 10 numerals • Crimson accent",
+        subtitle = "Top tab bar • Tall billboard • Top 10 numerals • Crimson accent",
         accentHex = 0xFFE50914L,
         secondaryAccentHex = 0xFFFFFFFFL,
         backgroundHex = 0xFF141414L

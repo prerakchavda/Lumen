@@ -14,7 +14,8 @@ import androidx.tv.material3.darkColorScheme
 import com.seerflix.tv.core.model.UiPreset
 
 enum class NavLayoutStyle {
-    LEFT_RAIL,
+    /** Modern Netflix: text tabs across the top, over the banner; hides once you scroll into the rows. */
+    TOP_TEXT_TABS,
     TOP_GLASS_PILL,
     TOP_HEADER_BAR
 }
@@ -168,15 +169,15 @@ fun colorsForPreset(preset: UiPreset): SeerflixColors = when (preset) {
 fun specForPreset(preset: UiPreset): SeerflixUiSpec = when (preset) {
     UiPreset.NETFLIX -> SeerflixUiSpec(
         preset = UiPreset.NETFLIX,
-        navStyle = NavLayoutStyle.LEFT_RAIL,
+        navStyle = NavLayoutStyle.TOP_TEXT_TABS,
         cardStyle = CardPresentationStyle.PORTRAIT_2_3,
         top10Style = Top10Style.OUTLINED_NUMERAL,
-        heroHeightDp = 240,
-        cardCornerRadiusDp = 8,
-        buttonCornerRadiusDp = 24,
+        heroHeightDp = 320,
+        cardCornerRadiusDp = 6,
+        buttonCornerRadiusDp = 6,
         dialogCornerRadiusDp = 12,
         showBrandMicroMark = true,
-        contentStartPaddingDp = 24,
+        contentStartPaddingDp = 48,
         showPosterTitleBelow = false
     )
     UiPreset.APPLE_TV -> SeerflixUiSpec(

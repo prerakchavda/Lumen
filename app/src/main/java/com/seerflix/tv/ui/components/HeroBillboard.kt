@@ -83,7 +83,6 @@ import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.player.ResolvedPreviewStream
-import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import okhttp3.OkHttpClient
 
@@ -109,11 +108,18 @@ fun HeroBillboard(
      * Client for the trailer preview (honours the self-signed-certificate toggle). Falls back to
      * Media3's DefaultHttpDataSource when null (e.g. screenshot tests).
      */
-    previewHttpClient: OkHttpClient? = null
+    previewHttpClient: OkHttpClient? = null,
+    /** 1-based position in today's Top 10 row, shown as Netflix's "#2 in Movies Today" line. */
+    top10Rank: Int? = null
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val strings = AppStrings.current
+    val isNetflix = spec.preset == UiPreset.NETFLIX
+    val rankLine = if (isNetflix && top10Rank != null && top10Rank in 1..10) {
+        (if (item.mediaType.name == "MOVIE") strings.heroTop10RankMovies else strings.heroTop10RankShows)
+            .format(top10Rank)
+    } else null
     var isVideoReady by remember(item.id, previewStream?.videoUrl) { mutableStateOf(false) }
 
     Box(
@@ -162,11 +168,8 @@ fun HeroBillboard(
         // Preset-aware horizontal & vertical cinematic gradients, drawn by ONE node with cached
         // shaders. The vertical scrim is transparent between 32% and 60% of the height, so only its
         // top and bottom bands are filled (less overdraw than two stacked full-size gradient boxes).
-        val topScrim = if (spec.navStyle != NavLayoutStyle.LEFT_RAIL) {
-            colors.deepBlack.copy(alpha = 0.72f)
-        } else {
-            colors.deepBlack.copy(alpha = 0.34f)
-        }
+        // Every preset's nav now sits over the top of the banner, so its top band is always darkened.
+        val topScrim = colors.deepBlack.copy(alpha = 0.72f)
         val heroBg = colors.background
         Spacer(
             modifier = Modifier
@@ -281,7 +284,13 @@ fun HeroBillboard(
                         onSuccess = { logoLoaded = true },
                         onError = { logoLoaded = false },
                         modifier = Modifier
-                            .height(if (spec.preset == UiPreset.APPLE_TV) 66.dp else 56.dp)
+                            .height(
+                                when (spec.preset) {
+                                    UiPreset.APPLE_TV -> 66.dp
+                                    UiPreset.NETFLIX -> 64.dp
+                                    else -> 56.dp
+                                }
+                            )
                             .fillMaxWidth(0.75f)
                     )
                 }
@@ -289,11 +298,30 @@ fun HeroBillboard(
                     Text(
                         text = item.title,
                         color = colors.white,
-                        fontSize = if (spec.preset == UiPreset.APPLE_TV) 36.sp else 32.sp,
+                        fontSize = when (spec.preset) {
+                            UiPreset.APPLE_TV -> 36.sp
+                            UiPreset.NETFLIX -> 40.sp
+                            else -> 32.sp
+                        },
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        lineHeight = 38.sp
+                        lineHeight = if (isNetflix) 46.sp else 38.sp
+                    )
+                }
+            }
+
+            if (rankLine != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Top10RankBadge()
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = rankLine,
+                        color = colors.white,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }
@@ -312,7 +340,8 @@ fun HeroBillboard(
                     (listOf(kind) + topGenres).joinToString(" • ")
                 }
             }
-            if (genreLine != null) {
+            // Netflix's banner trades the genre line for the ranking line when the title is in the Top 10.
+            if (genreLine != null && rankLine == null) {
                 Spacer(Modifier.height(5.dp))
                 Text(
                     text = genreLine,
@@ -412,6 +441,38 @@ fun HeroBillboard(
                 )
             }
         }
+    }
+}
+
+/** Netflix's square red "TOP 10" mark that leads the banner's ranking line. */
+@Composable
+private fun Top10RankBadge() {
+    val colors = SeerflixTokens.colors
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .size(26.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(colors.accent)
+    ) {
+        Text(
+            text = "TOP",
+            color = colors.white,
+            fontSize = 7.sp,
+            lineHeight = 7.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.5.sp,
+            maxLines = 1
+        )
+        Text(
+            text = "10",
+            color = colors.white,
+            fontSize = 12.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1
+        )
     }
 }
 

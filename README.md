@@ -6,7 +6,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 
 ### Per-User UI Presets
 
-#### Netflix Preset (Default) — Collapsible Rail, Profile Menu & Compact Banner
+#### Netflix Preset (Default) — Top Tab Bar, Top 10 Ranking & Tall Billboard
 ![Home Screen (Netflix Preset)](screenshots/home.png)
 
 #### Apple TV+ Preset — Floating Glass Pill Bar & 16:9 Widescreen Cards
@@ -80,7 +80,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - **2D Time-Grid EPG, Channel Surfing & DVR Options**: Switch Live TV between List and a 36-hour **2D Time-Grid EPG** with category/favorites filters (`All`, `Favorites`, `Movies`, `Sports`, `News`, `Kids`), favorite channel starring, in-player **Channel Switcher** + `CH+`/`CH-` surfing, and DVR pre/post padding + series options (`New episodes only`, `Record on any channel`).
   - **Living-Room Polish**: Configurable **OLED Backdrop & Drifting Clock Screensaver** (on idle browse/details and paused playback, respecting Kids Mode ratings), optional **Cinema Intros** pre-rolls, and optional ambient **Theme Songs** on Details pages — all localized across `en`, `es`, `fr`, `de`, and `ja`.
 - **Easier to Navigate (new in 0.9)**:
-  - **Shorter nav**: just the places you go — Search, Home, New & Popular, TV Shows, Movies, Live TV, My List and Requests. Watch Together, Customize Home, Appearance, Refresh, App Update and Settings moved into the **profile menu** at the bottom of the rail (or the avatar in the Apple TV+ / Disney+ top bars). Collections lives inside Movies.
+  - **Shorter nav**: just the places you go — Search, Home, New & Popular, TV Shows, Movies, Live TV, My List and Requests. Watch Together, Customize Home, Appearance, Refresh, App Update and Settings moved into the **profile menu** behind the profile avatar in the top bar. Collections lives inside Movies.
   - **Home shows more**: a shorter banner, so the whole first row is on screen at launch with focus already on its first card. Once you scroll into the rows, a compact header keeps the focused title's name, rating, details and synopsis on screen.
   - **Predictable remote**: Left (or Up) into the nav lands on the tab you are on; coming back lands on the row and card you left; each row remembers its position; each tab remembers how far down you were. Back goes to the top of the page, then the nav, then exits.
   - **Cards you can scan**: titles under every poster, no more PLAY badge on every card, Continue Watching shows "S2 E4 · 32m left".

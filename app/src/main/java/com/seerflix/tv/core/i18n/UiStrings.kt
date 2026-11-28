@@ -887,7 +887,7 @@ data class UiStrings(
         internal set
     var presetPickerSubtitle: String = "Personalize the layout and look for %s"
         internal set
-    var presetNetflixDesc: String = "Left icon rail • Vertical posters • Top 10 numerals • Crimson accent"
+    var presetNetflixDesc: String = "Top tab bar • Tall billboard • Top 10 numerals • Crimson accent"
         internal set
     var presetAppleTvDesc: String = "Floating glass bar • Tall full-bleed hero • 16:9 widescreen cards"
         internal set
@@ -1022,6 +1022,11 @@ data class UiStrings(
 
     // ---- Hero banner & cards (0.7) ----
     var heroFilm: String = "FILM"
+        internal set
+    /** Netflix banner ranking line, e.g. "#2 in Movies Today". */
+    var heroTop10RankMovies: String = "#%d in Movies Today"
+        internal set
+    var heroTop10RankShows: String = "#%d in TV Shows Today"
         internal set
     var heroSeries: String = "SERIES"
         internal set
@@ -2040,7 +2045,7 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         // UI presets (0.8)
         presetPickerTitle = "Apariencia y estilo"
         presetPickerSubtitle = "Personaliza el diseño y el aspecto para %s"
-        presetNetflixDesc = "Barra lateral de iconos • Pósteres verticales • Números del Top 10 • Acento carmesí"
+        presetNetflixDesc = "Pestañas arriba • Cartelera alta • Números del Top 10 • Acento carmesí"
         presetAppleTvDesc = "Barra de cristal flotante • Portada a pantalla completa • Tarjetas panorámicas 16:9"
         presetDisneyDesc = "Barra superior • Fondo azul marino • Brillo azul eléctrico"
 
@@ -2112,6 +2117,8 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Hero banner & cards (0.8)
         heroFilm = "PELÍCULA"
+        heroTop10RankMovies = "#%d en películas hoy"
+        heroTop10RankShows = "#%d en series hoy"
         heroSeries = "SERIE"
         heroFeaturedFilm = "PELÍCULA DESTACADA"
         heroFeaturedSeries = "SERIE DESTACADA"
@@ -2867,7 +2874,7 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         // UI presets (0.8)
         presetPickerTitle = "Apparence et style"
         presetPickerSubtitle = "Personnalisez la disposition et l'apparence pour %s"
-        presetNetflixDesc = "Barre d'icônes à gauche • Affiches verticales • Chiffres du Top 10 • Accent pourpre"
+        presetNetflixDesc = "Onglets en haut • Grande affiche • Chiffres du Top 10 • Accent pourpre"
         presetAppleTvDesc = "Barre en verre flottante • Grande bannière plein écran • Vignettes 16:9"
         presetDisneyDesc = "Barre d'en-tête • Fond bleu nuit • Halo bleu électrique"
 
@@ -2939,6 +2946,8 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Hero banner & cards (0.8)
         heroFilm = "FILM"
+        heroTop10RankMovies = "N° %d des films aujourd'hui"
+        heroTop10RankShows = "N° %d des séries aujourd'hui"
         heroSeries = "SÉRIE"
         heroFeaturedFilm = "FILM À LA UNE"
         heroFeaturedSeries = "SÉRIE À LA UNE"
@@ -3694,7 +3703,7 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         // UI presets (0.8)
         presetPickerTitle = "Darstellung & UI-Stil"
         presetPickerSubtitle = "Layout und Look für %s anpassen"
-        presetNetflixDesc = "Icon-Leiste links • Hochformat-Poster • Top-10-Ziffern • Karminroter Akzent"
+        presetNetflixDesc = "Tabs oben • Großes Banner • Top-10-Ziffern • Karminroter Akzent"
         presetAppleTvDesc = "Schwebende Glasleiste • Hohes randloses Titelbild • 16:9-Karten"
         presetDisneyDesc = "Kopfleiste oben • Mitternachtsblauer Hintergrund • Elektrisch blaues Leuchten"
 
@@ -3766,6 +3775,8 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Hero banner & cards (0.8)
         heroFilm = "FILM"
+        heroTop10RankMovies = "Platz %d bei Filmen heute"
+        heroTop10RankShows = "Platz %d bei Serien heute"
         heroSeries = "SERIE"
         heroFeaturedFilm = "FILM-TIPP"
         heroFeaturedSeries = "SERIEN-TIPP"
@@ -4521,7 +4532,7 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         // UI presets (0.8)
         presetPickerTitle = "外観とUIプリセット"
         presetPickerSubtitle = "%s のレイアウトと外観をカスタマイズ"
-        presetNetflixDesc = "左のアイコンレール • 縦長ポスター • トップ10の数字 • クリムゾンのアクセント"
+        presetNetflixDesc = "上部のタブ • 大きなビルボード • トップ10の数字 • クリムゾンのアクセント"
         presetAppleTvDesc = "フローティングのガラスバー • 全面表示の大きなヒーロー • 16:9ワイドカード"
         presetDisneyDesc = "上部ヘッダーバー • ミッドナイトネイビーの背景 • エレクトリックブルーの光"
 
@@ -4593,6 +4604,8 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Hero banner & cards (0.8)
         heroFilm = "映画"
+        heroTop10RankMovies = "今日の映画 %d 位"
+        heroTop10RankShows = "今日の番組 %d 位"
         heroSeries = "シリーズ"
         heroFeaturedFilm = "注目の映画"
         heroFeaturedSeries = "注目のシリーズ"

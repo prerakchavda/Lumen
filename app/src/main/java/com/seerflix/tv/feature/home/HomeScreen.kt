@@ -5,6 +5,10 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.delay
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,7 +52,6 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LiveTv
@@ -107,16 +110,13 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.offset
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.SwitchAccount
-import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -512,11 +512,37 @@ fun HomeContent(
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val strings = AppStrings.current
-    // Attached to the active tab in whichever nav (rail / pill bar / header) the preset uses,
+    // Attached to the active tab in whichever nav (tabs / pill bar / header) the preset uses,
     // so Back from content can hand focus to the navigation before the app exits.
     val navFocusRequester = remember { FocusRequester() }
-    val onBackToNav: () -> Unit = remember(navFocusRequester) {
-        { runCatching { navFocusRequester.requestFocus() } }
+    val navScope = rememberCoroutineScope()
+    // Netflix: the top tabs belong to the banner and fade out once you scroll into the rows.
+    var heroAtTop by remember { mutableStateOf(true) }
+    var topTabsFocused by remember { mutableStateOf(false) }
+    var forceShowTopTabs by remember { mutableStateOf(false) }
+    val showTopTabs = heroAtTop || topTabsFocused || forceShowTopTabs
+    val onBackToNav: () -> Unit = remember(navFocusRequester, navScope) {
+        {
+            val focused = runCatching { navFocusRequester.requestFocus() }.getOrDefault(false)
+            if (!focused) {
+                // The Netflix tabs are hidden while scrolled into the rows: show them, then focus.
+                forceShowTopTabs = true
+                navScope.launch {
+                    withFrameNanos { }
+                    runCatching { navFocusRequester.requestFocus() }
+                }
+            }
+        }
+    }
+    val canvasExtraActions = remember(extraActions, spec.navStyle) {
+        if (spec.navStyle != NavLayoutStyle.TOP_TEXT_TABS) {
+            extraActions
+        } else {
+            extraActions.copy(onHeroVisibilityChanged = { visible ->
+                heroAtTop = visible
+                extraActions.onHeroVisibilityChanged(visible)
+            })
+        }
     }
 
     val profileName = state.profile?.name ?: strings.homeProfileFallback
@@ -548,10 +574,7 @@ fun HomeContent(
     }
     Box(modifier = Modifier.fillMaxSize().onFocusChanged { homeHasFocus = it.hasFocus }) {
         when (spec.navStyle) {
-            NavLayoutStyle.LEFT_RAIL -> {
-                // The rail OVERLAYS the content instead of sitting next to it in a Row: expanding it
-                // (68 -> 216 dp on focus) used to re-measure and re-layout every visible row and the hero.
-                // Content is permanently inset by the collapsed width, so the collapsed look is identical.
+            NavLayoutStyle.TOP_TEXT_TABS -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -575,26 +598,37 @@ fun HomeContent(
                         onDismissReadyAlert = onDismissReadyAlert,
                         onBackToNav = onBackToNav,
                         homeHasFocus = { homeHasFocus },
-                        extraActions = extraActions,
+                        extraActions = canvasExtraActions,
                         previewHttpClient = previewHttpClient,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = NETFLIX_RAIL_COLLAPSED_WIDTH)
+                        modifier = Modifier.fillMaxSize()
                     )
 
-                    NetflixNavRail(
-                        activeTab = state.activeTab,
-                        activeDownloadCount = state.activeDownloadCount,
-                        isSeerrConfigured = state.isSeerrConfigured,
-                        profileName = profileName,
-                        profileHasAlert = profileHasAlert,
-                        strings = strings,
-                        activeTabFocusRequester = navFocusRequester,
-                        onSelectTab = onSelectTab,
-                        onOpenSearch = onOpenSearch,
-                        onOpenRequests = onOpenRequests,
-                        onOpenProfileMenu = { showProfileMenu = true }
-                    )
+                    AnimatedVisibility(
+                        visible = showTopTabs,
+                        enter = fadeIn(tween(160)),
+                        exit = fadeOut(tween(160)),
+                        modifier = Modifier.align(Alignment.TopStart)
+                    ) {
+                        NetflixTopTabBar(
+                            activeTab = state.activeTab,
+                            activeDownloadCount = state.activeDownloadCount,
+                            isSeerrConfigured = state.isSeerrConfigured,
+                            profileName = profileName,
+                            profileHasAlert = profileHasAlert,
+                            strings = strings,
+                            activeTabFocusRequester = navFocusRequester,
+                            onSelectTab = onSelectTab,
+                            onOpenSearch = onOpenSearch,
+                            onOpenRequests = onOpenRequests,
+                            onOpenProfileMenu = { showProfileMenu = true },
+                            modifier = Modifier.onFocusChanged {
+                                // Only a real focus exit drops the forced show; the bar's first
+                                // (unfocused) callback must not hide it before Back hands it focus.
+                                if (topTabsFocused && !it.hasFocus) forceShowTopTabs = false
+                                topTabsFocused = it.hasFocus
+                            }
+                        )
+                    }
                 }
             }
             NavLayoutStyle.TOP_GLASS_PILL -> {
@@ -864,8 +898,8 @@ fun HomeContent(
     }
 }
 
-private val NETFLIX_RAIL_COLLAPSED_WIDTH = 68.dp
-private val NETFLIX_RAIL_EXPANDED_WIDTH = 216.dp
+/** Height of the Netflix top tab bar that floats over the banner. */
+private val NETFLIX_TOP_TABS_HEIGHT = 64.dp
 
 /**
  * D-pad scrolling for the vertical Home list.
@@ -1170,7 +1204,10 @@ private fun HomeMainCanvas(
             else -> {
                 // The Apple TV glass bar floats over the list; without a hero the filter bar sat under it.
                 val topInset = if (spec.navStyle == NavLayoutStyle.TOP_GLASS_PILL) 70.dp else 0.dp
-                val listTopPadding = if (state.featuredItem == null) topInset + 22.dp else 0.dp
+                // Netflix's tabs float over the top of the list too, but only while it is scrolled to
+                // the top, so they push the first item down without affecting the compact header.
+                val navOverlayInset = if (spec.navStyle == NavLayoutStyle.TOP_TEXT_TABS) NETFLIX_TOP_TABS_HEIGHT else topInset
+                val listTopPadding = if (state.featuredItem == null) navOverlayInset + 22.dp else 0.dp
                 // Platform spec (pivot on Android TV) for the horizontal rows; the vertical list gets
                 // the Home-specific spec below. Captured before it is overridden for the LazyColumn.
                 val rowBringIntoViewSpec = LocalBringIntoViewSpec.current
@@ -1191,8 +1228,13 @@ private fun HomeMainCanvas(
                 ) {
                     state.featuredItem?.let { hero ->
                         item(key = "hero_billboard", contentType = "hero") {
+                            val heroTop10Rank = remember(rows, hero.id) {
+                                rows.firstOrNull { row -> row.style == RowStyle.TOP_10 && row.items.any { it.id == hero.id } }
+                                    ?.items?.indexOfFirst { it.id == hero.id }?.plus(1)
+                            }
                             HeroBillboard(
                                 item = hero,
+                                top10Rank = heroTop10Rank,
                                 previewStream = state.previewStream,
                                 isMuted = state.isPreviewMuted,
                                 primaryFocusRequester = heroFocusRequester,
@@ -2403,123 +2445,136 @@ private const val ROW_NESTED_PREFETCH_COUNT = 7
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun NetflixNavRail(
+private fun NetflixTopTabBar(
     activeTab: HomeTab,
     activeDownloadCount: Int,
     isSeerrConfigured: Boolean,
     profileName: String,
     profileHasAlert: Boolean,
     strings: UiStrings,
-    activeTabFocusRequester: FocusRequester? = null,
     onSelectTab: (HomeTab) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenRequests: () -> Unit,
-    onOpenProfileMenu: () -> Unit
+    onOpenProfileMenu: () -> Unit,
+    modifier: Modifier = Modifier,
+    activeTabFocusRequester: FocusRequester? = null
 ) {
     val colors = SeerflixTokens.colors
-    // Expanded state lives here (not in HomeContent) so a rail focus change recomposes only the rail.
-    var expanded by remember { mutableStateOf(false) }
-    // The rail now overlays the content, so its translucent nav colour let rows and chips show
-    // through the labels; use the same colour flattened onto the app background (fully opaque).
-    val railBackground = remember(colors.navBarBackground, colors.background) {
-        colors.navBarBackground.compositeOver(colors.background)
+    val spec = SeerflixTokens.spec
+    // No bar of its own: a fade from black keeps the tabs readable over the banner artwork.
+    val scrim = remember(colors.deepBlack) {
+        Brush.verticalGradient(listOf(colors.deepBlack.copy(alpha = 0.8f), Color.Transparent))
     }
-    val expandedScrim = remember(railBackground) {
-        Brush.horizontalGradient(listOf(railBackground, Color.Transparent))
-    }
-    Row(modifier = Modifier.fillMaxHeight()) {
-    Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(if (expanded) NETFLIX_RAIL_EXPANDED_WIDTH else NETFLIX_RAIL_COLLAPSED_WIDTH)
-            .background(railBackground)
-            .onFocusChanged { focusState ->
-                if (expanded != focusState.hasFocus) expanded = focusState.hasFocus
-            }
-            // Pressing Left from anywhere in the content lands on the tab you are on, not on
-            // whichever icon happens to be level with the focused card.
-            .focusProperties {
-                enter = { activeTabFocusRequester ?: FocusRequester.Default }
-            }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(NETFLIX_TOP_TABS_HEIGHT)
+            .background(scrim)
+            // Up from the banner lands on the tab you are on.
+            .focusProperties { enter = { activeTabFocusRequester ?: FocusRequester.Default } }
             .focusGroup()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 14.dp, horizontal = 10.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(start = spec.contentStartPaddingDp.dp - 12.dp, end = 36.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "L",
-                    color = colors.accent,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Black
-                )
-                if (expanded) {
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "LUMEN",
-                        color = colors.accent,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.5.sp
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-
-            NavRailItem(
-                icon = Icons.Filled.Search,
-                label = strings.navSearch,
-                expanded = expanded,
-                selected = false,
-                onClick = onOpenSearch
-            )
-            NAV_DESTINATIONS.forEach { tab ->
-                val isActive = tab.isActiveFor(activeTab)
-                NavRailItem(
-                    icon = tab.navIcon(),
-                    label = tab.navLabel(strings),
-                    expanded = expanded,
-                    selected = isActive,
-                    onClick = { onSelectTab(tab) },
-                    modifier = activeTabModifier(isActive, activeTabFocusRequester)
-                )
-            }
-            if (isSeerrConfigured) {
-                NavRailItem(
-                    icon = Icons.Filled.CloudDownload,
-                    label = strings.navRequests,
-                    expanded = expanded,
-                    selected = false,
-                    badgeCount = activeDownloadCount,
-                    onClick = onOpenRequests
-                )
-            }
-        }
-
-        // Everything that is an action rather than a place (Watch Together, Customize, Appearance,
-        // Refresh, Update, Settings, Switch Profile) lives in the profile menu.
-        NavRailItem(
-            icon = Icons.Filled.AccountCircle,
-            label = profileName,
-            expanded = expanded,
+        Text(
+            text = "L",
+            color = colors.accent,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Black,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
+        Spacer(Modifier.width(16.dp))
+        NetflixTopTab(
+            label = strings.navSearch,
+            icon = Icons.Filled.Search,
             selected = false,
+            onClick = onOpenSearch
+        )
+        NAV_DESTINATIONS.forEach { tab ->
+            val isActive = tab.isActiveFor(activeTab)
+            NetflixTopTab(
+                label = tab.navLabel(strings),
+                selected = isActive,
+                onClick = { onSelectTab(tab) },
+                modifier = activeTabModifier(isActive, activeTabFocusRequester)
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (isSeerrConfigured) {
+            TopBarUtilityIcon(
+                Icons.Filled.CloudDownload,
+                strings.navRequests,
+                badgeCount = activeDownloadCount,
+                onClick = onOpenRequests
+            )
+            Spacer(Modifier.width(10.dp))
+        }
+        // Everything that is an action rather than a place lives in the profile menu.
+        TopBarProfileButton(
+            profileName = profileName,
             showDot = profileHasAlert,
             onClick = onOpenProfileMenu
         )
     }
-    if (expanded) {
-        // The expanded rail floats over the rows; a short fade keeps its edge readable.
-        Spacer(
-            modifier = Modifier
-                .fillMaxHeight()
-                .width(96.dp)
-                .background(expandedScrim)
-        )
+}
+
+/**
+ * A Netflix top tab: grey text, white and bold for the page you are on, and a solid white pill
+ * with black text while focused.
+ */
+@Composable
+private fun NetflixTopTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null
+) {
+    val colors = SeerflixTokens.colors
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(6.dp)
+    val fg = when {
+        focused -> colors.deepBlack
+        selected -> colors.white
+        else -> colors.textSecondary
     }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // Same height as the underline below, so labels stay level with the logo.
+        Spacer(Modifier.height(5.dp))
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(if (focused) colors.white else Color.Transparent)
+                .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = fg,
+                    modifier = Modifier.size(20.dp)
+                )
+            } else {
+                Text(
+                    text = label,
+                    color = fg,
+                    fontSize = 15.sp,
+                    fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .width(18.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(if (selected && !focused) colors.accent else Color.Transparent)
+        )
     }
 }
 
@@ -2536,16 +2591,6 @@ private val NAV_DESTINATIONS = listOf(
 /** Collections is reached from Movies, so Movies stays highlighted while it is open. */
 private fun HomeTab.isActiveFor(active: HomeTab): Boolean =
     this == active || (this == HomeTab.MOVIES && active == HomeTab.COLLECTIONS)
-
-private fun HomeTab.navIcon(): ImageVector = when (this) {
-    HomeTab.HOME -> Icons.Filled.Home
-    HomeTab.NEW_AND_POPULAR -> Icons.Filled.Whatshot
-    HomeTab.SHOWS -> Icons.Filled.Tv
-    HomeTab.MOVIES -> Icons.Filled.Movie
-    HomeTab.COLLECTIONS -> Icons.Filled.VideoLibrary
-    HomeTab.LIVE_TV -> Icons.Filled.LiveTv
-    HomeTab.MY_LIST -> Icons.Filled.Bookmark
-}
 
 private fun HomeTab.navLabel(strings: UiStrings): String = when (this) {
     HomeTab.HOME -> strings.navHome
@@ -2785,7 +2830,11 @@ private fun CollectionsHubContent(
     val colors = SeerflixTokens.colors
     val strings = AppStrings.current
     val spec = SeerflixTokens.spec
-    val topPadding = if (spec.navStyle == NavLayoutStyle.TOP_GLASS_PILL) 92.dp else 28.dp
+    val topPadding = when (spec.navStyle) {
+        NavLayoutStyle.TOP_GLASS_PILL -> 92.dp
+        NavLayoutStyle.TOP_TEXT_TABS -> NETFLIX_TOP_TABS_HEIGHT + 12.dp
+        else -> 28.dp
+    }
     val cardCorner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
 
     if (collections.isEmpty()) {
@@ -3545,7 +3594,11 @@ private fun LiveTvGuideContent(
     val strings = AppStrings.current
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
-    val topPadding = if (spec.navStyle == NavLayoutStyle.TOP_GLASS_PILL) 92.dp else 28.dp
+    val topPadding = when (spec.navStyle) {
+        NavLayoutStyle.TOP_GLASS_PILL -> 92.dp
+        NavLayoutStyle.TOP_TEXT_TABS -> NETFLIX_TOP_TABS_HEIGHT + 12.dp
+        else -> 28.dp
+    }
     val cardCorner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
 
     if (channels.isEmpty() && recordings.isEmpty()) {
