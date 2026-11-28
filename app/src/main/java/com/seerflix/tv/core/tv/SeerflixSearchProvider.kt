@@ -54,8 +54,8 @@ class SeerflixSearchProvider : ContentProvider() {
                     authRepository.warmup()
                     val profile = authRepository.activeProfileFlow.first()
                         ?: return@withTimeoutOrNull emptyList()
-                    // The launcher's search box is usable without entering the profile's PIN, so a
-                    // PIN-locked profile's library must not show up there.
+                    // A PIN-locked profile's titles must not show up in the system search without
+                    // the PIN (the app itself opens on the profile picker for it).
                     if (profile.hasPin) return@withTimeoutOrNull emptyList()
                     // Global search must honour the active profile's parental controls.
                     entryPoint.catalogRepository().searchUnified(

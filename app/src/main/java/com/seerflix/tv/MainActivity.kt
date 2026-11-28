@@ -420,8 +420,8 @@ private fun SeerflixNavGraph(
                             "Series", "Season", "Episode" -> MediaType.SERIES
                             else -> MediaType.MOVIE
                         }
-                        // The id comes from another client: encode it, and never let a bad one
-                        // crash the app (a '/' or '?' makes navigate() throw).
+                        // Server-supplied id: encode it and don't let a malformed route crash
+                        // the app (same as the deep-link path).
                         runCatching { navController.navigate("details/0/${Uri.encode(id)}/${type.name}") }
                     }
                     "GoHome" -> if (signedIn) navController.popBackStack(Routes.HOME, inclusive = false)
@@ -689,14 +689,13 @@ private fun SeerflixNavGraph(
 
     // After a crash: offer once (on Home) to store the report on the user's Jellyfin server.
     var crashReport by remember { mutableStateOf<String?>(null) }
-    // Once per session: a failed upload (offline, logging disabled on the server) or one still
-    // running used to bring the prompt back on every return to Home.
-    var crashPrompted by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // Once answered, don't offer again this run even if the upload failed and the file remains
+    // (it is offered again on the next launch).
+    var crashHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val crashScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(currentRoute) {
-        if (currentRoute == Routes.HOME && crashReport == null && !crashPrompted) {
+        if (currentRoute == Routes.HOME && crashReport == null && !crashHandled) {
             crashReport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.pendingCrash() }
-            if (crashReport != null) crashPrompted = true
         }
     }
     crashReport?.let {
@@ -704,21 +703,23 @@ private fun SeerflixNavGraph(
         CrashReportPrompt(
             onSend = {
                 crashReport = null
+                crashHandled = true
                 crashScope.launch {
                     val result = diagnostics.upload()
+                    // Uploads are turned off on this server: retrying on a later launch won't help.
+                    if (result == com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.dismissCrash() }
+                    }
                     serverMessage = "" to when (result) {
                         is com.seerflix.tv.core.diagnostics.LogUploadResult.Uploaded -> crashStrings.settingsLogsSent.format(result.fileName)
-                        com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer -> {
-                            // The server won't take it; asking again next launch can't help.
-                            diagnostics.dismissCrash()
-                            crashStrings.settingsLogsDisabled
-                        }
+                        com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer -> crashStrings.settingsLogsDisabled
                         is com.seerflix.tv.core.diagnostics.LogUploadResult.Failed -> crashStrings.settingsLogsFailed.format(result.message)
                     }
                 }
             },
             onDismiss = {
                 crashReport = null
+                crashHandled = true
                 diagnostics.dismissCrash()
             }
         )
