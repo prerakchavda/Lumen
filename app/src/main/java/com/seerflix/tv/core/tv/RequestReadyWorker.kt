@@ -39,25 +39,34 @@ class RequestReadyWorker(
         val repo = entryPoint.catalogRepository()
         val tvSync = entryPoint.tvChannelSyncManager()
 
-        // With the profile: an index rebuilt without it carries no rating cap.
-        repo.refreshLibraryIndex(activeProfile.jellyfinUserId, activeProfile = activeProfile)
-        val requests = repo.loadRequestsHub().getOrNull() ?: return Result.success()
+        // One cheap call first: most runs find nothing new, and then neither the library index
+        // nor 50 per-title Seerr lookups are needed.
+        val statuses = repo.loadRequestStatuses().getOrNull() ?: return Result.success()
 
         val previouslyTracked = prefs.getTrackedPendingRequestIds()
         val seenOwner = "${activeProfile.id}|${prefs.cachedSeerrLocalUrl}|${prefs.cachedSeerrUrl}"
         val previouslySeen = prefs.getSeenRequestIds(seenOwner)
-        val currentlyPendingOrProcessing = requests
+        val currentlyPendingOrProcessing = statuses
             .filter { it.mediaStatus == AvailabilityTier.PENDING || it.mediaStatus == AvailabilityTier.PROCESSING }
             .map { it.requestId }
             .toSet()
-
         // Pending at the last check and in the library now, or requested *and* fulfilled since
         // the last check (a movie that downloads in minutes never shows up as pending here).
         // (Unseen ones only when fully available: a new season of a partly available show is
         // "partly available" before anything of it has downloaded.)
-        val newlyAvailable = requests.filter { req ->
-            (req.mediaStatus.isInLibrary && req.requestId in previouslyTracked) ||
-                (req.mediaStatus == AvailabilityTier.AVAILABLE && previouslySeen != null && req.requestId !in previouslySeen)
+        val newlyAvailableIds = statuses
+            .filter {
+                (it.mediaStatus.isInLibrary && it.requestId in previouslyTracked) ||
+                    (it.mediaStatus == AvailabilityTier.AVAILABLE && previouslySeen != null && it.requestId !in previouslySeen)
+            }
+            .map { it.requestId }
+            .toSet()
+
+        val newlyAvailable = if (newlyAvailableIds.isEmpty()) emptyList() else {
+            // With the profile: an index rebuilt without it carries no rating cap.
+            repo.refreshLibraryIndex(activeProfile.jellyfinUserId, activeProfile = activeProfile)
+            repo.loadRequestsHub(onlyRequestIds = newlyAvailableIds).getOrNull()
+                ?: return Result.success()
         }
 
         if (newlyAvailable.isNotEmpty()) {
@@ -85,7 +94,7 @@ class RequestReadyWorker(
         prefs.saveTrackedPendingRequestIds(currentlyPendingOrProcessing)
         // Remembered across runs (not just this page) so requests sliding into the 50-item window
         // from further back aren't mistaken for new ones.
-        prefs.saveSeenRequestIds(seenOwner, ((previouslySeen ?: emptySet()) + requests.map { it.requestId }).takeLastIds())
+        prefs.saveSeenRequestIds(seenOwner, ((previouslySeen ?: emptySet()) + statuses.map { it.requestId }).takeLastIds())
         return Result.success()
     }
 

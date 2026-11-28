@@ -3,6 +3,7 @@ package com.seerflix.tv.feature.profiles
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
+import com.seerflix.tv.core.data.PinAttemptThrottle
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.UserProfile
@@ -45,7 +46,7 @@ data class ProfilePickerUiState(
 class ProfilePickerViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val sessionPreferences: SessionPreferences,
-    private val pinLimiter: com.seerflix.tv.core.data.PinAttemptLimiter
+    private val pinThrottle: PinAttemptThrottle
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfilePickerUiState())
@@ -138,7 +139,7 @@ class ProfilePickerViewModel @Inject constructor(
     }
 
     fun appendPinDigit(digit: String, onSignedIn: () -> Unit) {
-        if (isPinLockedOut()) return
+        if (pinCheckJob?.isActive == true) return
         val current = _uiState.value.pinEntryInput
         if (current.length >= 4) return
         val next = current + digit
@@ -158,21 +159,39 @@ class ProfilePickerViewModel @Inject constructor(
         _uiState.update { it.copy(pinEntryInput = "", pinError = null) }
     }
 
+    private var pinCheckJob: Job? = null
+
     fun submitPinChallenge(onSignedIn: () -> Unit) {
         val target = _uiState.value.pinChallengeProfile ?: return
-        if (isPinLockedOut()) return
+        if (pinCheckJob?.isActive == true) return
         val pin = _uiState.value.pinEntryInput
         if (pin.length != 4) {
             _uiState.update { it.copy(pinError = strings.profilePinInvalid) }
             return
         }
-        val verified = if (_uiState.value.pinChallengeGuardian) {
-            guardians().any { authRepository.verifyProfilePin(it, pin) }
-        } else {
-            authRepository.verifyProfilePin(target, pin)
-        }
-        if (verified) {
-            pinLimiter.recordSuccess()
+        val guardianChallenge = _uiState.value.pinChallengeGuardian
+        // The profiles whose PIN this guess is tested against; each is throttled on its own.
+        val candidates = if (guardianChallenge) guardians() else listOf(target)
+        val candidateIds = candidates.map { it.id }
+        pinCheckJob = viewModelScope.launch {
+            val lockedMs = pinThrottle.remainingLockoutMs(candidateIds)
+            if (lockedMs > 0L) {
+                showPinLockout(lockedMs)
+                return@launch
+            }
+            val matched = candidates.firstOrNull { authRepository.verifyProfilePin(it, pin) }
+            if (matched == null) {
+                val lockoutMs = pinThrottle.recordFailure(candidateIds)
+                if (lockoutMs > 0L) {
+                    showPinLockout(lockoutMs)
+                } else {
+                    _uiState.update { it.copy(pinEntryInput = "", pinError = strings.profilePinIncorrect) }
+                }
+                return@launch
+            }
+            pinThrottle.recordSuccess(matched.id)
+            // The challenge may have been dismissed while the throttle was consulted.
+            if (_uiState.value.pinChallengeProfile?.id != target.id) return@launch
             val serversAction = pendingServersAction
             if (serversAction != null) {
                 pendingServersAction = null
@@ -180,7 +199,7 @@ class ProfilePickerViewModel @Inject constructor(
                     it.copy(pinChallengeProfile = null, pinChallengeGuardian = false, pinEntryInput = "", pinError = null)
                 }
                 serversAction()
-                return
+                return@launch
             }
             val forEdit = _uiState.value.pinChallengeForEdit
             _uiState.update {
@@ -194,30 +213,17 @@ class ProfilePickerViewModel @Inject constructor(
                 )
             }
             if (!forEdit) {
-                viewModelScope.launch {
-                    authRepository.switchProfile(target.id)
-                    onSignedIn()
-                }
+                authRepository.switchProfile(target.id)
+                onSignedIn()
             }
-        } else {
-            val error = if (pinLimiter.recordFailure()) {
-                strings.profilePinLockedOut.format(PIN_LOCKOUT_MS / 1000)
-            } else {
-                strings.profilePinIncorrect
-            }
-            _uiState.update { it.copy(pinEntryInput = "", pinError = error) }
         }
     }
 
-    /** Simple brute-force throttle: a 4-digit PIN is otherwise trivially enumerable with a remote. */
-    private fun isPinLockedOut(): Boolean {
-        val remainingMs = pinLimiter.remainingLockoutMs()
-        if (remainingMs <= 0L) return false
+    private fun showPinLockout(remainingMs: Long) {
         val secs = (remainingMs + 999L) / 1000L
         _uiState.update {
             it.copy(pinEntryInput = "", pinError = strings.profilePinLockedOut.format(secs))
         }
-        return true
     }
 
     fun dismissPinChallenge() {
@@ -426,8 +432,6 @@ class ProfilePickerViewModel @Inject constructor(
     }
 
     private companion object {
-        const val MAX_PIN_ATTEMPTS = com.seerflix.tv.core.data.PinAttemptLimiter.MAX_ATTEMPTS
-        const val PIN_LOCKOUT_MS = com.seerflix.tv.core.data.PinAttemptLimiter.LOCKOUT_MS
         const val MAX_QC_POLL_FAILURES = 6
     }
 }

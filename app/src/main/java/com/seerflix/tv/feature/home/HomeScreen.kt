@@ -89,6 +89,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -414,6 +416,7 @@ fun HomeScreen(
         onDismissUpdateDialog = viewModel::dismissUpdateDialog,
         previewHttpClient = viewModel.previewHttpClient,
         extraActions = HomeExtraActions(
+            onHeroVisibilityChanged = viewModel::setHeroVisible,
             onBrowseAll = onOpenLibrary,
             onOpenLibraryView = onOpenLibraryView,
             onOpenLibraries = viewModel::openLibrariesDialog,
@@ -454,7 +457,9 @@ data class HomeExtraActions(
     val onCancelSeriesRecording: (seriesTimerId: String) -> Unit = {},
     val onStartAppUpdate: () -> Unit = {},
     val onCancelAppUpdate: () -> Unit = {},
-    val onResumeAppUpdateDialog: () -> Unit = {}
+    val onResumeAppUpdateDialog: () -> Unit = {},
+    /** Whether the hero billboard is on screen (trailer work is skipped while it isn't). */
+    val onHeroVisibilityChanged: (Boolean) -> Unit = {}
 )
 
 @Composable
@@ -948,13 +953,22 @@ private fun HomeMainCanvas(
     // Hoisted out of the list branch so it survives a visit to Collections / Live TV.
     val listState = rememberLazyListState()
 
-    val focusTop: suspend () -> Unit = {
+    // Scrolled into the rows, only the compact header shows the featured title: tell the VM so
+    // it doesn't fetch / decode trailers nobody can see.
+    val onHeroVisibilityChanged by rememberUpdatedState(extraActions.onHeroVisibilityChanged)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 }
+            .distinctUntilChanged()
+            .collect { onHeroVisibilityChanged(it) }
+    }
+
+    val focusTop: suspend () -> Boolean = {
         withFrameNanos { }
         withFrameNanos { }
         // The banner's Play button: it is not inside a recycled row, so it is always the real
         // top of the page. (Targeting the first row after scrolling back up could land mid-row.)
-        val ok = runCatching { heroFocusRequester.requestFocus() }.getOrDefault(false)
-        if (!ok) runCatching { firstCardFocusRequester.requestFocus() }
+        runCatching { heroFocusRequester.requestFocus() }.getOrDefault(false) ||
+            runCatching { firstCardFocusRequester.requestFocus() }.getOrDefault(false)
     }
 
     // Restore focus to the card the user left from instead of dumping it on the hero / nothing.
@@ -965,7 +979,9 @@ private fun HomeMainCanvas(
         withFrameNanos { }
         val restored = restoreFocusKey != null &&
             runCatching { restoreFocusRequester.requestFocus(FocusDirection.Enter) }.getOrDefault(false)
-        if (!restored) focusTop()
+        // Live TV / Collections have neither a hero nor a first row: fall back to the nav, so
+        // something has focus (and Back doesn't go straight to the system and close the app).
+        if (!restored && !focusTop()) onBackToNav()
     }
     // One-shot initial focus once the first load settles: the first card of the first row, so the
     // whole first row is on screen and Down/Right work immediately.
@@ -1010,7 +1026,7 @@ private fun HomeMainCanvas(
                 listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 -> {
                     scope.launch {
                         listState.scrollToItem(0)
-                        focusTop()
+                        if (!focusTop()) onBackToNav()
                     }
                 }
                 else -> onBackToNav()
@@ -3743,7 +3759,10 @@ private fun LiveTvGuideContent(
                             .onFocusChanged { chFocused = it.isFocused || it.hasFocus }
                             .combinedClickable(
                                 onClick = { onTuneChannel(ch.id) },
-                                onLongClick = { onOpenChannelMenu(ch, ch.currentProgram) }
+                                onLongClick = {
+                                    val (cur, nxt) = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(ch, System.currentTimeMillis())
+                                    onOpenChannelMenu(ch.copy(currentProgram = cur, nextProgram = nxt), cur)
+                                }
                             )
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
@@ -3793,66 +3812,21 @@ private fun LiveTvGuideContent(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         cells.forEach { cell ->
-                            // Keyed: the minute tick drops ended programmes, and positional state
-                            // would move the focus highlight onto a different programme.
-                            androidx.compose.runtime.key(cell.startMs, cell.program?.id) {
-                                var cellFocused by remember { mutableStateOf(false) }
-                                val prog = cell.program
-                                val bg = when {
-                                    cellFocused -> colors.white
-                                    cell.isCurrent -> colors.accent.copy(alpha = 0.24f)
-                                    prog != null -> colors.surface
-                                    else -> colors.surface.copy(alpha = 0.45f)
-                                }
-                                val fg = if (cellFocused) colors.deepBlack else colors.white
-                                val subFg = if (cellFocused) colors.deepBlack.copy(alpha = 0.72f) else colors.textSecondary
-                                Column(
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier
-                                        .weight(cell.weightFraction)
-                                        .height(64.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(bg)
-                                        .border(
-                                            if (cellFocused) 2.dp else 1.dp,
-                                            when {
-                                                cellFocused -> colors.accent
-                                                cell.isCurrent -> colors.accent.copy(alpha = 0.65f)
-                                                else -> colors.badgeBorder
-                                            },
-                                            RoundedCornerShape(8.dp)
-                                        )
-                                        .onFocusChanged { cellFocused = it.isFocused || it.hasFocus }
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (prog != null) onOpenChannelMenu(ch, prog)
-                                                else onTuneChannel(ch.id)
-                                            },
-                                            onLongClick = { onTuneChannel(ch.id) }
-                                        )
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (prog?.isRecording == true) RecBadge(strings.dvrRecordingBadge)
-                                        Text(
-                                            text = prog?.title ?: strings.liveNoProgramData,
-                                            color = if (prog != null) fg else colors.textMuted,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (cell.isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (prog != null && prog.timeRangeLabel.isNotBlank()) {
-                                        Text(
-                                            text = prog.timeRangeLabel,
-                                            color = subFg,
-                                            fontSize = 10.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                            // Keyed by programme so focus / highlight stay with the programme when the
+                            // window shifts; its own composable so a focus move recomposes one cell,
+                            // not the whole channel row.
+                            key(cell.program?.id ?: "gap_${cell.startMs}") {
+                                EpgProgramCell(
+                                    cell = cell,
+                                    noProgramLabel = strings.liveNoProgramData,
+                                    recordingLabel = strings.dvrRecordingBadge,
+                                    onClick = {
+                                        val prog = cell.program
+                                        if (prog != null) onOpenChannelMenu(ch, prog) else onTuneChannel(ch.id)
+                                    },
+                                    onLongClick = { onTuneChannel(ch.id) },
+                                    modifier = Modifier.weight(cell.weightFraction)
+                                )
                             }
                         }
                     }
@@ -3860,8 +3834,14 @@ private fun LiveTvGuideContent(
             }
         } else {
             // ---- LIST VIEW ----
-            items(filteredChannels, key = { it.id }, contentType = { "channel" }) { ch ->
+            items(filteredChannels, key = { it.id }, contentType = { "channel" }) { channel ->
                 var focused by remember { mutableStateOf(false) }
+                // "On now" / "Up next" follow the clock while the guide stays open.
+                val ch = remember(channel, nowMs) {
+                    val (cur, nxt) = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(channel, nowMs)
+                    if (cur == channel.currentProgram && nxt == channel.nextProgram) channel
+                    else channel.copy(currentProgram = cur, nextProgram = nxt)
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -3935,12 +3915,7 @@ private fun LiveTvGuideContent(
 
                     // Now Playing & Progress
                     Column(modifier = Modifier.weight(1.2f)) {
-                        // currentProgram is a snapshot from when the guide loaded; follow the
-                        // minute tick so an ended programme doesn't stay "On now".
-                        val cur = remember(ch, nowMs) {
-                            ch.programs.firstOrNull { it.startMs <= nowMs && nowMs < it.endMs }
-                                ?: ch.currentProgram?.takeIf { it.endMs <= it.startMs || nowMs < it.endMs }
-                        }
+                        val cur = ch.currentProgram
                         if (cur?.isRecording == true) RecBadge(strings.dvrRecordingBadge)
                         Text(
                             text = cur?.title ?: strings.liveStream,
@@ -4149,8 +4124,8 @@ private fun CustomizeHomeDialog(
     val hiddenRows = remember(profile.id) {
         mutableStateListOf<String>().apply { addAll(profile.hiddenHomeRowIds) }
     }
-    // Snapshot the rows when the dialog opens: keying on `currentRows` reset the user's edits
-    // whenever a background refresh (Continue Watching, library update) landed mid-edit.
+    // Snapshot when the dialog opens: background row refreshes (watch state changed elsewhere,
+    // library updates) must not reset the user's reordering mid-edit.
     val orderedRows = remember(profile.id) {
         val visible = currentRows.distinctBy { it.id }.map { it.id to it.title }
         // Hidden rows are filtered out of `currentRows` by the repository, so without this they
@@ -4966,5 +4941,70 @@ private fun DvrMenuButton(label: String, onClick: () -> Unit, modifier: Modifier
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         Text(label, color = if (focused) colors.deepBlack else colors.white, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+private val EpgCellShape = RoundedCornerShape(8.dp)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EpgProgramCell(
+    cell: com.seerflix.tv.core.data.LiveTvEpgHelper.EpgCell,
+    noProgramLabel: String,
+    recordingLabel: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SeerflixTokens.colors
+    var cellFocused by remember { mutableStateOf(false) }
+    val prog = cell.program
+    val bg = when {
+        cellFocused -> colors.white
+        cell.isCurrent -> colors.accent.copy(alpha = 0.24f)
+        prog != null -> colors.surface
+        else -> colors.surface.copy(alpha = 0.45f)
+    }
+    val fg = if (cellFocused) colors.deepBlack else colors.white
+    val subFg = if (cellFocused) colors.deepBlack.copy(alpha = 0.72f) else colors.textSecondary
+    Column(
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(64.dp)
+            .clip(EpgCellShape)
+            .background(bg)
+            .border(
+                if (cellFocused) 2.dp else 1.dp,
+                when {
+                    cellFocused -> colors.accent
+                    cell.isCurrent -> colors.accent.copy(alpha = 0.65f)
+                    else -> colors.badgeBorder
+                },
+                EpgCellShape
+            )
+            .onFocusChanged { cellFocused = it.isFocused || it.hasFocus }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (prog?.isRecording == true) RecBadge(recordingLabel)
+            Text(
+                text = prog?.title ?: noProgramLabel,
+                color = if (prog != null) fg else colors.textMuted,
+                fontSize = 12.sp,
+                fontWeight = if (cell.isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (prog != null && prog.timeRangeLabel.isNotBlank()) {
+            Text(
+                text = prog.timeRangeLabel,
+                color = subFg,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

@@ -57,7 +57,7 @@ class SettingsViewModel @Inject constructor(
     private val diagnostics: DiagnosticsRepository,
     private val socketClient: JellyfinSocketClient,
     private val serverAccounts: ServerAccountRepository,
-    private val pinLimiter: com.seerflix.tv.core.data.PinAttemptLimiter
+    private val pinThrottle: com.seerflix.tv.core.data.PinAttemptThrottle
 ) : ViewModel() {
 
     private var profiles: List<UserProfile> = emptyList()
@@ -83,28 +83,40 @@ class SettingsViewModel @Inject constructor(
             return
         }
         pendingServerAction = action
-        _uiState.update { it.copy(serverPinInput = "", serverPinError = lockoutMessage()) }
+        _uiState.update { it.copy(serverPinInput = "", serverPinError = null) }
     }
+
+    private var serverPinJob: kotlinx.coroutines.Job? = null
 
     fun appendServerPinDigit(digit: String) {
         val current = _uiState.value.serverPinInput ?: return
-        lockoutMessage()?.let { msg -> _uiState.update { it.copy(serverPinInput = "", serverPinError = msg) }; return }
-        if (current.length >= 4) return
+        if (current.length >= 4 || serverPinJob?.isActive == true) return
         val next = current + digit
         _uiState.update { it.copy(serverPinInput = next, serverPinError = null) }
         if (next.length < 4) return
-        if (guardians().any { authRepository.verifyProfilePin(it, next) }) {
-            pinLimiter.recordSuccess()
+        // Same app-wide, persisted throttle as the profile picker's parent PIN.
+        val candidates = guardians()
+        val candidateIds = candidates.map { it.id }
+        serverPinJob = viewModelScope.launch {
+            val lockedMs = pinThrottle.remainingLockoutMs(candidateIds)
+            if (lockedMs > 0L) {
+                _uiState.update { it.copy(serverPinInput = "", serverPinError = lockoutMessage(lockedMs)) }
+                return@launch
+            }
+            val matched = candidates.firstOrNull { authRepository.verifyProfilePin(it, next) }
+            if (matched == null) {
+                val lockoutMs = pinThrottle.recordFailure(candidateIds)
+                val error = if (lockoutMs > 0L) lockoutMessage(lockoutMs) else strings.profilePinIncorrect
+                _uiState.update { it.copy(serverPinInput = "", serverPinError = error) }
+                return@launch
+            }
+            pinThrottle.recordSuccess(matched.id)
+            if (_uiState.value.serverPinInput == null) return@launch // dismissed meanwhile
             serverAccessUnlocked = true
             val action = pendingServerAction
             pendingServerAction = null
             _uiState.update { it.copy(serverPinInput = null, serverPinError = null) }
             action?.invoke()
-        } else {
-            val error = if (pinLimiter.recordFailure()) {
-                strings.profilePinLockedOut.format(com.seerflix.tv.core.data.PinAttemptLimiter.LOCKOUT_MS / 1000)
-            } else strings.profilePinIncorrect
-            _uiState.update { it.copy(serverPinInput = "", serverPinError = error) }
         }
     }
 
@@ -122,11 +134,8 @@ class SettingsViewModel @Inject constructor(
         _uiState.update { it.copy(serverPinInput = null, serverPinError = null) }
     }
 
-    private fun lockoutMessage(): String? {
-        val remaining = pinLimiter.remainingLockoutMs()
-        if (remaining <= 0L) return null
-        return strings.profilePinLockedOut.format((remaining + 999L) / 1000L)
-    }
+    private fun lockoutMessage(remainingMs: Long): String =
+        strings.profilePinLockedOut.format((remainingMs + 999L) / 1000L)
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -219,7 +228,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setAutoplayNext(enabled: Boolean) = viewModelScope.launch {
         val profile = _uiState.value.profile ?: return@launch
-        authRepository.updateProfilePreferences(profile.copy(autoplayNextEpisode = enabled))
+        authRepository.updateProfile(profile.id) { it.copy(autoplayNextEpisode = enabled) }
     }
 
     fun setSubtitleSelectionMode(mode: com.seerflix.tv.core.model.SubtitleSelectionMode) = viewModelScope.launch {
@@ -246,14 +255,16 @@ class SettingsViewModel @Inject constructor(
         authRepository.updatePlaybackPreferences(mergeNextUpIntoContinueWatching = enabled)
     }
 
+    // Atomic per-field updates: the cached profile snapshot may lag a just-made change to the
+    // other field, which would otherwise be written back over it.
     fun setSubtitleSize(scale: Float) = viewModelScope.launch {
         val profile = _uiState.value.profile ?: return@launch
-        authRepository.updateSubtitleAppearance(scale, profile.subtitleBackgroundAlpha)
+        authRepository.updateProfile(profile.id) { it.copy(subtitleFontScale = scale) }
     }
 
     fun setSubtitleBackground(alpha: Float) = viewModelScope.launch {
         val profile = _uiState.value.profile ?: return@launch
-        authRepository.updateSubtitleAppearance(profile.subtitleFontScale, alpha)
+        authRepository.updateProfile(profile.id) { it.copy(subtitleBackgroundAlpha = alpha) }
     }
 
     fun setSubtitleColor(color: SubtitleTextColor) = viewModelScope.launch {
@@ -273,10 +284,12 @@ class SettingsViewModel @Inject constructor(
         _uiState.update { it.copy(logUploadInProgress = true, logUploadMessage = null) }
         viewModelScope.launch {
             val result = diagnostics.upload()
+            // File read: off the main thread, and not inside update's (re-runnable) lambda.
+            val hasPendingCrash = withContext(Dispatchers.IO) { diagnostics.pendingCrash() != null }
             _uiState.update {
                 it.copy(
                     logUploadInProgress = false,
-                    hasPendingCrash = diagnostics.pendingCrash() != null,
+                    hasPendingCrash = hasPendingCrash,
                     logUploadMessage = when (result) {
                         is LogUploadResult.Uploaded -> "uploaded:${result.fileName}"
                         LogUploadResult.DisabledOnServer -> "disabled"

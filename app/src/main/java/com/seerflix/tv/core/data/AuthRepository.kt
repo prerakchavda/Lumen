@@ -12,8 +12,10 @@ import com.seerflix.tv.core.network.SeerrApi
 import com.seerflix.tv.core.network.SeerrJellyfinLoginRequest
 import com.seerflix.tv.core.network.SeerrQuickConnectAuthRequest
 import com.seerflix.tv.core.network.SessionPreferences
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,33 +43,40 @@ class AuthRepository @Inject constructor(
         // tested. If the test fails, put back the previous working config so backing out of
         // Settings doesn't leave the app pointed at a broken server.
         val previous = prefs.serverConfigFlow.first()
-        val result = testAndSaveServersInternal(
-            jellyfinUrl, seerrUrl, jellyfinLocalUrl, seerrLocalUrl, trustSelfSignedCerts, seerrApiKey
-        )
-        if (result.isSuccess) {
-            val seerrChanged = previous.seerrUrl != prefs.cachedSeerrUrl ||
-                previous.seerrLocalUrl != prefs.cachedSeerrLocalUrl ||
-                previous.seerrApiKey != prefs.cachedSeerrApiKey
-            if (seerrChanged) {
-                // X-API-User ids are per Seerr server: an old id on a new server is someone else.
-                prefs.clearSeerrUserIds()
-                prefs.activeProfileFlow.first()?.let { runCatchingCancellable { linkSeerrAccount(it) } }
+        var result: Result<Pair<String, String>>? = null
+        try {
+            result = testAndSaveServersInternal(
+                jellyfinUrl, seerrUrl, jellyfinLocalUrl, seerrLocalUrl, trustSelfSignedCerts, seerrApiKey
+            )
+            if (result.isSuccess) {
+                val seerrChanged = previous.seerrUrl != prefs.cachedSeerrUrl ||
+                    previous.seerrLocalUrl != prefs.cachedSeerrLocalUrl ||
+                    previous.seerrApiKey != prefs.cachedSeerrApiKey
+                if (seerrChanged) {
+                    // X-API-User ids are per Seerr server: an old id on a new server is someone else.
+                    prefs.clearSeerrUserIds()
+                    prefs.activeProfileFlow.first()?.let { runCatchingCancellable { linkSeerrAccount(it) } }
+                }
             }
-        }
-        if (result.isFailure) {
+            return result
+        } finally {
+            // Also restore when cancelled mid-test (user pressed Back): result is still null then.
             // First-time setup included: `isConfigured` only checks for a Jellyfin URL, so leaving
             // a URL that just failed saved would skip Setup on the next launch and open an empty
             // profile picker against an unreachable server.
-            prefs.saveServerUrls(
-                jellyfinUrl = previous.jellyfinUrl,
-                seerrUrl = previous.seerrUrl,
-                jellyfinLocalUrl = previous.jellyfinLocalUrl,
-                seerrLocalUrl = previous.seerrLocalUrl,
-                trustSelfSignedCerts = previous.trustSelfSignedCerts,
-                seerrApiKey = previous.seerrApiKey
-            )
+            if (result?.isSuccess != true) {
+                withContext(NonCancellable) {
+                    prefs.saveServerUrls(
+                        jellyfinUrl = previous.jellyfinUrl,
+                        seerrUrl = previous.seerrUrl,
+                        jellyfinLocalUrl = previous.jellyfinLocalUrl,
+                        seerrLocalUrl = previous.seerrLocalUrl,
+                        trustSelfSignedCerts = previous.trustSelfSignedCerts,
+                        seerrApiKey = previous.seerrApiKey
+                    )
+                }
+            }
         }
-        return result
     }
 
     private suspend fun testAndSaveServersInternal(
@@ -280,8 +289,10 @@ class AuthRepository @Inject constructor(
         !a.isNullOrBlank() && a.replace("-", "").equals(b.replace("-", ""), ignoreCase = true)
 
     suspend fun switchProfile(profileId: String) {
+        // No server sync here: MainActivity's LaunchedEffect(activeProfile?.jellyfinToken) runs
+        // syncUserConfigurationFromServer() in the background, so a dead server can't hold up
+        // navigation for the full network timeout.
         prefs.setActiveProfile(profileId)
-        runCatchingCancellable { syncUserConfigurationFromServer() }
     }
 
     suspend fun clearActiveProfile() {
@@ -294,6 +305,11 @@ class AuthRepository @Inject constructor(
 
     suspend fun updateProfilePreferences(profile: UserProfile) {
         prefs.updateProfilePreferences(profile)
+    }
+
+    /** Atomic change of a few fields of [profileId] (see [SessionPreferences.updateProfile]). */
+    suspend fun updateProfile(profileId: String, transform: (UserProfile) -> UserProfile) {
+        prefs.updateProfile(profileId, transform)
     }
 
     suspend fun updateSubtitleAppearance(fontScale: Float, backgroundAlpha: Float) {

@@ -203,6 +203,8 @@ class TvChannelSyncManager @Inject constructor(
     }
 
     private fun clearSeerflixChannel() {
+        // Re-filled on the next unlocked sync even if its items haven't changed.
+        lastChannelSignature = null
         val channelId = findSeerflixChannelId() ?: return
         context.contentResolver.delete(TvContractCompat.buildPreviewProgramsUriForChannel(channelId), null, null)
     }
@@ -226,10 +228,17 @@ class TvChannelSyncManager @Inject constructor(
         return null
     }
 
+    /** Channel id + item ids last written, so an unchanged Home load doesn't rewrite the launcher row. */
+    @Volatile
+    private var lastChannelSignature: String? = null
+
     private fun syncSeerflixChannel(items: List<UnifiedMediaItem>) {
         if (items.isEmpty()) return
         val resolver = context.contentResolver
         val channelId = getOrCreateSeerflixChannelId() ?: return
+        val shown = items.take(15)
+        val signature = "$channelId:" + shown.joinToString(",") { it.id }
+        if (signature == lastChannelSignature) return
 
         // Replace channel preview programs cleanly
         resolver.delete(
@@ -238,13 +247,12 @@ class TvChannelSyncManager @Inject constructor(
             null
         )
 
-        items.take(15).forEachIndexed { index, item ->
-            val program = buildPreviewProgram(channelId, item, items.size - index)
-            resolver.insert(
-                TvContractCompat.PreviewPrograms.CONTENT_URI,
-                program.toContentValues()
-            )
-        }
+        val values = shown.mapIndexed { index, item ->
+            buildPreviewProgram(channelId, item, items.size - index).toContentValues()
+        }.toTypedArray()
+        // One provider transaction instead of one insert (and launcher refresh) per program.
+        resolver.bulkInsert(TvContractCompat.PreviewPrograms.CONTENT_URI, values)
+        lastChannelSignature = signature
     }
 
     private fun getOrCreateSeerflixChannelId(): Long? {
