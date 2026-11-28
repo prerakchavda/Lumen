@@ -107,6 +107,7 @@ data class PlayerUiState(
     val subtitleSelectionMode: SubtitleSelectionMode = SubtitleSelectionMode.DEFAULT,
     val autoSkipIntro: Boolean = false,
     val autoSkipRecap: Boolean = false,
+    val nightModeEnabled: Boolean = false,
     val frameRateMatchMode: FrameRateMatchMode = FrameRateMatchMode.OFF,
     val audioPassthroughEnabled: Boolean = true,
     val stereoDownmixEnabled: Boolean = false,
@@ -523,6 +524,7 @@ class PlayerViewModel @Inject constructor(
                     subtitlePosition = profile.subtitlePosition,
                     autoSkipIntro = profile.autoSkipIntro,
                     autoSkipRecap = profile.autoSkipRecap,
+                    nightModeEnabled = profile.nightModeEnabled,
                     frameRateMatchMode = profile.frameRateMatchMode,
                     audioPassthroughEnabled = profile.audioPassthroughEnabled,
                     stereoDownmixEnabled = profile.stereoDownmixEnabled,
@@ -1280,6 +1282,14 @@ class PlayerViewModel @Inject constructor(
         _uiState.update { it.copy(autoSkipIntro = next) }
         viewModelScope.launch {
             authRepository.updatePlaybackPreferences(autoSkipIntro = next)
+        }
+    }
+
+    fun toggleNightMode() {
+        val next = !_uiState.value.nightModeEnabled
+        _uiState.update { it.copy(nightModeEnabled = next) }
+        viewModelScope.launch {
+            authRepository.updatePlaybackPreferences(nightModeEnabled = next)
         }
     }
 

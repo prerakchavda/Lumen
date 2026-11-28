@@ -161,6 +161,10 @@ data class UserProfile(
     val screensaverTimeoutMinutes: Int = 0,
     val cinemaIntrosEnabled: Boolean = false,
     val themeSongsEnabled: Boolean = false,
+    /** Night mode: dynamic range compression with a dialogue boost in the player. */
+    val nightModeEnabled: Boolean = false,
+    /** Most recent search queries, newest first (at most [UserProfile.MAX_RECENT_SEARCHES]). */
+    val recentSearches: List<String> = emptyList(),
     val defaultStartupTab: HomeTabId = HomeTabId.HOME,
     val pinnedLibraryIds: List<String> = emptyList(),
     val hiddenHomeRowIds: List<String> = emptyList(),
@@ -194,6 +198,17 @@ data class UserProfile(
 
     val canSubmitRequests: Boolean
         get() = !kidsMode || allowKidsRequests
+
+    companion object {
+        const val MAX_RECENT_SEARCHES = 8
+
+        /** [query] moved to the front of [current] (case-insensitive de-dup), trimmed to the limit. */
+        fun withRecentSearch(current: List<String>, query: String): List<String> {
+            val q = query.trim().replace(Regex("\\s+"), " ")
+            if (q.length < 2) return current
+            return (listOf(q) + current.filterNot { it.equals(q, ignoreCase = true) }).take(MAX_RECENT_SEARCHES)
+        }
+    }
 
     /** Kids Mode or a rating limit: may not change server settings or edit itself without a parent. */
     val isRestricted: Boolean

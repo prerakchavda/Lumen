@@ -1515,6 +1515,28 @@ data class UiStrings(
         internal set
     var screensaverWakeHint: String = "Press any key to wake"
         internal set
+    var playerSkipCredits: String = "Skip Credits"
+        internal set
+    var playerSkipCommercial: String = "Skip Ad Break"
+        internal set
+    var playerSkipPreview: String = "Skip Preview"
+        internal set
+    var playerSkippedCommercialUndo: String = "Skipped Ad Break • Undo"
+        internal set
+    var playerSkippedPreviewUndo: String = "Skipped Preview • Undo"
+        internal set
+    var playerNightMode: String = "Night Mode · Dialogue Boost"
+        internal set
+    var playerNightModeHint: String = "Evens out loud scenes and quiet dialogue. Dolby and DTS sent to a receiver by passthrough are not changed."
+        internal set
+    var searchRecent: String = "Recent Searches"
+        internal set
+    var searchClearRecent: String = "Clear"
+        internal set
+    var playerYoureWatching: String = "You're watching"
+        internal set
+    var playerPausedLabel: String = "Paused"
+        internal set
 }
 
 val SupportedLanguages = listOf(
@@ -2352,6 +2374,17 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsThemeSongsTitle = "Temas musicales"
         settingsThemeSongsDesc = "Reproduce música ambiental suavemente en las páginas de detalles."
         screensaverWakeHint = "Pulsa cualquier tecla para despertar"
+        playerSkipCredits = "Saltar créditos"
+        playerSkipCommercial = "Saltar anuncios"
+        playerSkipPreview = "Saltar avance"
+        playerSkippedCommercialUndo = "Anuncios omitidos • Deshacer"
+        playerSkippedPreviewUndo = "Avance omitido • Deshacer"
+        playerNightMode = "Modo nocturno · Realzar diálogos"
+        playerNightModeHint = "Equilibra escenas fuertes y diálogos bajos. No cambia el Dolby ni el DTS enviados a un receptor por passthrough."
+        searchRecent = "Búsquedas recientes"
+        searchClearRecent = "Borrar"
+        playerYoureWatching = "Estás viendo"
+        playerPausedLabel = "En pausa"
     }
     "fr" -> UiStrings(
         languageCode = "fr",
@@ -3179,6 +3212,17 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsThemeSongsTitle = "Thèmes musicaux"
         settingsThemeSongsDesc = "Joue doucement la musique du thème sur les pages de détails."
         screensaverWakeHint = "Appuyez sur une touche pour réveiller"
+        playerSkipCredits = "Passer le générique de fin"
+        playerSkipCommercial = "Passer la pub"
+        playerSkipPreview = "Passer l'aperçu"
+        playerSkippedCommercialUndo = "Pub passée • Annuler"
+        playerSkippedPreviewUndo = "Aperçu passé • Annuler"
+        playerNightMode = "Mode nuit · Dialogues renforcés"
+        playerNightModeHint = "Équilibre les scènes fortes et les dialogues faibles. Le Dolby et le DTS envoyés à un ampli en passthrough ne sont pas modifiés."
+        searchRecent = "Recherches récentes"
+        searchClearRecent = "Effacer"
+        playerYoureWatching = "Vous regardez"
+        playerPausedLabel = "En pause"
     }
     "de" -> UiStrings(
         languageCode = "de",
@@ -4006,6 +4050,17 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsThemeSongsTitle = "Titelmusik"
         settingsThemeSongsDesc = "Titelmusik auf Film- und Seriendetailseiten leise im Hintergrund abspielen."
         screensaverWakeHint = "Beliebige Taste drücken zum Aufwecken"
+        playerSkipCredits = "Abspann überspringen"
+        playerSkipCommercial = "Werbung überspringen"
+        playerSkipPreview = "Vorschau überspringen"
+        playerSkippedCommercialUndo = "Werbung übersprungen • Rückgängig"
+        playerSkippedPreviewUndo = "Vorschau übersprungen • Rückgängig"
+        playerNightMode = "Nachtmodus · Dialoge verstärken"
+        playerNightModeHint = "Gleicht laute Szenen und leise Dialoge aus. Dolby und DTS, die per Passthrough an einen Receiver gehen, bleiben unverändert."
+        searchRecent = "Letzte Suchen"
+        searchClearRecent = "Löschen"
+        playerYoureWatching = "Du siehst gerade"
+        playerPausedLabel = "Pausiert"
     }
     "ja" -> UiStrings(
         languageCode = "ja",
@@ -4833,6 +4888,17 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsThemeSongsTitle = "テーマ曲"
         settingsThemeSongsDesc = "映画や番組の詳細ページでテーマ曲を静かに再生します。"
         screensaverWakeHint = "いずれかのキーを押して復帰"
+        playerSkipCredits = "エンドロールをスキップ"
+        playerSkipCommercial = "CMをスキップ"
+        playerSkipPreview = "予告をスキップ"
+        playerSkippedCommercialUndo = "CMをスキップ • 元に戻す"
+        playerSkippedPreviewUndo = "予告をスキップ • 元に戻す"
+        playerNightMode = "ナイトモード・セリフ強調"
+        playerNightModeHint = "大きな場面と小さなセリフの音量差を抑えます。パススルーでレシーバーに送るドルビー・DTS音声には適用されません。"
+        searchRecent = "最近の検索"
+        searchClearRecent = "消去"
+        playerYoureWatching = "視聴中"
+        playerPausedLabel = "一時停止中"
     }
     else -> UiStrings()
 }

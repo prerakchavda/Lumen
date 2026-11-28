@@ -437,7 +437,9 @@ data class TrackOption(
 @Immutable
 data class ChapterMarker(
     val name: String,
-    val startPositionMs: Long
+    val startPositionMs: Long,
+    /** The server's chapter image, when it extracted one (otherwise the list falls back to trickplay). */
+    val imageUrl: String? = null
 )
 
 @Immutable
@@ -703,6 +705,10 @@ data class PlaybackSessionData(
     val recapStartTicks: Long? = null,
     val recapEndTicks: Long? = null,
     val creditsStartTicks: Long? = null,
+    /** End of the credits / outro segment, when the server knows it (a post-credits scene may follow). */
+    val creditsEndTicks: Long? = null,
+    /** Commercial and preview segments (Jellyfin 10.10 media segments) besides intro/recap/credits. */
+    val extraSkipSegments: List<com.seerflix.tv.core.player.SkipSegment> = emptyList(),
     val nextEpisodeId: String? = null,
     val nextEpisodeTitle: String? = null,
     val trickplayInfo: TrickplayInfo? = null,
@@ -731,6 +737,8 @@ data class PlaybackSessionData(
     val filePath: String? = null,
     val activeAudioStreamIndex: Int? = null,
     val burnedInSubtitleIndex: Int? = null,
-    val isCinemaIntro: Boolean = false
+    val isCinemaIntro: Boolean = false,
+    /** Synopsis shown on the pause screen. */
+    val overview: String? = null
 )
 

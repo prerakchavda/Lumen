@@ -10,6 +10,7 @@ import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.PersonSearchResult
 import com.seerflix.tv.core.model.UnifiedMediaItem
+import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +20,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -34,7 +37,9 @@ data class SearchUiState(
     val activePersonName: String? = null,
     val isSeerrConfigured: Boolean = true,
     val isSearching: Boolean = false,
-    val isLoadingSuggestions: Boolean = false
+    val isLoadingSuggestions: Boolean = false,
+    /** This profile's recent searches, newest first. */
+    val recentSearches: List<String> = emptyList()
 )
 
 @HiltViewModel
@@ -62,6 +67,12 @@ class SearchViewModel @Inject constructor(
 
     init {
         loadTrendingSuggestions()
+        viewModelScope.launch {
+            authRepository.activeProfileFlow
+                .map { profile -> profile?.recentSearches.orEmpty() }
+                .distinctUntilChanged()
+                .collect { recent -> _uiState.update { it.copy(recentSearches = recent) } }
+        }
         when {
             initialPersonId != null || initialJfPersonId != null -> selectPerson(
                 personId = initialPersonId,
@@ -127,6 +138,34 @@ class SearchViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    /** Runs a recent search again. */
+    fun runRecentSearch(query: String) {
+        onQueryChange(query)
+    }
+
+    /**
+     * Saves the current query to this profile's recent searches. Called when a result is opened, so
+     * half-typed queries never land in the history.
+     */
+    fun rememberCurrentQuery() {
+        val query = _uiState.value.query
+        if (query.trim().length < 2) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val profile = authRepository.activeProfileFlow.first() ?: return@launch
+            authRepository.updateProfile(profile.id) {
+                it.copy(recentSearches = UserProfile.withRecentSearch(it.recentSearches, query))
+            }
+        }
+    }
+
+    fun clearRecentSearches() {
+        _uiState.update { it.copy(recentSearches = emptyList()) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val profile = authRepository.activeProfileFlow.first() ?: return@launch
+            authRepository.updateProfile(profile.id) { it.copy(recentSearches = emptyList()) }
         }
     }
 

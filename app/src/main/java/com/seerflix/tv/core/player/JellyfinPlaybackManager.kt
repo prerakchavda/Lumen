@@ -60,35 +60,50 @@ inline fun <T> runCatchingCancellable(block: () -> T): Result<T> = try {
     Result.failure(e)
 }
 
-/** Intro / recap / credits markers (Jellyfin media segments). Not needed for the first frame. */
+/** Intro / recap / credits / commercial / preview markers (Jellyfin media segments). Not needed for the first frame. */
 data class PlaybackSegments(
     val introStartTicks: Long? = null,
     val introEndTicks: Long? = null,
     val recapStartTicks: Long? = null,
     val recapEndTicks: Long? = null,
-    val creditsStartTicks: Long? = null
+    val creditsStartTicks: Long? = null,
+    val creditsEndTicks: Long? = null,
+    val extraSegments: List<SkipSegment> = emptyList()
 ) {
     fun applyTo(session: PlaybackSessionData): PlaybackSessionData = session.copy(
         introStartTicks = introStartTicks,
         introEndTicks = introEndTicks,
         recapStartTicks = recapStartTicks,
         recapEndTicks = recapEndTicks,
-        creditsStartTicks = creditsStartTicks
+        creditsStartTicks = creditsStartTicks,
+        creditsEndTicks = creditsEndTicks,
+        extraSkipSegments = extraSegments
     )
 
     companion object {
         fun from(segments: List<JellyfinMediaSegmentDto>): PlaybackSegments {
-            val intro = segments.firstOrNull { it.type.equals("Intro", ignoreCase = true) }
-            val recap = segments.firstOrNull { it.type.equals("Recap", ignoreCase = true) }
-            val credits = segments.firstOrNull {
+            val valid = segments.filter { it.endTicks > it.startTicks }
+            val intro = valid.firstOrNull { it.type.equals("Intro", ignoreCase = true) }
+            val recap = valid.firstOrNull { it.type.equals("Recap", ignoreCase = true) }
+            val credits = valid.firstOrNull {
                 it.type.equals("Outro", ignoreCase = true) || it.type.equals("Credits", ignoreCase = true)
             }
+            val extras = valid.mapNotNull { dto ->
+                val type = when {
+                    dto.type.equals("Commercial", ignoreCase = true) -> SkipSegmentType.COMMERCIAL
+                    dto.type.equals("Preview", ignoreCase = true) -> SkipSegmentType.PREVIEW
+                    else -> null
+                } ?: return@mapNotNull null
+                SkipSegment(type, dto.startTicks, dto.endTicks)
+            }.sortedBy { it.startTicks }
             return PlaybackSegments(
                 introStartTicks = intro?.startTicks,
                 introEndTicks = intro?.endTicks,
                 recapStartTicks = recap?.startTicks,
                 recapEndTicks = recap?.endTicks,
-                creditsStartTicks = credits?.startTicks
+                creditsStartTicks = credits?.startTicks,
+                creditsEndTicks = credits?.endTicks,
+                extraSegments = extras
             )
         }
 
@@ -97,7 +112,9 @@ data class PlaybackSegments(
             introEndTicks = session.introEndTicks,
             recapStartTicks = session.recapStartTicks,
             recapEndTicks = session.recapEndTicks,
-            creditsStartTicks = session.creditsStartTicks
+            creditsStartTicks = session.creditsStartTicks,
+            creditsEndTicks = session.creditsEndTicks,
+            extraSegments = session.extraSkipSegments
         )
     }
 }
@@ -692,12 +709,18 @@ class JellyfinPlaybackManager @Inject constructor(
                 )
             }
 
+        // Chapter images are addressed by the chapter's index in the server's full list, so the
+        // index is taken before filtering.
         val chapters = item.chapters
-            .filter { !it.name.isNullOrBlank() || it.startPositionTicks > 0L }
-            .mapIndexed { idx, ch ->
+            .withIndex()
+            .filter { (_, ch) -> !ch.name.isNullOrBlank() || ch.startPositionTicks > 0L }
+            .mapIndexed { idx, (serverIdx, ch) ->
                 ChapterMarker(
                     name = ch.name?.takeIf { it.isNotBlank() } ?: labels.playerChapterN.format(idx + 1),
-                    startPositionMs = (ch.startPositionTicks / 10_000L).coerceAtLeast(0L)
+                    startPositionMs = (ch.startPositionTicks / 10_000L).coerceAtLeast(0L),
+                    imageUrl = ch.imageTag?.takeIf { it.isNotBlank() && base.isNotBlank() }?.let { tag ->
+                        "$base/Items/${item.id}/Images/Chapter/$serverIdx?tag=$tag&maxWidth=320&quality=85&api_key=$token"
+                    }
                 )
             }
             .sortedBy { it.startPositionMs }
@@ -787,6 +810,7 @@ class JellyfinPlaybackManager @Inject constructor(
             playSessionId = playSessionId,
             resumeTicks = watchState?.playbackPositionTicks ?: 0L,
             runtimeTicks = source.runTimeTicks ?: item.runTimeTicks ?: 0L,
+            overview = item.overview?.takeIf { it.isNotBlank() },
             trickplayInfo = trickplay,
             seriesId = item.seriesId?.let { server.scope(it) },
             seasonId = item.seasonId?.let { server.scope(it) },

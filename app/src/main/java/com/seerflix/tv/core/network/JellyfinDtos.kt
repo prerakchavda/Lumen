@@ -161,7 +161,8 @@ data class JellyfinItemDto(
 @Serializable
 data class JellyfinChapterDto(
     @SerialName("StartPositionTicks") val startPositionTicks: Long = 0L,
-    @SerialName("Name") val name: String? = null
+    @SerialName("Name") val name: String? = null,
+    @SerialName("ImageTag") val imageTag: String? = null
 )
 
 @Serializable
