@@ -317,7 +317,7 @@ class DetailsViewModel @Inject constructor(
                         }
                     }
                 }
-                if (profile.themeSongsEnabled && !item.jellyfinId.isNullOrBlank()) {
+                if (profile.themeSongsEnabled && !sessionPreferences.cachedLiteMode && !item.jellyfinId.isNullOrBlank()) {
                     launch(Dispatchers.IO) {
                         val themeUrl = catalogRepository.loadThemeSongUrl(activeUserId, item.jellyfinId)
                         if (!themeUrl.isNullOrBlank()) {

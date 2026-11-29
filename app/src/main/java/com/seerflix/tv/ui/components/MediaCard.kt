@@ -10,25 +10,20 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,12 +41,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,14 +56,9 @@ import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.data.UpcomingDateFormatter
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.AvailabilityTier
-import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
-import com.seerflix.tv.ui.theme.CardPresentationStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
-import com.seerflix.tv.ui.theme.Top10Style
-import kotlin.math.roundToInt
 
-private val WIDESCREEN_CARD_WIDTH = 224.dp
 
 /** Card legibility scrim; cached so focus-driven recompositions don't re-allocate the shader brush. */
 @Composable
@@ -164,7 +152,7 @@ fun AvailabilityBadge(
     val strings = AppStrings.current
     // Modern Netflix shows no "in your library" / "4K" stickers: the metadata line already lists
     // 4K, so only states that change what OK does (downloading, requested, request) get a badge.
-    val hideLibraryBadges = SeerflixTokens.spec.preset == UiPreset.NETFLIX
+    val hideLibraryBadges = true
     val activeDownload = item.activeDownload
     val isRequestableBadge = activeDownload == null &&
         item.overallAvailability == AvailabilityTier.UNKNOWN &&
@@ -244,7 +232,6 @@ fun NetflixPosterCard(
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
-    val isWidescreen = !forcePortrait && spec.cardStyle == CardPresentationStyle.WIDESCREEN_16_9
     val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
 
     var focused by remember { mutableStateOf(false) }
@@ -255,114 +242,9 @@ fun NetflixPosterCard(
         label = "posterScale"
     )
 
-    if (isWidescreen) {
-        Column(
-            modifier = modifier
-                .width(WIDESCREEN_CARD_WIDTH)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .onFocusChanged {
-                    val isNowFocused = it.isFocused || it.hasFocus
-                    focused = isNowFocused
-                    if (isNowFocused) onFocus()
-                }
-                .onPreviewKeyEvent { keyEvent ->
-                    if (onOptionsMenu != null &&
-                        keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                        keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                    ) {
-                        onOptionsMenu()
-                        true
-                    } else false
-                }
-                .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = onOptionsMenu
-                )
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(corner)
-                    .background(colors.surface)
-                    .then(
-                        if (focused) {
-                            Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                        } else {
-                            Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
-                        }
-                    )
-            ) {
-                CardArtwork(
-                    url = item.backdropUrl ?: item.posterUrl,
-                    item = item,
-                    width = WIDESCREEN_CARD_WIDTH,
-                    height = WIDESCREEN_CARD_WIDTH * 9f / 16f
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(rememberBottomScrim(colors.deepBlack, 0.85f))
-                )
-                AvailabilityBadge(
-                    item = item,
-                    compact = true,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                )
-                if (item.watchProgressFraction > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(Color(0x55FFFFFF))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(item.watchProgressFraction)
-                                .fillMaxHeight()
-                                .background(colors.progressFill)
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = item.title,
-                color = if (focused) colors.white else colors.textPrimary,
-                fontSize = 13.sp,
-                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val meta = listOfNotNull(
-                item.releaseYear,
-                if (item.mediaType.name == "MOVIE") AppStrings.current.commonMovie else AppStrings.current.commonSeries
-            ).joinToString(" • ")
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    color = colors.textMuted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        return
-    }
-
-    val cardWidth = if (spec.preset == UiPreset.DISNEY_PLUS) 142.dp else 136.dp
+    val cardWidth = 136.dp
     val cardHeight = cardWidth * 1.5f
-    val canExpand = (expandOnFocus || expandedPreview) && !isWidescreen
+    val canExpand = (expandOnFocus || expandedPreview)
     val expandedWidth = cardWidth * EXPANDED_CARD_WIDTH_FACTOR
     var expanded by remember { mutableStateOf(expandedPreview) }
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -458,7 +340,6 @@ fun NetflixPosterCard(
         val hasUpcomingBadge = !item.upcomingBadgeLabel.isNullOrBlank() && !showExpandedLayer
         val hasNetflixBadge = !hasUpcomingBadge &&
             !item.netflixBadgeLabel.isNullOrBlank() &&
-            spec.preset == UiPreset.NETFLIX &&
             item.boxSetId == null &&
             !showExpandedLayer
         val hasBottomBadge = hasUpcomingBadge || hasNetflixBadge
@@ -492,7 +373,7 @@ fun NetflixPosterCard(
                 )
             }
         } else {
-            if (item.isTop10 && spec.preset == UiPreset.NETFLIX) {
+            if (item.isTop10) {
                 Top10CornerRibbon(
                     modifier = Modifier.align(Alignment.TopStart)
                 )
@@ -502,7 +383,7 @@ fun NetflixPosterCard(
                 item = item,
                 compact = true,
                 modifier = Modifier
-                    .align(if (spec.preset == UiPreset.NETFLIX) Alignment.TopEnd else Alignment.TopStart)
+                    .align(Alignment.TopEnd)
                     .padding(6.dp)
             )
         }
@@ -742,145 +623,115 @@ fun Top10PosterCard(
         label = "top10Scale"
     )
 
-    when (spec.top10Style) {
-        Top10Style.CORNER_PILL_BADGE -> {
-            Column(
-                modifier = modifier
-                    .width(232.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .onFocusChanged {
-                        val isNowFocused = it.isFocused || it.hasFocus
-                        focused = isNowFocused
-                        if (isNowFocused) onFocus()
-                    }
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (onOptionsMenu != null &&
-                            keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                            keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                        ) {
-                            onOptionsMenu()
-                            true
-                        } else false
-                    }
-                    .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-                    .combinedClickable(
-                        onClick = onClick,
-                        onLongClick = onOptionsMenu
-                    )
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(corner)
-                        .background(colors.surface)
-                        .then(
-                            if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                            else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
-                        )
-                ) {
-                    CardArtwork(
-                        url = item.backdropUrl ?: item.posterUrl,
-                        item = item,
-                        width = 232.dp,
-                        height = 232.dp * 9f / 16f
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.deepBlack.copy(alpha = 0.82f))
-                            .border(1.dp, colors.badgeBorder, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "#$rank",
-                            color = colors.white,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
-                            style = TabularNumbers
-                        )
-                    }
-                    AvailabilityBadge(
-                        item = item,
-                        compact = true,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = item.title,
-                    color = if (focused) colors.white else colors.textPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        val rankText = remember(rank) { rank.toString() }
+        // Heavy condensed face (Roboto Condensed Bold ships on every Android TV), so "1"
+        // and "8" sit at the same visual weight and "10" fits without shrinking to a smudge.
+        val numeralTypeface = remember {
+            android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+        }
+        val strokePaint = remember {
+            android.graphics.Paint().apply {
+                isAntiAlias = true
+                style = android.graphics.Paint.Style.STROKE
+                strokeJoin = android.graphics.Paint.Join.ROUND
+                typeface = numeralTypeface
             }
         }
-        Top10Style.SAPPHIRE_BADGE -> {
+        val fillPaint = remember {
+            android.graphics.Paint().apply {
+                isAntiAlias = true
+                style = android.graphics.Paint.Style.FILL
+                typeface = numeralTypeface
+            }
+        }
+        val glyphBounds = remember { android.graphics.Rect() }
+        val strokeColor = if (focused) colors.white else TOP10_NUMERAL_IDLE
+        val fillColor = colors.background
+        Box(
+            modifier = modifier
+                .width(TOP10_NUMERAL_SLOT + TOP10_POSTER_WIDTH)
+                .height(TOP10_POSTER_HEIGHT)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .onFocusChanged {
+                    val isNowFocused = it.isFocused || it.hasFocus
+                    focused = isNowFocused
+                    if (isNowFocused) onFocus()
+                }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (onOptionsMenu != null &&
+                        keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                        keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
+                    ) {
+                        onOptionsMenu()
+                        true
+                    } else false
+                }
+                .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onOptionsMenu
+                )
+        ) {
+            // The rank numeral: bottom flush with the poster's bottom edge, right edge tucked
+            // TOP10_NUMERAL_TUCK under the poster — the same overlap for every rank, whatever
+            // the digit's width. Two-digit ranks are narrowed rather than shrunk.
+            Canvas(
+                modifier = Modifier
+                    .width(TOP10_NUMERAL_SLOT + TOP10_NUMERAL_TUCK)
+                    .fillMaxHeight()
+                    .align(Alignment.BottomStart)
+            ) {
+                val strokePx = TOP10_NUMERAL_STROKE.toPx()
+                strokePaint.strokeWidth = strokePx
+                strokePaint.color = strokeColor.toArgb()
+                fillPaint.color = fillColor.toArgb()
+                val scaleX = if (rankText.length > 1) 0.72f else 1f
+                strokePaint.textScaleX = scaleX
+                fillPaint.textScaleX = scaleX
+                // Digit height ~= 88% of the poster: Roboto's digits are ~0.71 em tall.
+                var textSize = size.height * 0.88f / 0.71f
+                strokePaint.textSize = textSize
+                strokePaint.getTextBounds(rankText, 0, rankText.length, glyphBounds)
+                val maxWidth = size.width - strokePx
+                if (glyphBounds.width() > maxWidth) {
+                    textSize *= maxWidth / glyphBounds.width()
+                    strokePaint.textSize = textSize
+                    strokePaint.getTextBounds(rankText, 0, rankText.length, glyphBounds)
+                }
+                fillPaint.textSize = textSize
+                val x = size.width - glyphBounds.right - strokePx / 2f
+                val y = size.height - glyphBounds.bottom - strokePx / 2f
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawText(rankText, x, y, fillPaint)
+                    canvas.nativeCanvas.drawText(rankText, x, y, strokePaint)
+                }
+            }
+
+            // Poster over the right side of the numeral
             Box(
-                modifier = modifier
-                    .width(146.dp)
-                    .aspectRatio(2f / 3f)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .onFocusChanged {
-                        val isNowFocused = it.isFocused || it.hasFocus
-                        focused = isNowFocused
-                        if (isNowFocused) onFocus()
-                    }
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (onOptionsMenu != null &&
-                            keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                            keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                        ) {
-                            onOptionsMenu()
-                            true
-                        } else false
-                    }
-                    .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-                    .combinedClickable(
-                        onClick = onClick,
-                        onLongClick = onOptionsMenu
-                    )
+                modifier = Modifier
+                    .width(TOP10_POSTER_WIDTH)
+                    .fillMaxHeight()
+                    .align(Alignment.CenterEnd)
                     .clip(corner)
                     .background(colors.surface)
                     .then(
-                        if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                        else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
+                        if (focused) {
+                            Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
+                        } else {
+                            Modifier.border(1.dp, Color(0x22FFFFFF), corner)
+                        }
                     )
             ) {
                 CardArtwork(
                     url = item.posterUrl ?: item.backdropUrl,
                     item = item,
-                    width = 146.dp,
-                    height = 219.dp
+                    width = TOP10_POSTER_WIDTH,
+                    height = TOP10_POSTER_HEIGHT
                 )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.accent.copy(alpha = 0.95f))
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = AppStrings.current.cardTopRank.format(rank),
-                        color = colors.white,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        style = TabularNumbers
-                    )
-                }
                 AvailabilityBadge(
                     item = item,
                     compact = true,
@@ -888,135 +739,14 @@ fun Top10PosterCard(
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
                 )
-            }
-        }
-        Top10Style.OUTLINED_NUMERAL -> {
-            val rankText = remember(rank) { rank.toString() }
-            // Heavy condensed face (Roboto Condensed Bold ships on every Android TV), so "1"
-            // and "8" sit at the same visual weight and "10" fits without shrinking to a smudge.
-            val numeralTypeface = remember {
-                android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
-            }
-            val strokePaint = remember {
-                android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    style = android.graphics.Paint.Style.STROKE
-                    strokeJoin = android.graphics.Paint.Join.ROUND
-                    typeface = numeralTypeface
-                }
-            }
-            val fillPaint = remember {
-                android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    style = android.graphics.Paint.Style.FILL
-                    typeface = numeralTypeface
-                }
-            }
-            val glyphBounds = remember { android.graphics.Rect() }
-            val strokeColor = if (focused) colors.white else TOP10_NUMERAL_IDLE
-            val fillColor = colors.background
-            Box(
-                modifier = modifier
-                    .width(TOP10_NUMERAL_SLOT + TOP10_POSTER_WIDTH)
-                    .height(TOP10_POSTER_HEIGHT)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .onFocusChanged {
-                        val isNowFocused = it.isFocused || it.hasFocus
-                        focused = isNowFocused
-                        if (isNowFocused) onFocus()
-                    }
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (onOptionsMenu != null &&
-                            keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                            keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                        ) {
-                            onOptionsMenu()
-                            true
-                        } else false
-                    }
-                    .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-                    .combinedClickable(
-                        onClick = onClick,
-                        onLongClick = onOptionsMenu
+                if (!item.netflixBadgeLabel.isNullOrBlank()) {
+                    NetflixBottomRibbon(
+                        label = item.netflixBadgeLabel,
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     )
-            ) {
-                // The rank numeral: bottom flush with the poster's bottom edge, right edge tucked
-                // TOP10_NUMERAL_TUCK under the poster — the same overlap for every rank, whatever
-                // the digit's width. Two-digit ranks are narrowed rather than shrunk.
-                Canvas(
-                    modifier = Modifier
-                        .width(TOP10_NUMERAL_SLOT + TOP10_NUMERAL_TUCK)
-                        .fillMaxHeight()
-                        .align(Alignment.BottomStart)
-                ) {
-                    val strokePx = TOP10_NUMERAL_STROKE.toPx()
-                    strokePaint.strokeWidth = strokePx
-                    strokePaint.color = strokeColor.toArgb()
-                    fillPaint.color = fillColor.toArgb()
-                    val scaleX = if (rankText.length > 1) 0.72f else 1f
-                    strokePaint.textScaleX = scaleX
-                    fillPaint.textScaleX = scaleX
-                    // Digit height ~= 88% of the poster: Roboto's digits are ~0.71 em tall.
-                    var textSize = size.height * 0.88f / 0.71f
-                    strokePaint.textSize = textSize
-                    strokePaint.getTextBounds(rankText, 0, rankText.length, glyphBounds)
-                    val maxWidth = size.width - strokePx
-                    if (glyphBounds.width() > maxWidth) {
-                        textSize *= maxWidth / glyphBounds.width()
-                        strokePaint.textSize = textSize
-                        strokePaint.getTextBounds(rankText, 0, rankText.length, glyphBounds)
-                    }
-                    fillPaint.textSize = textSize
-                    val x = size.width - glyphBounds.right - strokePx / 2f
-                    val y = size.height - glyphBounds.bottom - strokePx / 2f
-                    drawIntoCanvas { canvas ->
-                        canvas.nativeCanvas.drawText(rankText, x, y, fillPaint)
-                        canvas.nativeCanvas.drawText(rankText, x, y, strokePaint)
-                    }
-                }
-
-                // Poster over the right side of the numeral
-                Box(
-                    modifier = Modifier
-                        .width(TOP10_POSTER_WIDTH)
-                        .fillMaxHeight()
-                        .align(Alignment.CenterEnd)
-                        .clip(corner)
-                        .background(colors.surface)
-                        .then(
-                            if (focused) {
-                                Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                            } else {
-                                Modifier.border(1.dp, Color(0x22FFFFFF), corner)
-                            }
-                        )
-                ) {
-                    CardArtwork(
-                        url = item.posterUrl ?: item.backdropUrl,
-                        item = item,
-                        width = TOP10_POSTER_WIDTH,
-                        height = TOP10_POSTER_HEIGHT
-                    )
-                    AvailabilityBadge(
-                        item = item,
-                        compact = true,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                    )
-                    if (!item.netflixBadgeLabel.isNullOrBlank()) {
-                        NetflixBottomRibbon(
-                            label = item.netflixBadgeLabel,
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                        )
-                    }
                 }
             }
         }
-    }
 }
 
 private val TOP10_POSTER_WIDTH = 128.dp
@@ -1040,7 +770,7 @@ fun ContinueWatchingCard(
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
-    val cardWidth = if (spec.preset == UiPreset.APPLE_TV) 228.dp else 212.dp
+    val cardWidth = 212.dp
     var focused by remember { mutableStateOf(false) }
     val cardA11yStrings = AppStrings.current
     val scale by animateFloatAsState(

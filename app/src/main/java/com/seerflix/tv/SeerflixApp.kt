@@ -32,16 +32,22 @@ class SeerflixApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         // First, so a crash anywhere later (including during start-up) is captured for upload.
         com.seerflix.tv.core.diagnostics.CrashRecorder.install(this)
+        // Before anything reads settings: Lite mode defaults on for low-end boxes.
+        com.seerflix.tv.core.tv.DevicePerformance.init(this)
         scheduleRequestReadyWorker()
     }
 
     override fun newImageLoader(context: Context): ImageLoader {
         return ImageLoader.Builder(context)
             .memoryCache {
-                // Percent of the app's heap class (~192-256 MB on 2 GB Google TV sticks) => ~35-45 MB,
-                // i.e. a few hundred display-size RGB_565 posters.
+                // 18% of the Java heap limit, capped at 64 MB: a few hundred display-size RGB_565
+                // posters. The cap matters with largeHeap, where a 2 GB stick can report a 384-512 MB
+                // limit and an uncapped cache would compete with the player's buffer for system RAM.
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.18)
+                    .maxSizeBytes(
+                        (Runtime.getRuntime().maxMemory() * 0.18).toLong()
+                            .coerceAtMost(64L * 1024 * 1024)
+                    )
                     .build()
             }
             .diskCache {

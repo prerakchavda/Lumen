@@ -101,13 +101,12 @@ class MultiServerPreferencesTest {
         assertEquals("seerr-key", config.seerrApiKey)
         assertEquals("device-123", config.deviceId)
 
-        // Profiles survive untouched: tokens, PIN, look, home customisation, kids settings.
+        // Profiles survive untouched: tokens, PIN, home customisation, kids settings (an old saved look is ignored).
         val profiles = prefs.profilesFlow.first().associateBy { it.id }
         assertEquals(setOf("jf-user-1", "jf-user-2"), profiles.keys)
         val owner = profiles.getValue("jf-user-1")
         assertEquals("home-token-1", owner.jellyfinToken)
         assertTrue(SessionPreferences.verifyPin(owner.pinHash, "4321"))
-        assertEquals("APPLE_TV", owner.uiPreset.name)
         assertEquals(listOf("lib-a"), owner.pinnedLibraryIds)
         assertEquals(listOf("trending_now"), owner.hiddenHomeRowIds)
         assertEquals("connect.sid=abc", owner.seerrCookie)

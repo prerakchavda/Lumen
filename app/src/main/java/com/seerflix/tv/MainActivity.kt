@@ -39,7 +39,6 @@ import com.seerflix.tv.core.player.SyncPlayManager
 import com.seerflix.tv.ui.components.ServerMessageOverlay
 import com.seerflix.tv.core.data.DetailsSeedCache
 import com.seerflix.tv.core.model.MediaType
-import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.feature.details.DetailsScreen
 import com.seerflix.tv.feature.home.HomeScreen
@@ -140,14 +139,15 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) latestIntentState = intent
         setContent {
             val activeProfile by authRepository.activeProfileFlow.collectAsState(initial = null)
-            val activePreset = activeProfile?.uiPreset ?: UiPreset.NETFLIX
+            val liteMode by authRepository.liteModeFlow
+                .collectAsState(initial = com.seerflix.tv.core.tv.DevicePerformance.isLowEnd)
             val activeLanguage = activeProfile?.uiLanguage ?: "en"
             SeerflixTheme(
-                preset = activePreset,
                 uiLanguage = activeLanguage,
                 textScale = activeProfile?.uiTextScale ?: 1f,
                 accessibility = com.seerflix.tv.ui.theme.AccessibilityPrefs(
-                    reduceMotion = activeProfile?.reduceMotion == true,
+                    // Lite mode drops the focus zoom animations too.
+                    reduceMotion = activeProfile?.reduceMotion == true || liteMode,
                     highContrastFocus = activeProfile?.highContrastFocus == true
                 )
             ) {

@@ -26,7 +26,6 @@ import com.seerflix.tv.core.model.ReadyRequestAlert
 import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.ServerConfig
 import com.seerflix.tv.core.model.SyncPlayGroup
-import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.MediaClient
@@ -134,7 +133,6 @@ data class HomeUiState(
     val has4kTvServer: Boolean = true,
     val continueWatchingMenuTarget: UnifiedMediaItem? = null,
     val posterMenuTarget: UnifiedMediaItem? = null,
-    val showAppearanceDialog: Boolean = false,
     val showCustomizeHomeDialog: Boolean = false,
     val showSyncPlayDialog: Boolean = false,
     val showUpdateDialog: Boolean = false,
@@ -181,7 +179,7 @@ class HomeViewModel @Inject constructor(
             // Back at the top: resolve the trailer that was skipped while scrolled away.
             val state = _uiState.value
             val featured = state.featuredItem ?: return
-            if (state.previewStream == null && state.profile?.let { it.autoplayPreviews && !it.reduceMotion } == true) {
+            if (state.previewStream == null && state.profile?.let { previewsAllowed(it) } == true) {
                 onItemFocused(featured, force = true)
             }
         }
@@ -336,22 +334,6 @@ class HomeViewModel @Inject constructor(
                 // Up to date (e.g. right after installing an update): reclaim cached APK space.
                 runCatching { appUpdateInstaller.cleanupCachedApks() }
             }
-        }
-    }
-
-    fun openAppearanceDialog() {
-        _uiState.update { it.copy(showAppearanceDialog = true) }
-    }
-
-    fun dismissAppearanceDialog() {
-        _uiState.update { it.copy(showAppearanceDialog = false) }
-    }
-
-    fun selectUiPreset(preset: UiPreset) {
-        _uiState.update { it.copy(showAppearanceDialog = false) }
-        viewModelScope.launch(Dispatchers.IO) {
-            authRepository.updateActiveUiPreset(preset)
-            showActionFeedback(strings.homePresetSwitched.format(preset.displayName))
         }
     }
 
@@ -1244,6 +1226,10 @@ class HomeViewModel @Inject constructor(
     }
 
     @Synchronized
+    /** Trailer previews need the profile's opt-in, and are off with reduce motion or Lite mode. */
+    private fun previewsAllowed(profile: UserProfile): Boolean =
+        profile.autoplayPreviews && !profile.reduceMotion && !prefs.cachedLiteMode
+
     fun onItemFocused(item: UnifiedMediaItem, force: Boolean = false) {
         if (!force) {
             if (focusTargetId == item.id) return
@@ -1268,7 +1254,7 @@ class HomeViewModel @Inject constructor(
 
             val needsMetadataEnrichment = item.overview.isBlank() ||
                 (item.backdropUrl == null && item.posterUrl == null)
-            val needsTrailerEnrichment = heroVisible && profile.autoplayPreviews && !profile.reduceMotion &&
+            val needsTrailerEnrichment = heroVisible && previewsAllowed(profile) &&
                 item.youtubeTrailerKey == null &&
                 item.localTrailerItemId == null
 
@@ -1300,7 +1286,7 @@ class HomeViewModel @Inject constructor(
                 item
             }
 
-            if (!profile.autoplayPreviews || profile.reduceMotion || !heroVisible) return@launch
+            if (!previewsAllowed(profile) || !heroVisible) return@launch
 
             delay(1400L)
             if (!heroVisible) return@launch

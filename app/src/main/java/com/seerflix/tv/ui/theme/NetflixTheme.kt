@@ -8,7 +8,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Typography
-import com.seerflix.tv.core.model.UiPreset
 
 object NetflixColors {
     val Background = Color(0xFF141414)
@@ -89,14 +88,12 @@ val SeerflixTypography = Typography(
 
 @Composable
 fun SeerflixTheme(
-    preset: UiPreset = UiPreset.NETFLIX,
     uiLanguage: String = "en",
     textScale: Float = 1f,
     accessibility: AccessibilityPrefs = AccessibilityPrefs(),
     content: @Composable () -> Unit
 ) {
     SeerflixPresetTheme(
-        preset = preset,
         uiLanguage = uiLanguage,
         textScale = textScale,
         accessibility = accessibility,
