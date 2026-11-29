@@ -100,6 +100,12 @@ import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -551,6 +557,9 @@ fun HomeContent(
     // so Back from content can hand focus to the navigation before the app exits.
     val navFocusRequester = remember { FocusRequester() }
     val navScope = rememberCoroutineScope()
+    // The Netflix tabs and the Apple TV bar float over the page, whose list starts at the top of
+    // the screen behind them, so D-pad Down from the nav finds nothing "below" it on its own.
+    val contentEntry = remember { HomeContentEntry() }
     // Netflix: the top tabs belong to the banner and fade out once you scroll into the rows.
     var heroAtTop by remember { mutableStateOf(true) }
     var topTabsFocused by remember { mutableStateOf(false) }
@@ -633,6 +642,7 @@ fun HomeContent(
                         onDismissReadyAlert = onDismissReadyAlert,
                         onBackToNav = onBackToNav,
                         homeHasFocus = { homeHasFocus },
+                        contentEntry = contentEntry,
                         extraActions = canvasExtraActions,
                         previewHttpClient = previewHttpClient,
                         modifier = Modifier.fillMaxSize()
@@ -656,6 +666,7 @@ fun HomeContent(
                             onOpenSearch = onOpenSearch,
                             onOpenRequests = onOpenRequests,
                             onOpenProfileMenu = { showProfileMenu = true },
+                            onMoveDown = { contentEntry.focusContent() },
                             modifier = Modifier.onFocusChanged {
                                 // Only a real focus exit drops the forced show; the bar's first
                                 // (unfocused) callback must not hide it before Back hands it focus.
@@ -690,6 +701,7 @@ fun HomeContent(
                         onDismissReadyAlert = onDismissReadyAlert,
                         onBackToNav = onBackToNav,
                         homeHasFocus = { homeHasFocus },
+                        contentEntry = contentEntry,
                         extraActions = extraActions,
                         previewHttpClient = previewHttpClient,
                         modifier = Modifier.fillMaxSize()
@@ -707,6 +719,7 @@ fun HomeContent(
                         onOpenSearch = onOpenSearch,
                         onOpenRequests = onOpenRequests,
                         onOpenProfileMenu = { showProfileMenu = true },
+                        onMoveDown = { contentEntry.focusContent() },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 18.dp, start = 16.dp, end = 16.dp)
@@ -751,6 +764,7 @@ fun HomeContent(
                         onDismissReadyAlert = onDismissReadyAlert,
                         onBackToNav = onBackToNav,
                         homeHasFocus = { homeHasFocus },
+                        contentEntry = contentEntry,
                         extraActions = extraActions,
                         previewHttpClient = previewHttpClient,
                         modifier = Modifier
@@ -935,6 +949,16 @@ fun HomeContent(
     }
 }
 
+/** Set by the page under the nav: moves focus into it (D-pad Down from a floating nav bar). */
+private class HomeContentEntry {
+    var focusContent: () -> Boolean = { false }
+}
+
+/** D-pad Down (key down) anywhere in a nav bar runs [onMoveDown]; consumed only if it moved focus. */
+private fun Modifier.onNavDown(onMoveDown: () -> Boolean): Modifier = onKeyEvent { event ->
+    event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && onMoveDown()
+}
+
 /** Height of the Netflix top tab bar that floats over the banner. */
 private val NETFLIX_TOP_TABS_HEIGHT = 64.dp
 
@@ -993,6 +1017,7 @@ private fun HomeMainCanvas(
     onBackToNav: () -> Unit = {},
     /** Whether anything on Home (nav included) holds focus. */
     homeHasFocus: () -> Boolean = { true },
+    contentEntry: HomeContentEntry? = null,
     previewHttpClient: OkHttpClient? = null,
     extraActions: HomeExtraActions = HomeExtraActions(),
     modifier: Modifier = Modifier
@@ -1115,6 +1140,36 @@ private fun HomeMainCanvas(
     // chip, a genre chip). Put focus back on the new content once it arrives instead of leaving
     // the remote pointing at nothing.
     val collectionsFocusRequester = remember { FocusRequester() }
+    val liveTvFocusRequester = remember { FocusRequester() }
+    // Movies / TV Shows / New & Popular: the filter chips are the top of the page when there is no banner.
+    val filterBarFocusRequester = remember { FocusRequester() }
+    if (contentEntry != null) {
+        SideEffect {
+            contentEntry.focusContent = {
+                fun FocusRequester.tryFocus() = runCatching { requestFocus() }.getOrDefault(false)
+                when (state.activeTab) {
+                    HomeTab.COLLECTIONS -> collectionsFocusRequester.tryFocus()
+                    HomeTab.LIVE_TV -> liveTvFocusRequester.tryFocus()
+                    else -> {
+                        val moved = heroFocusRequester.tryFocus() ||
+                            filterBarFocusRequester.tryFocus() ||
+                            firstCardFocusRequester.tryFocus()
+                        if (!moved && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                            // The nav was forced on while scrolled into the rows: the top of the page
+                            // isn't composed, so scroll back to it first.
+                            scope.launch {
+                                runCatching { listState.scrollToItem(0) }
+                                focusTop()
+                            }
+                            true
+                        } else {
+                            moved
+                        }
+                    }
+                }
+            }
+        }
+    }
     // Set from the focus callback: by the time an effect runs, the focused card is already gone.
     var refocusAfterLoad by remember { mutableStateOf(false) }
     val showsSpinner = state.isLoading && !hasContentForTab
@@ -1203,6 +1258,7 @@ private fun HomeMainCanvas(
             }
             state.activeTab == HomeTab.LIVE_TV -> {
                 LiveTvGuideContent(
+                    entryFocusRequester = liveTvFocusRequester,
                     channels = state.liveTvChannels,
                     recordings = state.liveTvRecordings,
                     scheduled = state.liveTvScheduled,
@@ -1325,33 +1381,37 @@ private fun HomeMainCanvas(
                         // Clean Netflix-style control row: Categories picker pill + browse-all, Libraries, Collections, availability filter.
                         item(key = "genre_filter_bar", contentType = "genre_bar") {
                             val tabMediaType = if (state.activeTab == HomeTab.MOVIES) MediaType.MOVIE else MediaType.SERIES
-                            GenreFilterBar(
-                                mediaType = tabMediaType,
-                                selectedGenre = state.selectedGenre,
-                                onSelectGenre = onSelectGenre,
-                                bringIntoViewSpec = rowBringIntoViewSpec,
-                                browseAllLabel = if (state.activeTab == HomeTab.MOVIES) {
-                                    strings.libraryAllMovies
-                                } else {
-                                    strings.libraryAllShows
-                                },
-                                onBrowseAll = { extraActions.onBrowseAll(tabMediaType) },
-                                onOpenLibraries = if (state.libraryViews.isNotEmpty()) extraActions.onOpenLibraries else null,
-                                onOpenCollections = if (state.activeTab == HomeTab.MOVIES && state.profile?.isRestricted != true) {
-                                    { onSelectTab(HomeTab.COLLECTIONS) }
-                                } else null,
-                                selectedFilter = state.availabilityFilter,
-                                isSeerrConfigured = state.isSeerrConfigured,
-                                onSelectFilter = onSelectAvailabilityFilter
-                            )
+                            Box(Modifier.focusRequester(filterBarFocusRequester)) {
+                                GenreFilterBar(
+                                    mediaType = tabMediaType,
+                                    selectedGenre = state.selectedGenre,
+                                    onSelectGenre = onSelectGenre,
+                                    bringIntoViewSpec = rowBringIntoViewSpec,
+                                    browseAllLabel = if (state.activeTab == HomeTab.MOVIES) {
+                                        strings.libraryAllMovies
+                                    } else {
+                                        strings.libraryAllShows
+                                    },
+                                    onBrowseAll = { extraActions.onBrowseAll(tabMediaType) },
+                                    onOpenLibraries = if (state.libraryViews.isNotEmpty()) extraActions.onOpenLibraries else null,
+                                    onOpenCollections = if (state.activeTab == HomeTab.MOVIES && state.profile?.isRestricted != true) {
+                                        { onSelectTab(HomeTab.COLLECTIONS) }
+                                    } else null,
+                                    selectedFilter = state.availabilityFilter,
+                                    isSeerrConfigured = state.isSeerrConfigured,
+                                    onSelectFilter = onSelectAvailabilityFilter
+                                )
+                            }
                         }
                     } else if (state.activeTab.showsAvailabilityFilter) {
                         item(key = "availability_filter_bar", contentType = "filter_bar") {
-                            AvailabilityFilterBar(
-                                selectedFilter = state.availabilityFilter,
-                                isSeerrConfigured = state.isSeerrConfigured,
-                                onSelectFilter = onSelectAvailabilityFilter
-                            )
+                            Box(Modifier.focusRequester(filterBarFocusRequester)) {
+                                AvailabilityFilterBar(
+                                    selectedFilter = state.availabilityFilter,
+                                    isSeerrConfigured = state.isSeerrConfigured,
+                                    onSelectFilter = onSelectAvailabilityFilter
+                                )
+                            }
                         }
                     }
 
@@ -1562,12 +1622,14 @@ private fun AppleTvTopGlassBar(
     onOpenRequests: () -> Unit,
     onOpenProfileMenu: () -> Unit,
     modifier: Modifier = Modifier,
-    activeTabFocusRequester: FocusRequester? = null
+    activeTabFocusRequester: FocusRequester? = null,
+    onMoveDown: () -> Boolean = { false }
 ) {
     val colors = SeerflixTokens.colors
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .onNavDown(onMoveDown)
             // Up from the content lands on the tab you are on.
             .focusProperties { enter = { activeTabFocusRequester ?: FocusRequester.Default } }
             .focusGroup(),
@@ -2504,7 +2566,8 @@ private fun NetflixTopTabBar(
     onOpenRequests: () -> Unit,
     onOpenProfileMenu: () -> Unit,
     modifier: Modifier = Modifier,
-    activeTabFocusRequester: FocusRequester? = null
+    activeTabFocusRequester: FocusRequester? = null,
+    onMoveDown: () -> Boolean = { false }
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
@@ -2517,6 +2580,7 @@ private fun NetflixTopTabBar(
             .fillMaxWidth()
             .height(NETFLIX_TOP_TABS_HEIGHT)
             .background(scrim)
+            .onNavDown(onMoveDown)
             // Up from the banner lands on the tab you are on.
             .focusProperties { enter = { activeTabFocusRequester ?: FocusRequester.Default } }
             .focusGroup()
@@ -3628,6 +3692,7 @@ private fun ReadyRequestAlertsBanner(
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun LiveTvGuideContent(
+    entryFocusRequester: FocusRequester? = null,
     channels: List<LiveTvChannel>,
     recordings: List<UnifiedMediaItem>,
     onTuneChannel: (String) -> Unit,
@@ -3703,7 +3768,9 @@ private fun LiveTvGuideContent(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier),
         contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = topPadding, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
