@@ -2,13 +2,8 @@ package com.seerflix.tv.ui.components
 
 import com.seerflix.tv.ui.theme.focusScale
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -81,7 +75,6 @@ import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.AvailabilityTier
-import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.player.ResolvedPreviewStream
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -116,8 +109,7 @@ fun HeroBillboard(
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val strings = AppStrings.current
-    val isNetflix = spec.preset == UiPreset.NETFLIX
-    val rankLine = if (isNetflix && top10Rank != null && top10Rank in 1..10) {
+    val rankLine = if (top10Rank != null && top10Rank in 1..10) {
         (if (item.mediaType.name == "MOVIE") strings.heroTop10RankMovies else strings.heroTop10RankShows)
             .format(top10Rank)
     } else null
@@ -214,7 +206,7 @@ fun HeroBillboard(
                 .align(Alignment.BottomStart)
                 .padding(
                     start = spec.contentStartPaddingDp.dp,
-                    bottom = if (spec.preset == UiPreset.APPLE_TV) 22.dp else 16.dp
+                    bottom = 16.dp
                 )
                 // Proportional instead of a fixed 340dp end inset: with the Netflix rail expanded
                 // the fixed inset left too little width and the CTA pills wrapped/clipped.
@@ -239,31 +231,6 @@ fun HeroBillboard(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 3.sp
                     )
-                } else {
-                    val tagText = when (spec.preset) {
-                        UiPreset.APPLE_TV -> "APPLE TV+ • " + if (item.mediaType.name == "MOVIE") strings.heroFilm else strings.heroSeries
-                        UiPreset.DISNEY_PLUS -> if (item.mediaType.name == "MOVIE") strings.heroFeaturedFilm else strings.heroFeaturedSeries
-                        UiPreset.NETFLIX -> if (item.mediaType.name == "MOVIE") strings.heroFilm else strings.heroSeries
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(if (spec.preset == UiPreset.APPLE_TV) 12.dp else 4.dp))
-                            .background(colors.surfaceElevated.copy(alpha = 0.85f))
-                            .border(
-                                1.dp,
-                                colors.badgeBorder,
-                                RoundedCornerShape(if (spec.preset == UiPreset.APPLE_TV) 12.dp else 4.dp)
-                            )
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = tagText,
-                            color = colors.textPrimary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp
-                        )
-                    }
                 }
                 AvailabilityBadge(item = item)
             }
@@ -285,13 +252,7 @@ fun HeroBillboard(
                         onSuccess = { logoLoaded = true },
                         onError = { logoLoaded = false },
                         modifier = Modifier
-                            .height(
-                                when (spec.preset) {
-                                    UiPreset.APPLE_TV -> 66.dp
-                                    UiPreset.NETFLIX -> 64.dp
-                                    else -> 56.dp
-                                }
-                            )
+                            .height(64.dp)
                             .fillMaxWidth(0.75f)
                     )
                 }
@@ -299,15 +260,11 @@ fun HeroBillboard(
                     Text(
                         text = item.title,
                         color = colors.white,
-                        fontSize = when (spec.preset) {
-                            UiPreset.APPLE_TV -> 36.sp
-                            UiPreset.NETFLIX -> 40.sp
-                            else -> 32.sp
-                        },
+                        fontSize = 40.sp,
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        lineHeight = if (isNetflix) 46.sp else 38.sp
+                        lineHeight = 46.sp
                     )
                 }
             }
@@ -523,14 +480,14 @@ fun HeroPillButton(
                         if (isPrimary) colors.primaryButtonFocusBorder else colors.focusBorder,
                         shape
                     )
-                } else if (!isPrimary && (spec.preset == UiPreset.APPLE_TV || spec.preset == UiPreset.NETFLIX)) {
+                } else if (!isPrimary) {
                     Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.65f), shape)
                 } else Modifier
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
             .padding(
-                horizontal = if (spec.preset == UiPreset.APPLE_TV || spec.preset == UiPreset.NETFLIX) 22.dp else 20.dp,
+                horizontal = 22.dp,
                 vertical = 10.dp
             )
     ) {

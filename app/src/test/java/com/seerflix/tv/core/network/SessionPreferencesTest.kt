@@ -1,24 +1,15 @@
 package com.seerflix.tv.core.network
 
 import com.seerflix.tv.core.model.MediaType
-import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UserProfile
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import java.io.File
 
 class SessionPreferencesTest {
-
-    @get:Rule
-    val tempFolder = TemporaryFolder()
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -88,58 +79,20 @@ class SessionPreferencesTest {
     }
 
     @Test
-    fun `legacy UserProfile JSON without uiPreset deserializes to NETFLIX`() {
-        val legacyJson = """
+    fun `profile JSON saved with a removed uiPreset still loads`() {
+        val savedJson = """
             {
               "id": "u1",
               "name": "Prerak",
               "jellyfinUserId": "jf1",
               "jellyfinToken": "tok1",
-              "avatarColorHex": 15010068
+              "avatarColorHex": 15010068,
+              "uiPreset": "APPLE_TV"
             }
         """.trimIndent()
 
-        val decoded = json.decodeFromString<UserProfile>(legacyJson)
-        assertEquals(UiPreset.NETFLIX, decoded.uiPreset)
-    }
-
-    @Test
-    fun `updateActiveUiPreset updates only the active profile in DataStore`() = runTest {
-        val prefs = SessionPreferences(File(tempFolder.root, "prefs_isolation.preferences_pb"), json)
-        val alice = UserProfile("1", "Alice", "jf1", "t1")
-        val bob = UserProfile("2", "Bob", "jf2", "t2")
-
-        prefs.upsertAndActivateProfile(alice)
-        prefs.upsertAndActivateProfile(bob)
-        assertEquals("2", prefs.activeProfileFlow.first()?.id)
-
-        prefs.updateActiveUiPreset(UiPreset.APPLE_TV)
-
-        assertEquals(UiPreset.APPLE_TV, prefs.activeProfileFlow.first()?.uiPreset)
-        val allAfterBobUpdate = prefs.profilesFlow.first().associateBy { it.id }
-        assertEquals(UiPreset.NETFLIX, allAfterBobUpdate["1"]?.uiPreset)
-        assertEquals(UiPreset.APPLE_TV, allAfterBobUpdate["2"]?.uiPreset)
-
-        prefs.setActiveProfile("1")
-        prefs.updateActiveUiPreset(UiPreset.DISNEY_PLUS)
-
-        val allAfterAliceUpdate = prefs.profilesFlow.first().associateBy { it.id }
-        assertEquals(UiPreset.DISNEY_PLUS, allAfterAliceUpdate["1"]?.uiPreset)
-        assertEquals(UiPreset.APPLE_TV, allAfterAliceUpdate["2"]?.uiPreset)
-    }
-
-    @Test
-    fun `upsertAndActivateProfile preserves existing uiPreset across re-login`() = runTest {
-        val prefs = SessionPreferences(File(tempFolder.root, "prefs_preserve.preferences_pb"), json)
-        val initial = UserProfile("1", "Alice", "jf1", "old_token")
-        prefs.upsertAndActivateProfile(initial)
-        prefs.updateActiveUiPreset(UiPreset.DISNEY_PLUS)
-
-        val relogin = UserProfile("1", "Alice", "jf1", "new_token", uiPreset = UiPreset.NETFLIX)
-        prefs.upsertAndActivateProfile(relogin)
-
-        val active = prefs.activeProfileFlow.first()
-        assertEquals("new_token", active?.jellyfinToken)
-        assertEquals(UiPreset.DISNEY_PLUS, active?.uiPreset)
+        val decoded = json.decodeFromString<UserProfile>(savedJson)
+        assertEquals("u1", decoded.id)
+        assertEquals("tok1", decoded.jellyfinToken)
     }
 }

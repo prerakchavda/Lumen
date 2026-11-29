@@ -14,7 +14,6 @@ import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.ServerConfig
 import com.seerflix.tv.core.model.ServerCredentials
 import com.seerflix.tv.core.model.ServerScopedId
-import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -105,6 +104,7 @@ class SessionPreferences private constructor(
         val SEEN_REQUESTS_OWNER = stringPreferencesKey("seen_requests_owner")
         val READY_ALERTS_JSON = stringPreferencesKey("ready_alerts_json")
         val MATCH_DEVICE_CAPS = stringPreferencesKey("match_device_capabilities")
+        val LITE_MODE = stringPreferencesKey("lite_mode")
         val SOFTWARE_AUDIO_DECODING = stringPreferencesKey("software_audio_decoding")
         val ALLOW_REMOTE_CONTROL = stringPreferencesKey("allow_remote_control")
         /** Every Jellyfin server (home first). The home entry's URLs live in the keys above. */
@@ -450,6 +450,27 @@ class SessionPreferences private constructor(
         (prefs[Keys.MATCH_DEVICE_CAPS] != "false").also { cachedMatchDeviceCapabilities = it }
     }
 
+    /**
+     * Device-wide Lite mode: no trailer previews, theme songs or focus zoom animations. Unset means
+     * "automatic": on for low-end boxes ([com.seerflix.tv.core.tv.DevicePerformance]), off otherwise.
+     */
+    @Volatile
+    var cachedLiteMode: Boolean = com.seerflix.tv.core.tv.DevicePerformance.isLowEnd
+        private set
+
+    val liteModeFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        when (prefs[Keys.LITE_MODE]) {
+            "true" -> true
+            "false" -> false
+            else -> com.seerflix.tv.core.tv.DevicePerformance.isLowEnd
+        }.also { cachedLiteMode = it }
+    }.distinctUntilChanged()
+
+    suspend fun setLiteMode(enabled: Boolean) {
+        cachedLiteMode = enabled
+        dataStore.edit { it[Keys.LITE_MODE] = enabled.toString() }
+    }
+
     /** Device-wide: decode surround / lossless audio (AC3, E-AC3, DTS, TrueHD) locally via FFmpeg to PCM. */
     @Volatile
     var cachedSoftwareAudioDecoding: Boolean = true
@@ -674,7 +695,6 @@ class SessionPreferences private constructor(
                     autoSkipIntro = existing.autoSkipIntro,
                     autoSkipRecap = existing.autoSkipRecap,
                     frameRateMatchMode = existing.frameRateMatchMode,
-                    uiPreset = existing.uiPreset,
                     kidsMode = existing.kidsMode,
                     maxContentRating = existing.maxContentRating,
                     allowKidsRequests = existing.allowKidsRequests,
@@ -883,19 +903,6 @@ class SessionPreferences private constructor(
                         personalizedRowOrder = personalizedRowOrder ?: it.personalizedRowOrder
                     )
                 } else it
-            }
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
-        }
-    }
-
-    suspend fun updateActiveUiPreset(preset: UiPreset) {
-        dataStore.edit { prefs ->
-            val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
-            val updated = current.map {
-                if (it.id == activeId) it.copy(uiPreset = preset) else it
             }
             prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
         }

@@ -1,22 +1,11 @@
 # Lumen — Customizable Google TV Client for Jellyfin + Seerr v3+
 
-A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose for TV**, and **Jetpack Media3** that unifies your **Jellyfin** library and **Seerr v3+** (or Jellyseerr) into a living room streaming experience with **per-user UI Presets** (Netflix, Apple TV+, and Disney+ / Max) — with no extra middleware server required.
+A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose for TV**, and **Jetpack Media3** that unifies your **Jellyfin** library and **Seerr v3+** (or Jellyseerr) into a living room streaming experience — with no extra middleware server required. Built to stay smooth on budget 2 GB sticks.
 
 ## Screenshots
 
-### Per-User UI Presets
-
-#### Netflix Preset (Default) — Top Tab Bar, Top 10 Ranking & Tall Billboard
-![Home Screen (Netflix Preset)](screenshots/home.png)
-
-#### Apple TV+ Preset — Floating Glass Pill Bar & 16:9 Widescreen Cards
-![Apple TV+ Preset](screenshots/home-apple-tv.png)
-
-#### Disney+ / Max Preset — Top Header Bar & Midnight Navy Gradient
-![Disney+ / Max Preset](screenshots/home-disney-plus.png)
-
-#### Appearance & UI Preset Picker (Per Profile)
-![Appearance Picker](screenshots/appearance-picker.png)
+### Home — Top Tab Bar, Top 10 Ranking & Tall Billboard
+![Home Screen](screenshots/home.png)
 
 ### Top 10 Movies Row, Genre Filters & Live Availability Badges
 ![Top 10 Row](screenshots/home-top10.png)
@@ -62,7 +51,10 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
-- **0.9.11 fix**: on the Netflix and Apple TV looks, pressing Down from the top tabs moves into the page again (it did nothing after picking Movies or TV Shows in 0.9.10).
+- **One look, lighter app (0.9.13)**: the Apple TV+ and Disney+ / Max layouts are gone; every profile uses the top-tab Home. Profiles that had picked another look switch to it automatically, with nothing else lost.
+- **Lite mode (new in 0.9.13)** — Settings → Performance, for the whole TV: no trailer previews on Home, no theme songs on Details and no zoom animation on focused cards. **On by default on TVs and sticks with 2 GB of memory or less** (onn. 4K, Chromecast with Google TV, most budget boxes); turn it off or on by hand any time.
+- **More memory headroom on budget sticks (0.9.13)**: Lumen asks Android for its larger app memory limit, so 4K playback buffers and artwork fit with fewer pauses for garbage collection, and the artwork cache is capped so it never crowds the player out.
+- **0.9.11 fix**: pressing Down from the top tabs moves into the page again (it did nothing after picking Movies or TV Shows in 0.9.10).
 - **Modern Netflix Look (new in 0.9.10)**: the Netflix preset now has a text tab bar across the top (it fades away once you scroll into the rows), a taller banner with a **"#1 in Movies Today"** line for Top 10 titles, Netflix-style rectangular buttons, and poster cards that **widen to the title's backdrop, name and details** when you rest on them. "4K" / "In Library" stickers and the play icon on Continue Watching cards are gone.
 - **Playback Polish (new in 0.9.10)**:
   - **Every media segment, not just intros**: Jellyfin 10.10 *Commercial* and *Preview* segments get their own **Skip Ad Break** / **Skip Preview** buttons, with their own auto-skip switch (Settings and the player's Playback panel) and the same Undo pill. Movies get a **Skip Credits** button (episodes keep Up Next), which lands on a post-credits scene when there is one. Intro, recap, credits and ad breaks are drawn as bands on the seek bar so you can see them before you get there.
@@ -130,7 +122,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - **2D Time-Grid EPG, Channel Surfing & DVR Options**: Switch Live TV between List and a 36-hour **2D Time-Grid EPG** with category/favorites filters (`All`, `Favorites`, `Movies`, `Sports`, `News`, `Kids`), favorite channel starring, in-player **Channel Switcher** + `CH+`/`CH-` surfing, and DVR pre/post padding + series options (`New episodes only`, `Record on any channel`).
   - **Living-Room Polish**: Configurable **OLED Backdrop & Drifting Clock Screensaver** (on idle browse/details and paused playback, respecting Kids Mode ratings), optional **Cinema Intros** pre-rolls, and optional ambient **Theme Songs** on Details pages — all localized across `en`, `es`, `fr`, `de`, and `ja`.
 - **Easier to Navigate (new in 0.9)**:
-  - **Shorter nav**: just the places you go — Search, Home, New & Popular, TV Shows, Movies, Live TV, My List and Requests. Watch Together, Customize Home, Appearance, Refresh, App Update and Settings moved into the **profile menu** behind the profile avatar in the top bar. Collections lives inside Movies.
+  - **Shorter nav**: just the places you go — Search, Home, New & Popular, TV Shows, Movies, Live TV, My List and Requests. Watch Together, Customize Home, Refresh, App Update and Settings moved into the **profile menu** behind the profile avatar in the top bar. Collections lives inside Movies.
   - **Home shows more**: a shorter banner, so the whole first row is on screen at launch with focus already on its first card. Once you scroll into the rows, a compact header keeps the focused title's name, rating, details and synopsis on screen.
   - **Predictable remote**: Left (or Up) into the nav lands on the tab you are on; coming back lands on the row and card you left; each row remembers its position; each tab remembers how far down you were. Back goes to the top of the page, then the nav, then exits.
   - **Cards you can scan**: titles under every poster, no more PLAY badge on every card, Continue Watching shows "S2 E4 · 32m left".
@@ -138,7 +130,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - **Real ratings**: "84% Match" (which was just the TMDB score × 10) is replaced by the actual ★ rating, and every number uses fixed-width digits and one separator style.
   - **Library grid**: one **Sort & Filter** button opens a side panel (sort, watched filter, genre); a thin **A–Z strip** down the right side replaces the row of 28 letter chips. You land in the grid right away.
   - **Details**: three main buttons (Play/Resume, Request, My List) plus a **More** menu (trailer, external player, mark watched, remind me, report issue, remove progress, cancel request); download status appears once; Episodes, Versions, Extras, Trailers, Cast, Collection and More Like This are tabs instead of one long page.
-- **Per-User UI Presets & Customizable Home**: Each profile independently chooses and persists its own streaming UI layout (`Netflix`, `Apple TV+`, or `Disney+ / Max`), default startup tab, pinned Jellyfin library rows, and hidden/reordered Home rows.
+- **Per-User Customizable Home**: Each profile keeps its own default startup tab, pinned Jellyfin library rows, and hidden/reordered Home rows.
 - **Zero-Friction Onboarding & Smart Networking**:
   - **Jellyfin-Only Mode**: Skip Seerr/Jellyseerr entirely and browse/stream your Jellyfin libraries directly.
   - **LAN Auto-Discovery + QR Phone Companion**: Discovers Jellyfin servers via UDP `7359` broadcast and hosts a temporary local HTTP form reachable by scanning an on-screen QR code from your phone — no typing URLs with a TV remote.

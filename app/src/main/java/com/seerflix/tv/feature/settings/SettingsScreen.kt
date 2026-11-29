@@ -101,6 +101,20 @@ fun SettingsScreen(
             )
         }
 
+        // ---- Performance ----
+        item { SectionHeader(strings.settingsPerformanceSection) }
+        item {
+            ToggleRow(
+                title = strings.settingsLiteModeTitle,
+                description = strings.settingsLiteModeDesc +
+                    (if (com.seerflix.tv.core.tv.DevicePerformance.isLowEnd) "\n${strings.settingsLiteModeAutoNote}" else ""),
+                checked = state.liteMode,
+                onToggle = { viewModel.setLiteMode(!state.liteMode) },
+                strings = strings,
+                modifier = Modifier.focusRequester(firstFocus)
+            )
+        }
+
         // ---- Playback ----
         item { SectionHeader(strings.settingsPlaybackSection) }
         item {
@@ -110,8 +124,7 @@ fun SettingsScreen(
                     (if (state.capabilitySummary.isNotBlank()) "\n${strings.settingsDetected}: ${state.capabilitySummary}" else ""),
                 checked = state.matchDeviceCapabilities,
                 onToggle = { viewModel.setMatchDeviceCapabilities(!state.matchDeviceCapabilities) },
-                strings = strings,
-                modifier = Modifier.focusRequester(firstFocus)
+                strings = strings
             )
         }
         item {

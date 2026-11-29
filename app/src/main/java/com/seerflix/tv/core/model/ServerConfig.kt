@@ -149,7 +149,6 @@ data class UserProfile(
     val autoSkipIntro: Boolean = false,
     val autoSkipRecap: Boolean = false,
     val frameRateMatchMode: FrameRateMatchMode = FrameRateMatchMode.OFF,
-    val uiPreset: UiPreset = UiPreset.NETFLIX,
     val kidsMode: Boolean = false,
     val maxContentRating: ContentRatingLimit = ContentRatingLimit.ALL,
     val allowKidsRequests: Boolean = false,

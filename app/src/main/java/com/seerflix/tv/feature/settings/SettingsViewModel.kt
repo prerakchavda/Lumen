@@ -30,6 +30,7 @@ import javax.inject.Inject
 data class SettingsUiState(
     val profile: UserProfile? = null,
     val matchDeviceCapabilities: Boolean = true,
+    val liteMode: Boolean = false,
     val softwareAudioDecoding: Boolean = true,
     val capabilitySummary: String = "",
     val allowRemoteControl: Boolean = true,
@@ -164,6 +165,9 @@ class SettingsViewModel @Inject constructor(
             prefs.matchDeviceCapabilitiesFlow.collect { v -> _uiState.update { it.copy(matchDeviceCapabilities = v) } }
         }
         viewModelScope.launch {
+            prefs.liteModeFlow.collect { v -> _uiState.update { it.copy(liteMode = v) } }
+        }
+        viewModelScope.launch {
             prefs.softwareAudioDecodingFlow.collect { v -> _uiState.update { it.copy(softwareAudioDecoding = v) } }
         }
         viewModelScope.launch {
@@ -199,6 +203,10 @@ class SettingsViewModel @Inject constructor(
         }
         _uiState.update { it.copy(pendingRemoveServerId = null) }
         viewModelScope.launch { serverAccounts.removeServer(serverId) }
+    }
+
+    fun setLiteMode(enabled: Boolean) {
+        viewModelScope.launch { prefs.setLiteMode(enabled) }
     }
 
     fun setMatchDeviceCapabilities(enabled: Boolean) {

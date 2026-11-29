@@ -62,16 +62,12 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
@@ -128,7 +124,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -158,7 +153,6 @@ import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.ReadyRequestAlert
 import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.SyncPlayGroup
-import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.ui.components.ContinueWatchingCard
@@ -167,8 +161,6 @@ import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.components.SizedAsyncImage
 import com.seerflix.tv.ui.components.Top10PosterCard
 import com.seerflix.tv.ui.components.TitleMetaLine
-import com.seerflix.tv.ui.components.UiPresetPickerDialog
-import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -413,9 +405,6 @@ fun HomeScreen(
         onDismissCollectionDetails = viewModel::dismissCollectionDetails,
         onRequestCollectionItem = { item -> viewModel.requestCollectionItem(item) },
         onRequestAllMissingInCollection = { viewModel.requestAllMissingInCollection() },
-        onOpenAppearance = viewModel::openAppearanceDialog,
-        onDismissAppearance = viewModel::dismissAppearanceDialog,
-        onSelectUiPreset = viewModel::selectUiPreset,
         onOpenCustomizeHome = viewModel::openCustomizeHomeDialog,
         onDismissCustomizeHome = viewModel::dismissCustomizeHomeDialog,
         onSaveHomeCustomization = viewModel::saveHomeCustomization,
@@ -531,9 +520,6 @@ fun HomeContent(
     onDismissCollectionDetails: () -> Unit = {},
     onRequestCollectionItem: (UnifiedMediaItem) -> Unit = {},
     onRequestAllMissingInCollection: () -> Unit = {},
-    onOpenAppearance: () -> Unit = {},
-    onDismissAppearance: () -> Unit = {},
-    onSelectUiPreset: (UiPreset) -> Unit = {},
     onOpenCustomizeHome: () -> Unit = {},
     onDismissCustomizeHome: () -> Unit = {},
     onSaveHomeCustomization: (List<String>, List<String>, List<String>, HomeTabId) -> Unit = { _, _, _, _ -> },
@@ -578,15 +564,11 @@ fun HomeContent(
             }
         }
     }
-    val canvasExtraActions = remember(extraActions, spec.navStyle) {
-        if (spec.navStyle != NavLayoutStyle.TOP_TEXT_TABS) {
-            extraActions
-        } else {
-            extraActions.copy(onHeroVisibilityChanged = { visible ->
-                heroAtTop = visible
-                extraActions.onHeroVisibilityChanged(visible)
-            })
-        }
+    val canvasExtraActions = remember(extraActions) {
+        extraActions.copy(onHeroVisibilityChanged = { visible ->
+            heroAtTop = visible
+            extraActions.onHeroVisibilityChanged(visible)
+        })
     }
 
     val profileName = state.profile?.name ?: strings.homeProfileFallback
@@ -595,18 +577,12 @@ fun HomeContent(
     var showProfileMenu by remember { mutableStateOf(false) }
 
     // Cached: a new Brush every recomposition invalidates the full-screen background draw.
-    val canvasBg = remember(spec.preset, colors) {
-        when (spec.preset) {
-            UiPreset.DISNEY_PLUS ->
-                Brush.verticalGradient(listOf(colors.backgroundGlow.copy(alpha = 0.45f), colors.background))
-            UiPreset.NETFLIX ->
-                Brush.verticalGradient(
-                    0.0f to colors.backgroundGlow.copy(alpha = 0.42f),
-                    0.38f to colors.background,
-                    1.0f to colors.background
-                )
-            else -> SolidColor(colors.background)
-        }
+    val canvasBg = remember(colors) {
+        Brush.verticalGradient(
+            0.0f to colors.backgroundGlow.copy(alpha = 0.42f),
+            0.38f to colors.background,
+            1.0f to colors.background
+        )
     }
 
     // When content under focus disappears (a tab swaps in a spinner, the last Continue Watching
@@ -617,161 +593,61 @@ fun HomeContent(
         BackHandler(enabled = !homeHasFocus) { onBackToNav() }
     }
     Box(modifier = Modifier.fillMaxSize().onFocusChanged { homeHasFocus = it.hasFocus }) {
-        when (spec.navStyle) {
-            NavLayoutStyle.TOP_TEXT_TABS -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(canvasBg)
-                ) {
-                    HomeMainCanvas(
-                        state = state,
-                        onOpenDetails = onOpenDetails,
-                        onPlayDirect = onPlayDirect,
-                        onRefresh = onRefresh,
-                        onTogglePreviewMute = onTogglePreviewMute,
-                        onItemFocused = onItemFocused,
-                        onSelectTab = onSelectTab,
-                        onSelectGenre = onSelectGenre,
-                        onSelectAvailabilityFilter = onSelectAvailabilityFilter,
-                        onToggleFeaturedMyList = onToggleFeaturedMyList,
-                        onOpenContinueWatchingOptions = onOpenContinueWatchingOptions,
-                        onOpenPosterOptions = onOpenPosterOptions,
-                        onOpenCollection = onOpenCollection,
-                        onPlayReadyAlert = onPlayReadyAlert,
-                        onDismissReadyAlert = onDismissReadyAlert,
-                        onBackToNav = onBackToNav,
-                        homeHasFocus = { homeHasFocus },
-                        contentEntry = contentEntry,
-                        extraActions = canvasExtraActions,
-                        previewHttpClient = previewHttpClient,
-                        modifier = Modifier.fillMaxSize()
-                    )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(canvasBg)
+        ) {
+            HomeMainCanvas(
+                state = state,
+                onOpenDetails = onOpenDetails,
+                onPlayDirect = onPlayDirect,
+                onRefresh = onRefresh,
+                onTogglePreviewMute = onTogglePreviewMute,
+                onItemFocused = onItemFocused,
+                onSelectTab = onSelectTab,
+                onSelectGenre = onSelectGenre,
+                onSelectAvailabilityFilter = onSelectAvailabilityFilter,
+                onToggleFeaturedMyList = onToggleFeaturedMyList,
+                onOpenContinueWatchingOptions = onOpenContinueWatchingOptions,
+                onOpenPosterOptions = onOpenPosterOptions,
+                onOpenCollection = onOpenCollection,
+                onPlayReadyAlert = onPlayReadyAlert,
+                onDismissReadyAlert = onDismissReadyAlert,
+                onBackToNav = onBackToNav,
+                homeHasFocus = { homeHasFocus },
+                contentEntry = contentEntry,
+                extraActions = canvasExtraActions,
+                previewHttpClient = previewHttpClient,
+                modifier = Modifier.fillMaxSize()
+            )
 
-                    AnimatedVisibility(
-                        visible = showTopTabs,
-                        enter = fadeIn(tween(160)),
-                        exit = fadeOut(tween(160)),
-                        modifier = Modifier.align(Alignment.TopStart)
-                    ) {
-                        NetflixTopTabBar(
-                            activeTab = state.activeTab,
-                            activeDownloadCount = state.activeDownloadCount,
-                            isSeerrConfigured = state.isSeerrConfigured,
-                            profileName = profileName,
-                            profileHasAlert = profileHasAlert,
-                            strings = strings,
-                            activeTabFocusRequester = navFocusRequester,
-                            onSelectTab = onSelectTab,
-                            onOpenSearch = onOpenSearch,
-                            onOpenRequests = onOpenRequests,
-                            onOpenProfileMenu = { showProfileMenu = true },
-                            onMoveDown = { contentEntry.focusContent() },
-                            modifier = Modifier.onFocusChanged {
-                                // Only a real focus exit drops the forced show; the bar's first
-                                // (unfocused) callback must not hide it before Back hands it focus.
-                                if (topTabsFocused && !it.hasFocus) forceShowTopTabs = false
-                                topTabsFocused = it.hasFocus
-                            }
-                        )
+            AnimatedVisibility(
+                visible = showTopTabs,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(160)),
+                modifier = Modifier.align(Alignment.TopStart)
+            ) {
+                NetflixTopTabBar(
+                    activeTab = state.activeTab,
+                    activeDownloadCount = state.activeDownloadCount,
+                    isSeerrConfigured = state.isSeerrConfigured,
+                    profileName = profileName,
+                    profileHasAlert = profileHasAlert,
+                    strings = strings,
+                    activeTabFocusRequester = navFocusRequester,
+                    onSelectTab = onSelectTab,
+                    onOpenSearch = onOpenSearch,
+                    onOpenRequests = onOpenRequests,
+                    onOpenProfileMenu = { showProfileMenu = true },
+                    onMoveDown = { contentEntry.focusContent() },
+                    modifier = Modifier.onFocusChanged {
+                        // Only a real focus exit drops the forced show; the bar's first
+                        // (unfocused) callback must not hide it before Back hands it focus.
+                        if (topTabsFocused && !it.hasFocus) forceShowTopTabs = false
+                        topTabsFocused = it.hasFocus
                     }
-                }
-            }
-            NavLayoutStyle.TOP_GLASS_PILL -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(canvasBg)
-                ) {
-                    HomeMainCanvas(
-                        state = state,
-                        onOpenDetails = onOpenDetails,
-                        onPlayDirect = onPlayDirect,
-                        onRefresh = onRefresh,
-                        onTogglePreviewMute = onTogglePreviewMute,
-                        onItemFocused = onItemFocused,
-                        onSelectTab = onSelectTab,
-                        onSelectGenre = onSelectGenre,
-                        onSelectAvailabilityFilter = onSelectAvailabilityFilter,
-                        onToggleFeaturedMyList = onToggleFeaturedMyList,
-                        onOpenContinueWatchingOptions = onOpenContinueWatchingOptions,
-                        onOpenPosterOptions = onOpenPosterOptions,
-                        onOpenCollection = onOpenCollection,
-                        onPlayReadyAlert = onPlayReadyAlert,
-                        onDismissReadyAlert = onDismissReadyAlert,
-                        onBackToNav = onBackToNav,
-                        homeHasFocus = { homeHasFocus },
-                        contentEntry = contentEntry,
-                        extraActions = extraActions,
-                        previewHttpClient = previewHttpClient,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    AppleTvTopGlassBar(
-                        activeTab = state.activeTab,
-                        activeDownloadCount = state.activeDownloadCount,
-                        isSeerrConfigured = state.isSeerrConfigured,
-                        profileName = profileName,
-                        profileHasAlert = profileHasAlert,
-                        strings = strings,
-                        activeTabFocusRequester = navFocusRequester,
-                        onSelectTab = onSelectTab,
-                        onOpenSearch = onOpenSearch,
-                        onOpenRequests = onOpenRequests,
-                        onOpenProfileMenu = { showProfileMenu = true },
-                        onMoveDown = { contentEntry.focusContent() },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 18.dp, start = 16.dp, end = 16.dp)
-                    )
-                }
-            }
-            NavLayoutStyle.TOP_HEADER_BAR -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(canvasBg)
-                ) {
-                    DisneyTopHeaderBar(
-                        activeTab = state.activeTab,
-                        activeDownloadCount = state.activeDownloadCount,
-                        isSeerrConfigured = state.isSeerrConfigured,
-                        profileName = profileName,
-                        profileHasAlert = profileHasAlert,
-                        strings = strings,
-                        activeTabFocusRequester = navFocusRequester,
-                        onSelectTab = onSelectTab,
-                        onOpenSearch = onOpenSearch,
-                        onOpenRequests = onOpenRequests,
-                        onOpenProfileMenu = { showProfileMenu = true }
-                    )
-
-                    HomeMainCanvas(
-                        state = state,
-                        onOpenDetails = onOpenDetails,
-                        onPlayDirect = onPlayDirect,
-                        onRefresh = onRefresh,
-                        onTogglePreviewMute = onTogglePreviewMute,
-                        onItemFocused = onItemFocused,
-                        onSelectTab = onSelectTab,
-                        onSelectGenre = onSelectGenre,
-                        onSelectAvailabilityFilter = onSelectAvailabilityFilter,
-                        onToggleFeaturedMyList = onToggleFeaturedMyList,
-                        onOpenContinueWatchingOptions = onOpenContinueWatchingOptions,
-                        onOpenPosterOptions = onOpenPosterOptions,
-                        onOpenCollection = onOpenCollection,
-                        onPlayReadyAlert = onPlayReadyAlert,
-                        onDismissReadyAlert = onDismissReadyAlert,
-                        onBackToNav = onBackToNav,
-                        homeHasFocus = { homeHasFocus },
-                        contentEntry = contentEntry,
-                        extraActions = extraActions,
-                        previewHttpClient = previewHttpClient,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    )
-                }
+                )
             }
         }
     }
@@ -787,7 +663,6 @@ fun HomeContent(
             onSwitchProfile = onSwitchProfile,
             onOpenSyncPlay = onOpenSyncPlay,
             onOpenCustomizeHome = onOpenCustomizeHome,
-            onOpenAppearance = onOpenAppearance,
             onOpenUpdate = onOpenUpdateDialog,
             onRefresh = onRefresh,
             onDismiss = { showProfileMenu = false }
@@ -903,15 +778,6 @@ fun HomeContent(
             onCancel = extraActions.onCancelRecording,
             onCancelSeries = extraActions.onCancelSeriesRecording,
             onDismiss = extraActions.onDismissLiveTvMenu
-        )
-    }
-
-    if (state.showAppearanceDialog) {
-        UiPresetPickerDialog(
-            profileName = state.profile?.name ?: strings.homeProfileFallback,
-            currentPreset = state.profile?.uiPreset ?: spec.preset,
-            onSelectPreset = onSelectUiPreset,
-            onDismiss = onDismissAppearance
         )
     }
 
@@ -1208,7 +1074,7 @@ private fun HomeMainCanvas(
                     CircularProgressIndicator(color = colors.accent)
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = strings.homeLoadingHub.format(spec.preset.displayName),
+                        text = strings.homeLoadingHub,
                         color = colors.textSecondary,
                         fontSize = 14.sp
                     )
@@ -1295,11 +1161,10 @@ private fun HomeMainCanvas(
                 }
             }
             else -> {
-                // The Apple TV glass bar floats over the list; without a hero the filter bar sat under it.
-                val topInset = if (spec.navStyle == NavLayoutStyle.TOP_GLASS_PILL) 70.dp else 0.dp
-                // Netflix's tabs float over the top of the list too, but only while it is scrolled to
+                // The top tabs float over the top of the list, but only while it is scrolled to
                 // the top, so they push the first item down without affecting the compact header.
-                val navOverlayInset = if (spec.navStyle == NavLayoutStyle.TOP_TEXT_TABS) NETFLIX_TOP_TABS_HEIGHT else topInset
+                val topInset = 0.dp
+                val navOverlayInset = NETFLIX_TOP_TABS_HEIGHT
                 val listTopPadding = if (state.featuredItem == null) navOverlayInset + 22.dp else 0.dp
                 // Platform spec (pivot on Android TV) for the horizontal rows; the vertical list gets
                 // the Home-specific spec below. Captured before it is overridden for the LazyColumn.
@@ -1608,196 +1473,6 @@ private fun CompactInfoHeader(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-private fun AppleTvTopGlassBar(
-    activeTab: HomeTab,
-    activeDownloadCount: Int,
-    isSeerrConfigured: Boolean,
-    profileName: String,
-    profileHasAlert: Boolean,
-    strings: UiStrings,
-    onSelectTab: (HomeTab) -> Unit,
-    onOpenSearch: () -> Unit,
-    onOpenRequests: () -> Unit,
-    onOpenProfileMenu: () -> Unit,
-    modifier: Modifier = Modifier,
-    activeTabFocusRequester: FocusRequester? = null,
-    onMoveDown: () -> Boolean = { false }
-) {
-    val colors = SeerflixTokens.colors
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .onNavDown(onMoveDown)
-            // Up from the content lands on the tab you are on.
-            .focusProperties { enter = { activeTabFocusRequester ?: FocusRequester.Default } }
-            .focusGroup(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Left brand capsule
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.navBarBackground)
-                .border(1.dp, colors.navBarBorder, RoundedCornerShape(24.dp))
-                .padding(horizontal = 12.dp, vertical = 7.dp)
-        ) {
-            Text(
-                text = "tv+",
-                color = colors.accent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Black
-            )
-            Text(
-                text = "Lumen",
-                color = colors.white,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        // Center floating glass pill tabs
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(RoundedCornerShape(28.dp))
-                .background(colors.navBarBackground)
-                .border(1.dp, colors.navBarBorder, RoundedCornerShape(28.dp))
-                .padding(horizontal = 4.dp, vertical = 3.dp)
-        ) {
-            NAV_DESTINATIONS.forEach { tab ->
-                val isActive = tab.isActiveFor(activeTab)
-                TopNavTabPill(
-                    label = tab.navLabel(strings),
-                    selected = isActive,
-                    isGlass = true,
-                    onClick = { onSelectTab(tab) },
-                    modifier = activeTabModifier(isActive, activeTabFocusRequester)
-                )
-            }
-        }
-
-        TopBarUtilities(
-            activeDownloadCount = activeDownloadCount,
-            isSeerrConfigured = isSeerrConfigured,
-            profileName = profileName,
-            profileHasAlert = profileHasAlert,
-            strings = strings,
-            onOpenSearch = onOpenSearch,
-            onOpenRequests = onOpenRequests,
-            onOpenProfileMenu = onOpenProfileMenu
-        )
-    }
-}
-
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-private fun DisneyTopHeaderBar(
-    activeTab: HomeTab,
-    activeDownloadCount: Int,
-    isSeerrConfigured: Boolean,
-    profileName: String,
-    profileHasAlert: Boolean,
-    strings: UiStrings,
-    onSelectTab: (HomeTab) -> Unit,
-    onOpenSearch: () -> Unit,
-    onOpenRequests: () -> Unit,
-    onOpenProfileMenu: () -> Unit,
-    activeTabFocusRequester: FocusRequester? = null
-) {
-    val colors = SeerflixTokens.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .background(colors.navBarBackground)
-            .border(1.dp, colors.navBarBorder.copy(alpha = 0.45f))
-            .focusProperties { enter = { activeTabFocusRequester ?: FocusRequester.Default } }
-            .focusGroup()
-            .padding(horizontal = 18.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(
-                text = "LUMEN+",
-                color = colors.white,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NAV_DESTINATIONS.forEach { tab ->
-                    val isActive = tab.isActiveFor(activeTab)
-                    TopNavTabPill(
-                        label = tab.navLabel(strings),
-                        selected = isActive,
-                        isGlass = false,
-                        onClick = { onSelectTab(tab) },
-                        modifier = activeTabModifier(isActive, activeTabFocusRequester)
-                    )
-                }
-            }
-        }
-
-        TopBarUtilities(
-            activeDownloadCount = activeDownloadCount,
-            isSeerrConfigured = isSeerrConfigured,
-            profileName = profileName,
-            profileHasAlert = profileHasAlert,
-            strings = strings,
-            onOpenSearch = onOpenSearch,
-            onOpenRequests = onOpenRequests,
-            onOpenProfileMenu = onOpenProfileMenu
-        )
-    }
-}
-
-/** Search, Requests and the profile avatar — the only buttons on the right of the top bars. */
-@Composable
-private fun TopBarUtilities(
-    activeDownloadCount: Int,
-    isSeerrConfigured: Boolean,
-    profileName: String,
-    profileHasAlert: Boolean,
-    strings: UiStrings,
-    onOpenSearch: () -> Unit,
-    onOpenRequests: () -> Unit,
-    onOpenProfileMenu: () -> Unit
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TopBarUtilityIcon(Icons.Filled.Search, strings.navSearch, onClick = onOpenSearch)
-        if (isSeerrConfigured) {
-            TopBarUtilityIcon(
-                Icons.Filled.CloudDownload,
-                strings.navRequests,
-                badgeCount = activeDownloadCount,
-                onClick = onOpenRequests
-            )
-        }
-        TopBarProfileButton(
-            profileName = profileName,
-            showDot = profileHasAlert,
-            onClick = onOpenProfileMenu
-        )
-    }
-}
-
 @Composable
 private fun TopBarProfileButton(profileName: String, showDot: Boolean, onClick: () -> Unit) {
     val colors = SeerflixTokens.colors
@@ -1819,47 +1494,6 @@ private fun activeTabModifier(isActive: Boolean, requester: FocusRequester?): Mo
 
 private fun focusRestoreModifier(cardKey: String, restoreKey: String?, requester: FocusRequester?): Modifier =
     if (requester != null && restoreKey != null && cardKey == restoreKey) Modifier.focusRequester(requester) else Modifier
-
-@Composable
-private fun TopNavTabPill(
-    label: String,
-    selected: Boolean,
-    isGlass: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = SeerflixTokens.colors
-    var focused by remember { mutableStateOf(false) }
-    val corner = RoundedCornerShape(if (isGlass) 22.dp else 8.dp)
-
-    Box(
-        modifier = modifier
-            .clip(corner)
-            .background(
-                when {
-                    selected && isGlass -> colors.white
-                    selected -> colors.accent
-                    focused -> colors.secondaryButtonFocusedBg
-                    else -> Color.Transparent
-                }
-            )
-            .then(
-                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
-                else Modifier
-            )
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (selected && isGlass) colors.deepBlack else colors.white,
-            fontSize = 13.sp,
-            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
-        )
-    }
-}
 
 @Composable
 private fun TopBarUtilityIcon(
@@ -2480,7 +2114,7 @@ private fun CatalogRowSection(
             modifier = (if (firstCardFocusRequester != null) Modifier.focusRequester(firstCardFocusRequester) else Modifier)
                 .focusRestorer(),
             contentPadding = PaddingValues(horizontal = horizontalPad),
-            horizontalArrangement = Arrangement.spacedBy(if (spec.preset == UiPreset.APPLE_TV) 18.dp else 14.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             when (row.style) {
                 RowStyle.CONTINUE_WATCHING -> {
@@ -2726,7 +2360,6 @@ private fun ProfileMenuDialog(
     onSwitchProfile: () -> Unit,
     onOpenSyncPlay: () -> Unit,
     onOpenCustomizeHome: () -> Unit,
-    onOpenAppearance: () -> Unit,
     onOpenUpdate: () -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
@@ -2799,7 +2432,6 @@ private fun ProfileMenuDialog(
                 highlighted = activeSyncPlayName != null
             )
             ContextActionRow(Icons.Filled.Tune, strings.actionCustomizeHome, run(onOpenCustomizeHome))
-            ContextActionRow(Icons.Filled.Palette, strings.homeAppearance, run(onOpenAppearance))
             ContextActionRow(Icons.Filled.Refresh, strings.commonRefresh, run(onRefresh))
             ContextActionRow(Icons.Filled.Settings, strings.navSettings, run(onOpenSettings))
         }
@@ -2939,11 +2571,7 @@ private fun CollectionsHubContent(
     val colors = SeerflixTokens.colors
     val strings = AppStrings.current
     val spec = SeerflixTokens.spec
-    val topPadding = when (spec.navStyle) {
-        NavLayoutStyle.TOP_GLASS_PILL -> 92.dp
-        NavLayoutStyle.TOP_TEXT_TABS -> NETFLIX_TOP_TABS_HEIGHT + 12.dp
-        else -> 28.dp
-    }
+    val topPadding = NETFLIX_TOP_TABS_HEIGHT + 12.dp
     val cardCorner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
 
     if (collections.isEmpty()) {
@@ -3704,11 +3332,7 @@ private fun LiveTvGuideContent(
     val strings = AppStrings.current
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
-    val topPadding = when (spec.navStyle) {
-        NavLayoutStyle.TOP_GLASS_PILL -> 92.dp
-        NavLayoutStyle.TOP_TEXT_TABS -> NETFLIX_TOP_TABS_HEIGHT + 12.dp
-        else -> 28.dp
-    }
+    val topPadding = NETFLIX_TOP_TABS_HEIGHT + 12.dp
     val cardCorner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
 
     if (channels.isEmpty() && recordings.isEmpty()) {

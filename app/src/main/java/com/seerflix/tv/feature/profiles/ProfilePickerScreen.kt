@@ -75,7 +75,6 @@ import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.ContentRatingLimit
 import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.HomeTabId
-import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.ui.theme.SeerflixTokens
 
@@ -603,7 +602,6 @@ private fun ProfileSettingsDialog(
 
     var activeSection by remember(profile.id) { mutableStateOf(0) } // 0=Appearance, 1=Theater, 2=Kids&PIN
 
-    var selectedPreset by remember(profile.id) { mutableStateOf(profile.uiPreset) }
     var uiLanguage by remember(profile.id) { mutableStateOf(profile.uiLanguage) }
     var metadataLanguage by remember(profile.id) { mutableStateOf(profile.metadataLanguage) }
     var defaultStartupTab by remember(profile.id) { mutableStateOf(profile.defaultStartupTab) }
@@ -665,23 +663,6 @@ private fun ProfileSettingsDialog(
 
             when (activeSection) {
                 0 -> {
-                    Text(strings.profileUiPreset, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UiPreset.entries.forEach { preset ->
-                            PrefChip(
-                                label = preset.displayName,
-                                selected = selectedPreset == preset,
-                                onClick = { selectedPreset = preset },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                    Text(
-                        text = selectedPreset.localizedSubtitle(strings),
-                        color = colors.textMuted,
-                        fontSize = 11.sp
-                    )
-
                     Text(strings.profileAppLanguage, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         com.seerflix.tv.core.i18n.SupportedLanguages.forEach { (code, label) ->
@@ -938,7 +919,6 @@ private fun ProfileSettingsDialog(
                             preferredSubtitleLang = subLang,
                             subtitleSelectionMode = subtitleSelectionMode,
                             hasLocalTrackPreferenceOverride = profile.hasLocalTrackPreferenceOverride || trackPrefsChanged,
-                            uiPreset = selectedPreset,
                             uiLanguage = uiLanguage,
                             metadataLanguage = metadataLanguage,
                             defaultStartupTab = defaultStartupTab,
@@ -1111,23 +1091,6 @@ private fun NetflixAvatarTile(
             fontSize = 16.sp,
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal
         )
-        if (isManageMode) {
-            Spacer(Modifier.height(4.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(profile.uiPreset.accentHex).copy(alpha = 0.22f))
-                    .border(1.dp, Color(profile.uiPreset.accentHex).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = profile.uiPreset.shortLabel,
-                    color = colors.textPrimary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
     }
 }
 
@@ -1204,12 +1167,6 @@ private fun DialogButton(
     ) {
         Text(text = text, color = colors.white, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
-}
-
-private fun UiPreset.localizedSubtitle(s: UiStrings): String = when (this) {
-    UiPreset.NETFLIX -> s.presetNetflixDesc
-    UiPreset.APPLE_TV -> s.presetAppleTvDesc
-    UiPreset.DISNEY_PLUS -> s.presetDisneyDesc
 }
 
 private fun HomeTabId.localized(s: UiStrings): String = when (this) {

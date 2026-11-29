@@ -342,7 +342,7 @@ data class UiStrings(
     // ---- Home screen (0.7) ----
     var homeProfileFallback: String = "Profile"
         internal set
-    var homeLoadingHub: String = "Loading your %s-style hub…"
+    var homeLoadingHub: String = "Loading your home…"
         internal set
     var homeMyListEmpty: String = "Your My List is empty"
         internal set
@@ -355,8 +355,6 @@ data class UiStrings(
     var homeNothingYet: String = "Nothing to show here yet"
         internal set
     var homeNothingYetHint: String = "Your libraries returned no titles. Use Refresh in the menu to try again."
-        internal set
-    var homeAppearance: String = "Appearance"
         internal set
     var homeUpdate: String = "Update"
         internal set
@@ -405,8 +403,6 @@ data class UiStrings(
     var homeDismiss: String = "Dismiss"
         internal set
     var homeLoadFailed: String = "Failed to load catalog"
-        internal set
-    var homePresetSwitched: String = "Switched UI preset to %s"
         internal set
     var homeLayoutSaved: String = "Saved Home layout customization"
         internal set
@@ -811,8 +807,6 @@ data class UiStrings(
         internal set
     var profileTabKids: String = "Kids & PIN"
         internal set
-    var profileUiPreset: String = "UI Preset"
-        internal set
     var profileAppLanguage: String = "App UI Language"
         internal set
     var profileMetadataLanguage: String = "Metadata / Seerr Language"
@@ -882,17 +876,6 @@ data class UiStrings(
     var profileQuickConnectExpired: String = "Quick Connect code expired or the server stopped responding — sign in with your password, or switch back to Quick Connect for a new code."
         internal set
 
-    // ---- UI presets (0.7) ----
-    var presetPickerTitle: String = "Appearance & UI Preset"
-        internal set
-    var presetPickerSubtitle: String = "Personalize the layout and look for %s"
-        internal set
-    var presetNetflixDesc: String = "Top tab bar • Tall billboard • Top 10 numerals • Crimson accent"
-        internal set
-    var presetAppleTvDesc: String = "Floating glass bar • Tall full-bleed hero • 16:9 widescreen cards"
-        internal set
-    var presetDisneyDesc: String = "Top header bar • Midnight navy canvas • Electric blue glow"
-        internal set
 
     // ---- Requests screen (0.7) ----
     var requestsTitle: String = "Requests & Downloads"
@@ -1029,10 +1012,6 @@ data class UiStrings(
     var heroTop10RankShows: String = "#%d in TV Shows Today"
         internal set
     var heroSeries: String = "SERIES"
-        internal set
-    var heroFeaturedFilm: String = "FEATURED FILM"
-        internal set
-    var heroFeaturedSeries: String = "FEATURED SERIES"
         internal set
     var heroViewProgress: String = "View Progress"
         internal set
@@ -1560,6 +1539,14 @@ data class UiStrings(
         internal set
     var settingsAutoSkipCommercialsTitle: String = "Skip ad breaks & previews automatically"
         internal set
+    var settingsPerformanceSection: String = "Performance"
+        internal set
+    var settingsLiteModeTitle: String = "Lite mode"
+        internal set
+    var settingsLiteModeDesc: String = "Smoother on budget TVs and sticks: no trailer previews on Home, no theme songs on Details and no zoom animation on focused cards. For this TV, all profiles."
+        internal set
+    var settingsLiteModeAutoNote: String = "On by default on this TV because it has 2 GB of memory or less."
+        internal set
     var settingsAccessibilitySection: String = "Accessibility"
         internal set
     var settingsAudioDescriptionTitle: String = "Prefer audio description"
@@ -1909,14 +1896,13 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Home screen (0.8)
         homeProfileFallback = "Perfil"
-        homeLoadingHub = "Cargando tu inicio estilo %s…"
+        homeLoadingHub = "Cargando tu inicio…"
         homeMyListEmpty = "Tu lista está vacía"
         homeMyListEmptyHint = "Añade películas y series desde el banner principal o la ficha para encontrarlas aquí."
         homeNoTitlesMatch = "Ningún título coincide con \"%s\""
         homeNoTitlesMatchHint = "Vuelve a Todo o elige otro género para seguir explorando."
         homeNothingYet = "Aún no hay nada aquí"
         homeNothingYetHint = "Tus bibliotecas no devolvieron títulos. Usa Actualizar en el menú para volver a intentarlo."
-        homeAppearance = "Apariencia"
         homeUpdate = "Actualización"
         homeAppUpdate = "Actualizar app"
         homeServers = "Servidores"
@@ -1941,7 +1927,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         homeJustArrivedBody = "Tu solicitud de Seerr ya se descargó y está lista para ver."
         homeDismiss = "Descartar"
         homeLoadFailed = "No se pudo cargar el catálogo"
-        homePresetSwitched = "Estilo de interfaz cambiado a %s"
         homeLayoutSaved = "Diseño de Inicio guardado"
         homeMarkedWatched = "\"%s\" marcado como visto"
         homeMarkedUnwatched = "\"%s\" marcado como no visto"
@@ -2147,7 +2132,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         profileTabAppearance = "Apariencia e idioma"
         profileTabTheater = "Cine en casa"
         profileTabKids = "Niños y PIN"
-        profileUiPreset = "Estilo de interfaz"
         profileAppLanguage = "Idioma de la app"
         profileMetadataLanguage = "Idioma de metadatos / Seerr"
         profileAutoplayPreviews = "Reproducir avances automáticamente al navegar"
@@ -2183,12 +2167,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         profileQuickConnectDisabled = "La conexión rápida no está activada en este servidor; inicia sesión con tu contraseña abajo."
         profileQuickConnectExpired = "El código de conexión rápida caducó o el servidor dejó de responder; inicia sesión con tu contraseña o vuelve a la conexión rápida para obtener un código nuevo."
 
-        // UI presets (0.8)
-        presetPickerTitle = "Apariencia y estilo"
-        presetPickerSubtitle = "Personaliza el diseño y el aspecto para %s"
-        presetNetflixDesc = "Pestañas arriba • Cartelera alta • Números del Top 10 • Acento carmesí"
-        presetAppleTvDesc = "Barra de cristal flotante • Portada a pantalla completa • Tarjetas panorámicas 16:9"
-        presetDisneyDesc = "Barra superior • Fondo azul marino • Brillo azul eléctrico"
 
         // Requests screen (0.8)
         requestsTitle = "Solicitudes y descargas"
@@ -2261,8 +2239,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         heroTop10RankMovies = "#%d en películas hoy"
         heroTop10RankShows = "#%d en series hoy"
         heroSeries = "SERIE"
-        heroFeaturedFilm = "PELÍCULA DESTACADA"
-        heroFeaturedSeries = "SERIE DESTACADA"
         heroViewProgress = "Ver progreso"
         heroTogglePreviewAudio = "Activar o silenciar el audio"
         cardDownloading = "Descargando..."
@@ -2526,6 +2502,10 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsTextSizeTitle = "Tamaño del texto"
         settingsReduceMotionTitle = "Reducir movimiento"
         settingsReduceMotionDesc = "Sin zoom en tarjetas y botones enfocados, y sin avances en movimiento en Inicio."
+        settingsPerformanceSection = "Rendimiento"
+        settingsLiteModeTitle = "Modo ligero"
+        settingsLiteModeDesc = "Más fluido en televisores y sticks económicos: sin avances en Inicio, sin temas musicales en Detalles y sin animación de zoom en las tarjetas enfocadas. Para este televisor, todos los perfiles."
+        settingsLiteModeAutoNote = "Activado por defecto en este televisor porque tiene 2 GB de memoria o menos."
         settingsHighContrastTitle = "Foco de alto contraste"
         settingsHighContrastDesc = "Un borde amarillo más grueso y brillante alrededor de lo enfocado."
         playerAutoSkipCommercials = "Saltar anuncios y avances"
@@ -2809,14 +2789,13 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Home screen (0.8)
         homeProfileFallback = "Profil"
-        homeLoadingHub = "Chargement de votre accueil style %s…"
+        homeLoadingHub = "Chargement de votre accueil…"
         homeMyListEmpty = "Votre liste est vide"
         homeMyListEmptyHint = "Ajoutez des films et des séries depuis la bannière ou la fiche détaillée pour les retrouver ici."
         homeNoTitlesMatch = "Aucun titre pour « %s »"
         homeNoTitlesMatchHint = "Revenez à Tout ou choisissez un autre genre pour continuer."
         homeNothingYet = "Rien à afficher pour l'instant"
         homeNothingYetHint = "Vos bibliothèques n'ont renvoyé aucun titre. Utilisez Actualiser dans le menu pour réessayer."
-        homeAppearance = "Apparence"
         homeUpdate = "Mise à jour"
         homeAppUpdate = "Mise à jour"
         homeServers = "Serveurs"
@@ -2841,7 +2820,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         homeJustArrivedBody = "Votre demande Seerr est téléchargée et prête à être regardée."
         homeDismiss = "Ignorer"
         homeLoadFailed = "Impossible de charger le catalogue"
-        homePresetSwitched = "Style d'interface changé : %s"
         homeLayoutSaved = "Disposition de l'accueil enregistrée"
         homeMarkedWatched = "« %s » marqué comme vu"
         homeMarkedUnwatched = "« %s » marqué comme non vu"
@@ -3047,7 +3025,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         profileTabAppearance = "Apparence et langue"
         profileTabTheater = "Home cinéma"
         profileTabKids = "Enfants et PIN"
-        profileUiPreset = "Style d'interface"
         profileAppLanguage = "Langue de l'appli"
         profileMetadataLanguage = "Langue des métadonnées / Seerr"
         profileAutoplayPreviews = "Lecture auto des aperçus pendant la navigation"
@@ -3083,12 +3060,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         profileQuickConnectDisabled = "La connexion rapide n'est pas activée sur ce serveur — connectez-vous avec votre mot de passe ci-dessous."
         profileQuickConnectExpired = "Le code de connexion rapide a expiré ou le serveur ne répond plus — connectez-vous avec votre mot de passe, ou revenez à la connexion rapide pour obtenir un nouveau code."
 
-        // UI presets (0.8)
-        presetPickerTitle = "Apparence et style"
-        presetPickerSubtitle = "Personnalisez la disposition et l'apparence pour %s"
-        presetNetflixDesc = "Onglets en haut • Grande affiche • Chiffres du Top 10 • Accent pourpre"
-        presetAppleTvDesc = "Barre en verre flottante • Grande bannière plein écran • Vignettes 16:9"
-        presetDisneyDesc = "Barre d'en-tête • Fond bleu nuit • Halo bleu électrique"
 
         // Requests screen (0.8)
         requestsTitle = "Demandes et téléchargements"
@@ -3161,8 +3132,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         heroTop10RankMovies = "N° %d des films aujourd'hui"
         heroTop10RankShows = "N° %d des séries aujourd'hui"
         heroSeries = "SÉRIE"
-        heroFeaturedFilm = "FILM À LA UNE"
-        heroFeaturedSeries = "SÉRIE À LA UNE"
         heroViewProgress = "Voir la progression"
         heroTogglePreviewAudio = "Activer ou couper le son de l'aperçu"
         cardDownloading = "Téléchargement..."
@@ -3426,6 +3395,10 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsTextSizeTitle = "Taille du texte"
         settingsReduceMotionTitle = "Réduire les animations"
         settingsReduceMotionDesc = "Pas de zoom sur les cartes et boutons sélectionnés, ni de bandes-annonces animées sur l'accueil."
+        settingsPerformanceSection = "Performances"
+        settingsLiteModeTitle = "Mode léger"
+        settingsLiteModeDesc = "Plus fluide sur les téléviseurs et clés d'entrée de gamme : pas de bandes-annonces sur l'accueil, pas de thème musical sur les fiches et pas d'animation de zoom sur les cartes sélectionnées. Pour ce téléviseur, tous les profils."
+        settingsLiteModeAutoNote = "Activé par défaut sur ce téléviseur car il a 2 Go de mémoire ou moins."
         settingsHighContrastTitle = "Sélection à contraste élevé"
         settingsHighContrastDesc = "Un contour jaune vif plus épais autour de l'élément sélectionné."
         playerAutoSkipCommercials = "Passer pubs et aperçus"
@@ -3709,14 +3682,13 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Home screen (0.8)
         homeProfileFallback = "Profil"
-        homeLoadingHub = "Startseite im %s-Stil wird geladen…"
+        homeLoadingHub = "Startseite wird geladen…"
         homeMyListEmpty = "Deine Liste ist leer"
         homeMyListEmptyHint = "Füge Filme und Serien über das Banner oder die Detailseite hinzu, um sie hier zu finden."
         homeNoTitlesMatch = "Keine Titel für „%s“"
         homeNoTitlesMatchHint = "Wechsle zurück zu Alle oder wähle ein anderes Genre."
         homeNothingYet = "Hier gibt es noch nichts"
         homeNothingYetHint = "Deine Mediatheken haben keine Titel geliefert. Nutze „Aktualisieren“ im Menü für einen neuen Versuch."
-        homeAppearance = "Darstellung"
         homeUpdate = "Update"
         homeAppUpdate = "App-Update"
         homeServers = "Server"
@@ -3741,7 +3713,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         homeJustArrivedBody = "Deine Seerr-Anfrage ist heruntergeladen und bereit zum Ansehen."
         homeDismiss = "Ausblenden"
         homeLoadFailed = "Katalog konnte nicht geladen werden"
-        homePresetSwitched = "UI-Stil auf %s umgestellt"
         homeLayoutSaved = "Startseiten-Layout gespeichert"
         homeMarkedWatched = "„%s“ als gesehen markiert"
         homeMarkedUnwatched = "„%s“ als ungesehen markiert"
@@ -3947,7 +3918,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         profileTabAppearance = "Darstellung & Sprache"
         profileTabTheater = "Heimkino"
         profileTabKids = "Kinder & PIN"
-        profileUiPreset = "UI-Stil"
         profileAppLanguage = "App-Sprache"
         profileMetadataLanguage = "Sprache für Metadaten / Seerr"
         profileAutoplayPreviews = "Vorschauen beim Stöbern automatisch abspielen"
@@ -3983,12 +3953,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         profileQuickConnectDisabled = "Quick Connect ist auf diesem Server nicht aktiviert – melde dich unten mit deinem Passwort an."
         profileQuickConnectExpired = "Der Quick-Connect-Code ist abgelaufen oder der Server antwortet nicht mehr – melde dich mit deinem Passwort an oder wechsle zurück zu Quick Connect, um einen neuen Code zu erhalten."
 
-        // UI presets (0.8)
-        presetPickerTitle = "Darstellung & UI-Stil"
-        presetPickerSubtitle = "Layout und Look für %s anpassen"
-        presetNetflixDesc = "Tabs oben • Großes Banner • Top-10-Ziffern • Karminroter Akzent"
-        presetAppleTvDesc = "Schwebende Glasleiste • Hohes randloses Titelbild • 16:9-Karten"
-        presetDisneyDesc = "Kopfleiste oben • Mitternachtsblauer Hintergrund • Elektrisch blaues Leuchten"
 
         // Requests screen (0.8)
         requestsTitle = "Anfragen & Downloads"
@@ -4061,8 +4025,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         heroTop10RankMovies = "Platz %d bei Filmen heute"
         heroTop10RankShows = "Platz %d bei Serien heute"
         heroSeries = "SERIE"
-        heroFeaturedFilm = "FILM-TIPP"
-        heroFeaturedSeries = "SERIEN-TIPP"
         heroViewProgress = "Fortschritt"
         heroTogglePreviewAudio = "Vorschauton ein/aus"
         cardDownloading = "Wird geladen..."
@@ -4326,6 +4288,10 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsTextSizeTitle = "Textgröße"
         settingsReduceMotionTitle = "Bewegung reduzieren"
         settingsReduceMotionDesc = "Kein Zoom auf fokussierten Karten und Tasten und keine bewegten Trailer auf der Startseite."
+        settingsPerformanceSection = "Leistung"
+        settingsLiteModeTitle = "Lite-Modus"
+        settingsLiteModeDesc = "Flüssiger auf günstigen Fernsehern und Sticks: keine Trailer auf der Startseite, keine Titelmusik in den Details und keine Zoom-Animation auf fokussierten Karten. Für diesen Fernseher, alle Profile."
+        settingsLiteModeAutoNote = "Auf diesem Fernseher standardmäßig an, weil er 2 GB Speicher oder weniger hat."
         settingsHighContrastTitle = "Fokus mit hohem Kontrast"
         settingsHighContrastDesc = "Ein dickerer, hellgelber Rahmen um das fokussierte Element."
         playerAutoSkipCommercials = "Werbung und Vorschauen überspringen"
@@ -4609,14 +4575,13 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Home screen (0.8)
         homeProfileFallback = "プロフィール"
-        homeLoadingHub = "%s スタイルのホームを読み込み中…"
+        homeLoadingHub = "ホームを読み込み中…"
         homeMyListEmpty = "マイリストは空です"
         homeMyListEmptyHint = "トップのバナーや詳細画面から映画・番組を追加すると、ここに表示されます。"
         homeNoTitlesMatch = "「%s」に一致する作品はありません"
         homeNoTitlesMatchHint = "「すべて」に戻すか、別のジャンルを選んでください。"
         homeNothingYet = "まだ表示する作品がありません"
         homeNothingYetHint = "ライブラリから作品を取得できませんでした。メニューの「更新」で再試行してください。"
-        homeAppearance = "外観"
         homeUpdate = "アップデート"
         homeAppUpdate = "アプリを更新"
         homeServers = "サーバー"
@@ -4641,7 +4606,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         homeJustArrivedBody = "Seerrでリクエストした作品のダウンロードが完了し、視聴できるようになりました。"
         homeDismiss = "閉じる"
         homeLoadFailed = "カタログを読み込めませんでした"
-        homePresetSwitched = "UIプリセットを%sに切り替えました"
         homeLayoutSaved = "ホームのレイアウトを保存しました"
         homeMarkedWatched = "「%s」を視聴済みにしました"
         homeMarkedUnwatched = "「%s」を未視聴にしました"
@@ -4847,7 +4811,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         profileTabAppearance = "外観と言語"
         profileTabTheater = "ホームシアター"
         profileTabKids = "キッズとPIN"
-        profileUiPreset = "UIプリセット"
         profileAppLanguage = "アプリの表示言語"
         profileMetadataLanguage = "メタデータ / Seerrの言語"
         profileAutoplayPreviews = "閲覧中にプレビューを自動再生"
@@ -4883,12 +4846,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         profileQuickConnectDisabled = "このサーバーではクイックコネクトが有効になっていません。下のパスワードでサインインしてください。"
         profileQuickConnectExpired = "クイックコネクトのコードの有効期限が切れたか、サーバーが応答しなくなりました。パスワードでサインインするか、クイックコネクトに戻って新しいコードを取得してください。"
 
-        // UI presets (0.8)
-        presetPickerTitle = "外観とUIプリセット"
-        presetPickerSubtitle = "%s のレイアウトと外観をカスタマイズ"
-        presetNetflixDesc = "上部のタブ • 大きなビルボード • トップ10の数字 • クリムゾンのアクセント"
-        presetAppleTvDesc = "フローティングのガラスバー • 全面表示の大きなヒーロー • 16:9ワイドカード"
-        presetDisneyDesc = "上部ヘッダーバー • ミッドナイトネイビーの背景 • エレクトリックブルーの光"
 
         // Requests screen (0.8)
         requestsTitle = "リクエストとダウンロード"
@@ -4961,8 +4918,6 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         heroTop10RankMovies = "今日の映画 %d 位"
         heroTop10RankShows = "今日の番組 %d 位"
         heroSeries = "シリーズ"
-        heroFeaturedFilm = "注目の映画"
-        heroFeaturedSeries = "注目のシリーズ"
         heroViewProgress = "進捗を見る"
         heroTogglePreviewAudio = "プレビュー音声のオン/オフ"
         cardDownloading = "ダウンロード中..."
@@ -5226,6 +5181,10 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsTextSizeTitle = "文字サイズ"
         settingsReduceMotionTitle = "視差効果を減らす"
         settingsReduceMotionDesc = "フォーカス時のカードやボタンの拡大と、ホームの予告編自動再生をオフにします。"
+        settingsPerformanceSection = "パフォーマンス"
+        settingsLiteModeTitle = "ライトモード"
+        settingsLiteModeDesc = "低価格のテレビやスティックでより滑らかに：ホームの予告編、詳細画面のテーマ曲、フォーカス時のカード拡大アニメーションをオフにします。このテレビのすべてのプロフィールに適用されます。"
+        settingsLiteModeAutoNote = "このテレビはメモリが 2 GB 以下のため、既定でオンになっています。"
         settingsHighContrastTitle = "高コントラストのフォーカス"
         settingsHighContrastDesc = "フォーカス中の項目を太い明るい黄色の枠で囲みます。"
         playerAutoSkipCommercials = "CMと予告をスキップ"

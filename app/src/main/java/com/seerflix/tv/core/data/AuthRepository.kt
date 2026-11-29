@@ -1,7 +1,6 @@
 package com.seerflix.tv.core.data
 
 import com.seerflix.tv.core.model.ServerConfig
-import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.JellyfinApi
 import com.seerflix.tv.core.network.JellyfinAuthRequest
@@ -28,6 +27,9 @@ class AuthRepository @Inject constructor(
     val serverConfigFlow: Flow<ServerConfig> = prefs.serverConfigFlow
     val profilesFlow: Flow<List<UserProfile>> = prefs.profilesFlow
     val activeProfileFlow: Flow<UserProfile?> = prefs.activeProfileFlow
+
+    /** Device-wide Lite mode (see [SessionPreferences.liteModeFlow]). */
+    val liteModeFlow: Flow<Boolean> = prefs.liteModeFlow
 
     suspend fun warmup() = prefs.warmup()
 
@@ -370,10 +372,6 @@ class AuthRepository @Inject constructor(
             nightModeEnabled = nightModeEnabled,
             personalizedRowOrder = personalizedRowOrder
         )
-    }
-
-    suspend fun updateActiveUiPreset(preset: UiPreset) {
-        prefs.updateActiveUiPreset(preset)
     }
 
     fun verifyProfilePin(profile: UserProfile, enteredPin: String): Boolean {
