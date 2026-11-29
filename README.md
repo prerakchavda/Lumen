@@ -65,6 +65,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
+- **0.9.11 fix**: on the Netflix and Apple TV looks, pressing Down from the top tabs moves into the page again (it did nothing after picking Movies or TV Shows in 0.9.10).
 - **Modern Netflix Look (new in 0.9.10)**: the Netflix preset now has a text tab bar across the top (it fades away once you scroll into the rows), a taller banner with a **"#1 in Movies Today"** line for Top 10 titles, Netflix-style rectangular buttons, and poster cards that **widen to the title's backdrop, name and details** when you rest on them. "4K" / "In Library" stickers and the play icon on Continue Watching cards are gone.
 - **Playback Polish (new in 0.9.10)**:
   - **Every media segment, not just intros**: Jellyfin 10.10 *Commercial* and *Preview* segments get their own **Skip Ad Break** / **Skip Preview** buttons, with their own auto-skip switch (Settings and the player's Playback panel) and the same Undo pill. Movies get a **Skip Credits** button (episodes keep Up Next), which lands on a post-credits scene when there is one. Intro, recap, credits and ad breaks are drawn as bands on the seek bar so you can see them before you get there.
