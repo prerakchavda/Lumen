@@ -38,7 +38,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
@@ -188,6 +195,34 @@ class JellyfinPlaybackManager @Inject constructor(
      * survive the PlayerScreen being disposed and its ViewModel being cleared.
      */
     private val reportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** A "stopped" report still in flight and the (normalized) item / series ids it covers. */
+    private class PendingStop(val ids: Set<String>, val job: Job)
+
+    /** "Stopped" reports still in flight, keyed by play session. */
+    private val pendingStops = ConcurrentHashMap<String, PendingStop>()
+
+    private val _stopReported = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** Scoped item id of every item whose "stopped" report has finished (sent or failed). */
+    val stopReported: SharedFlow<String> = _stopReported.asSharedFlow()
+
+    /**
+     * Waits (bounded) for in-flight "stopped" reports. Jellyfin only saves the resume position once
+     * it has processed the stop (after killing any transcode, which can take a few seconds), so
+     * anything that reads the resume position right after leaving the player must wait for it.
+     */
+    suspend fun awaitPendingStops(
+        itemId: String? = null,
+        timeoutMs: Long = PENDING_STOP_TIMEOUT_MS
+    ) {
+        val wanted = itemId?.let(::normalizeStopId)
+        val jobs = pendingStops.values
+            .filter { wanted == null || wanted in it.ids }
+            .map { it.job }
+        if (jobs.isEmpty()) return
+        withTimeoutOrNull(timeoutMs) { jobs.forEach { it.join() } }
+    }
 
     /**
      * Start / progress / stop reports go out one at a time, in the order they were made. Sent
@@ -1057,7 +1092,28 @@ class JellyfinPlaybackManager @Inject constructor(
         // Taken now, so only this stop carries (and closes) the live stream: a later stop for the
         // same session (e.g. the position an external player returned) must not close it again.
         val live = openLiveStreams.remove(session.playSessionId)
-        reportQueue.trySend { reportStopped(session, positionTicks, reportState, live?.liveStreamId) }
+        // Tracked until the queued report has been sent, so re-opening the title (or Details
+        // coming back) can wait for the server to store the new resume position.
+        val key = session.playSessionId
+        val done = Job()
+        val pending = PendingStop(
+            ids = listOfNotNull(session.itemId, session.seriesId).map(::normalizeStopId).toSet(),
+            job = done
+        )
+        pendingStops[key] = pending
+        val queued = reportQueue.trySend {
+            try {
+                reportStopped(session, positionTicks, reportState, live?.liveStreamId)
+            } finally {
+                done.complete()
+                pendingStops.remove(key, pending)
+                _stopReported.tryEmit(session.itemId)
+            }
+        }
+        if (queued.isFailure) {
+            done.complete()
+            pendingStops.remove(key, pending)
+        }
     }
 
     /**
@@ -1092,6 +1148,10 @@ class JellyfinPlaybackManager @Inject constructor(
 
         /** Episodes requested after the current one; enough to skip a few interleaved specials. */
         const val NEXT_EPISODE_LOOKAHEAD = 8
+
+        const val PENDING_STOP_TIMEOUT_MS = 4_000L
+
+        private fun normalizeStopId(id: String): String = id.replace("-", "").lowercase()
 
         /**
          * Picks the next episode from [following] (episodes after [current] in the server's

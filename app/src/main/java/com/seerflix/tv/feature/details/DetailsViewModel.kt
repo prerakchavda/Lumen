@@ -134,6 +134,26 @@ class DetailsViewModel @Inject constructor(
 
     init {
         loadAll()
+        // The player's "stopped" report can land after this screen is back on top (the Details
+        // entry is STARTED when the exit transition begins, before the player is disposed).
+        viewModelScope.launch {
+            playbackManager.stopReported.collect {
+                if (isScreenVisible && !_uiState.value.isRefining && _uiState.value.item != null) {
+                    scheduleReturnRefresh()
+                }
+            }
+        }
+    }
+
+    private fun scheduleReturnRefresh() {
+        visibleRefreshJob?.cancel()
+        visibleRefreshJob = viewModelScope.launch(Dispatchers.IO) {
+            // Let the player register its "stopped" report, then wait for the server to store the
+            // new resume position before reading it back.
+            delay(RETURN_REFRESH_DELAY_MS)
+            playbackManager.awaitPendingStops()
+            refreshStatusSilently()
+        }
     }
 
     /** Called by the screen when it becomes visible again (lifecycle STARTED). */
@@ -146,9 +166,9 @@ class DetailsViewModel @Inject constructor(
             hasBeenHidden = false
             // Returning from the player: pick up new resume position / watched state.
             // Tracked: hidden/visible twice in a row must not run two refreshes that each start
-            // a polling loop (one would be orphaned and poll under the player).
-            visibleRefreshJob?.cancel()
-            visibleRefreshJob = viewModelScope.launch(Dispatchers.IO) { refreshStatusSilently() }
+            // a polling loop (one would be orphaned and poll under the player). Waits for the
+            // player's "stopped" report so the new resume position is read back.
+            scheduleReturnRefresh()
         } else {
             startLivePollingIfNeeded(item)
         }
@@ -1104,5 +1124,9 @@ class DetailsViewModel @Inject constructor(
         if (pollingJob?.isActive != true) {
             startLivePollingIfNeeded(refreshed)
         }
+    }
+
+    private companion object {
+        const val RETURN_REFRESH_DELAY_MS = 500L
     }
 }
