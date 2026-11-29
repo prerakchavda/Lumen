@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.search
 
+import com.seerflix.tv.ui.theme.focusRing
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -308,7 +309,7 @@ fun SearchContent(
                         .focusRequester(clearFilterFocusRequester)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (clearFocused) colors.surfaceElevated else colors.surface)
-                        .then(if (clearFocused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(16.dp)) else Modifier)
+                        .then(if (clearFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(16.dp)) else Modifier)
                         .onFocusChanged { clearFocused = it.isFocused }
                         .clickable {
                             // This chip disappears once the filter is cleared.
@@ -444,7 +445,7 @@ fun SearchContent(
                                             .width(96.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (focused) colors.surfaceElevated else Color.Transparent)
-                                            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
+                                            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
                                             .onFocusChanged { focused = it.isFocused }
                                             .clickable {
                                                 // The People row is removed once a person is picked.
@@ -517,7 +518,7 @@ private fun SearchIconCircleButton(
             .size(44.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(22.dp)) else Modifier)
+            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(22.dp)) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

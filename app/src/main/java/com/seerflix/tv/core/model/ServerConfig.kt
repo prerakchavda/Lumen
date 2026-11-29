@@ -163,6 +163,16 @@ data class UserProfile(
     val themeSongsEnabled: Boolean = false,
     /** Night mode: dynamic range compression with a dialogue boost in the player. */
     val nightModeEnabled: Boolean = false,
+    /** Auto-skip Jellyfin Commercial and Preview segments (separate from intros). */
+    val autoSkipCommercials: Boolean = false,
+    /** Pick an audio-description track in the preferred language when there is one. */
+    val preferAudioDescription: Boolean = false,
+    /** App-wide text size multiplier. */
+    val uiTextScale: Float = 1f,
+    /** No focus zoom and no moving trailer previews. */
+    val reduceMotion: Boolean = false,
+    /** Thicker, high-visibility focus ring. */
+    val highContrastFocus: Boolean = false,
     /** Most recent search queries, newest first (at most [UserProfile.MAX_RECENT_SEARCHES]). */
     val recentSearches: List<String> = emptyList(),
     val defaultStartupTab: HomeTabId = HomeTabId.HOME,

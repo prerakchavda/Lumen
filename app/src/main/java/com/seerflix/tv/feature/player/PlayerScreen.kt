@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.player
 
+import com.seerflix.tv.ui.theme.focusRing
 import android.net.Uri
 import android.os.Build
 import android.view.KeyEvent
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
@@ -155,7 +157,10 @@ import com.seerflix.tv.core.player.AssActiveCuesOverlay
 import com.seerflix.tv.core.player.AssCue
 import com.seerflix.tv.core.player.AssCueIndex
 import com.seerflix.tv.core.player.AudioDelayProcessor
+import com.seerflix.tv.core.player.NextPreviousCommandsListener
 import com.seerflix.tv.core.player.NightModeProcessor
+import com.seerflix.tv.core.player.withNextPrevious
+import com.seerflix.tv.core.player.AudioDescriptionPicker
 import com.seerflix.tv.core.player.AutoSkipHelper
 import com.seerflix.tv.core.player.FrameRateMatcher
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
@@ -247,6 +252,9 @@ fun PlayerScreen(
     var liveStreamStats by remember { mutableStateOf<LiveStreamStats?>(null) }
     var initialSubtitleAppliedForPlaySession by remember { mutableStateOf<String?>(null) }
     var initialAudioAppliedForPlaySession by remember { mutableStateOf<String?>(null) }
+    // Item the "prefer audio description" switch already moved to its described track (transcodes
+    // need a reload for that, so it happens once per item and never fights a manual pick).
+    var audioDescriptionAppliedForItem by remember { mutableStateOf<String?>(null) }
     // Segments (intro, recap, commercial, preview) already auto-skipped, keyed by SkipSegment.key(),
     // so rewinding into one after an Undo plays it instead of skipping again.
     var skippedSegmentKeys by remember { mutableStateOf(emptySet<String>()) }
@@ -399,11 +407,24 @@ fun PlayerScreen(
                     // play session. Jellyfin's in-container audio streams and ExoPlayer's audio
                     // groups are both in container order.
                     val containerAudioTracks = activeSession.audioTracks.filter { !it.isExternal }
+                    // "Prefer audio description": the described track in the main language, unless
+                    // a track was picked explicitly.
+                    val describedTrackIndex = if (state.preferAudioDescription && state.requestedAudioStreamIndex == null) {
+                        AudioDescriptionPicker.pick(containerAudioTracks, state.preferredAudioLang)?.index
+                    } else null
+                    if (activeSession.isHls && describedTrackIndex != null &&
+                        audioDescriptionAppliedForItem != activeSession.itemId &&
+                        describedTrackIndex != (state.selectedAudioStreamIndex ?: activeSession.activeAudioStreamIndex)
+                    ) {
+                        audioDescriptionAppliedForItem = activeSession.itemId
+                        viewModel.selectServerAudioTrack(describedTrackIndex, player.currentPosition.coerceAtLeast(0L))
+                        return
+                    }
                     if (!activeSession.isHls && audioGroups.isNotEmpty() &&
                         initialAudioAppliedForPlaySession != activeSession.playSessionId
                     ) {
                         initialAudioAppliedForPlaySession = activeSession.playSessionId
-                        val requestedAudio = state.requestedAudioStreamIndex
+                        val requestedAudio = state.requestedAudioStreamIndex ?: describedTrackIndex
                         val ordinal = requestedAudio?.let { req -> containerAudioTracks.indexOfFirst { it.index == req } } ?: -1
                         // Only when both lists line up one-to-one; otherwise the ordinal could point elsewhere.
                         val target = if (audioGroups.size == containerAudioTracks.size) audioGroups.getOrNull(ordinal) else null
@@ -574,13 +595,22 @@ fun PlayerScreen(
                 else -> super.isCommandAvailable(command)
             }
 
-            override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands()
-                .buildUpon()
-                .addAll(
-                    Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                    Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
-                )
-                .build()
+            override fun getAvailableCommands(): Player.Commands = withNextPrevious(super.getAvailableCommands())
+
+            // Command-change events carry the wrapped ExoPlayer's commands; rewrite them so
+            // connected controllers keep next / previous after the first change.
+            private val wrappedListeners = java.util.IdentityHashMap<Player.Listener, Player.Listener>()
+
+            override fun addListener(listener: Player.Listener) {
+                val wrapped = NextPreviousCommandsListener(listener)
+                synchronized(wrappedListeners) { wrappedListeners[listener] = wrapped }
+                super.addListener(wrapped)
+            }
+
+            override fun removeListener(listener: Player.Listener) {
+                val wrapped = synchronized(wrappedListeners) { wrappedListeners.remove(listener) } ?: listener
+                super.removeListener(wrapped)
+            }
 
             override fun seekToNext() {
                 val s = viewModel.uiState.value.session ?: return
@@ -989,7 +1019,8 @@ fun PlayerScreen(
                 positionTicks = liveTicks,
                 autoSkipIntro = state.autoSkipIntro,
                 autoSkipRecap = state.autoSkipRecap,
-                alreadySkipped = skippedSegmentKeys
+                alreadySkipped = skippedSegmentKeys,
+                autoSkipCommercials = state.autoSkipCommercials
             ) ?: return@collect
             skippedSegmentKeys = skippedSegmentKeys + candidate.key(activeSession.itemId)
             val startMs = candidate.startTicks / 10_000L
@@ -1015,11 +1046,13 @@ fun PlayerScreen(
 
     // The segment offering a "Skip …" button right now (recap, intro, commercial, preview, or credits
     // when nothing plays next). derivedStateOf: recomposes only when the segment changes.
+    // The segment list is built once per session (above), not on every position tick.
+    val latestSkipSegments by rememberUpdatedState(skipSegmentsForBar)
     val activeSkipSegment by remember {
         derivedStateOf {
             val s = state.session ?: return@derivedStateOf null
             val hasUpNext = state.hasQueueNext || s.nextEpisodeId != null
-            AutoSkipHelper.activeSkipSegment(AutoSkipHelper.segmentsOf(s), currentPosMs * 10_000L, hasUpNext)
+            AutoSkipHelper.activeSkipSegment(latestSkipSegments, currentPosMs * 10_000L, hasUpNext)
         }
     }
 
@@ -1222,6 +1255,49 @@ fun PlayerScreen(
         seekFast(target)
         viewModel.notifySyncPlaySeek(target)
         currentPosMs = target
+    }
+
+    // Instant replay: back 10 s, with subtitles turned on just for the replayed stretch when they
+    // were off ("what did they say?"). They switch off again once playback passes where it was.
+    var replayCaptionsUntilMs by remember { mutableStateOf<Long?>(null) }
+    val instantReplay: () -> Unit = replay@{
+        val now = player.currentPosition.coerceAtLeast(0L)
+        val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+        val captionsOff = textGroups.none { it.isSelected }
+        if (captionsOff && replayCaptionsUntilMs == null && textGroups.isNotEmpty() &&
+            state.burnInSubtitleIndex == null && state.activeAssSubtitleIndex == null
+        ) {
+            val audioLang = player.currentTracks.groups
+                .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+                ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
+            val wantedLang = state.preferredSubtitleLang?.takeIf { it.isNotBlank() && it != "off" } ?: audioLang
+            val group = textGroups.firstOrNull { g ->
+                val fmt = g.getTrackFormat(0)
+                SubtitleTrackSelector.languagesMatch(fmt.language, wantedLang) && !isForcedTextFormat(fmt)
+            } ?: textGroups.firstOrNull { !isForcedTextFormat(it.getTrackFormat(0)) } ?: textGroups.first()
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+                .build()
+            replayCaptionsUntilMs = now
+        }
+        seekBy(-10_000L)
+    }
+    LaunchedEffect(replayCaptionsUntilMs) {
+        val until = replayCaptionsUntilMs ?: return@LaunchedEffect
+        snapshotFlow { currentPosMs }.first { it >= until + REPLAY_CAPTIONS_GRACE_MS }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+        replayCaptionsUntilMs = null
+    }
+    // Opening the subtitle picker hands subtitles back to the user's choice; a new stream sets its own.
+    LaunchedEffect(activeSheet) {
+        if (activeSheet == PlayerSheet.CAPTIONS) replayCaptionsUntilMs = null
+    }
+    LaunchedEffect(session?.playSessionId) {
+        replayCaptionsUntilMs = null
     }
 
     // SyncPlay: the server's timed commands, applied at the same wall-clock moment on every TV.
@@ -1935,6 +2011,15 @@ fun PlayerScreen(
                                             onClick = { seekBy(10_000L) },
                                             onFocusChange = { if (it) focusedOsdActionLabel = null }
                                         )
+                                        PlayerControlIcon(
+                                            icon = Icons.Filled.ClosedCaption,
+                                            label = strings.playerReplayWithSubtitles,
+                                            onClick = instantReplay,
+                                            onFocusChange = { focused ->
+                                                if (focused) focusedOsdActionLabel = strings.playerReplayWithSubtitles
+                                                else if (focusedOsdActionLabel == strings.playerReplayWithSubtitles) focusedOsdActionLabel = null
+                                            }
+                                        )
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     OsdTimeText(
@@ -2170,6 +2255,7 @@ fun PlayerScreen(
                         sleepTimerOption = state.sleepTimerOption,
                         autoSkipIntro = state.autoSkipIntro,
                         autoSkipRecap = state.autoSkipRecap,
+                        autoSkipCommercials = state.autoSkipCommercials,
                         frameRateMatchMode = state.frameRateMatchMode,
                         showStreamInfo = state.showStreamInfo,
                         onSelectSpeed = viewModel::setPlaybackSpeed,
@@ -2185,6 +2271,7 @@ fun PlayerScreen(
                         onSelectSleepTimer = viewModel::setSleepTimer,
                         onToggleAutoSkipIntro = viewModel::toggleAutoSkipIntro,
                         onToggleAutoSkipRecap = viewModel::toggleAutoSkipRecap,
+                        onToggleAutoSkipCommercials = viewModel::toggleAutoSkipCommercials,
                         onSelectFrameRateMatchMode = viewModel::setFrameRateMatchMode,
                         onToggleStreamInfo = viewModel::toggleStreamInfo,
                         onOpenExternalPlayer = {
@@ -2246,6 +2333,7 @@ fun PlayerScreen(
 }
 
 private fun Modifier.wrapAlignEnd(): Modifier = this
+
 
 /** "More Like This" after a movie: a row of titles to play next, plus Watch Credits / Close. */
 @Composable
@@ -2821,7 +2909,7 @@ private fun TrickplayPreviewCard(
                     .width(176.dp)
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(6.dp))
-                    .border(2.dp, colors.focusBorder, RoundedCornerShape(6.dp))
+                    .border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp))
                     .background(Color.Black)
             ) {
                 Image(
@@ -2980,7 +3068,7 @@ fun EpisodesDrawerOverlay(
                                     }
                                 )
                                 .then(
-                                    if (focused) Modifier.border(2.dp, colors.focusBorder, cardCorner)
+                                    if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, cardCorner)
                                     else if (isCurrent) Modifier.border(1.dp, colors.accent, cardCorner)
                                     else Modifier
                                 )
@@ -3936,7 +4024,7 @@ private fun ChapterRow(
                 }
             )
             .then(
-                if (focused) Modifier.border(2.dp, colors.focusBorder, corner)
+                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
                 else if (selected) Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
                 else Modifier
             )
@@ -4008,6 +4096,7 @@ private fun PlaybackSettingsSideSheet(
     sleepTimerOption: SleepTimerOption,
     autoSkipIntro: Boolean,
     autoSkipRecap: Boolean,
+    autoSkipCommercials: Boolean,
     frameRateMatchMode: FrameRateMatchMode,
     showStreamInfo: Boolean,
     onSelectSpeed: (Float) -> Unit,
@@ -4017,6 +4106,7 @@ private fun PlaybackSettingsSideSheet(
     onSelectSleepTimer: (SleepTimerOption) -> Unit,
     onToggleAutoSkipIntro: () -> Unit,
     onToggleAutoSkipRecap: () -> Unit,
+    onToggleAutoSkipCommercials: () -> Unit,
     onSelectFrameRateMatchMode: (FrameRateMatchMode) -> Unit,
     onToggleStreamInfo: () -> Unit,
     onOpenExternalPlayer: () -> Unit,
@@ -4147,6 +4237,11 @@ private fun PlaybackSettingsSideSheet(
                 selected = autoSkipRecap,
                 onClick = onToggleAutoSkipRecap
             )
+            TrackChoiceRow(
+                label = strings.playerAutoSkipCommercials,
+                selected = autoSkipCommercials,
+                onClick = onToggleAutoSkipCommercials
+            )
         }
 
         // Diagnostics & External Player
@@ -4230,7 +4325,7 @@ private fun TrackChoiceRow(
                 }
             )
             .then(
-                if (focused) Modifier.border(2.dp, colors.focusBorder, corner)
+                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
                 else if (selected) Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
                 else Modifier
             )
@@ -4264,6 +4359,8 @@ private val POST_PLAY_NAV_KEYS = setOf(
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
     KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER
 )
+/** Subtitles turned on by instant replay stay a moment past where playback was. */
+private const val REPLAY_CAPTIONS_GRACE_MS = 1_500L
 /** How long a pause lasts with no key presses before the "You're watching" screen appears. */
 private const val PAUSE_INFO_DELAY_MS = 8_000L
 /** Previous restarts the current title after this much playback, otherwise goes to the previous item. */

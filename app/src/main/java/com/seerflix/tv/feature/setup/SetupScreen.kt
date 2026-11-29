@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.setup
 
+import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -264,7 +265,7 @@ fun SetupContent(
                         .height(48.dp)
                         .clip(buttonCorner)
                         .background(if (btnFocused) colors.accentDark else colors.accent)
-                        .then(if (btnFocused) Modifier.border(2.dp, colors.focusBorder, buttonCorner) else Modifier)
+                        .then(if (btnFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, buttonCorner) else Modifier)
                         .focusRequester(connectButtonFocusRequester)
                         .onFocusChanged { btnFocused = it.isFocused }
                         // Stay focusable while testing (a disabled clickable drops D-pad focus).
@@ -472,7 +473,7 @@ private fun SetupSwitchTile(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
+            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 8.dp)

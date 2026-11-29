@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.requests
 
+import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -289,7 +290,7 @@ private fun RequestItemCard(
             .clip(corner)
             .background(if (focused) colors.surfaceElevated else colors.surface)
             .then(
-                if (focused) Modifier.border(2.dp, colors.focusBorder, corner)
+                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
                 else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
             )
             .onFocusChanged { focused = it.isFocused }
@@ -459,7 +460,7 @@ private fun FocusIconButton(
             .size(44.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(22.dp)) else Modifier)
+            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(22.dp)) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

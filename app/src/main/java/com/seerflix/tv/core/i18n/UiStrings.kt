@@ -1553,6 +1553,28 @@ data class UiStrings(
         internal set
     var detailsRatingFailed: String = "Couldn't save your rating: %s"
         internal set
+    var settingsAutoSkipCommercialsTitle: String = "Skip ad breaks & previews automatically"
+        internal set
+    var settingsAccessibilitySection: String = "Accessibility"
+        internal set
+    var settingsAudioDescriptionTitle: String = "Prefer audio description"
+        internal set
+    var settingsAudioDescriptionDesc: String = "Plays the described-video audio track in your language when a title has one."
+        internal set
+    var settingsTextSizeTitle: String = "Text size"
+        internal set
+    var settingsReduceMotionTitle: String = "Reduce motion"
+        internal set
+    var settingsReduceMotionDesc: String = "No zoom on focused cards and buttons, and no moving trailer previews on Home."
+        internal set
+    var settingsHighContrastTitle: String = "High-contrast focus"
+        internal set
+    var settingsHighContrastDesc: String = "A thicker, bright yellow outline around whatever has focus."
+        internal set
+    var playerAutoSkipCommercials: String = "Skip ad breaks & previews"
+        internal set
+    var playerReplayWithSubtitles: String = "Replay 10s with subtitles"
+        internal set
 }
 
 val SupportedLanguages = listOf(
@@ -2409,6 +2431,17 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         detailsRatingSaved = "Gracias, lo tendremos en cuenta para elegir títulos para ti."
         detailsRatingCleared = "Valoración eliminada."
         detailsRatingFailed = "No se pudo guardar la valoración: %s"
+        settingsAutoSkipCommercialsTitle = "Saltar anuncios y avances automáticamente"
+        settingsAccessibilitySection = "Accesibilidad"
+        settingsAudioDescriptionTitle = "Preferir audiodescripción"
+        settingsAudioDescriptionDesc = "Reproduce la pista con audiodescripción en tu idioma cuando el título la tenga."
+        settingsTextSizeTitle = "Tamaño del texto"
+        settingsReduceMotionTitle = "Reducir movimiento"
+        settingsReduceMotionDesc = "Sin zoom en tarjetas y botones enfocados, y sin avances en movimiento en Inicio."
+        settingsHighContrastTitle = "Foco de alto contraste"
+        settingsHighContrastDesc = "Un borde amarillo más grueso y brillante alrededor de lo enfocado."
+        playerAutoSkipCommercials = "Saltar anuncios y avances"
+        playerReplayWithSubtitles = "Repetir 10 s con subtítulos"
     }
     "fr" -> UiStrings(
         languageCode = "fr",
@@ -3255,6 +3288,17 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         detailsRatingSaved = "Merci, nous en tiendrons compte pour vos suggestions."
         detailsRatingCleared = "Note supprimée."
         detailsRatingFailed = "Impossible d'enregistrer la note : %s"
+        settingsAutoSkipCommercialsTitle = "Passer pubs et aperçus automatiquement"
+        settingsAccessibilitySection = "Accessibilité"
+        settingsAudioDescriptionTitle = "Préférer l'audiodescription"
+        settingsAudioDescriptionDesc = "Lit la piste audiodécrite dans votre langue quand le titre en a une."
+        settingsTextSizeTitle = "Taille du texte"
+        settingsReduceMotionTitle = "Réduire les animations"
+        settingsReduceMotionDesc = "Pas de zoom sur les cartes et boutons sélectionnés, ni de bandes-annonces animées sur l'accueil."
+        settingsHighContrastTitle = "Sélection à contraste élevé"
+        settingsHighContrastDesc = "Un contour jaune vif plus épais autour de l'élément sélectionné."
+        playerAutoSkipCommercials = "Passer pubs et aperçus"
+        playerReplayWithSubtitles = "Revoir 10 s avec sous-titres"
     }
     "de" -> UiStrings(
         languageCode = "de",
@@ -4101,6 +4145,17 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         detailsRatingSaved = "Danke, das fließt in deine Vorschläge ein."
         detailsRatingCleared = "Bewertung entfernt."
         detailsRatingFailed = "Bewertung konnte nicht gespeichert werden: %s"
+        settingsAutoSkipCommercialsTitle = "Werbung und Vorschauen automatisch überspringen"
+        settingsAccessibilitySection = "Bedienungshilfen"
+        settingsAudioDescriptionTitle = "Audiodeskription bevorzugen"
+        settingsAudioDescriptionDesc = "Spielt die Tonspur mit Audiodeskription in deiner Sprache, wenn ein Titel eine hat."
+        settingsTextSizeTitle = "Textgröße"
+        settingsReduceMotionTitle = "Bewegung reduzieren"
+        settingsReduceMotionDesc = "Kein Zoom auf fokussierten Karten und Tasten und keine bewegten Trailer auf der Startseite."
+        settingsHighContrastTitle = "Fokus mit hohem Kontrast"
+        settingsHighContrastDesc = "Ein dickerer, hellgelber Rahmen um das fokussierte Element."
+        playerAutoSkipCommercials = "Werbung und Vorschauen überspringen"
+        playerReplayWithSubtitles = "10 s mit Untertiteln wiederholen"
     }
     "ja" -> UiStrings(
         languageCode = "ja",
@@ -4947,6 +5002,17 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         detailsRatingSaved = "ありがとうございます。おすすめに反映します。"
         detailsRatingCleared = "評価を取り消しました。"
         detailsRatingFailed = "評価を保存できませんでした: %s"
+        settingsAutoSkipCommercialsTitle = "CMと予告を自動でスキップ"
+        settingsAccessibilitySection = "ユーザー補助"
+        settingsAudioDescriptionTitle = "音声解説を優先"
+        settingsAudioDescriptionDesc = "作品に音声解説トラックがある場合、あなたの言語のものを再生します。"
+        settingsTextSizeTitle = "文字サイズ"
+        settingsReduceMotionTitle = "視差効果を減らす"
+        settingsReduceMotionDesc = "フォーカス時のカードやボタンの拡大と、ホームの予告編自動再生をオフにします。"
+        settingsHighContrastTitle = "高コントラストのフォーカス"
+        settingsHighContrastDesc = "フォーカス中の項目を太い明るい黄色の枠で囲みます。"
+        playerAutoSkipCommercials = "CMと予告をスキップ"
+        playerReplayWithSubtitles = "字幕付きで10秒戻る"
     }
     else -> UiStrings()
 }

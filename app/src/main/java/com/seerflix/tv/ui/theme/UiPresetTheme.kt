@@ -7,6 +7,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ColorScheme
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -236,14 +237,50 @@ object SeerflixTokens {
         get() = LocalSeerflixSpec.current
 }
 
+/** Per-profile accessibility choices that change how the whole UI draws. */
+@Immutable
+data class AccessibilityPrefs(
+    /** No zoom on focused cards and buttons (and no moving trailer previews, handled by Home). */
+    val reduceMotion: Boolean = false,
+    /** A thicker, high-visibility focus ring. */
+    val highContrastFocus: Boolean = false
+)
+
+val LocalAccessibilityPrefs = staticCompositionLocalOf { AccessibilityPrefs() }
+
+/** The focus ring width to draw: [base], or wider with high-contrast focus on. */
+@Composable
+@ReadOnlyComposable
+fun focusRing(base: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
+    if (LocalAccessibilityPrefs.current.highContrastFocus) maxOf(base * 1.6f, 4.dp) else base
+
+/** [focusedScale] when focused, unless reduce motion is on. */
+@Composable
+@ReadOnlyComposable
+fun focusScale(focused: Boolean, focusedScale: Float): Float =
+    if (focused && !LocalAccessibilityPrefs.current.reduceMotion) focusedScale else 1f
+
+/** High-visibility focus colour used with high-contrast focus. */
+private val HIGH_CONTRAST_FOCUS = Color(0xFFFFE000)
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun SeerflixPresetTheme(
     preset: UiPreset = UiPreset.NETFLIX,
     uiLanguage: String = "en",
+    /** App-wide text size multiplier (on top of the TV's own font scale). */
+    textScale: Float = 1f,
+    accessibility: AccessibilityPrefs = AccessibilityPrefs(),
     content: @Composable () -> Unit
 ) {
-    val colors = colorsForPreset(preset)
+    val baseColors = colorsForPreset(preset)
+    val colors = remember(baseColors, accessibility.highContrastFocus) {
+        if (accessibility.highContrastFocus) baseColors.copy(focusBorder = HIGH_CONTRAST_FOCUS) else baseColors
+    }
+    val systemDensity = androidx.compose.ui.platform.LocalDensity.current
+    val density = remember(systemDensity, textScale) {
+        androidx.compose.ui.unit.Density(systemDensity.density, systemDensity.fontScale * textScale.coerceIn(0.8f, 1.6f))
+    }
     // Avoid re-allocating spec / strings / color scheme on every root recomposition.
     val spec = remember(preset) { specForPreset(preset) }
     val strings = remember(uiLanguage) { com.seerflix.tv.core.i18n.stringsForLanguage(uiLanguage) }
@@ -251,7 +288,9 @@ fun SeerflixPresetTheme(
     CompositionLocalProvider(
         LocalSeerflixColors provides colors,
         LocalSeerflixSpec provides spec,
-        com.seerflix.tv.core.i18n.LocalStrings provides strings
+        com.seerflix.tv.core.i18n.LocalStrings provides strings,
+        LocalAccessibilityPrefs provides accessibility,
+        androidx.compose.ui.platform.LocalDensity provides density
     ) {
         MaterialTheme(
             colorScheme = tvColorScheme,

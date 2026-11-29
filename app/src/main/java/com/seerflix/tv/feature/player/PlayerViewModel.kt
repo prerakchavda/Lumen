@@ -108,6 +108,8 @@ data class PlayerUiState(
     val autoSkipIntro: Boolean = false,
     val autoSkipRecap: Boolean = false,
     val nightModeEnabled: Boolean = false,
+    val autoSkipCommercials: Boolean = false,
+    val preferAudioDescription: Boolean = false,
     /** "More Like This" titles offered when a movie reaches its credits (see [loadPostPlay]). */
     val postPlayItems: List<com.seerflix.tv.core.model.UnifiedMediaItem> = emptyList(),
     /** The item [postPlayItems] were loaded for. */
@@ -529,6 +531,8 @@ class PlayerViewModel @Inject constructor(
                     autoSkipIntro = profile.autoSkipIntro,
                     autoSkipRecap = profile.autoSkipRecap,
                     nightModeEnabled = profile.nightModeEnabled,
+                    autoSkipCommercials = profile.autoSkipCommercials,
+                    preferAudioDescription = profile.preferAudioDescription,
                     frameRateMatchMode = profile.frameRateMatchMode,
                     audioPassthroughEnabled = profile.audioPassthroughEnabled,
                     stereoDownmixEnabled = profile.stereoDownmixEnabled,
@@ -1330,6 +1334,15 @@ class PlayerViewModel @Inject constructor(
         val id = item.jellyfinId ?: return
         reportStopped(currentPosMs, reportState)
         loadItem(id)
+    }
+
+    fun toggleAutoSkipCommercials() {
+        val next = !_uiState.value.autoSkipCommercials
+        _uiState.update { it.copy(autoSkipCommercials = next) }
+        viewModelScope.launch {
+            val profile = authRepository.activeProfileFlow.first() ?: return@launch
+            authRepository.updateProfile(profile.id) { it.copy(autoSkipCommercials = next) }
+        }
     }
 
     fun toggleNightMode() {

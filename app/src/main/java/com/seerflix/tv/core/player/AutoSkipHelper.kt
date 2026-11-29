@@ -76,8 +76,8 @@ object AutoSkipHelper {
     }
 
     /**
-     * The segment to skip automatically at [positionTicks], or null. Recaps follow [autoSkipRecap];
-     * intros, commercials and previews follow [autoSkipIntro]. Credits are never auto-skipped (Up Next
+     * The segment to skip automatically at [positionTicks], or null. Recaps follow [autoSkipRecap],
+     * intros [autoSkipIntro], commercials and previews [autoSkipCommercials]. Credits are never auto-skipped (Up Next
      * handles them). A segment in [alreadySkipped] (see [SkipSegment.key]) is never skipped twice, so
      * rewinding into it after an Undo plays it.
      */
@@ -87,13 +87,15 @@ object AutoSkipHelper {
         positionTicks: Long,
         autoSkipIntro: Boolean,
         autoSkipRecap: Boolean,
-        alreadySkipped: Set<String>
+        alreadySkipped: Set<String>,
+        autoSkipCommercials: Boolean = autoSkipIntro
     ): SkipSegment? {
         if (itemId.isNullOrBlank()) return null
         return segments.firstOrNull { segment ->
             val enabled = when (segment.type) {
                 SkipSegmentType.RECAP -> autoSkipRecap
-                SkipSegmentType.INTRO, SkipSegmentType.COMMERCIAL, SkipSegmentType.PREVIEW -> autoSkipIntro
+                SkipSegmentType.INTRO -> autoSkipIntro
+                SkipSegmentType.COMMERCIAL, SkipSegmentType.PREVIEW -> autoSkipCommercials
                 SkipSegmentType.CREDITS -> false
             }
             enabled && positionTicks in segment && segment.key(itemId) !in alreadySkipped

@@ -142,7 +142,15 @@ class MainActivity : ComponentActivity() {
             val activeProfile by authRepository.activeProfileFlow.collectAsState(initial = null)
             val activePreset = activeProfile?.uiPreset ?: UiPreset.NETFLIX
             val activeLanguage = activeProfile?.uiLanguage ?: "en"
-            SeerflixTheme(preset = activePreset, uiLanguage = activeLanguage) {
+            SeerflixTheme(
+                preset = activePreset,
+                uiLanguage = activeLanguage,
+                textScale = activeProfile?.uiTextScale ?: 1f,
+                accessibility = com.seerflix.tv.ui.theme.AccessibilityPrefs(
+                    reduceMotion = activeProfile?.reduceMotion == true,
+                    highContrastFocus = activeProfile?.highContrastFocus == true
+                )
+            ) {
                 // (Re)connect the live server connection and sync user defaults whenever the signed-in profile changes.
                 LaunchedEffect(activeProfile?.jellyfinToken) {
                     if (activeProfile?.jellyfinToken.isNullOrBlank()) {

@@ -222,6 +222,28 @@ class ScreenshotGeneratorTest {
                 onItemFocused = {}
             )
         }
+
+        // Accessibility check: largest text size with high-contrast focus (not used in the README).
+        for (preset in UiPreset.entries) snapshotScreen(
+            "home-a11y-large-text-${preset.name.lowercase()}",
+            preset = preset,
+            textScale = 1.3f,
+            accessibility = com.seerflix.tv.ui.theme.AccessibilityPrefs(highContrastFocus = true, reduceMotion = true)
+        ) {
+            HomeContent(
+                state = state,
+                onOpenDetails = {},
+                onPlayDirect = {},
+                onOpenSearch = {},
+                onOpenRequests = {},
+                onSwitchProfile = {},
+                onOpenSettings = {},
+                onSelectTab = {},
+                onRefresh = {},
+                onTogglePreviewMute = {},
+                onItemFocused = {}
+            )
+        }
     }
 
     @Test
@@ -1097,6 +1119,8 @@ class ScreenshotGeneratorTest {
     private fun snapshotScreen(
         name: String,
         preset: UiPreset = UiPreset.NETFLIX,
+        textScale: Float = 1f,
+        accessibility: com.seerflix.tv.ui.theme.AccessibilityPrefs = com.seerflix.tv.ui.theme.AccessibilityPrefs(),
         content: @androidx.compose.runtime.Composable () -> Unit
     ) {
         paparazzi.snapshot(name = name) {
@@ -1104,7 +1128,7 @@ class ScreenshotGeneratorTest {
                 LocalInspectionMode provides true,
                 LocalAsyncImagePreviewHandler provides artworkPreviewHandler
             ) {
-                SeerflixTheme(preset = preset) {
+                SeerflixTheme(preset = preset, textScale = textScale, accessibility = accessibility) {
                     content()
                 }
             }

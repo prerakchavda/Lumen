@@ -226,6 +226,19 @@ class SettingsViewModel @Inject constructor(
         authRepository.updatePlaybackPreferences(autoSkipRecap = enabled)
     }
 
+    /** One-field change of the active profile (accessibility and segment settings). */
+    private fun updateActiveProfile(transform: (com.seerflix.tv.core.model.UserProfile) -> com.seerflix.tv.core.model.UserProfile) =
+        viewModelScope.launch {
+            val profile = _uiState.value.profile ?: return@launch
+            authRepository.updateProfile(profile.id, transform)
+        }
+
+    fun setAutoSkipCommercials(enabled: Boolean) = updateActiveProfile { it.copy(autoSkipCommercials = enabled) }
+    fun setPreferAudioDescription(enabled: Boolean) = updateActiveProfile { it.copy(preferAudioDescription = enabled) }
+    fun setUiTextScale(scale: Float) = updateActiveProfile { it.copy(uiTextScale = scale) }
+    fun setReduceMotion(enabled: Boolean) = updateActiveProfile { it.copy(reduceMotion = enabled) }
+    fun setHighContrastFocus(enabled: Boolean) = updateActiveProfile { it.copy(highContrastFocus = enabled) }
+
     fun setAutoplayNext(enabled: Boolean) = viewModelScope.launch {
         val profile = _uiState.value.profile ?: return@launch
         authRepository.updateProfile(profile.id) { it.copy(autoplayNextEpisode = enabled) }

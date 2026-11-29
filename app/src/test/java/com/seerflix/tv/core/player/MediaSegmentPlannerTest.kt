@@ -94,7 +94,7 @@ class MediaSegmentPlannerTest {
     fun `auto-skip follows the intro and recap switches and never skips credits`() {
         val segments = AutoSkipHelper.segmentsOf(session(allSegments))
         fun candidate(pos: Long, intro: Boolean, recap: Boolean, skipped: Set<String> = emptySet()) =
-            AutoSkipHelper.autoSkipCandidate("movie-1", segments, sec(pos), intro, recap, skipped)
+            AutoSkipHelper.autoSkipCandidate("movie-1", segments, sec(pos), intro, recap, skipped, autoSkipCommercials = intro)
 
         assertEquals(SkipSegmentType.RECAP, candidate(10, intro = false, recap = true)?.type)
         assertNull(candidate(10, intro = true, recap = false))
@@ -102,6 +102,17 @@ class MediaSegmentPlannerTest {
         assertEquals(SkipSegmentType.COMMERCIAL, candidate(950, intro = true, recap = false)?.type)
         assertEquals(SkipSegmentType.PREVIEW, candidate(7160, intro = true, recap = true)?.type)
         assertNull(candidate(7000, intro = true, recap = true))
+    }
+
+    @Test
+    fun `ad breaks and previews follow their own switch`() {
+        val segments = AutoSkipHelper.segmentsOf(session(allSegments))
+        fun candidate(pos: Long, intro: Boolean, ads: Boolean) =
+            AutoSkipHelper.autoSkipCandidate("movie-1", segments, sec(pos), intro, false, emptySet(), autoSkipCommercials = ads)
+        assertNull(candidate(950, intro = true, ads = false))
+        assertEquals(SkipSegmentType.COMMERCIAL, candidate(950, intro = false, ads = true)?.type)
+        assertEquals(SkipSegmentType.PREVIEW, candidate(7160, intro = false, ads = true)?.type)
+        assertNull(candidate(100, intro = false, ads = true))
     }
 
     @Test
