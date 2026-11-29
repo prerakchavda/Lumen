@@ -181,7 +181,7 @@ class HomeViewModel @Inject constructor(
             // Back at the top: resolve the trailer that was skipped while scrolled away.
             val state = _uiState.value
             val featured = state.featuredItem ?: return
-            if (state.previewStream == null && state.profile?.autoplayPreviews == true) {
+            if (state.previewStream == null && state.profile?.let { it.autoplayPreviews && !it.reduceMotion } == true) {
                 onItemFocused(featured, force = true)
             }
         }
@@ -1191,7 +1191,7 @@ class HomeViewModel @Inject constructor(
 
             val needsMetadataEnrichment = item.overview.isBlank() ||
                 (item.backdropUrl == null && item.posterUrl == null)
-            val needsTrailerEnrichment = heroVisible && profile.autoplayPreviews &&
+            val needsTrailerEnrichment = heroVisible && profile.autoplayPreviews && !profile.reduceMotion &&
                 item.youtubeTrailerKey == null &&
                 item.localTrailerItemId == null
 
@@ -1223,7 +1223,7 @@ class HomeViewModel @Inject constructor(
                 item
             }
 
-            if (!profile.autoplayPreviews || !heroVisible) return@launch
+            if (!profile.autoplayPreviews || profile.reduceMotion || !heroVisible) return@launch
 
             delay(1400L)
             if (!heroVisible) return@launch

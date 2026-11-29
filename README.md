@@ -36,8 +36,20 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 ### Search, People & Genre Discovery
 ![Search Screen](screenshots/search.png)
 
+### Recent Searches (Per Profile)
+![Recent Searches](screenshots/search-recent.png)
+
 ### Media3 Player Overlays (Episodes Drawer, Chapters, ASS/SSA & Stream Info)
 ![Player Overlays](screenshots/player-overlays.png)
+
+### Skip Ad Break, Segment Bands on the Seek Bar & Chapter Thumbnails
+![Segments and Chapters](screenshots/player-segments-chapters.png)
+
+### "You're Watching" Pause Screen
+![Pause Screen](screenshots/player-pause-screen.png)
+
+### "More Like This" After a Movie
+![More Like This](screenshots/player-more-like-this.png)
 
 ### Requests & Downloads Hub (HD & 4K Queue, Live Progress & Admin Approvals)
 ![Requests Screen](screenshots/requests.png)
@@ -53,7 +65,25 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
-- **Release Hardening (new in 0.9.9)**:
+- **Playback Polish (next release)**:
+  - **Every media segment, not just intros**: Jellyfin 10.10 *Commercial* and *Preview* segments get their own **Skip Ad Break** / **Skip Preview** buttons, with their own auto-skip switch (Settings and the player's Playback panel) and the same Undo pill. Movies get a **Skip Credits** button (episodes keep Up Next), which lands on a post-credits scene when there is one. Intro, recap, credits and ad breaks are drawn as bands on the seek bar so you can see them before you get there.
+  - **Night Mode · Dialogue Boost**: one switch in the player's Audio panel evens out loud action and quiet dialogue for late-night viewing, and lifts the centre (dialogue) channel on 5.1 / 7.1. It runs on the box itself, so it works on every TV and fades in and out without a click. Saved per profile. Dolby / DTS bitstreamed to a receiver by passthrough is left untouched.
+  - **"You're watching" pause screen**: a few seconds into a pause the controls give way to the title, episode and synopsis over a dimmed frame, like the big streaming apps. Any key brings the controls back; Back never leaves the player from it.
+  - **Next / Previous everywhere**: the remote's ⏭ / ⏮ keys, Bluetooth headsets, HDMI-CEC, the system "Now playing" card and Google Assistant go to the next episode or queue item; Previous restarts the title after the first few seconds.
+  - **Chapter thumbnails**: the chapter list shows each chapter's image (or its trickplay frame when the server didn't extract chapter images).
+  - **Faster speeds**: 1.75× and 2× join the playback speed choices.
+  - **Replay 10s with subtitles**: a button next to ⏪10 jumps back 10 seconds and turns subtitles on just for that stretch when they were off, then off again ("what did they say?").
+  - **Recent searches**: Search remembers the last 8 searches you opened a result from, per profile, with one-press re-run and Clear.
+  - **"More Like This" after a movie**: from the credits (or the end, when the server has no credits markers) a row of similar titles you own takes over, unwatched first, instead of dropping you back on the last frame. Pick one to keep watching, or Watch Credits / Close.
+  - **Thumbs up / down**: rate any title from the Details **More** menu ("I Like This" / "Not for Me"). Ratings are saved on your Jellyfin server, and titles you marked "Not for Me" no longer seed "Because you watched" or show up after a movie.
+  - **System screen saver**: Lumen can be the TV's screen saver (backdrops from your library with the drifting clock), following the active profile's parental controls, and showing only the clock while a PIN-locked profile is active. Pick it under Settings → System → Ambient mode / Screen saver on TVs that allow third-party screen savers, or with `adb shell settings put secure screensaver_components com.seerflix.tv/.core.tv.LumenDreamService`.
+- **Accessibility (next release)** — Settings → Accessibility, per profile:
+  - **Prefer audio description**: plays the described-video audio track in your language when a title has one (on direct play and transcodes); a track you pick yourself always wins.
+  - **Text size**: Medium / Large / Extra large for the whole app, on top of the TV's own font size. The Home banner trims its synopsis so buttons never get squeezed.
+  - **Reduce motion**: no zoom on focused cards and buttons, and no moving trailer previews on Home.
+  - **High-contrast focus**: a thicker, bright yellow outline around whatever has focus.
+  - **Screen readers**: cards announce time left, watched and My List along with the title (TalkBack).
+- **Release Hardening (0.9.9)**:
   - **Household safety**: with a Seerr API key set, each profile now requests as its own Seerr user (linked automatically by its Jellyfin account), so requests are attributed to the right person and follow their Seerr permissions and quotas. Kids and rating-limited profiles can never request, approve or decline as the Seerr admin; the household's Jellyfin admin still approves and declines from the TV. Titles with an unrecognised rating are hidden from rating-limited profiles instead of passing as PG. Server settings in Settings now ask for a parent PIN, just like the profile picker. The PIN lockout survives restarting the app. The launcher's search no longer shows a PIN-locked profile's library.
   - **Setup & servers**: the phone setup page never sends your Seerr API key back over the network, turns away floods of connections and stops when you leave the screen. The API key is masked on the TV. Testing a server address no longer sends your sign-in to it, and a failed first-time setup no longer leaves the broken address saved. A request that times out is no longer sent a second time to your other server address.
   - **Remote & focus**: Back no longer closes the app when the row you were on disappears. Library and Details put you back on the title or episode you opened. The player's episode, channel and chapter lists open on the current item. With the controls hidden, OK presses Skip Intro / Recap, Up Next "Play now" or Undo. The first key on the paused screensaver only wakes it.

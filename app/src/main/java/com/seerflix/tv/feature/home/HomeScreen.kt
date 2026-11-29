@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.home
 
+import com.seerflix.tv.ui.theme.focusRing
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1744,7 +1745,7 @@ private fun TopNavTabPill(
                 }
             )
             .then(
-                if (focused) Modifier.border(2.dp, colors.focusBorder, corner)
+                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
                 else Modifier
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
@@ -2302,7 +2303,7 @@ private fun ContextActionRow(
                     else -> colors.surface
                 }
             )
-            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -2905,7 +2906,7 @@ private fun CollectionsHubContent(
                             .clip(cardCorner)
                             .background(if (focused) colors.surfaceElevated else colors.surface)
                             .then(
-                                if (focused) Modifier.border(2.dp, colors.focusBorder, cardCorner)
+                                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, cardCorner)
                                 else Modifier.border(1.dp, colors.badgeBorder, cardCorner)
                             )
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
@@ -3119,7 +3120,7 @@ private fun PlaylistDetailsDialog(
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(if (closeFocused) colors.secondaryButtonFocusedBg else colors.secondaryButtonBg)
-                            .then(if (closeFocused) Modifier.border(2.dp, colors.focusBorder, CircleShape) else Modifier)
+                            .then(if (closeFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, CircleShape) else Modifier)
                             .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
@@ -3328,7 +3329,7 @@ private fun CollectionDetailsDialog(
                             modifier = Modifier
                                 .clip(buttonCorner)
                                 .background(if (reqAllFocused) colors.accent else colors.accentDark)
-                                .then(if (reqAllFocused) Modifier.border(2.dp, colors.focusBorder, buttonCorner) else Modifier)
+                                .then(if (reqAllFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, buttonCorner) else Modifier)
                                 .onFocusChanged { reqAllFocused = it.isFocused || it.hasFocus }
                                 .clickable(onClick = onRequestAllMissing)
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -3345,7 +3346,7 @@ private fun CollectionDetailsDialog(
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(if (closeFocused) colors.secondaryButtonFocusedBg else colors.secondaryButtonBg)
-                            .then(if (closeFocused) Modifier.border(2.dp, colors.focusBorder, CircleShape) else Modifier)
+                            .then(if (closeFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, CircleShape) else Modifier)
                             .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
@@ -3403,7 +3404,7 @@ private fun CollectionDetailsDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (rowFocused) colors.surfaceElevated else colors.surface)
-                                .then(if (rowFocused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
+                                .then(if (rowFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
                                 .onFocusChanged { rowFocused = it.isFocused || it.hasFocus }
                                 .clickable {
                                     when {
@@ -3545,7 +3546,7 @@ private fun ReadyRequestAlertsBanner(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (playFocused) colors.white else colors.matchGreen)
-                            .then(if (playFocused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+                            .then(if (playFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
                             .onFocusChanged { playFocused = it.isFocused || it.hasFocus }
                             .clickable { onPlayAlert(alert) }
                             .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -3562,7 +3563,7 @@ private fun ReadyRequestAlertsBanner(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (dismissFocused) colors.surfaceElevated else colors.surface)
-                            .then(if (dismissFocused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+                            .then(if (dismissFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
                             .onFocusChanged { dismissFocused = it.isFocused || it.hasFocus }
                             .clickable { onDismissAlert(alert.requestId) }
                             .padding(horizontal = 12.dp, vertical = 7.dp)

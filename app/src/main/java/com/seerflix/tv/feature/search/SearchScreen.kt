@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.search
 
+import com.seerflix.tv.ui.theme.focusRing
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -31,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -111,7 +113,12 @@ fun SearchScreen(
         onSelectGenre = viewModel::selectGenre,
         onSelectPerson = viewModel::selectPerson,
         onClearFilter = viewModel::clearFilter,
-        onOpenDetails = onOpenDetails
+        onOpenDetails = { item ->
+            viewModel.rememberCurrentQuery()
+            onOpenDetails(item)
+        },
+        onRecentSearch = viewModel::runRecentSearch,
+        onClearRecentSearches = viewModel::clearRecentSearches
     )
 }
 
@@ -124,7 +131,9 @@ fun SearchContent(
     onSelectGenre: (GenreFilterOption) -> Unit,
     onSelectPerson: (PersonSearchResult) -> Unit,
     onClearFilter: () -> Unit,
-    onOpenDetails: (UnifiedMediaItem) -> Unit
+    onOpenDetails: (UnifiedMediaItem) -> Unit,
+    onRecentSearch: (String) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
@@ -300,7 +309,7 @@ fun SearchContent(
                         .focusRequester(clearFilterFocusRequester)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (clearFocused) colors.surfaceElevated else colors.surface)
-                        .then(if (clearFocused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(16.dp)) else Modifier)
+                        .then(if (clearFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(16.dp)) else Modifier)
                         .onFocusChanged { clearFocused = it.isFocused }
                         .clickable {
                             // This chip disappears once the filter is cleared.
@@ -327,6 +336,44 @@ fun SearchContent(
                 }
                 !hasActiveFilter && state.query.trim().length < 2 -> {
                     Column(modifier = Modifier.fillMaxSize()) {
+                        if (state.recentSearches.isNotEmpty()) {
+                            Text(
+                                text = strings.searchRecent,
+                                color = colors.white,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 20.dp)
+                            ) {
+                                items(state.recentSearches, key = { "recent_$it" }, contentType = { "recent_chip" }) { recent ->
+                                    SearchChip(
+                                        text = recent,
+                                        icon = Icons.Filled.History,
+                                        onClick = {
+                                            // The chip row is replaced by results; keep focus on the search box.
+                                            onRecentSearch(recent)
+                                            pendingFocusTarget = searchInputFocusRequester
+                                        }
+                                    )
+                                }
+                                item(key = "recent_clear", contentType = "recent_chip") {
+                                    SearchChip(
+                                        text = strings.searchClearRecent,
+                                        icon = Icons.Filled.Close,
+                                        onClick = {
+                                            // The chip row disappears; keep focus on the search box.
+                                            onClearRecentSearches()
+                                            pendingFocusTarget = searchInputFocusRequester
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = strings.searchTopSearches,
                             color = colors.white,
@@ -398,7 +445,7 @@ fun SearchContent(
                                             .width(96.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (focused) colors.surfaceElevated else Color.Transparent)
-                                            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
+                                            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
                                             .onFocusChanged { focused = it.isFocused }
                                             .clickable {
                                                 // The People row is removed once a person is picked.
@@ -471,7 +518,7 @@ private fun SearchIconCircleButton(
             .size(44.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(22.dp)) else Modifier)
+            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(22.dp)) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -499,4 +546,44 @@ private fun GenreFilterOption.localizedLabel(s: UiStrings): String = when (id) {
     "history" -> s.genreHistory
     "music" -> s.genreMusic
     else -> label
+}
+
+/** A pill for recent searches (and their Clear action), styled like the genre chips. */
+@Composable
+private fun SearchChip(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (focused) colors.surfaceElevated else colors.surface)
+            .then(
+                if (focused) Modifier.border(2.dp, colors.accent, RoundedCornerShape(18.dp))
+                else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (focused) colors.white else colors.textSecondary,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text,
+            color = colors.white,
+            fontSize = 12.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }

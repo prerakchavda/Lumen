@@ -1,5 +1,6 @@
 package com.seerflix.tv.ui.components
 
+import com.seerflix.tv.ui.theme.focusScale
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -340,8 +341,13 @@ fun HeroBillboard(
                     (listOf(kind) + topGenres).joinToString(" • ")
                 }
             }
-            // Netflix's banner trades the genre line for the ranking line when the title is in the Top 10.
-            if (genreLine != null && rankLine == null) {
+            // The banner has a fixed height: with enlarged text (accessibility text size or the TV's
+            // font scale) the synopsis drops to one line, and on the short banner the genre line goes,
+            // so the action buttons always keep their full size. Netflix's banner also trades the
+            // genre line for the ranking line when the title is in the Top 10.
+            val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= LARGE_TEXT_FONT_SCALE
+            val shortBanner = spec.heroHeightDp < 240
+            if (genreLine != null && rankLine == null && !(largeText && shortBanner)) {
                 Spacer(Modifier.height(5.dp))
                 Text(
                     text = genreLine,
@@ -361,7 +367,7 @@ fun HeroBillboard(
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                     // The Disney+ banner is shorter (its header bar takes room) — one line there.
-                    maxLines = if (spec.heroHeightDp < 240) 1 else 2,
+                    maxLines = if (shortBanner || largeText) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -488,7 +494,7 @@ fun HeroPillButton(
     val spec = SeerflixTokens.spec
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1f,
+        targetValue = focusScale(focused, 1.05f),
         animationSpec = tween(durationMillis = 120),
         label = "pillScale"
     )
@@ -643,3 +649,6 @@ private fun HeroPreviewVideoLayer(
         modifier = Modifier.fillMaxSize()
     )
 }
+
+/** Font scale from which the banner trims its text to keep the buttons full size. */
+private const val LARGE_TEXT_FONT_SCALE = 1.1f

@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.details
 
+import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +34,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -199,6 +204,7 @@ fun DetailsScreen(
         onPlayTrailer = onPlayTrailer,
         onToggleMyList = viewModel::toggleMyList,
         onToggleReminder = viewModel::toggleReminder,
+        onRate = viewModel::rate,
         onToggleWatched = viewModel::toggleWatched,
         onOpenExternalPlayer = { viewModel.openExternalPlayer(context) },
         onOpenReportIssue = viewModel::openReportIssueModal,
@@ -257,6 +263,7 @@ fun DetailsContent(
     onPlayTrailer: (title: String, youtubeKey: String?, localTrailerId: String?) -> Unit = { _, k, _ -> k?.let(onWatchTrailer) },
     onToggleMyList: () -> Unit = {},
     onToggleReminder: () -> Unit = {},
+    onRate: (Boolean) -> Unit = {},
     onToggleWatched: () -> Unit = {},
     onOpenExternalPlayer: () -> Unit = {},
     onOpenReportIssue: () -> Unit = {},
@@ -405,6 +412,7 @@ fun DetailsContent(
                             },
                             onToggleMyList = onToggleMyList,
                             onToggleReminder = onToggleReminder,
+                            onRate = onRate,
                             onToggleWatched = onToggleWatched,
                             onOpenExternalPlayer = onOpenExternalPlayer,
                             onOpenReportIssue = onOpenReportIssue,
@@ -867,7 +875,7 @@ private fun CastSection(
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (castFocused) colors.surfaceElevated else Color.Transparent)
                         .then(
-                            if (castFocused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(8.dp))
+                            if (castFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(8.dp))
                             else Modifier
                         )
                         .onFocusChanged { castFocused = it.isFocused }
@@ -1051,7 +1059,7 @@ private fun RelatedVideoCard(
                 .clip(corner)
                 .background(colors.surfaceElevated)
                 .then(
-                    if (focused) Modifier.border(2.5.dp, colors.focusBorder, corner)
+                    if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
                     else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
                 )
         ) {
@@ -1118,7 +1126,7 @@ private fun ExtrasFeatureCard(
                 .clip(corner)
                 .background(colors.surfaceElevated)
                 .then(
-                    if (focused) Modifier.border(2.5.dp, colors.focusBorder, corner)
+                    if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
                     else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
                 )
         ) {
@@ -1184,6 +1192,7 @@ private fun DetailsHeaderSection(
     onWatchTrailer: () -> Unit,
     onToggleMyList: () -> Unit,
     onToggleReminder: () -> Unit,
+    onRate: (Boolean) -> Unit = {},
     onToggleWatched: () -> Unit,
     onOpenExternalPlayer: () -> Unit,
     onOpenReportIssue: () -> Unit,
@@ -1246,7 +1255,7 @@ private fun DetailsHeaderSection(
                 .padding(start = 48.dp, top = 28.dp)
                 .clip(backCorner)
                 .background(if (backFocused) colors.secondaryButtonFocusedBg else colors.secondaryButtonBg)
-                .then(if (backFocused) Modifier.border(2.dp, colors.focusBorder, backCorner) else Modifier)
+                .then(if (backFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, backCorner) else Modifier)
                 .onFocusChanged { backFocused = it.isFocused }
                 .clickable(onClick = onBack)
                 .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1515,6 +1524,22 @@ private fun DetailsHeaderSection(
                                 close(onToggleWatched)
                             )
                         )
+                        if (item.jellyfinId != null) {
+                            add(
+                                MoreAction(
+                                    if (item.userLikes == true) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                                    if (item.userLikes == true) strings.actionRateLiked else strings.actionRateLike,
+                                    close { onRate(true) }
+                                )
+                            )
+                            add(
+                                MoreAction(
+                                    if (item.userLikes == false) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                                    if (item.userLikes == false) strings.actionRateDisliked else strings.actionRateDislike,
+                                    close { onRate(false) }
+                                )
+                            )
+                        }
                         if (showRemind) add(
                             MoreAction(
                                 if (item.isReminderSet) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
@@ -1749,7 +1774,7 @@ private fun EpisodeRowCard(
             .clip(corner)
             .background(if (focused) colors.surfaceElevated else colors.surface)
             .then(
-                if (focused) Modifier.border(2.dp, colors.focusBorder, corner)
+                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
                 else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
             )
             .onFocusChanged { focused = it.isFocused }
@@ -2264,7 +2289,7 @@ private fun QualityToggleRow(
             .fillMaxWidth()
             .clip(corner)
             .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, corner) else Modifier)
+            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled, onClick = onToggle)
             .padding(horizontal = 14.dp, vertical = 10.dp)

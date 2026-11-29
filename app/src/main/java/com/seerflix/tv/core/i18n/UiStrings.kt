@@ -1520,6 +1520,66 @@ data class UiStrings(
         internal set
     var screensaverWakeHint: String = "Press any key to wake"
         internal set
+    var playerSkipCredits: String = "Skip Credits"
+        internal set
+    var playerSkipCommercial: String = "Skip Ad Break"
+        internal set
+    var playerSkipPreview: String = "Skip Preview"
+        internal set
+    var playerSkippedCommercialUndo: String = "Skipped Ad Break • Undo"
+        internal set
+    var playerSkippedPreviewUndo: String = "Skipped Preview • Undo"
+        internal set
+    var playerNightMode: String = "Night Mode · Dialogue Boost"
+        internal set
+    var playerNightModeHint: String = "Evens out loud scenes and quiet dialogue. Dolby and DTS sent to a receiver by passthrough are not changed."
+        internal set
+    var searchRecent: String = "Recent Searches"
+        internal set
+    var searchClearRecent: String = "Clear"
+        internal set
+    var playerYoureWatching: String = "You're watching"
+        internal set
+    var playerPausedLabel: String = "Paused"
+        internal set
+    var playerMoreLikeThis: String = "More Like This"
+        internal set
+    var actionRateLike: String = "I Like This"
+        internal set
+    var actionRateDislike: String = "Not for Me"
+        internal set
+    var actionRateLiked: String = "Liked · Undo"
+        internal set
+    var actionRateDisliked: String = "Not for Me · Undo"
+        internal set
+    var detailsRatingSaved: String = "Thanks, we'll use this to pick titles for you."
+        internal set
+    var detailsRatingCleared: String = "Rating removed."
+        internal set
+    var detailsRatingFailed: String = "Couldn't save your rating: %s"
+        internal set
+    var settingsAutoSkipCommercialsTitle: String = "Skip ad breaks & previews automatically"
+        internal set
+    var settingsAccessibilitySection: String = "Accessibility"
+        internal set
+    var settingsAudioDescriptionTitle: String = "Prefer audio description"
+        internal set
+    var settingsAudioDescriptionDesc: String = "Plays the described-video audio track in your language when a title has one."
+        internal set
+    var settingsTextSizeTitle: String = "Text size"
+        internal set
+    var settingsReduceMotionTitle: String = "Reduce motion"
+        internal set
+    var settingsReduceMotionDesc: String = "No zoom on focused cards and buttons, and no moving trailer previews on Home."
+        internal set
+    var settingsHighContrastTitle: String = "High-contrast focus"
+        internal set
+    var settingsHighContrastDesc: String = "A thicker, bright yellow outline around whatever has focus."
+        internal set
+    var playerAutoSkipCommercials: String = "Skip ad breaks & previews"
+        internal set
+    var playerReplayWithSubtitles: String = "Replay 10s with subtitles"
+        internal set
 }
 
 val SupportedLanguages = listOf(
@@ -2359,6 +2419,36 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsThemeSongsTitle = "Temas musicales"
         settingsThemeSongsDesc = "Reproduce música ambiental suavemente en las páginas de detalles."
         screensaverWakeHint = "Pulsa cualquier tecla para despertar"
+        playerSkipCredits = "Saltar créditos"
+        playerSkipCommercial = "Saltar anuncios"
+        playerSkipPreview = "Saltar avance"
+        playerSkippedCommercialUndo = "Anuncios omitidos • Deshacer"
+        playerSkippedPreviewUndo = "Avance omitido • Deshacer"
+        playerNightMode = "Modo nocturno · Realzar diálogos"
+        playerNightModeHint = "Equilibra escenas fuertes y diálogos bajos. No cambia el Dolby ni el DTS enviados a un receptor por passthrough."
+        searchRecent = "Búsquedas recientes"
+        searchClearRecent = "Borrar"
+        playerYoureWatching = "Estás viendo"
+        playerPausedLabel = "En pausa"
+        playerMoreLikeThis = "Más títulos similares"
+        actionRateLike = "Me gusta"
+        actionRateDislike = "No es para mí"
+        actionRateLiked = "Te gusta · Deshacer"
+        actionRateDisliked = "No es para mí · Deshacer"
+        detailsRatingSaved = "Gracias, lo tendremos en cuenta para elegir títulos para ti."
+        detailsRatingCleared = "Valoración eliminada."
+        detailsRatingFailed = "No se pudo guardar la valoración: %s"
+        settingsAutoSkipCommercialsTitle = "Saltar anuncios y avances automáticamente"
+        settingsAccessibilitySection = "Accesibilidad"
+        settingsAudioDescriptionTitle = "Preferir audiodescripción"
+        settingsAudioDescriptionDesc = "Reproduce la pista con audiodescripción en tu idioma cuando el título la tenga."
+        settingsTextSizeTitle = "Tamaño del texto"
+        settingsReduceMotionTitle = "Reducir movimiento"
+        settingsReduceMotionDesc = "Sin zoom en tarjetas y botones enfocados, y sin avances en movimiento en Inicio."
+        settingsHighContrastTitle = "Foco de alto contraste"
+        settingsHighContrastDesc = "Un borde amarillo más grueso y brillante alrededor de lo enfocado."
+        playerAutoSkipCommercials = "Saltar anuncios y avances"
+        playerReplayWithSubtitles = "Repetir 10 s con subtítulos"
     }
     "fr" -> UiStrings(
         languageCode = "fr",
@@ -3188,6 +3278,36 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsThemeSongsTitle = "Thèmes musicaux"
         settingsThemeSongsDesc = "Joue doucement la musique du thème sur les pages de détails."
         screensaverWakeHint = "Appuyez sur une touche pour réveiller"
+        playerSkipCredits = "Passer le générique de fin"
+        playerSkipCommercial = "Passer la pub"
+        playerSkipPreview = "Passer l'aperçu"
+        playerSkippedCommercialUndo = "Pub passée • Annuler"
+        playerSkippedPreviewUndo = "Aperçu passé • Annuler"
+        playerNightMode = "Mode nuit · Dialogues renforcés"
+        playerNightModeHint = "Équilibre les scènes fortes et les dialogues faibles. Le Dolby et le DTS envoyés à un ampli en passthrough ne sont pas modifiés."
+        searchRecent = "Recherches récentes"
+        searchClearRecent = "Effacer"
+        playerYoureWatching = "Vous regardez"
+        playerPausedLabel = "En pause"
+        playerMoreLikeThis = "Titres similaires"
+        actionRateLike = "J'aime"
+        actionRateDislike = "Pas pour moi"
+        actionRateLiked = "Aimé · Annuler"
+        actionRateDisliked = "Pas pour moi · Annuler"
+        detailsRatingSaved = "Merci, nous en tiendrons compte pour vos suggestions."
+        detailsRatingCleared = "Note supprimée."
+        detailsRatingFailed = "Impossible d'enregistrer la note : %s"
+        settingsAutoSkipCommercialsTitle = "Passer pubs et aperçus automatiquement"
+        settingsAccessibilitySection = "Accessibilité"
+        settingsAudioDescriptionTitle = "Préférer l'audiodescription"
+        settingsAudioDescriptionDesc = "Lit la piste audiodécrite dans votre langue quand le titre en a une."
+        settingsTextSizeTitle = "Taille du texte"
+        settingsReduceMotionTitle = "Réduire les animations"
+        settingsReduceMotionDesc = "Pas de zoom sur les cartes et boutons sélectionnés, ni de bandes-annonces animées sur l'accueil."
+        settingsHighContrastTitle = "Sélection à contraste élevé"
+        settingsHighContrastDesc = "Un contour jaune vif plus épais autour de l'élément sélectionné."
+        playerAutoSkipCommercials = "Passer pubs et aperçus"
+        playerReplayWithSubtitles = "Revoir 10 s avec sous-titres"
     }
     "de" -> UiStrings(
         languageCode = "de",
@@ -4017,6 +4137,36 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsThemeSongsTitle = "Titelmusik"
         settingsThemeSongsDesc = "Titelmusik auf Film- und Seriendetailseiten leise im Hintergrund abspielen."
         screensaverWakeHint = "Beliebige Taste drücken zum Aufwecken"
+        playerSkipCredits = "Abspann überspringen"
+        playerSkipCommercial = "Werbung überspringen"
+        playerSkipPreview = "Vorschau überspringen"
+        playerSkippedCommercialUndo = "Werbung übersprungen • Rückgängig"
+        playerSkippedPreviewUndo = "Vorschau übersprungen • Rückgängig"
+        playerNightMode = "Nachtmodus · Dialoge verstärken"
+        playerNightModeHint = "Gleicht laute Szenen und leise Dialoge aus. Dolby und DTS, die per Passthrough an einen Receiver gehen, bleiben unverändert."
+        searchRecent = "Letzte Suchen"
+        searchClearRecent = "Löschen"
+        playerYoureWatching = "Du siehst gerade"
+        playerPausedLabel = "Pausiert"
+        playerMoreLikeThis = "Ähnliche Titel"
+        actionRateLike = "Gefällt mir"
+        actionRateDislike = "Nichts für mich"
+        actionRateLiked = "Gefällt dir · Rückgängig"
+        actionRateDisliked = "Nichts für mich · Rückgängig"
+        detailsRatingSaved = "Danke, das fließt in deine Vorschläge ein."
+        detailsRatingCleared = "Bewertung entfernt."
+        detailsRatingFailed = "Bewertung konnte nicht gespeichert werden: %s"
+        settingsAutoSkipCommercialsTitle = "Werbung und Vorschauen automatisch überspringen"
+        settingsAccessibilitySection = "Bedienungshilfen"
+        settingsAudioDescriptionTitle = "Audiodeskription bevorzugen"
+        settingsAudioDescriptionDesc = "Spielt die Tonspur mit Audiodeskription in deiner Sprache, wenn ein Titel eine hat."
+        settingsTextSizeTitle = "Textgröße"
+        settingsReduceMotionTitle = "Bewegung reduzieren"
+        settingsReduceMotionDesc = "Kein Zoom auf fokussierten Karten und Tasten und keine bewegten Trailer auf der Startseite."
+        settingsHighContrastTitle = "Fokus mit hohem Kontrast"
+        settingsHighContrastDesc = "Ein dickerer, hellgelber Rahmen um das fokussierte Element."
+        playerAutoSkipCommercials = "Werbung und Vorschauen überspringen"
+        playerReplayWithSubtitles = "10 s mit Untertiteln wiederholen"
     }
     "ja" -> UiStrings(
         languageCode = "ja",
@@ -4846,6 +4996,36 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsThemeSongsTitle = "テーマ曲"
         settingsThemeSongsDesc = "映画や番組の詳細ページでテーマ曲を静かに再生します。"
         screensaverWakeHint = "いずれかのキーを押して復帰"
+        playerSkipCredits = "エンドロールをスキップ"
+        playerSkipCommercial = "CMをスキップ"
+        playerSkipPreview = "予告をスキップ"
+        playerSkippedCommercialUndo = "CMをスキップ • 元に戻す"
+        playerSkippedPreviewUndo = "予告をスキップ • 元に戻す"
+        playerNightMode = "ナイトモード・セリフ強調"
+        playerNightModeHint = "大きな場面と小さなセリフの音量差を抑えます。パススルーでレシーバーに送るドルビー・DTS音声には適用されません。"
+        searchRecent = "最近の検索"
+        searchClearRecent = "消去"
+        playerYoureWatching = "視聴中"
+        playerPausedLabel = "一時停止中"
+        playerMoreLikeThis = "似ている作品"
+        actionRateLike = "好き"
+        actionRateDislike = "好みではない"
+        actionRateLiked = "好き · 取り消す"
+        actionRateDisliked = "好みではない · 取り消す"
+        detailsRatingSaved = "ありがとうございます。おすすめに反映します。"
+        detailsRatingCleared = "評価を取り消しました。"
+        detailsRatingFailed = "評価を保存できませんでした: %s"
+        settingsAutoSkipCommercialsTitle = "CMと予告を自動でスキップ"
+        settingsAccessibilitySection = "ユーザー補助"
+        settingsAudioDescriptionTitle = "音声解説を優先"
+        settingsAudioDescriptionDesc = "作品に音声解説トラックがある場合、あなたの言語のものを再生します。"
+        settingsTextSizeTitle = "文字サイズ"
+        settingsReduceMotionTitle = "視差効果を減らす"
+        settingsReduceMotionDesc = "フォーカス時のカードやボタンの拡大と、ホームの予告編自動再生をオフにします。"
+        settingsHighContrastTitle = "高コントラストのフォーカス"
+        settingsHighContrastDesc = "フォーカス中の項目を太い明るい黄色の枠で囲みます。"
+        playerAutoSkipCommercials = "CMと予告をスキップ"
+        playerReplayWithSubtitles = "字幕付きで10秒戻る"
     }
     else -> UiStrings()
 }

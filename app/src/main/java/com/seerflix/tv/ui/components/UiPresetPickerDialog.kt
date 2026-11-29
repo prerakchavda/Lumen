@@ -1,5 +1,6 @@
 package com.seerflix.tv.ui.components
 
+import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -141,7 +142,7 @@ fun UiPresetPickerCard(
                 .clip(RoundedCornerShape(spec.buttonCornerRadiusDp.dp))
                 .background(if (closeFocused) colors.secondaryButtonFocusedBg else colors.surfaceElevated)
                 .then(
-                    if (closeFocused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(spec.buttonCornerRadiusDp.dp))
+                    if (closeFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(spec.buttonCornerRadiusDp.dp))
                     else Modifier
                 )
                 .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
@@ -184,7 +185,7 @@ private fun UiPresetOptionCard(
             )
             .then(
                 when {
-                    focused -> Modifier.border(2.dp, colors.focusBorder, corner)
+                    focused -> Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
                     selected -> Modifier.border(1.5.dp, colors.accent, corner)
                     else -> Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.3f), corner)
                 }

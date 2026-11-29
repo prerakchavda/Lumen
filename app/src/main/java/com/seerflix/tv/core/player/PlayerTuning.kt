@@ -79,6 +79,8 @@ object PlayerTuning {
         context: Context,
         enableSoftwareAudioDecoding: Boolean = true,
         audioDelayProcessor: AudioDelayProcessor? = null,
+        /** Night mode compressor, after the delay processor. PCM only, like the delay. */
+        nightModeProcessor: NightModeProcessor? = null,
         /**
          * False: ignore the HDMI sink's encoded-audio capabilities so AC3 / E-AC3 / DTS are decoded
          * to PCM locally (which is also what lets the PCM audio-delay processor act on them).
@@ -109,8 +111,9 @@ object PlayerTuning {
                 builder
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                if (audioDelayProcessor != null) {
-                    builder.setAudioProcessors(arrayOf(audioDelayProcessor))
+                val processors = listOfNotNull<androidx.media3.common.audio.AudioProcessor>(audioDelayProcessor, nightModeProcessor)
+                if (processors.isNotEmpty()) {
+                    builder.setAudioProcessors(processors.toTypedArray())
                 }
                 return builder.build()
             }

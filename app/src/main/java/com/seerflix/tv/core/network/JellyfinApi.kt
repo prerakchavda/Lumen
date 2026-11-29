@@ -120,6 +120,20 @@ interface JellyfinApi {
         @Body body: JellyfinUpdateUserDataRequest
     )
 
+    /** Thumbs up (true) / down (false) for the user. */
+    @POST("Users/{userId}/Items/{itemId}/Rating")
+    suspend fun updateUserItemRating(
+        @Path("userId") userId: String,
+        @Path("itemId") itemId: String,
+        @Query("likes") likes: Boolean
+    )
+
+    @DELETE("Users/{userId}/Items/{itemId}/Rating")
+    suspend fun deleteUserItemRating(
+        @Path("userId") userId: String,
+        @Path("itemId") itemId: String
+    )
+
     @POST("Users/{userId}/PlayedItems/{itemId}")
     suspend fun markPlayed(
         @Path("userId") userId: String,

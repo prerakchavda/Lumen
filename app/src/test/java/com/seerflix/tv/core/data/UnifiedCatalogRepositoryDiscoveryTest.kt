@@ -1043,6 +1043,8 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         override suspend fun removeFavorite(userId: String, itemId: String) = Unit
         override suspend fun updateUserData(userId: String, itemId: String, body: JellyfinUpdateUserDataRequest) = Unit
         override suspend fun markPlayed(userId: String, itemId: String) = Unit
+        override suspend fun updateUserItemRating(userId: String, itemId: String, likes: Boolean) = Unit
+        override suspend fun deleteUserItemRating(userId: String, itemId: String) = Unit
         override suspend fun markUnplayed(userId: String, itemId: String) = Unit
         override suspend fun searchItems(
             userId: String,

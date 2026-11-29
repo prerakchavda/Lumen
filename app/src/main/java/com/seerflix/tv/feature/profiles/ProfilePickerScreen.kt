@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.profiles
 
+import com.seerflix.tv.ui.theme.focusRing
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -984,7 +985,7 @@ private fun PreferenceSwitchRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onToggle)
             .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1059,7 +1060,7 @@ private fun NetflixAvatarTile(
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(profile.avatarColorHex))
                 .then(
-                    if (focused) Modifier.border(3.dp, colors.focusBorder, RoundedCornerShape(8.dp))
+                    if (focused) Modifier.border(focusRing(3.dp), colors.focusBorder, RoundedCornerShape(8.dp))
                     else Modifier
                 ),
             contentAlignment = Alignment.Center
@@ -1155,7 +1156,7 @@ private fun AddProfileTile(
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (focused) colors.surfaceElevated else colors.surface)
                 .then(
-                    if (focused) Modifier.border(3.dp, colors.focusBorder, RoundedCornerShape(8.dp))
+                    if (focused) Modifier.border(focusRing(3.dp), colors.focusBorder, RoundedCornerShape(8.dp))
                     else Modifier.border(1.dp, colors.badgeBorder, RoundedCornerShape(8.dp))
                 ),
             contentAlignment = Alignment.Center
@@ -1196,7 +1197,7 @@ private fun DialogButton(
                     else -> colors.surface
                 }
             )
-            .then(if (focused) Modifier.border(2.dp, colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

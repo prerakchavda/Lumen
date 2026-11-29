@@ -677,6 +677,13 @@ class SessionPreferences private constructor(
                     screensaverTimeoutMinutes = existing.screensaverTimeoutMinutes,
                     cinemaIntrosEnabled = existing.cinemaIntrosEnabled,
                     themeSongsEnabled = existing.themeSongsEnabled,
+                    nightModeEnabled = existing.nightModeEnabled,
+                    autoSkipCommercials = existing.autoSkipCommercials,
+                    preferAudioDescription = existing.preferAudioDescription,
+                    uiTextScale = existing.uiTextScale,
+                    reduceMotion = existing.reduceMotion,
+                    highContrastFocus = existing.highContrastFocus,
+                    recentSearches = existing.recentSearches,
                     defaultStartupTab = existing.defaultStartupTab,
                     pinnedLibraryIds = existing.pinnedLibraryIds,
                     hiddenHomeRowIds = existing.hiddenHomeRowIds,
@@ -834,7 +841,8 @@ class SessionPreferences private constructor(
         mergeNextUpIntoContinueWatching: Boolean? = null,
         screensaverTimeoutMinutes: Int? = null,
         cinemaIntrosEnabled: Boolean? = null,
-        themeSongsEnabled: Boolean? = null
+        themeSongsEnabled: Boolean? = null,
+        nightModeEnabled: Boolean? = null
     ) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
@@ -856,7 +864,8 @@ class SessionPreferences private constructor(
                         mergeNextUpIntoContinueWatching = mergeNextUpIntoContinueWatching ?: it.mergeNextUpIntoContinueWatching,
                         screensaverTimeoutMinutes = screensaverTimeoutMinutes ?: it.screensaverTimeoutMinutes,
                         cinemaIntrosEnabled = cinemaIntrosEnabled ?: it.cinemaIntrosEnabled,
-                        themeSongsEnabled = themeSongsEnabled ?: it.themeSongsEnabled
+                        themeSongsEnabled = themeSongsEnabled ?: it.themeSongsEnabled,
+                        nightModeEnabled = nightModeEnabled ?: it.nightModeEnabled
                     )
                 } else it
             }

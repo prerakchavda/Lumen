@@ -1,5 +1,7 @@
 package com.seerflix.tv.ui.components
 
+import com.seerflix.tv.ui.theme.focusRing
+import com.seerflix.tv.ui.theme.focusScale
 import android.view.KeyEvent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -54,6 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.data.UpcomingDateFormatter
@@ -244,8 +248,9 @@ fun NetflixPosterCard(
     val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
 
     var focused by remember { mutableStateOf(false) }
+    val cardA11yStrings = AppStrings.current
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.07f else 1f,
+        targetValue = focusScale(focused, 1.07f),
         animationSpec = tween(durationMillis = 120),
         label = "posterScale"
     )
@@ -272,6 +277,7 @@ fun NetflixPosterCard(
                         true
                     } else false
                 }
+                .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onOptionsMenu
@@ -285,7 +291,7 @@ fun NetflixPosterCard(
                     .background(colors.surface)
                     .then(
                         if (focused) {
-                            Modifier.border(2.5.dp, colors.focusBorder, corner)
+                            Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
                         } else {
                             Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
                         }
@@ -408,6 +414,7 @@ fun NetflixPosterCard(
                     true
                 } else false
             }
+            .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onOptionsMenu
@@ -421,7 +428,7 @@ fun NetflixPosterCard(
             .background(colors.surface)
             .then(
                 if (focused || expandedPreview) {
-                    Modifier.border(2.5.dp, colors.focusBorder, corner)
+                    Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
                 } else {
                     Modifier.border(1.dp, Color(0x22FFFFFF), corner)
                 }
@@ -728,8 +735,9 @@ fun Top10PosterCard(
     val spec = SeerflixTokens.spec
     val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
     var focused by remember { mutableStateOf(false) }
+    val cardA11yStrings = AppStrings.current
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
+        targetValue = focusScale(focused, 1.06f),
         animationSpec = tween(durationMillis = 120),
         label = "top10Scale"
     )
@@ -757,6 +765,7 @@ fun Top10PosterCard(
                             true
                         } else false
                     }
+                    .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
                     .combinedClickable(
                         onClick = onClick,
                         onLongClick = onOptionsMenu
@@ -769,7 +778,7 @@ fun Top10PosterCard(
                         .clip(corner)
                         .background(colors.surface)
                         .then(
-                            if (focused) Modifier.border(2.5.dp, colors.focusBorder, corner)
+                            if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
                             else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
                         )
                 ) {
@@ -838,6 +847,7 @@ fun Top10PosterCard(
                             true
                         } else false
                     }
+                    .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
                     .combinedClickable(
                         onClick = onClick,
                         onLongClick = onOptionsMenu
@@ -845,7 +855,7 @@ fun Top10PosterCard(
                     .clip(corner)
                     .background(colors.surface)
                     .then(
-                        if (focused) Modifier.border(2.5.dp, colors.focusBorder, corner)
+                        if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
                         else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
                     )
             ) {
@@ -927,6 +937,7 @@ fun Top10PosterCard(
                             true
                         } else false
                     }
+                    .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
                     .combinedClickable(
                         onClick = onClick,
                         onLongClick = onOptionsMenu
@@ -977,7 +988,7 @@ fun Top10PosterCard(
                         .background(colors.surface)
                         .then(
                             if (focused) {
-                                Modifier.border(2.5.dp, colors.focusBorder, corner)
+                                Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
                             } else {
                                 Modifier.border(1.dp, Color(0x22FFFFFF), corner)
                             }
@@ -1031,8 +1042,9 @@ fun ContinueWatchingCard(
     val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
     val cardWidth = if (spec.preset == UiPreset.APPLE_TV) 228.dp else 212.dp
     var focused by remember { mutableStateOf(false) }
+    val cardA11yStrings = AppStrings.current
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
+        targetValue = focusScale(focused, 1.06f),
         animationSpec = tween(durationMillis = 120),
         label = "cwScale"
     )
@@ -1058,6 +1070,7 @@ fun ContinueWatchingCard(
                     true
                 } else false
             }
+            .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onOptionsMenu
@@ -1071,7 +1084,7 @@ fun ContinueWatchingCard(
                 .background(colors.surface)
                 .then(
                     if (focused) {
-                        Modifier.border(2.5.dp, colors.focusBorder, corner)
+                        Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
                     } else {
                         Modifier.border(1.dp, Color(0x22FFFFFF), corner)
                     }
@@ -1163,3 +1176,17 @@ fun ContinueWatchingCard(
         }
     }
 }
+
+/**
+ * What a screen reader says about a card besides its title: time left, watched, in My List.
+ * The card's click target merges its texts, so the title is read from the card itself.
+ */
+internal fun cardStateDescription(item: UnifiedMediaItem, strings: com.seerflix.tv.core.i18n.UiStrings): String? =
+    listOfNotNull(
+        item.episodeLabel,
+        if (!item.isWatched && item.resumePositionTicks > 0L) {
+            formatTimeLeft(item.runtimeTicks, item.resumePositionTicks)?.let { strings.cardTimeLeft.format(it) }
+        } else null,
+        strings.libraryFilterWatched.takeIf { item.isWatched },
+        strings.navMyList.takeIf { item.isInMyList }
+    ).joinToString(", ").ifBlank { null }

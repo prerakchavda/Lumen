@@ -69,7 +69,9 @@ data class JellyfinUserDataDto(
     @SerialName("IsFavorite") val isFavorite: Boolean = false,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null,
     /** When the item was last played; decides which server's progress wins for a merged title. */
-    @SerialName("LastPlayedDate") val lastPlayedDate: String? = null
+    @SerialName("LastPlayedDate") val lastPlayedDate: String? = null,
+    /** The user's thumbs rating: true = liked, false = not for me, null = not rated. */
+    @SerialName("Likes") val likes: Boolean? = null
 )
 
 @Serializable
@@ -161,7 +163,8 @@ data class JellyfinItemDto(
 @Serializable
 data class JellyfinChapterDto(
     @SerialName("StartPositionTicks") val startPositionTicks: Long = 0L,
-    @SerialName("Name") val name: String? = null
+    @SerialName("Name") val name: String? = null,
+    @SerialName("ImageTag") val imageTag: String? = null
 )
 
 @Serializable

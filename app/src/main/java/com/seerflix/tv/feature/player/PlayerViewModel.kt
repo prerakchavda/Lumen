@@ -107,6 +107,13 @@ data class PlayerUiState(
     val subtitleSelectionMode: SubtitleSelectionMode = SubtitleSelectionMode.DEFAULT,
     val autoSkipIntro: Boolean = false,
     val autoSkipRecap: Boolean = false,
+    val nightModeEnabled: Boolean = false,
+    val autoSkipCommercials: Boolean = false,
+    val preferAudioDescription: Boolean = false,
+    /** "More Like This" titles offered when a movie reaches its credits (see [loadPostPlay]). */
+    val postPlayItems: List<com.seerflix.tv.core.model.UnifiedMediaItem> = emptyList(),
+    /** The item [postPlayItems] were loaded for. */
+    val postPlayForItemId: String? = null,
     val frameRateMatchMode: FrameRateMatchMode = FrameRateMatchMode.OFF,
     val audioPassthroughEnabled: Boolean = true,
     val stereoDownmixEnabled: Boolean = false,
@@ -523,6 +530,9 @@ class PlayerViewModel @Inject constructor(
                     subtitlePosition = profile.subtitlePosition,
                     autoSkipIntro = profile.autoSkipIntro,
                     autoSkipRecap = profile.autoSkipRecap,
+                    nightModeEnabled = profile.nightModeEnabled,
+                    autoSkipCommercials = profile.autoSkipCommercials,
+                    preferAudioDescription = profile.preferAudioDescription,
                     frameRateMatchMode = profile.frameRateMatchMode,
                     audioPassthroughEnabled = profile.audioPassthroughEnabled,
                     stereoDownmixEnabled = profile.stereoDownmixEnabled,
@@ -1283,6 +1293,66 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private var postPlayJob: Job? = null
+
+    /**
+     * Loads playable "More Like This" titles for the movie playing now, once per item. Only titles
+     * the server has (and this profile may play) are offered; unwatched ones first.
+     */
+    fun loadPostPlay() {
+        val session = _uiState.value.session ?: return
+        if (_uiState.value.postPlayForItemId == session.itemId || postPlayJob?.isActive == true) return
+        val itemId = session.itemId
+        postPlayJob = viewModelScope.launch {
+            val profile = authRepository.activeProfileFlow.first()
+            val recommendations = com.seerflix.tv.core.player.runCatchingCancellable {
+                catalogRepository.loadRecommendations(
+                    userId = activeUserId,
+                    tmdbId = null,
+                    jellyfinId = itemId,
+                    mediaType = MediaType.MOVIE,
+                    activeProfile = profile
+                )
+            }.getOrDefault(emptyList())
+            val playable = recommendations
+                .filter { it.jellyfinId != null && it.jellyfinId != itemId && it.mediaType == MediaType.MOVIE && it.userLikes != false }
+                .distinctBy { it.jellyfinId }
+                .sortedBy { it.isWatched }
+                .take(POST_PLAY_MAX_ITEMS)
+            _uiState.update {
+                if (it.session?.itemId == itemId) it.copy(postPlayItems = playable, postPlayForItemId = itemId) else it
+            }
+        }
+    }
+
+    /** Starts a "More Like This" title from the post-play screen. */
+    fun playPostPlayItem(
+        item: com.seerflix.tv.core.model.UnifiedMediaItem,
+        currentPosMs: Long,
+        reportState: PlaybackReportState? = null
+    ) {
+        val id = item.jellyfinId ?: return
+        reportStopped(currentPosMs, reportState)
+        loadItem(id)
+    }
+
+    fun toggleAutoSkipCommercials() {
+        val next = !_uiState.value.autoSkipCommercials
+        _uiState.update { it.copy(autoSkipCommercials = next) }
+        viewModelScope.launch {
+            val profile = authRepository.activeProfileFlow.first() ?: return@launch
+            authRepository.updateProfile(profile.id) { it.copy(autoSkipCommercials = next) }
+        }
+    }
+
+    fun toggleNightMode() {
+        val next = !_uiState.value.nightModeEnabled
+        _uiState.update { it.copy(nightModeEnabled = next) }
+        viewModelScope.launch {
+            authRepository.updatePlaybackPreferences(nightModeEnabled = next)
+        }
+    }
+
     fun toggleAutoSkipRecap() {
         val next = !_uiState.value.autoSkipRecap
         _uiState.update { it.copy(autoSkipRecap = next) }
@@ -1607,3 +1677,4 @@ class PlayerViewModel @Inject constructor(
     }
 }
 
+private const val POST_PLAY_MAX_ITEMS = 8

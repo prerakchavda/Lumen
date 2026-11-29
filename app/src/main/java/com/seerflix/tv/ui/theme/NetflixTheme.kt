@@ -91,7 +91,15 @@ val SeerflixTypography = Typography(
 fun SeerflixTheme(
     preset: UiPreset = UiPreset.NETFLIX,
     uiLanguage: String = "en",
+    textScale: Float = 1f,
+    accessibility: AccessibilityPrefs = AccessibilityPrefs(),
     content: @Composable () -> Unit
 ) {
-    SeerflixPresetTheme(preset = preset, uiLanguage = uiLanguage, content = content)
+    SeerflixPresetTheme(
+        preset = preset,
+        uiLanguage = uiLanguage,
+        textScale = textScale,
+        accessibility = accessibility,
+        content = content
+    )
 }

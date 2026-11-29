@@ -174,6 +174,12 @@ fun SettingsScreen(
             }
             item {
                 ToggleRow(
+                    strings.settingsAutoSkipCommercialsTitle, null,
+                    profile.autoSkipCommercials, { viewModel.setAutoSkipCommercials(!profile.autoSkipCommercials) }, strings
+                )
+            }
+            item {
+                ToggleRow(
                     strings.settingsMergeNextUpTitle, strings.settingsMergeNextUpDesc,
                     profile.mergeNextUpIntoContinueWatching,
                     { viewModel.setMergeNextUpIntoContinueWatching(!profile.mergeNextUpIntoContinueWatching) },
@@ -230,6 +236,44 @@ fun SettingsScreen(
                     options = SubtitlePosition.entries.map { it.localized(strings) },
                     selectedIndex = SubtitlePosition.entries.indexOf(profile.subtitlePosition),
                     onSelect = { viewModel.setSubtitlePosition(SubtitlePosition.entries[it]) }
+                )
+            }
+
+            // ---- Accessibility ----
+            item { SectionHeader(strings.settingsAccessibilitySection) }
+            item {
+                ToggleRow(
+                    title = strings.settingsAudioDescriptionTitle,
+                    description = strings.settingsAudioDescriptionDesc,
+                    checked = profile.preferAudioDescription,
+                    onToggle = { viewModel.setPreferAudioDescription(!profile.preferAudioDescription) },
+                    strings = strings
+                )
+            }
+            item {
+                ChoiceRow(
+                    title = strings.settingsTextSizeTitle,
+                    options = listOf(strings.sizeMedium, strings.sizeLarge, strings.sizeExtraLarge),
+                    selectedIndex = UI_TEXT_SCALES.indexOfFirst { kotlin.math.abs(it - profile.uiTextScale) < 0.05f }.coerceAtLeast(0),
+                    onSelect = { viewModel.setUiTextScale(UI_TEXT_SCALES[it]) }
+                )
+            }
+            item {
+                ToggleRow(
+                    title = strings.settingsReduceMotionTitle,
+                    description = strings.settingsReduceMotionDesc,
+                    checked = profile.reduceMotion,
+                    onToggle = { viewModel.setReduceMotion(!profile.reduceMotion) },
+                    strings = strings
+                )
+            }
+            item {
+                ToggleRow(
+                    title = strings.settingsHighContrastTitle,
+                    description = strings.settingsHighContrastDesc,
+                    checked = profile.highContrastFocus,
+                    onToggle = { viewModel.setHighContrastFocus(!profile.highContrastFocus) },
+                    strings = strings
                 )
             }
 
@@ -587,3 +631,6 @@ private fun SubtitlePreview(
         )
     }
 }
+
+/** Text size choices: default, large, extra large. */
+private val UI_TEXT_SCALES = listOf(1f, 1.15f, 1.3f)

@@ -758,6 +758,35 @@ class DetailsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Thumbs rating: picking the rating already set clears it. Saved on the Jellyfin server, so it
+     * follows the user to every app.
+     */
+    fun rate(likes: Boolean) {
+        if (_uiState.value.isRefining) return
+        val item = _uiState.value.item ?: return
+        if (item.jellyfinId == null || activeUserId.isBlank()) return
+        val target = if (item.userLikes == likes) null else likes
+        _uiState.update { it.copy(item = it.item?.copy(userLikes = target)) }
+        viewModelScope.launch {
+            catalogRepository.setUserRating(activeUserId, item, target)
+                .onSuccess { saved ->
+                    _uiState.update {
+                        it.copy(feedbackBanner = if (saved == null) strings.detailsRatingCleared else strings.detailsRatingSaved)
+                    }
+                }
+                .onFailure { err ->
+                    val s = strings
+                    _uiState.update {
+                        it.copy(
+                            item = it.item?.copy(userLikes = item.userLikes),
+                            feedbackBanner = s.detailsRatingFailed.format(err.message ?: s.commonUnknownError)
+                        )
+                    }
+                }
+        }
+    }
+
     fun toggleReminder() {
         if (_uiState.value.isRefining) return
         val item = _uiState.value.item ?: return

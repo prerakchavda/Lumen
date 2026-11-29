@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.player
 
+import com.seerflix.tv.ui.theme.focusRing
 import android.net.Uri
 import android.os.Build
 import android.view.KeyEvent
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
@@ -155,12 +157,17 @@ import com.seerflix.tv.core.player.AssActiveCuesOverlay
 import com.seerflix.tv.core.player.AssCue
 import com.seerflix.tv.core.player.AssCueIndex
 import com.seerflix.tv.core.player.AudioDelayProcessor
+import com.seerflix.tv.core.player.NextPreviousCommandsListener
+import com.seerflix.tv.core.player.NightModeProcessor
+import com.seerflix.tv.core.player.withNextPrevious
+import com.seerflix.tv.core.player.AudioDescriptionPicker
 import com.seerflix.tv.core.player.AutoSkipHelper
 import com.seerflix.tv.core.player.FrameRateMatcher
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.OffsetSubtitleParserFactory
 import com.seerflix.tv.core.player.PlaybackReportState
 import com.seerflix.tv.core.player.PlayerTuning
+import com.seerflix.tv.core.player.SkipSegment
 import com.seerflix.tv.core.player.SkipSegmentType
 import com.seerflix.tv.core.player.SubtitleTrackSelector
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
@@ -170,6 +177,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
@@ -187,6 +195,7 @@ fun PlayerScreen(
 
     val subtitleOffsetUsRef = remember { AtomicLong(0L) }
     val audioDelayProcessor = remember { AudioDelayProcessor() }
+    val nightModeProcessor = remember { NightModeProcessor() }
     // The audio sink (HDMI passthrough vs. local PCM decoding) is fixed when the renderers are
     // built, so toggling passthrough builds a new player; the VM reloads the item into it.
     val audioPassthroughForPlayer = state.audioPassthroughEnabled
@@ -202,6 +211,7 @@ fun PlayerScreen(
                 context = context,
                 enableSoftwareAudioDecoding = viewModel.softwareAudioDecodingEnabled,
                 audioDelayProcessor = audioDelayProcessor,
+                nightModeProcessor = nightModeProcessor,
                 audioPassthroughEnabled = audioPassthroughForPlayer
             )
         )
@@ -231,6 +241,8 @@ fun PlayerScreen(
     var activeSheet by remember { mutableStateOf<PlayerSheet?>(null) }
     var showEpisodesDrawer by remember { mutableStateOf(false) }
     var showPausedScreensaver by remember { mutableStateOf(false) }
+    // Netflix-style "You're watching" screen a few seconds into a pause, with the controls hidden.
+    var showPauseInfo by remember { mutableStateOf(false) }
     var focusedOsdActionLabel by remember { mutableStateOf<String?>(null) }
     var tracksRevision by remember { mutableIntStateOf(0) }
     var scrubPreviewMs by remember { mutableStateOf<Long?>(null) }
@@ -240,8 +252,12 @@ fun PlayerScreen(
     var liveStreamStats by remember { mutableStateOf<LiveStreamStats?>(null) }
     var initialSubtitleAppliedForPlaySession by remember { mutableStateOf<String?>(null) }
     var initialAudioAppliedForPlaySession by remember { mutableStateOf<String?>(null) }
-    var skippedIntroItemId by remember { mutableStateOf<String?>(null) }
-    var skippedRecapItemId by remember { mutableStateOf<String?>(null) }
+    // Item the "prefer audio description" switch already moved to its described track (transcodes
+    // need a reload for that, so it happens once per item and never fights a manual pick).
+    var audioDescriptionAppliedForItem by remember { mutableStateOf<String?>(null) }
+    // Segments (intro, recap, commercial, preview) already auto-skipped, keyed by SkipSegment.key(),
+    // so rewinding into one after an Undo plays it instead of skipping again.
+    var skippedSegmentKeys by remember { mutableStateOf(emptySet<String>()) }
     var autoSkipUndoPrompt by remember { mutableStateOf<Pair<SkipSegmentType, Long>?>(null) }
     var subtitleOffsetHudText by remember { mutableStateOf<String?>(null) }
     var audioOffsetHudText by remember { mutableStateOf<String?>(null) }
@@ -391,11 +407,24 @@ fun PlayerScreen(
                     // play session. Jellyfin's in-container audio streams and ExoPlayer's audio
                     // groups are both in container order.
                     val containerAudioTracks = activeSession.audioTracks.filter { !it.isExternal }
+                    // "Prefer audio description": the described track in the main language, unless
+                    // a track was picked explicitly.
+                    val describedTrackIndex = if (state.preferAudioDescription && state.requestedAudioStreamIndex == null) {
+                        AudioDescriptionPicker.pick(containerAudioTracks, state.preferredAudioLang)?.index
+                    } else null
+                    if (activeSession.isHls && describedTrackIndex != null &&
+                        audioDescriptionAppliedForItem != activeSession.itemId &&
+                        describedTrackIndex != (state.selectedAudioStreamIndex ?: activeSession.activeAudioStreamIndex)
+                    ) {
+                        audioDescriptionAppliedForItem = activeSession.itemId
+                        viewModel.selectServerAudioTrack(describedTrackIndex, player.currentPosition.coerceAtLeast(0L))
+                        return
+                    }
                     if (!activeSession.isHls && audioGroups.isNotEmpty() &&
                         initialAudioAppliedForPlaySession != activeSession.playSessionId
                     ) {
                         initialAudioAppliedForPlaySession = activeSession.playSessionId
-                        val requestedAudio = state.requestedAudioStreamIndex
+                        val requestedAudio = state.requestedAudioStreamIndex ?: describedTrackIndex
                         val ordinal = requestedAudio?.let { req -> containerAudioTracks.indexOfFirst { it.index == req } } ?: -1
                         // Only when both lists line up one-to-one; otherwise the ordinal could point elsewhere.
                         val target = if (audioGroups.size == containerAudioTracks.size) audioGroups.getOrNull(ordinal) else null
@@ -556,6 +585,61 @@ fun PlayerScreen(
                 super.seekTo(positionMs)
                 viewModel.notifySyncPlaySeek(positionMs)
             }
+
+            // Next / previous from Bluetooth headsets, HDMI-CEC remotes, the system "Now playing"
+            // card and "Hey Google, next episode" go to Lumen's own queue / next episode, since the
+            // ExoPlayer only ever holds the current item.
+            override fun isCommandAvailable(command: Int): Boolean = when (command) {
+                Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
+                else -> super.isCommandAvailable(command)
+            }
+
+            override fun getAvailableCommands(): Player.Commands = withNextPrevious(super.getAvailableCommands())
+
+            // Command-change events carry the wrapped ExoPlayer's commands; rewrite them so
+            // connected controllers keep next / previous after the first change.
+            private val wrappedListeners = java.util.IdentityHashMap<Player.Listener, Player.Listener>()
+
+            override fun addListener(listener: Player.Listener) {
+                val wrapped = NextPreviousCommandsListener(listener)
+                synchronized(wrappedListeners) { wrappedListeners[listener] = wrapped }
+                super.addListener(wrapped)
+            }
+
+            override fun removeListener(listener: Player.Listener) {
+                val wrapped = synchronized(wrappedListeners) { wrappedListeners.remove(listener) } ?: listener
+                super.removeListener(wrapped)
+            }
+
+            override fun seekToNext() {
+                val s = viewModel.uiState.value.session ?: return
+                // In Watch Together, changing title on one TV would split the group.
+                if (s.isLiveTv || viewModel.isSyncPlayActive()) return
+                if (s.isCinemaIntro) {
+                    viewModel.skipCinemaIntros()
+                    return
+                }
+                viewModel.playNextInQueueOrEpisode(currentPosMs = player.currentPosition.coerceAtLeast(0L))
+            }
+
+            override fun seekToNextMediaItem() = seekToNext()
+
+            override fun seekToPrevious() {
+                val s = viewModel.uiState.value.session ?: return
+                if (s.isLiveTv || s.isCinemaIntro) return
+                if (viewModel.isSyncPlayActive()) {
+                    seekTo(0L) // restart only; seekTo tells the group
+                    return
+                }
+                if (player.currentPosition > PREVIOUS_RESTARTS_AFTER_MS ||
+                    !viewModel.playPreviousInQueue(currentPosMs = player.currentPosition.coerceAtLeast(0L))
+                ) {
+                    seekTo(0L)
+                }
+            }
+
+            override fun seekToPreviousMediaItem() = seekToPrevious()
         }
         runCatching {
             MediaSession.Builder(context, sessionPlayer)
@@ -598,6 +682,11 @@ fun PlayerScreen(
             delay(2500L)
         }
         subtitleOffsetHudText = null
+    }
+
+    // Night mode is applied live in the PCM chain (fades in/out, no reload).
+    LaunchedEffect(state.nightModeEnabled) {
+        nightModeProcessor.setEnabled(state.nightModeEnabled)
     }
 
     // Apply live PCM audio sync offset & show quick HUD badge
@@ -914,8 +1003,9 @@ fun PlayerScreen(
 
     val session = state.session
 
-    // Loop-safe Auto-Skip Recap & Intro. Evaluated on position updates (not as a composition key),
-    // reading the latest session so markers that arrive after playback started are honoured.
+    // Loop-safe auto-skip of recaps, intros, commercials and previews. Evaluated on position updates
+    // (not as a composition key), reading the latest session so markers that arrive after playback
+    // started are honoured.
     LaunchedEffect(player, session?.itemId) {
         snapshotFlow { currentPosMs }.collect {
             val activeSession = state.session ?: return@collect
@@ -923,39 +1013,23 @@ fun PlayerScreen(
             // currentPosMs can still hold the previous item's position.
             if (state.isLoading || player.playbackState != Player.STATE_READY) return@collect
             val liveTicks = player.currentPosition.coerceAtLeast(0L) * 10_000L
-            if (AutoSkipHelper.shouldAutoSkip(
-                    enabled = state.autoSkipRecap,
-                    isTrailer = activeSession.isTrailer,
-                    itemId = activeSession.itemId,
-                    currentTicks = liveTicks,
-                    startTicks = activeSession.recapStartTicks,
-                    endTicks = activeSession.recapEndTicks,
-                    alreadySkippedItemId = skippedRecapItemId
-                )
-            ) {
-                skippedRecapItemId = activeSession.itemId
-                val startMs = (activeSession.recapStartTicks ?: 0L) / 10_000L
-                val targetMs = (activeSession.recapEndTicks ?: 0L) / 10_000L
-                seekExact(targetMs)
-                currentPosMs = targetMs
-                autoSkipUndoPrompt = SkipSegmentType.RECAP to startMs
-            } else if (AutoSkipHelper.shouldAutoSkip(
-                    enabled = state.autoSkipIntro,
-                    isTrailer = activeSession.isTrailer,
-                    itemId = activeSession.itemId,
-                    currentTicks = liveTicks,
-                    startTicks = activeSession.introStartTicks,
-                    endTicks = activeSession.introEndTicks,
-                    alreadySkippedItemId = skippedIntroItemId
-                )
-            ) {
-                skippedIntroItemId = activeSession.itemId
-                val startMs = (activeSession.introStartTicks ?: 0L) / 10_000L
-                val targetMs = (activeSession.introEndTicks ?: 0L) / 10_000L
-                seekExact(targetMs)
-                currentPosMs = targetMs
-                autoSkipUndoPrompt = SkipSegmentType.INTRO to startMs
-            }
+            val candidate = AutoSkipHelper.autoSkipCandidate(
+                itemId = activeSession.itemId,
+                segments = AutoSkipHelper.segmentsOf(activeSession),
+                positionTicks = liveTicks,
+                autoSkipIntro = state.autoSkipIntro,
+                autoSkipRecap = state.autoSkipRecap,
+                alreadySkipped = skippedSegmentKeys,
+                autoSkipCommercials = state.autoSkipCommercials
+            ) ?: return@collect
+            skippedSegmentKeys = skippedSegmentKeys + candidate.key(activeSession.itemId)
+            val startMs = candidate.startTicks / 10_000L
+            val targetMs = candidate.endTicks / 10_000L
+            seekExact(targetMs)
+            // Watch Together: keep the group on the same frame as this TV.
+            if (viewModel.isSyncPlayActive()) viewModel.notifySyncPlaySeek(targetMs)
+            currentPosMs = targetMs
+            autoSkipUndoPrompt = candidate.type to startMs
         }
     }
 
@@ -967,19 +1041,18 @@ fun PlayerScreen(
     }
 
     // derivedStateOf: the screen only recomposes when these flip, not on every position tick.
-    val showSkipRecap by remember {
-        derivedStateOf {
-            val s = state.session
-            val ticks = currentPosMs * 10_000L
-            s?.recapStartTicks != null && s.recapEndTicks != null && ticks in s.recapStartTicks..s.recapEndTicks
-        }
-    }
+    // Segment bands drawn on the seek bar (intro, recap, credits, commercials, previews).
+    val skipSegmentsForBar = remember(session) { session?.let(AutoSkipHelper::segmentsOf).orEmpty() }
 
-    val showSkipIntro by remember {
+    // The segment offering a "Skip …" button right now (recap, intro, commercial, preview, or credits
+    // when nothing plays next). derivedStateOf: recomposes only when the segment changes.
+    // The segment list is built once per session (above), not on every position tick.
+    val latestSkipSegments by rememberUpdatedState(skipSegmentsForBar)
+    val activeSkipSegment by remember {
         derivedStateOf {
-            val s = state.session
-            val ticks = currentPosMs * 10_000L
-            s?.introStartTicks != null && s.introEndTicks != null && ticks in s.introStartTicks..s.introEndTicks
+            val s = state.session ?: return@derivedStateOf null
+            val hasUpNext = state.hasQueueNext || s.nextEpisodeId != null
+            AutoSkipHelper.activeSkipSegment(latestSkipSegments, currentPosMs * 10_000L, hasUpNext)
         }
     }
 
@@ -1002,6 +1075,31 @@ fun PlayerScreen(
                     playbackEnded
                 )
         }
+    }
+
+    // Post-play for movies: from the credits (or the end, without credits markers) "More Like This"
+    // offers titles the server has, instead of leaving the player on the last frame.
+    var postPlayDismissedFor by remember { mutableStateOf<String?>(null) }
+    val inPostPlayWindow by remember {
+        derivedStateOf {
+            val s = state.session ?: return@derivedStateOf false
+            val isMovie = s.seriesId == null && !s.isTrailer && !s.isLiveTv && !s.isCinemaIntro &&
+                s.nextEpisodeId == null && !state.hasQueueNext
+            isMovie && (playbackEnded || (s.creditsStartTicks != null && currentPosMs * 10_000L >= s.creditsStartTicks))
+        }
+    }
+    LaunchedEffect(inPostPlayWindow) {
+        if (inPostPlayWindow) viewModel.loadPostPlay()
+    }
+    val showPostPlay = inPostPlayWindow && session != null &&
+        state.postPlayForItemId == session.itemId && state.postPlayItems.isNotEmpty() &&
+        postPlayDismissedFor != session.itemId && activeSheet == null && !showEpisodesDrawer &&
+        !state.showStillWatchingPrompt && !state.isLoading &&
+        // Starting another title on one TV would split a Watch Together group.
+        !viewModel.isSyncPlayActive()
+    val latestShowPostPlay by rememberUpdatedState(showPostPlay)
+    LaunchedEffect(showPostPlay) {
+        if (showPostPlay) osdVisible = false
     }
 
     val activeChapterName by remember {
@@ -1081,7 +1179,45 @@ fun PlayerScreen(
             // Keep the Up Next card up when autoplay is off/cancelled but something comes next;
             // only leave automatically when there's nothing to go to next.
             delay(1500L)
+            // A movie's "More Like This" may still be loading (no credits markers): give it a moment,
+            // and stay on it once it's up.
+            if (s.seriesId == null) {
+                kotlinx.coroutines.withTimeoutOrNull(POST_PLAY_WAIT_MS) {
+                    snapshotFlow { state.postPlayForItemId == s.itemId }.first { it }
+                }
+                if (latestShowPostPlay) return@LaunchedEffect
+            }
             if (playbackEnded) exitPlayer()
+        }
+    }
+
+    // Pause screen: after PAUSE_INFO_DELAY_MS paused with no key presses, the controls give way to
+    // the title, episode and synopsis over a dimmed frame. Any key brings the controls back.
+    LaunchedEffect(
+        isPlaying, state.isLoading, activeSheet, showEpisodesDrawer, state.showStillWatchingPrompt,
+        playbackEnded, session?.itemId
+    ) {
+        val s = state.session
+        if (isPlaying || state.isLoading || activeSheet != null || showEpisodesDrawer ||
+            state.showStillWatchingPrompt || playbackEnded || s == null ||
+            s.isTrailer || s.isCinemaIntro || s.isLiveTv ||
+            // Watch Together pauses while the group waits for everyone; that isn't the user's pause.
+            viewModel.isSyncPlayActive()
+        ) {
+            showPauseInfo = false
+            return@LaunchedEffect
+        }
+        snapshotFlow { lastInteractionTick.longValue }.collectLatest {
+            showPauseInfo = false
+            // isPlaying is also false while buffering: only a real pause (playWhenReady off) counts.
+            while (true) {
+                delay(PAUSE_INFO_DELAY_MS)
+                if (scrubPreviewMs == null && !player.playWhenReady) {
+                    showPauseInfo = true
+                    osdVisible = false
+                    break
+                }
+            }
         }
     }
 
@@ -1119,6 +1255,49 @@ fun PlayerScreen(
         seekFast(target)
         viewModel.notifySyncPlaySeek(target)
         currentPosMs = target
+    }
+
+    // Instant replay: back 10 s, with subtitles turned on just for the replayed stretch when they
+    // were off ("what did they say?"). They switch off again once playback passes where it was.
+    var replayCaptionsUntilMs by remember { mutableStateOf<Long?>(null) }
+    val instantReplay: () -> Unit = replay@{
+        val now = player.currentPosition.coerceAtLeast(0L)
+        val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+        val captionsOff = textGroups.none { it.isSelected }
+        if (captionsOff && replayCaptionsUntilMs == null && textGroups.isNotEmpty() &&
+            state.burnInSubtitleIndex == null && state.activeAssSubtitleIndex == null
+        ) {
+            val audioLang = player.currentTracks.groups
+                .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+                ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
+            val wantedLang = state.preferredSubtitleLang?.takeIf { it.isNotBlank() && it != "off" } ?: audioLang
+            val group = textGroups.firstOrNull { g ->
+                val fmt = g.getTrackFormat(0)
+                SubtitleTrackSelector.languagesMatch(fmt.language, wantedLang) && !isForcedTextFormat(fmt)
+            } ?: textGroups.firstOrNull { !isForcedTextFormat(it.getTrackFormat(0)) } ?: textGroups.first()
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+                .build()
+            replayCaptionsUntilMs = now
+        }
+        seekBy(-10_000L)
+    }
+    LaunchedEffect(replayCaptionsUntilMs) {
+        val until = replayCaptionsUntilMs ?: return@LaunchedEffect
+        snapshotFlow { currentPosMs }.first { it >= until + REPLAY_CAPTIONS_GRACE_MS }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+        replayCaptionsUntilMs = null
+    }
+    // Opening the subtitle picker hands subtitles back to the user's choice; a new stream sets its own.
+    LaunchedEffect(activeSheet) {
+        if (activeSheet == PlayerSheet.CAPTIONS) replayCaptionsUntilMs = null
+    }
+    LaunchedEffect(session?.playSessionId) {
+        replayCaptionsUntilMs = null
     }
 
     // SyncPlay: the server's timed commands, applied at the same wall-clock moment on every TV.
@@ -1189,6 +1368,28 @@ fun PlayerScreen(
         }
     }
 
+    // Next item in the queue, or the next episode. Shared by the remote's Next key and Jellyfin remote control.
+    fun skipToNextItem() {
+        viewModel.playNextInQueueOrEpisode(
+            currentPosMs = player.currentPosition.coerceAtLeast(0L),
+            reportState = buildLiveReportState()
+        )
+    }
+
+    // Like every TV player: a few seconds in, Previous restarts the title; at the start it goes to
+    // the previous queue item (when there is one).
+    fun skipToPreviousItem() {
+        if (player.currentPosition > PREVIOUS_RESTARTS_AFTER_MS || !viewModel.playPreviousInQueue(
+                currentPosMs = player.currentPosition.coerceAtLeast(0L),
+                reportState = buildLiveReportState()
+            )
+        ) {
+            seekExact(0L)
+            viewModel.notifySyncPlaySeek(0L)
+            currentPosMs = 0L
+        }
+    }
+
     // Remote control from another Jellyfin app (phone, web) while this TV is playing.
     LaunchedEffect(player) {
         viewModel.remotePlaystate.collect { cmd ->
@@ -1205,21 +1406,8 @@ fun PlayerScreen(
                 }
                 "Rewind" -> seekBy(-10_000L)
                 "FastForward" -> seekBy(10_000L)
-                "NextTrack" -> {
-                    viewModel.playNextInQueueOrEpisode(
-                        currentPosMs = player.currentPosition.coerceAtLeast(0L),
-                        reportState = buildLiveReportState()
-                    )
-                }
-                "PreviousTrack" -> {
-                    if (player.currentPosition > 5_000L || !viewModel.playPreviousInQueue(
-                            currentPosMs = player.currentPosition.coerceAtLeast(0L),
-                            reportState = buildLiveReportState()
-                        )
-                    ) {
-                        seekExact(0L)
-                    }
-                }
+                "NextTrack" -> skipToNextItem()
+                "PreviousTrack" -> skipToPreviousItem()
             }
             osdVisible = true
         }
@@ -1231,18 +1419,14 @@ fun PlayerScreen(
     val hiddenOsdOkAction: (() -> Unit)? = when {
         session == null -> null
         session.isCinemaIntro -> { { viewModel.skipCinemaIntros() } }
-        showSkipIntro && session.introEndTicks != null -> {
+        activeSkipSegment != null -> {
             {
-                val target = session.introEndTicks / 10_000L
-                seekExact(target)
-                viewModel.notifySyncPlaySeek(target)
-            }
-        }
-        showSkipRecap && session.recapEndTicks != null -> {
-            {
-                val target = session.recapEndTicks / 10_000L
-                seekExact(target)
-                viewModel.notifySyncPlaySeek(target)
+                activeSkipSegment?.let { segment ->
+                    val target = segment.endTicks / 10_000L
+                    seekExact(target)
+                    viewModel.notifySyncPlaySeek(target)
+                    currentPosMs = target
+                }
             }
         }
         showNextEpisode && !showEpisodesDrawer && activeSheet == null && !state.showStillWatchingPrompt -> {
@@ -1278,8 +1462,22 @@ fun PlayerScreen(
                             return@onPreviewKeyEvent true
                         }
                     }
+                    // Pause screen: the first key brings the controls back (Back included, so it never
+                    // leaves the player); play/pause keys also resume.
+                    if (showPauseInfo) {
+                        showPauseInfo = false
+                        val code = keyEvent.nativeKeyEvent.keyCode
+                        if (code != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && code != KeyEvent.KEYCODE_MEDIA_PLAY) {
+                            osdVisible = true
+                            return@onPreviewKeyEvent true
+                        }
+                    }
                     // Loading spinner / error screen: let the Retry/Back buttons get normal key handling.
                     if (!playerSurfaceActive) return@onPreviewKeyEvent false
+                    // Post-play: the D-pad and OK move through and pick "More Like This" titles.
+                    if (showPostPlay && keyEvent.nativeKeyEvent.keyCode in POST_PLAY_NAV_KEYS) {
+                        return@onPreviewKeyEvent false
+                    }
                     // "Still watching?" prompt: its buttons get OK / D-pad, and the paused video
                     // must not seek or toggle the OSD underneath it.
                     if (state.showStillWatchingPrompt) return@onPreviewKeyEvent false
@@ -1305,6 +1503,29 @@ fun PlayerScreen(
                                 seekBy(if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -10_000L else 10_000L)
                                 osdVisible = true
                             }
+                            true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                            if (session?.isCinemaIntro == true) {
+                                viewModel.skipCinemaIntros()
+                            } else if (session?.isLiveTv != true && !viewModel.isSyncPlayActive()) {
+                                // In Watch Together, changing title on one TV would split the group.
+                                skipToNextItem()
+                            }
+                            osdVisible = true
+                            true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                            if (session?.isLiveTv != true && session?.isCinemaIntro != true) {
+                                if (viewModel.isSyncPlayActive()) {
+                                    seekExact(0L)
+                                    viewModel.notifySyncPlaySeek(0L)
+                                    currentPosMs = 0L
+                                } else {
+                                    skipToPreviousItem()
+                                }
+                            }
+                            osdVisible = true
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER,
@@ -1525,6 +1746,10 @@ fun PlayerScreen(
                             text = when (segmentType) {
                                 SkipSegmentType.RECAP -> strings.playerSkippedRecapUndo
                                 SkipSegmentType.INTRO -> strings.playerSkippedIntroUndo
+                                SkipSegmentType.COMMERCIAL -> strings.playerSkippedCommercialUndo
+                                SkipSegmentType.PREVIEW -> strings.playerSkippedPreviewUndo
+                                // Credits are never auto-skipped; kept for exhaustiveness.
+                                SkipSegmentType.CREDITS -> strings.playerSkipCredits
                             },
                             icon = Icons.AutoMirrored.Filled.Undo,
                             isPrimary = false,
@@ -1536,15 +1761,23 @@ fun PlayerScreen(
                             }
                         )
                     }
-                    if (showSkipRecap && session?.recapEndTicks != null) {
+                    // Post-play has its own "Watch Credits"; don't stack a Skip Credits pill on it.
+                    activeSkipSegment?.takeUnless { showPostPlay && it.type == SkipSegmentType.CREDITS }?.let { segment ->
                         HeroPillButton(
-                            text = strings.playerSkipRecap,
+                            text = when (segment.type) {
+                                SkipSegmentType.RECAP -> strings.playerSkipRecap
+                                SkipSegmentType.INTRO -> strings.playerSkipIntro
+                                SkipSegmentType.CREDITS -> strings.playerSkipCredits
+                                SkipSegmentType.COMMERCIAL -> strings.playerSkipCommercial
+                                SkipSegmentType.PREVIEW -> strings.playerSkipPreview
+                            },
                             icon = Icons.Filled.SkipNext,
                             isPrimary = true,
                             onClick = {
-                                val target = session.recapEndTicks / 10_000L
+                                val target = segment.endTicks / 10_000L
                                 seekExact(target)
                                 viewModel.notifySyncPlaySeek(target)
+                                currentPosMs = target
                             }
                         )
                     }
@@ -1571,18 +1804,6 @@ fun PlayerScreen(
                                 onClick = { viewModel.skipCinemaIntros() }
                             )
                         }
-                    }
-                    if (showSkipIntro && session?.introEndTicks != null) {
-                        HeroPillButton(
-                            text = strings.playerSkipIntro,
-                            icon = Icons.Filled.SkipNext,
-                            isPrimary = true,
-                            onClick = {
-                                val target = session.introEndTicks / 10_000L
-                                seekExact(target)
-                                viewModel.notifySyncPlaySeek(target)
-                            }
-                        )
                     }
                 }
 
@@ -1731,6 +1952,7 @@ fun PlayerScreen(
                                 trickplayInfo = session?.trickplayInfo,
                                 trickplayLoader = trickplayLoader,
                                 chapters = session?.chapters.orEmpty(),
+                                skipSegments = skipSegmentsForBar,
                                 onScrub = { targetMs -> scrubPreviewMs = targetMs },
                                 onScrubFinished = {
                                     val target = scrubPreviewMs
@@ -1788,6 +2010,15 @@ fun PlayerScreen(
                                             label = strings.playerForward10,
                                             onClick = { seekBy(10_000L) },
                                             onFocusChange = { if (it) focusedOsdActionLabel = null }
+                                        )
+                                        PlayerControlIcon(
+                                            icon = Icons.Filled.ClosedCaption,
+                                            label = strings.playerReplayWithSubtitles,
+                                            onClick = instantReplay,
+                                            onFocusChange = { focused ->
+                                                if (focused) focusedOsdActionLabel = strings.playerReplayWithSubtitles
+                                                else if (focusedOsdActionLabel == strings.playerReplayWithSubtitles) focusedOsdActionLabel = null
+                                            }
                                         )
                                     }
                                     Spacer(Modifier.width(12.dp))
@@ -1983,6 +2214,8 @@ fun PlayerScreen(
                         audioOffsetMs = state.audioOffsetMs,
                         audioPassthroughEnabled = state.audioPassthroughEnabled,
                         stereoDownmixEnabled = state.stereoDownmixEnabled,
+                        nightModeEnabled = state.nightModeEnabled,
+                        onToggleNightMode = viewModel::toggleNightMode,
                         onSelectServerAudioTrack = { idx, forceHls ->
                             activeSheet = null
                             viewModel.selectServerAudioTrack(idx, currentPosMs, forceHls = forceHls)
@@ -2001,6 +2234,8 @@ fun PlayerScreen(
                     )
                     PlayerSheet.CHAPTERS -> ChaptersSideSheet(
                         chapters = session?.chapters.orEmpty(),
+                        trickplayInfo = session?.trickplayInfo,
+                        trickplayLoader = trickplayLoader,
                         positionMs = { currentPosMs },
                         onJumpToChapter = { chapter ->
                             activeSheet = null
@@ -2020,6 +2255,7 @@ fun PlayerScreen(
                         sleepTimerOption = state.sleepTimerOption,
                         autoSkipIntro = state.autoSkipIntro,
                         autoSkipRecap = state.autoSkipRecap,
+                        autoSkipCommercials = state.autoSkipCommercials,
                         frameRateMatchMode = state.frameRateMatchMode,
                         showStreamInfo = state.showStreamInfo,
                         onSelectSpeed = viewModel::setPlaybackSpeed,
@@ -2035,6 +2271,7 @@ fun PlayerScreen(
                         onSelectSleepTimer = viewModel::setSleepTimer,
                         onToggleAutoSkipIntro = viewModel::toggleAutoSkipIntro,
                         onToggleAutoSkipRecap = viewModel::toggleAutoSkipRecap,
+                        onToggleAutoSkipCommercials = viewModel::toggleAutoSkipCommercials,
                         onSelectFrameRateMatchMode = viewModel::setFrameRateMatchMode,
                         onToggleStreamInfo = viewModel::toggleStreamInfo,
                         onOpenExternalPlayer = {
@@ -2056,6 +2293,31 @@ fun PlayerScreen(
                     null -> {}
                 }
 
+                AnimatedVisibility(
+                    visible = showPostPlay,
+                    enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(400)),
+                    exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
+                ) {
+                    PostPlayOverlay(
+                        items = state.postPlayItems,
+                        ended = playbackEnded,
+                        onPlay = { item ->
+                            viewModel.playPostPlayItem(item, currentPosMs, buildLiveReportState())
+                        },
+                        onDismiss = {
+                            if (playbackEnded) exitPlayer() else postPlayDismissedFor = session?.itemId
+                        }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = showPauseInfo && !showPausedScreensaver && session != null,
+                    enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(600)),
+                    exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(250))
+                ) {
+                    session?.let { PauseInfoOverlay(session = it) }
+                }
+
                 if (showPausedScreensaver) {
                     com.seerflix.tv.ui.components.ScreensaverOverlay(
                         slides = state.screensaverSlides,
@@ -2071,6 +2333,146 @@ fun PlayerScreen(
 }
 
 private fun Modifier.wrapAlignEnd(): Modifier = this
+
+
+/** "More Like This" after a movie: a row of titles to play next, plus Watch Credits / Close. */
+@Composable
+internal fun PostPlayOverlay(
+    items: List<com.seerflix.tv.core.model.UnifiedMediaItem>,
+    ended: Boolean,
+    onPlay: (com.seerflix.tv.core.model.UnifiedMediaItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    val strings = AppStrings.current
+    val firstCardFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80L)
+        runCatching { firstCardFocus.requestFocus() }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.35f to Color.Black.copy(alpha = 0.35f),
+                    1f to Color.Black.copy(alpha = 0.92f)
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(start = 48.dp, bottom = 36.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 48.dp)) {
+                Text(
+                    text = strings.playerMoreLikeThis,
+                    color = colors.white,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                HeroPillButton(
+                    text = if (ended) strings.commonClose else strings.playerWatchCredits,
+                    icon = if (ended) Icons.Filled.Close else Icons.Filled.PlayArrow,
+                    isPrimary = false,
+                    onClick = onDismiss
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(end = 48.dp)
+            ) {
+                items(items.size, key = { items[it].id }) { idx ->
+                    val item = items[idx]
+                    com.seerflix.tv.ui.components.NetflixPosterCard(
+                        item = item,
+                        onFocus = {},
+                        onClick = { onPlay(item) },
+                        modifier = if (idx == 0) Modifier.focusRequester(firstCardFocus) else Modifier
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** "You're watching" pause screen: title, episode line and synopsis over a dimmed frame. */
+@Composable
+internal fun PauseInfoOverlay(session: PlaybackSessionData) {
+    val colors = SeerflixTokens.colors
+    val strings = AppStrings.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.85f),
+                    0.55f to Color.Black.copy(alpha = 0.55f),
+                    1f to Color.Black.copy(alpha = 0.25f)
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 72.dp, end = 72.dp)
+                .fillMaxWidth(0.55f)
+        ) {
+            Text(
+                text = strings.playerYoureWatching,
+                color = colors.textSecondary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = session.title,
+                color = colors.white,
+                fontSize = 40.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 44.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            session.subtitle?.takeIf { it.isNotBlank() }?.let { line ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = line,
+                    color = colors.white,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            session.overview?.let { overview ->
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = overview,
+                    color = colors.textPrimary,
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Text(
+            text = strings.playerPausedLabel,
+            color = colors.textSecondary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 72.dp, bottom = 56.dp)
+        )
+    }
+}
 
 @Composable
 fun StreamInfoOverlay(
@@ -2294,13 +2696,14 @@ fun NextEpisodeOverlayCard(
  * composable recomposes on position ticks / scrub steps.
  */
 @Composable
-private fun OsdSeekBar(
+internal fun OsdSeekBar(
     positionMs: () -> Long,
     durationMs: () -> Long,
     scrubPreviewMs: () -> Long?,
     trickplayInfo: TrickplayInfo?,
     trickplayLoader: TrickplayThumbnailLoader,
     chapters: List<ChapterMarker>,
+    skipSegments: List<SkipSegment> = emptyList(),
     onScrub: (Long) -> Unit,
     onScrubFinished: () -> Unit
 ) {
@@ -2399,6 +2802,18 @@ private fun OsdSeekBar(
             )
         }
         if (duration > 0L) {
+            // Skippable segments as bands over the track: commercials in amber, the rest in white.
+            skipSegments.forEach { segment ->
+                val startX = size.width * ((segment.startTicks / 10_000L).toFloat() / totalFloat).coerceIn(0f, 1f)
+                val endX = size.width * ((segment.endTicks / 10_000L).toFloat() / totalFloat).coerceIn(0f, 1f)
+                if (endX - startX >= 1f) {
+                    drawRect(
+                        color = if (segment.type == SkipSegmentType.COMMERCIAL) Color(0xCCFFB300) else Color(0x73FFFFFF),
+                        topLeft = Offset(startX, centerY - radius),
+                        size = Size(endX - startX, trackHeight)
+                    )
+                }
+            }
             chapters.forEach { ch ->
                 if (ch.startPositionMs > 0L && ch.startPositionMs < duration) {
                     val x = size.width * (ch.startPositionMs.toFloat() / totalFloat)
@@ -2494,7 +2909,7 @@ private fun TrickplayPreviewCard(
                     .width(176.dp)
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(6.dp))
-                    .border(2.dp, colors.focusBorder, RoundedCornerShape(6.dp))
+                    .border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp))
                     .background(Color.Black)
             ) {
                 Image(
@@ -2653,7 +3068,7 @@ fun EpisodesDrawerOverlay(
                                     }
                                 )
                                 .then(
-                                    if (focused) Modifier.border(2.dp, colors.focusBorder, cardCorner)
+                                    if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, cardCorner)
                                     else if (isCurrent) Modifier.border(1.dp, colors.accent, cardCorner)
                                     else Modifier
                                 )
@@ -3278,6 +3693,8 @@ private fun AudioSideSheet(
     audioOffsetMs: Long,
     audioPassthroughEnabled: Boolean,
     stereoDownmixEnabled: Boolean,
+    nightModeEnabled: Boolean,
+    onToggleNightMode: () -> Unit,
     onSelectServerAudioTrack: (Int, Boolean) -> Unit,
     onAdjustAudioOffset: (Long) -> Unit,
     onResetAudioOffset: () -> Unit,
@@ -3409,6 +3826,16 @@ private fun AudioSideSheet(
                 selected = stereoDownmixEnabled,
                 onClick = onToggleStereoDownmix
             )
+            TrackChoiceRow(
+                label = strings.playerNightMode,
+                selected = nightModeEnabled,
+                onClick = onToggleNightMode
+            )
+            Text(
+                text = strings.playerNightModeHint,
+                color = colors.textSecondary,
+                fontSize = 11.sp
+            )
         }
     }
 }
@@ -3500,8 +3927,10 @@ private fun formatAudioTrackLabel(
 }
 
 @Composable
-private fun ChaptersSideSheet(
+internal fun ChaptersSideSheet(
     chapters: List<ChapterMarker>,
+    trickplayInfo: TrickplayInfo?,
+    trickplayLoader: TrickplayThumbnailLoader,
     positionMs: () -> Long,
     onJumpToChapter: (ChapterMarker) -> Unit,
     onClose: () -> Unit
@@ -3545,13 +3974,113 @@ private fun ChaptersSideSheet(
             items(chapters.size, key = { idx -> "${chapters[idx].startPositionMs}_$idx" }) { idx ->
                 val chapter = chapters[idx]
                 val isCurrent = idx == activeIdx
-                TrackChoiceRow(
-                    label = "${formatMs(chapter.startPositionMs)}  •  ${chapter.name}",
+                ChapterRow(
+                    chapter = chapter,
+                    trickplayInfo = trickplayInfo,
+                    trickplayLoader = trickplayLoader,
                     selected = isCurrent,
                     onClick = { onJumpToChapter(chapter) },
                     modifier = if (idx == initialIdx) Modifier.focusRequester(activeChapterFocusRequester) else Modifier
                 )
             }
+        }
+    }
+}
+
+/**
+ * A chapter with its thumbnail: the server's chapter image when there is one, otherwise the
+ * trickplay frame at the chapter's start, otherwise just the time and name.
+ */
+@Composable
+private fun ChapterRow(
+    chapter: ChapterMarker,
+    trickplayInfo: TrickplayInfo?,
+    trickplayLoader: TrickplayThumbnailLoader,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SeerflixTokens.colors
+    val spec = SeerflixTokens.spec
+    val corner = RoundedCornerShape(spec.buttonCornerRadiusDp.dp)
+    var focused by remember { mutableStateOf(false) }
+    val crop = remember(chapter.startPositionMs, trickplayInfo) {
+        if (chapter.imageUrl == null) trickplayInfo?.cropForPosition(chapter.startPositionMs) else null
+    }
+    var trickplayFrame by remember(crop) { mutableStateOf(crop?.let(trickplayLoader::peek)) }
+    LaunchedEffect(crop) {
+        if (crop != null && trickplayFrame == null) trickplayFrame = trickplayLoader.load(crop)
+    }
+    val hasThumb = chapter.imageUrl != null || crop != null
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(corner)
+            .background(
+                when {
+                    focused -> colors.surfaceElevated
+                    selected -> colors.surfaceElevated.copy(alpha = 0.7f)
+                    else -> colors.surface
+                }
+            )
+            .then(
+                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
+                else if (selected) Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
+                else Modifier
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (hasThumb) {
+            Box(
+                modifier = Modifier
+                    .width(112.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black)
+            ) {
+                if (chapter.imageUrl != null) {
+                    com.seerflix.tv.ui.components.SizedAsyncImage(
+                        url = chapter.imageUrl,
+                        contentDescription = null,
+                        width = 112.dp,
+                        height = 63.dp,
+                        modifier = Modifier.fillMaxSize(),
+                        maxRequestWidthPx = 320
+                    )
+                } else {
+                    trickplayFrame?.let { frame ->
+                        Image(
+                            bitmap = frame,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = chapter.name,
+                color = colors.white,
+                fontSize = 13.sp,
+                fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = formatMs(chapter.startPositionMs),
+                color = colors.textSecondary,
+                fontSize = 11.sp
+            )
+        }
+        if (selected) {
+            Spacer(Modifier.width(10.dp))
+            Text(AppStrings.current.commonActive, color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -3567,6 +4096,7 @@ private fun PlaybackSettingsSideSheet(
     sleepTimerOption: SleepTimerOption,
     autoSkipIntro: Boolean,
     autoSkipRecap: Boolean,
+    autoSkipCommercials: Boolean,
     frameRateMatchMode: FrameRateMatchMode,
     showStreamInfo: Boolean,
     onSelectSpeed: (Float) -> Unit,
@@ -3576,6 +4106,7 @@ private fun PlaybackSettingsSideSheet(
     onSelectSleepTimer: (SleepTimerOption) -> Unit,
     onToggleAutoSkipIntro: () -> Unit,
     onToggleAutoSkipRecap: () -> Unit,
+    onToggleAutoSkipCommercials: () -> Unit,
     onSelectFrameRateMatchMode: (FrameRateMatchMode) -> Unit,
     onToggleStreamInfo: () -> Unit,
     onOpenExternalPlayer: () -> Unit,
@@ -3646,7 +4177,7 @@ private fun PlaybackSettingsSideSheet(
         // Playback Speed
         SheetSectionHeader(strings.playerSpeed)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f).forEach { spd ->
+            listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
                 SettingChip(
                     label = "${spd}x",
                     selected = selectedSpeed == spd,
@@ -3705,6 +4236,11 @@ private fun PlaybackSettingsSideSheet(
                 label = strings.settingsAutoSkipRecapTitle,
                 selected = autoSkipRecap,
                 onClick = onToggleAutoSkipRecap
+            )
+            TrackChoiceRow(
+                label = strings.playerAutoSkipCommercials,
+                selected = autoSkipCommercials,
+                onClick = onToggleAutoSkipCommercials
             )
         }
 
@@ -3789,7 +4325,7 @@ private fun TrackChoiceRow(
                 }
             )
             .then(
-                if (focused) Modifier.border(2.dp, colors.focusBorder, corner)
+                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
                 else if (selected) Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
                 else Modifier
             )
@@ -3816,6 +4352,19 @@ private fun TrackChoiceRow(
 
 private const val SUBTITLE_OFFSET_RELOAD_DEBOUNCE_MS = 800L
 private const val SCRUB_SEEK_DEBOUNCE_MS = 300L
+/** How long the end of a movie waits for its "More Like This" titles before leaving the player. */
+private const val POST_PLAY_WAIT_MS = 4_000L
+/** Keys the post-play row handles itself instead of the player's hidden-controls shortcuts. */
+private val POST_PLAY_NAV_KEYS = setOf(
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER
+)
+/** Subtitles turned on by instant replay stay a moment past where playback was. */
+private const val REPLAY_CAPTIONS_GRACE_MS = 1_500L
+/** How long a pause lasts with no key presses before the "You're watching" screen appears. */
+private const val PAUSE_INFO_DELAY_MS = 8_000L
+/** Previous restarts the current title after this much playback, otherwise goes to the previous item. */
+private const val PREVIOUS_RESTARTS_AFTER_MS = 5_000L
 /** SyncPlay: skip a corrective seek when already this close to the group position. */
 private const val SYNCPLAY_DRIFT_TOLERANCE_MS = 300L
 private const val ASS_TICK_MS = 100L

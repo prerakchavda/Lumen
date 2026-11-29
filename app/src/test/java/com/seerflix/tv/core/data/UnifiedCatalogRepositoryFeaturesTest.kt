@@ -3,6 +3,7 @@ package com.seerflix.tv.core.data
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.ContentRatingLimit
 import com.seerflix.tv.core.model.MediaType
+import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.JellyfinApi
@@ -143,6 +144,19 @@ class UnifiedCatalogRepositoryFeaturesTest {
     }
 
     @Test
+    fun `setUserRating saves likes and dislikes and clears with null`() = runTest {
+        prefs.saveServerUrls(jellyfinUrl = "http://jf:8096", seerrUrl = "")
+        val movie = UnifiedMediaItem(id = "jf_m1", jellyfinId = "m1", mediaType = MediaType.MOVIE, title = "Movie")
+        assertEquals(true, repository.setUserRating("u1", movie, true).getOrThrow())
+        assertEquals(false, repository.setUserRating("u1", movie, false).getOrThrow())
+        assertEquals(null, repository.setUserRating("u1", movie, null).getOrThrow())
+        assertEquals(listOf("m1" to true, "m1" to false, "m1" to null), jellyfinApi.ratings)
+        // A Seerr-only title has nothing to rate on the server.
+        val seerrOnly = UnifiedMediaItem(id = "tmdb_1", tmdbId = 1, mediaType = MediaType.MOVIE, title = "Missing")
+        assertTrue(repository.setUserRating("u1", seerrOnly, true).isFailure)
+    }
+
+    @Test
     fun `markWatched toggles played status and pinned or hidden home rows follow profile customization`() = runTest {
         prefs.saveServerUrls(jellyfinUrl = "http://jf:8096", seerrUrl = "")
         repository.markWatched("u1", "item_a", watched = true)
@@ -208,6 +222,8 @@ class UnifiedCatalogRepositoryFeaturesTest {
         var liveTvPrograms: List<JellyfinItemDto> = emptyList()
         val markedPlayed = mutableListOf<String>()
         val markedUnplayed = mutableListOf<String>()
+        /** itemId to rating; null = rating deleted. */
+        val ratings = mutableListOf<Pair<String, Boolean?>>()
 
         override suspend fun getPublicSystemInfo() = JellyfinPublicSystemInfo()
         override suspend fun getPublicUsers(): List<JellyfinUserDto> = emptyList()
@@ -264,6 +280,12 @@ class UnifiedCatalogRepositoryFeaturesTest {
         override suspend fun updateUserData(userId: String, itemId: String, body: JellyfinUpdateUserDataRequest) = Unit
         override suspend fun markPlayed(userId: String, itemId: String) {
             markedPlayed += itemId
+        }
+        override suspend fun updateUserItemRating(userId: String, itemId: String, likes: Boolean) {
+            ratings += itemId to likes
+        }
+        override suspend fun deleteUserItemRating(userId: String, itemId: String) {
+            ratings += itemId to null
         }
         override suspend fun markUnplayed(userId: String, itemId: String) {
             markedUnplayed += itemId
