@@ -226,7 +226,7 @@ class HomeViewModel @Inject constructor(
                 val before = _uiState.value.featuredItem
                 val after = _uiState.updateAndGet { state ->
                     val rows = state.rows.withoutDeleted()
-                    val featuredGone = state.featuredItem?.jellyfinId in deleted
+                    val featuredGone = state.featuredItem?.isDeletedBy(deleted) == true
                     state.copy(
                         rows = rows,
                         featuredItem = if (!featuredGone) state.featuredItem
@@ -273,6 +273,18 @@ class HomeViewModel @Inject constructor(
                 if (active == null) return@collect
                 val previous = _uiState.value.profile
                 _uiState.update { it.copy(profile = active) }
+                // The launcher's Watch Next row is shared by every profile: "Ready" promotions made
+                // while an adult profile was active must not stay there for this one.
+                if (active.isRestricted && (previous == null || previous.id != active.id ||
+                        previous.effectiveRatingLimit != active.effectiveRatingLimit || previous.kidsMode != active.kidsMode)
+                ) {
+                    // removeReadyPromotions() swallows provider errors itself.
+                    viewModelScope.launch {
+                        tvChannelSyncManager.removeReadyPromotions { jfId ->
+                            catalogRepository.isLibraryTitleAllowed(jfId, active)
+                        }
+                    }
+                }
                 // Home stays on the back stack while the profile is edited (Manage Profiles,
                 // Settings): a new rating limit / Kids mode / row layout / language must not keep
                 // showing rows built under the old rules.
@@ -825,7 +837,8 @@ class HomeViewModel @Inject constructor(
             // (Same source as a full Home load: nothing while the user has hidden the row.)
             tvChannelSyncManager.syncWatchNextOnly(
                 if ("continue_watching" in hiddenRows) emptyList() else allCw,
-                profileLocked = profile.hasPin
+                profileLocked = profile.hasPin,
+                keepReadyPromotion = readyPromotionFilter()
             )
         }
     }
@@ -921,6 +934,70 @@ class HomeViewModel @Inject constructor(
                     val s = strings
                     showActionFeedback(s.myListUpdateFailed.format(err.message ?: s.commonError))
                 }
+        }
+    }
+
+    // ---- Ratings & "Not interested" (0.9.8) ----
+
+    fun ratePosterTitle(item: UnifiedMediaItem, rating: com.seerflix.tv.core.data.TasteRating?) {
+        val profile = _uiState.value.profile ?: return
+        _uiState.update { it.copy(posterMenuTarget = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            catalogRepository.rateTitle(profile.jellyfinUserId, item, rating)
+                .onSuccess {
+                    if (rating == com.seerflix.tv.core.data.TasteRating.DISLIKE) removeFromDiscoveryRows(item)
+                    val s = strings
+                    val title = item.seriesName ?: item.title
+                    showActionFeedback(
+                        when (rating) {
+                            com.seerflix.tv.core.data.TasteRating.LIKE -> s.rateSavedLike.format(title)
+                            com.seerflix.tv.core.data.TasteRating.LOVE -> s.rateSavedLove.format(title)
+                            com.seerflix.tv.core.data.TasteRating.DISLIKE -> s.rateSavedDislike.format(title)
+                            null -> s.rateCleared
+                        }
+                    )
+                }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    val s = strings
+                    showActionFeedback(s.rateFailed.format(err.message ?: s.commonError))
+                }
+        }
+    }
+
+    fun markPosterNotInterested(item: UnifiedMediaItem) {
+        val profile = _uiState.value.profile ?: return
+        _uiState.update { it.copy(posterMenuTarget = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            catalogRepository.setNotInterested(profile.jellyfinUserId, item, true)
+                .onSuccess {
+                    removeFromDiscoveryRows(item)
+                    showActionFeedback(strings.notInterestedFeedback.format(item.seriesName ?: item.title))
+                }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    val s = strings
+                    showActionFeedback(s.rateFailed.format(err.message ?: s.commonError))
+                }
+        }
+    }
+
+    fun onRowItemOpened(rowId: String) {
+        val profile = _uiState.value.profile ?: return
+        viewModelScope.launch(Dispatchers.IO) { catalogRepository.recordRowOpen(profile.jellyfinUserId, rowId) }
+    }
+
+    /** Takes a title out of every discovery row on screen (personal rows like My List keep it). */
+    private fun removeFromDiscoveryRows(item: UnifiedMediaItem) {
+        val key = com.seerflix.tv.core.data.DiscoveryEngine.identity(item)
+        val keep = setOf("continue_watching", "next_up", "my_list", "my_list_page", "my_list_shows", "my_list_movies", "watch_it_again")
+        _uiState.update { state ->
+            state.copy(
+                rows = state.rows.map { row ->
+                    if (row.id in keep) row
+                    else row.copy(items = row.items.filterNot { com.seerflix.tv.core.data.DiscoveryEngine.identity(it) == key })
+                }.filter { it.items.isNotEmpty() }
+            )
         }
     }
 
@@ -1465,7 +1542,8 @@ class HomeViewModel @Inject constructor(
                         tvChannelSyncManager.syncHomeChannels(
                             continueItems,
                             channelItems,
-                            profileLocked = _uiState.value.profile?.hasPin == true
+                            profileLocked = _uiState.value.profile?.hasPin == true,
+                            keepReadyPromotion = readyPromotionFilter()
                         )
                     }
                 }
@@ -1546,9 +1624,19 @@ class HomeViewModel @Inject constructor(
         val deleted = catalogRepository.deletedItemIds.value
         if (deleted.isEmpty()) return this
         return map { row ->
-            val kept = row.items.filterNot { it.jellyfinId in deleted }
+            val kept = row.items.filterNot { it.isDeletedBy(deleted) }
             if (kept.size == row.items.size) row else row.copy(items = kept)
         }.filter { it.items.isNotEmpty() }
+    }
+
+    /** The title itself was deleted, or the series it is an episode of (Continue Watching / Next Up). */
+    private fun UnifiedMediaItem.isDeletedBy(deleted: Set<String>): Boolean =
+        jellyfinId in deleted || (seriesId != null && seriesId in deleted)
+
+    /** Launcher "Ready" promotions the active profile may see (Watch Next is shared by every profile). */
+    private fun readyPromotionFilter(): (String) -> Boolean {
+        val profile = _uiState.value.profile
+        return { jfId -> catalogRepository.isLibraryTitleAllowed(jfId, profile) }
     }
 
     private fun pickInitialFeatured(rows: List<CatalogRow>): UnifiedMediaItem? =

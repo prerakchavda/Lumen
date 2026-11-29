@@ -214,6 +214,26 @@ class UnifiedCatalogRepositoryFeaturesTest {
         assertEquals("HBO HD", channels.first().name)
     }
 
+    @Test
+    fun `launcher ready promotions are checked against the active profile's rating limit`() = runTest {
+        jellyfinApi.libraryItems = listOf(
+            JellyfinItemDto(id = "m1", name = "Family Movie", type = "Movie", officialRating = "PG"),
+            JellyfinItemDto(id = "m2", name = "Mature Movie", type = "Movie", officialRating = "R")
+        )
+        repository.refreshLibraryIndex("u1")
+        val kids = UserProfile(
+            id = "u1", name = "Kids", jellyfinUserId = "u1", jellyfinToken = "tok",
+            kidsMode = true, maxContentRating = ContentRatingLimit.PG
+        )
+        val adult = UserProfile(id = "u1", name = "Adult", jellyfinUserId = "u1", jellyfinToken = "tok")
+        assertTrue(repository.isLibraryTitleAllowed("m1", kids))
+        assertFalse(repository.isLibraryTitleAllowed("m2", kids))
+        // Unknown to the index: not shown to a restricted profile.
+        assertFalse(repository.isLibraryTitleAllowed("gone", kids))
+        assertTrue(repository.isLibraryTitleAllowed("m2", adult))
+        assertTrue(repository.isLibraryTitleAllowed("gone", null))
+    }
+
     private class FakeJellyfinApi : JellyfinApi {
         var libraryItems: List<JellyfinItemDto> = emptyList()
         var latestItems: List<JellyfinItemDto> = emptyList()
@@ -275,6 +295,23 @@ class UnifiedCatalogRepositoryFeaturesTest {
             sortOrder: String,
             limit: Int
         ) = JellyfinItemsResponse()
+        val ratedItems = mutableMapOf<String, Boolean?>()
+        var serverUsers: List<JellyfinUserDto> = emptyList()
+        override suspend fun getUsers(): List<JellyfinUserDto> = serverUsers
+        var playedByUser: Map<String, List<JellyfinItemDto>> = emptyMap()
+        override suspend fun getRecentlyPlayedForUser(
+            userToken: String?,
+            userId: String,
+            filters: String,
+            recursive: Boolean,
+            includeItemTypes: String,
+            fields: String,
+            sortBy: String,
+            sortOrder: String,
+            limit: Int,
+            enableImages: Boolean,
+            enableTotalRecordCount: Boolean
+        ) = JellyfinItemsResponse(playedByUser[userId].orEmpty(), playedByUser[userId].orEmpty().size)
         override suspend fun addFavorite(userId: String, itemId: String) = Unit
         override suspend fun removeFavorite(userId: String, itemId: String) = Unit
         override suspend fun updateUserData(userId: String, itemId: String, body: JellyfinUpdateUserDataRequest) = Unit
@@ -283,9 +320,11 @@ class UnifiedCatalogRepositoryFeaturesTest {
         }
         override suspend fun updateUserItemRating(userId: String, itemId: String, likes: Boolean) {
             ratings += itemId to likes
+            ratedItems[itemId] = likes
         }
         override suspend fun deleteUserItemRating(userId: String, itemId: String) {
             ratings += itemId to null
+            ratedItems[itemId] = null
         }
         override suspend fun markUnplayed(userId: String, itemId: String) {
             markedUnplayed += itemId

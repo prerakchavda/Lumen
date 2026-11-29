@@ -65,7 +65,8 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
-- **Playback Polish (next release)**:
+- **Modern Netflix Look (new in 0.9.10)**: the Netflix preset now has a text tab bar across the top (it fades away once you scroll into the rows), a taller banner with a **"#1 in Movies Today"** line for Top 10 titles, Netflix-style rectangular buttons, and poster cards that **widen to the title's backdrop, name and details** when you rest on them. "4K" / "In Library" stickers and the play icon on Continue Watching cards are gone.
+- **Playback Polish (new in 0.9.10)**:
   - **Every media segment, not just intros**: Jellyfin 10.10 *Commercial* and *Preview* segments get their own **Skip Ad Break** / **Skip Preview** buttons, with their own auto-skip switch (Settings and the player's Playback panel) and the same Undo pill. Movies get a **Skip Credits** button (episodes keep Up Next), which lands on a post-credits scene when there is one. Intro, recap, credits and ad breaks are drawn as bands on the seek bar so you can see them before you get there.
   - **Night Mode · Dialogue Boost**: one switch in the player's Audio panel evens out loud action and quiet dialogue for late-night viewing, and lifts the centre (dialogue) channel on 5.1 / 7.1. It runs on the box itself, so it works on every TV and fades in and out without a click. Saved per profile. Dolby / DTS bitstreamed to a receiver by passthrough is left untouched.
   - **"You're watching" pause screen**: a few seconds into a pause the controls give way to the title, episode and synopsis over a dimmed frame, like the big streaming apps. Any key brings the controls back; Back never leaves the player from it.
@@ -75,9 +76,8 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - **Replay 10s with subtitles**: a button next to ⏪10 jumps back 10 seconds and turns subtitles on just for that stretch when they were off, then off again ("what did they say?").
   - **Recent searches**: Search remembers the last 8 searches you opened a result from, per profile, with one-press re-run and Clear.
   - **"More Like This" after a movie**: from the credits (or the end, when the server has no credits markers) a row of similar titles you own takes over, unwatched first, instead of dropping you back on the last frame. Pick one to keep watching, or Watch Credits / Close.
-  - **Thumbs up / down**: rate any title from the Details **More** menu ("I Like This" / "Not for Me"). Ratings are saved on your Jellyfin server, and titles you marked "Not for Me" no longer seed "Because you watched" or show up after a movie.
   - **System screen saver**: Lumen can be the TV's screen saver (backdrops from your library with the drifting clock), following the active profile's parental controls, and showing only the clock while a PIN-locked profile is active. Pick it under Settings → System → Ambient mode / Screen saver on TVs that allow third-party screen savers, or with `adb shell settings put secure screensaver_components com.seerflix.tv/.core.tv.LumenDreamService`.
-- **Accessibility (next release)** — Settings → Accessibility, per profile:
+- **Accessibility (new in 0.9.10)** — Settings → Accessibility, per profile:
   - **Prefer audio description**: plays the described-video audio track in your language when a title has one (on direct play and transcodes); a track you pick yourself always wins.
   - **Text size**: Medium / Large / Extra large for the whole app, on top of the TV's own font size. The Home banner trims its synopsis so buttons never get squeezed.
   - **Reduce motion**: no zoom on focused cards and buttons, and no moving trailer previews on Home.
@@ -90,6 +90,25 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - **Playback**: coming back to a player you left (for example after a "show details" from your phone) keeps saving your progress. Changing settings during a cinema intro no longer skips the movie. A trailer no longer rolls into an old Play All queue. Quality, burn-in and downmix streams only ask for codecs the box can play.
   - **Launcher & background**: the Watch Next row updates right after you finish watching, keeps titles in the order you really watched them, no longer piles up duplicates, and is cleared while a PIN-locked profile is active. "Ready to watch" alerts also fire for requests that download between two checks. "Show details" sent from another Jellyfin app can no longer crash Lumen, and picking a Watch Next title while something is playing no longer leaves the old player behind it. Creating a Watch Together room no longer joins someone else's room with the same name. The Requests screen makes one call per refresh instead of about fifty.
   - **Details & Home**: requests default to the quality profile and folder your Seerr admin chose. Episodes TMDB doesn't list (TVDB or absolute order) now appear. Resume and watched state are fresh right after playback. Customize Home keeps the order of rows it didn't show. My List, collections, playlists and recordings are no longer cut off at 100 (40 for recordings). The Live TV list follows the clock.
+- **Recommendations Built Around Each Profile (0.9.8)**:
+  - **Top Picks for <profile>**: recommendations now come from everything the profile watched, is watching, favorited or rated, not just the last title. A title that several of your shows and movies point to ranks first, and your favourite genres break ties. Watched titles are never recommended back.
+  - **Up to three "Because you watched / liked <title>" rows**, each from a different title.
+  - **Rate titles**: a thumbs button on Details (Not for me, I like this, Love this!) and the same options in the poster menu (hold OK on a card), plus **Not interested**. Ratings steer Top Picks and the "Because you" rows; "Not for me" and "Not interested" titles disappear from discovery rows. For titles in your library, thumbs up/down are also saved to Jellyfin, so Lumen on another TV sees them.
+  - **New rows from your own library** (work in Jellyfin-only mode too): **Unwatched in Your Library**, **Hidden Gems on Your Server** (well rated, older, never played), **Added a While Ago, Never Started** and **Short on Time? Movies Under 100 Minutes**, each sorted by what the profile likes.
+  - **Directed by / Starring <person>**: the director or actor behind several of your titles.
+  - **Popular in Your Household**: what other people watched lately. Administrators see every user on the server; other profiles see the other profiles on this TV (profiles with a PIN are left out). Rating limits still apply.
+  - **Rows you use move up**: rows you open titles from drift higher on the page. Turn off in Settings → Recommendations; a hand-made order in Customize Home always wins.
+  - **No repeats**: a title shown in one discovery row isn't repeated in the next ones (Top 10 charts and your own rows are left alone).
+  - **Jellyfin-only Home**: your favourite library genres get their own rows.
+  - **Connect Trakt (optional)**: sign in with a code at trakt.tv/activate and your personal Trakt recommendations become a Home row. Needs a Trakt client secret in the build (see below).
+  - Settings → Recommendations also has **Reset recommendations**. Everything is translated in `en`, `es`, `fr`, `de` and `ja`.
+- **Safer & More Correct (0.9.7)**:
+  - **Profiles & parental controls**: signing in as a user whose profile is PIN-locked (Add Profile) now asks for that profile's PIN instead of opening it. Restricted profiles no longer see "Ready" titles that were promoted under an adult profile in the launcher's Watch Next row.
+  - **Remote control off means off**: with "Allow remote control" turned off, Play, pause/seek and navigation commands from other Jellyfin apps are ignored and the TV no longer offers itself as a "Play on" target. Admin messages still show.
+  - **Credentials stay with Seerr**: the Seerr API key and session cookie are only sent to your Seerr server, never to a host a redirect points at. The phone setup page no longer shows the saved API key and stops listening after 10 minutes without use.
+  - **Live TV**: changing channel now closes the previous live stream on the server, so tuners are freed (including direct-streamed channels and fast surfing). The guide loads the full 36 hours on large lineups, and every programme time follows the TV's 12/24-hour setting.
+  - **Playback**: dismissing "Still watching?" keeps your queue and keeps saving your position. Switching versions keeps your audio and subtitle by language instead of by track number. The sleep timer keeps the next item paused. A Direct Play audio pick is applied even when the track lists differ. Resume points are taken from external players that report them (such as MX Player and VLC).
+  - **Home & Library**: deleting a series also removes its episodes from Continue Watching and Next Up, and the library grid no longer skips a title after a delete. Error messages are translated.
 - **Faster & Sturdier (0.9.6)**:
   - **Faster Home**: Seerr and Jellyfin calls now run up to 16 at a time instead of 5, the same title's details are fetched once even when several rows ask for it, and a slow or failing extra server no longer makes every screen wait on a full library reload. Trailers are only looked up while the banner is on screen.
   - **Smoother player**: playback starts without blocking on device detection, the player is built once (not twice) when passthrough is off, and the seek bar, chapters, stats and Up Next countdown no longer redraw the whole screen several times a second. Chapters no longer pull focus back while you scroll them.
@@ -178,7 +197,9 @@ The easiest option is the APK attached to the latest [GitHub release](../../rele
 ```properties
 trakt.clientId=YOUR_CLIENT_ID
 ```
-For GitHub release builds, add it as the `TRAKT_CLIENT_ID` repository secret. Without a key those two rows fall back to TMDB popularity through Seerr. Either way, titles that aren't released yet never appear in a Top 10 row; they're in the Coming Soon rows instead.
+For GitHub release builds, add it as the `TRAKT_CLIENT_ID` repository secret.
+
+To offer **Connect Trakt** (personal recommendations), also add the app's **Client Secret** as `trakt.clientSecret=...` in `local.properties`, or as the `TRAKT_CLIENT_SECRET` repository secret. Without it the option is hidden. Like any TV app using Trakt's device sign-in, the secret ships inside the APK. Without a key those two rows fall back to TMDB popularity through Seerr. Either way, titles that aren't released yet never appear in a Top 10 row; they're in the Coming Soon rows instead.
 
 ## Tests & Screenshot Verification
 ```bash

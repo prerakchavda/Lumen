@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
@@ -35,6 +36,7 @@ class SetupCompanionServer {
     private var acceptJob: Job? = null
     private val clientSlots = java.util.concurrent.Semaphore(MAX_CLIENTS)
     private val openClients = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Socket, Boolean>())
+    private var idleJob: Job? = null
 
     var companionUrl: String? = null
         private set
@@ -42,10 +44,13 @@ class SetupCompanionServer {
     /**
      * @param jellyfinOnly the form only asks for a Jellyfin address (adding another server),
      *   not the Seerr fields of first-time setup.
+     * @param onExpired called when the server shuts itself down after [IDLE_TIMEOUT_MS] without a
+     *   request (so the form isn't left listening on the LAN while the app sits in the background).
      */
     fun start(
         currentValues: CompanionFormResult = CompanionFormResult(),
         jellyfinOnly: Boolean = false,
+        onExpired: () -> Unit = {},
         onSubmitted: (CompanionFormResult) -> Unit
     ): String? {
         stop()
@@ -57,15 +62,28 @@ class SetupCompanionServer {
         }.getOrNull() ?: return null
         serverSocket = socket
         // Unguessable path segment shown only in the on-screen QR/URL: other devices on the LAN
-        // can neither read the pre-filled form (which may contain the Seerr API key) nor push
+        // can neither read the pre-filled form (server URLs; the Seerr API key is never sent) nor push
         // server URLs to the TV.
         val token = generateAccessToken()
         val url = "http://$lanIp:${socket.localPort}/$token/"
         companionUrl = url
+        val restartIdleTimer = {
+            idleJob?.cancel()
+            idleJob = scope.launch {
+                delay(IDLE_TIMEOUT_MS)
+                if (serverSocket === socket) {
+                    stop()
+                    onExpired()
+                }
+            }
+        }
+        restartIdleTimer()
 
         acceptJob = scope.launch {
             while (isActive && !socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
+                // Any connection attempt counts as activity for the idle shutdown.
+                restartIdleTimer()
                 // A phone needs one or two connections; turn away anything beyond a few at once.
                 if (!clientSlots.tryAcquire()) {
                     runCatching { client.close() }
@@ -90,6 +108,8 @@ class SetupCompanionServer {
     }
 
     fun stop() {
+        idleJob?.cancel()
+        idleJob = null
         acceptJob?.cancel()
         acceptJob = null
         runCatching { serverSocket?.close() }
@@ -275,6 +295,9 @@ class SetupCompanionServer {
         private const val MAX_REQUEST_BYTES = 32_768
         private const val REQUEST_DEADLINE_MS = 10_000L
         private val secureRandom = SecureRandom()
+
+        /** The form stops listening after this long without a request from the phone. */
+        const val IDLE_TIMEOUT_MS = 10 * 60_000L
 
         internal fun generateAccessToken(): String {
             val bytes = ByteArray(12)

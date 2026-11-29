@@ -28,15 +28,23 @@ class TvChannelSyncManager @Inject constructor(
     /**
      * @param profileLocked the active profile has a PIN. The launcher is usable without it, so
      *   its Continue Watching and recommendations are taken off the home screen instead.
+     * @param keepReadyPromotion says whether a "Ready to watch" promotion (by Jellyfin id) may stay
+     *   on the launcher's Watch Next row, which every profile shares: one promoted while an adult
+     *   profile was active must not linger for a Kids / rating-limited one.
      */
     suspend fun syncHomeChannels(
         continueWatching: List<UnifiedMediaItem>,
         featuredRows: List<UnifiedMediaItem>,
-        profileLocked: Boolean = false
+        profileLocked: Boolean = false,
+        keepReadyPromotion: (jellyfinId: String) -> Boolean = { true }
     ) = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             runCatching {
-                syncWatchNext(if (profileLocked) emptyList() else continueWatching, dropPromotions = profileLocked)
+                syncWatchNext(
+                    if (profileLocked) emptyList() else continueWatching,
+                    dropPromotions = profileLocked,
+                    keepReadyPromotion = keepReadyPromotion
+                )
             }
             runCatching {
                 if (profileLocked) clearSeerflixChannel() else syncSeerflixChannel(featuredRows)
@@ -45,11 +53,19 @@ class TvChannelSyncManager @Inject constructor(
     }
 
     /** Watch Next only: after playback, so the launcher shows the new progress / next episode. */
-    suspend fun syncWatchNextOnly(continueWatching: List<UnifiedMediaItem>, profileLocked: Boolean) =
+    suspend fun syncWatchNextOnly(
+        continueWatching: List<UnifiedMediaItem>,
+        profileLocked: Boolean,
+        keepReadyPromotion: (jellyfinId: String) -> Boolean = { true }
+    ) =
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 runCatching {
-                    syncWatchNext(if (profileLocked) emptyList() else continueWatching, dropPromotions = profileLocked)
+                    syncWatchNext(
+                        if (profileLocked) emptyList() else continueWatching,
+                        dropPromotions = profileLocked,
+                        keepReadyPromotion = keepReadyPromotion
+                    )
                 }
             }
         }
@@ -91,6 +107,41 @@ class TvChannelSyncManager @Inject constructor(
             } }
         }
 
+    /**
+     * Removes the "Ready to watch" promotions [keep] rejects (e.g. on a switch to a Kids /
+     * rating-limited profile), leaving Continue Watching entries alone.
+     */
+    suspend fun removeReadyPromotions(keep: (jellyfinId: String) -> Boolean) = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolver = context.contentResolver
+            val doomed = mutableListOf<Long>()
+            resolver.query(
+                TvContractCompat.WatchNextPrograms.CONTENT_URI,
+                arrayOf(
+                    TvContractCompat.WatchNextPrograms._ID,
+                    TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
+                ),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
+                val provIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
+                if (idIdx >= 0 && provIdx >= 0) {
+                    while (cursor.moveToNext()) {
+                        val provId = cursor.getString(provIdx) ?: continue
+                        if (provId.startsWith(READY_PREFIX) && !keep(provId.removePrefix(READY_PREFIX))) {
+                            doomed += cursor.getLong(idIdx)
+                        }
+                    }
+                }
+            }
+            doomed.forEach { rowId ->
+                resolver.delete(TvContractCompat.buildWatchNextProgramUri(rowId), null, null)
+            }
+        }
+    }
+
     private fun findWatchNextRowId(internalProviderId: String): Long? {
         context.contentResolver.query(
             TvContractCompat.WatchNextPrograms.CONTENT_URI,
@@ -112,7 +163,11 @@ class TvChannelSyncManager @Inject constructor(
         return null
     }
 
-    private fun syncWatchNext(items: List<UnifiedMediaItem>, dropPromotions: Boolean = false) {
+    private fun syncWatchNext(
+        items: List<UnifiedMediaItem>,
+        dropPromotions: Boolean = false,
+        keepReadyPromotion: (jellyfinId: String) -> Boolean = { true }
+    ) {
         val resolver = context.contentResolver
         val existingIds = mutableMapOf<String, Long>()
         val duplicateRowIds = mutableListOf<Long>()
@@ -183,7 +238,8 @@ class TvChannelSyncManager @Inject constructor(
 
         // Remove stale entries no longer in Continue Watching. "Ready to watch" promotions
         // (inserted by promoteNewReleaseToWatchNext) are not Continue Watching rows, so they must
-        // survive this sync; drop them once the title shows up in Continue Watching or they expire.
+        // survive this sync; drop them once the title shows up in Continue Watching, they expire,
+        // or the active profile may not see them (the row is shared by every profile).
         existingIds.forEach { (provId, rowId) ->
             val isReadyPromotion = provId.startsWith(READY_PREFIX)
             val stale = if (isReadyPromotion) {
@@ -192,7 +248,8 @@ class TvChannelSyncManager @Inject constructor(
                 dropPromotions ||
                     promotedId in currentProviderIds ||
                     com.seerflix.tv.core.model.ServerScopedId.rawOf(promotedId) in currentSeriesIds ||
-                    now - promotedAt > READY_PROMOTION_TTL_MS
+                    now - promotedAt > READY_PROMOTION_TTL_MS ||
+                    !keepReadyPromotion(promotedId)
             } else {
                 provId !in currentProviderIds
             }

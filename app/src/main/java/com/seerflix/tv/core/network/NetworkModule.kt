@@ -181,15 +181,22 @@ internal class JellyfinAuthInterceptor(
         val isPublicProbe = path.endsWith("/System/Info/Public", ignoreCase = true) ||
             path.endsWith("/Users/Public", ignoreCase = true) ||
             path.endsWith("/System/Ping", ignoreCase = true)
-        val token = if (isSignInCall || isPublicProbe) null else prefs.tokenFor(serverId)
+        // "Popular in Your Household" reads another profile on this TV with that profile's own
+        // token; the override never leaves the device as a header of its own.
+        val overrideToken = chain.request().header(JELLYFIN_USER_TOKEN_HEADER)?.takeIf { it.isNotBlank() }
+        val token = if (isSignInCall || isPublicProbe) null else overrideToken ?: prefs.tokenFor(serverId)
         val authHeader = buildJellyfinAuthHeader(prefs.cachedDeviceId, token)
         val request = chain.request().newBuilder()
+            .removeHeader(JELLYFIN_USER_TOKEN_HEADER)
             .header("Authorization", authHeader)
             .header("Accept", "application/json")
             .build()
         return chain.proceed(request)
     }
 }
+
+/** Per-request token override for [JellyfinAuthInterceptor] (stripped before sending). */
+const val JELLYFIN_USER_TOKEN_HEADER = "X-Lumen-User-Token"
 
 /**
  * Standard Jellyfin client authorization header value
@@ -236,6 +243,24 @@ internal fun seerrKeyMode(
     else -> SeerrKeyMode.ADMIN
 }
 
+/**
+ * True when [url] points at one of the configured Seerr addresses (same scheme, host and port).
+ * The API key and session cookie are only ever sent there: OkHttp follows redirects on its own
+ * and only strips `Authorization` when the host changes, so a redirect to an SSO portal or any
+ * other host would otherwise receive both.
+ */
+internal fun isConfiguredSeerrHost(url: HttpUrl, candidates: List<String>): Boolean =
+    candidates.any { base ->
+        val configured = base.trim().toHttpUrlOrNull() ?: return@any false
+        configured.scheme == url.scheme &&
+            configured.host.equals(url.host, ignoreCase = true) &&
+            configured.port == url.port
+    }
+
+/**
+ * Added as a *network* interceptor so it runs again for every redirect hop and only attaches the
+ * key to Seerr itself (see [isConfiguredSeerrHost]).
+ */
 private class SeerrAuthInterceptor(
     private val prefs: SessionPreferences
 ) : Interceptor {
@@ -250,8 +275,11 @@ private class SeerrAuthInterceptor(
         val apiKey = prefs.cachedSeerrApiKey.trim().takeIf { key -> key.all { it in ' '..'~' } }.orEmpty()
         val isWrite = !original.method.equals("GET", ignoreCase = true) &&
             !original.method.equals("HEAD", ignoreCase = true)
-        when (
-            val mode = seerrKeyMode(
+        // Runs for every redirect hop: the key only ever goes to a configured Seerr address.
+        val mode = if (!isConfiguredSeerrHost(original.url, prefs.seerrUrlCandidates)) {
+            SeerrKeyMode.NONE
+        } else {
+            seerrKeyMode(
                 marker = marker,
                 hasApiKey = apiKey.isNotBlank(),
                 seerrUserId = prefs.cachedSeerrUserId,
@@ -259,9 +287,10 @@ private class SeerrAuthInterceptor(
                 profileIsAdmin = prefs.cachedProfileIsAdmin,
                 isWrite = isWrite
             )
-        ) {
-            SeerrKeyMode.NONE -> Unit
-            SeerrKeyMode.ADMIN -> builder.header("X-Api-Key", apiKey)
+        }
+        when (mode) {
+            SeerrKeyMode.NONE -> builder.removeHeader("X-Api-Key").removeHeader("X-API-User")
+            SeerrKeyMode.ADMIN -> builder.header("X-Api-Key", apiKey).removeHeader("X-API-User")
             is SeerrKeyMode.AsUser -> builder
                 .header("X-Api-Key", apiKey)
                 .header("X-API-User", mode.seerrUserId.toString())
@@ -276,6 +305,7 @@ private class SeerrSessionCookieJar(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (!isConfiguredSeerrHost(url, prefs.seerrUrlCandidates)) return
         val sid = cookies.firstOrNull { it.name == "connect.sid" } ?: return
         val encoded = "${sid.name}=${sid.value}"
         prefs.setImmediateSeerrCookie(encoded)
@@ -289,6 +319,9 @@ private class SeerrSessionCookieJar(
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        // The cookie jar is consulted for every redirect hop: never hand Seerr's session to a host
+        // a redirect points at.
+        if (!isConfiguredSeerrHost(url, prefs.seerrUrlCandidates)) return emptyList()
         // The status probe also tests URLs typed into Server settings: don't hand them a session.
         if (url.encodedPath.endsWith("/api/v1/status")) return emptyList()
         val saved = prefs.cachedSeerrCookie ?: return emptyList()
@@ -423,6 +456,7 @@ object NetworkModule {
     private fun loggingInterceptor(): HttpLoggingInterceptor = HttpLoggingInterceptor().apply {
         level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
         redactHeader("Authorization")
+        redactHeader(JELLYFIN_USER_TOKEN_HEADER)
         redactHeader("X-Api-Key")
         redactHeader("Cookie")
         redactHeader("Set-Cookie")
@@ -467,8 +501,8 @@ object NetworkModule {
                     onResolvedUrl = { _, url -> prefs.cachedResolvedSeerrUrl = url }
                 )
             )
-            .addInterceptor(SeerrAuthInterceptor(prefs))
             .addInterceptor(logging)
+            .addNetworkInterceptor(SeerrAuthInterceptor(prefs))
             .build()
     }
 

@@ -114,6 +114,8 @@ class SessionPreferences private constructor(
 
         fun localMyList(profileId: String) = stringPreferencesKey("local_my_list_$profileId")
         fun reminders(profileId: String) = stringPreferencesKey("reminders_$profileId")
+        fun taste(userId: String) = stringPreferencesKey("taste_$userId")
+        fun traktToken(userId: String) = stringPreferencesKey("trakt_token_$userId")
     }
 
     @Volatile
@@ -636,8 +638,15 @@ class SessionPreferences private constructor(
         }
     }
 
-    suspend fun upsertAndActivateProfile(profile: UserProfile) {
+    /**
+     * Stores [profile] (merged over any saved copy) and makes it active, unless the saved copy is
+     * PIN-locked: signing in again as that user (Add Profile with the parent's Jellyfin account)
+     * must not skip the PIN. Then only the fresh token is saved and the caller has to run the PIN
+     * challenge before switching. Returns the stored profile (its [UserProfile.hasPin] tells which).
+     */
+    suspend fun upsertAndActivateProfile(profile: UserProfile): UserProfile {
         var resolvedProfile = profile
+        var activate = true
         dataStore.edit { prefs ->
             val current = prefs[Keys.PROFILES_JSON]?.let {
                 runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
@@ -688,6 +697,7 @@ class SessionPreferences private constructor(
                     pinnedLibraryIds = existing.pinnedLibraryIds,
                     hiddenHomeRowIds = existing.hiddenHomeRowIds,
                     homeRowOrder = existing.homeRowOrder,
+                    personalizedRowOrder = existing.personalizedRowOrder,
                     metadataLanguage = existing.metadataLanguage,
                     uiLanguage = existing.uiLanguage,
                     // Re-signing in to the home server must not drop the accounts on other servers.
@@ -697,15 +707,18 @@ class SessionPreferences private constructor(
                 profile.copy(seerrCookie = effectiveCookie)
             }
             resolvedProfile = merged
+            activate = existing?.pinHash == null || prefs[Keys.ACTIVE_PROFILE_ID] == profile.id
             val updated = current.filterNot { it.id == profile.id } + merged
             prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
-            prefs[Keys.ACTIVE_PROFILE_ID] = profile.id
+            if (activate) prefs[Keys.ACTIVE_PROFILE_ID] = profile.id
         }
+        if (!activate) return resolvedProfile
         cachedToken = resolvedProfile.jellyfinToken
         installActiveProfile(resolvedProfile)
         cachedSeerrCookie = resolvedProfile.seerrCookie
         cachedMetadataLanguage = resolvedProfile.metadataLanguage.ifBlank { "en" }
         cachedUiLanguage = resolvedProfile.uiLanguage.ifBlank { "en" }
+        return resolvedProfile
     }
 
     /**
@@ -842,7 +855,8 @@ class SessionPreferences private constructor(
         screensaverTimeoutMinutes: Int? = null,
         cinemaIntrosEnabled: Boolean? = null,
         themeSongsEnabled: Boolean? = null,
-        nightModeEnabled: Boolean? = null
+        nightModeEnabled: Boolean? = null,
+        personalizedRowOrder: Boolean? = null
     ) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
@@ -865,7 +879,8 @@ class SessionPreferences private constructor(
                         screensaverTimeoutMinutes = screensaverTimeoutMinutes ?: it.screensaverTimeoutMinutes,
                         cinemaIntrosEnabled = cinemaIntrosEnabled ?: it.cinemaIntrosEnabled,
                         themeSongsEnabled = themeSongsEnabled ?: it.themeSongsEnabled,
-                        nightModeEnabled = nightModeEnabled ?: it.nightModeEnabled
+                        nightModeEnabled = nightModeEnabled ?: it.nightModeEnabled,
+                        personalizedRowOrder = personalizedRowOrder ?: it.personalizedRowOrder
                     )
                 } else it
             }
@@ -989,6 +1004,55 @@ class SessionPreferences private constructor(
                 installActiveProfile(null)
                 cachedSeerrCookie = null
             }
+        }
+    }
+
+    // ---- Taste (0.9.8): ratings, "Not interested" and row engagement, per Jellyfin user ----
+
+    /** In-memory copy so Home can read taste on every load without touching disk. */
+    private val tasteCache = java.util.concurrent.ConcurrentHashMap<String, com.seerflix.tv.core.data.TasteData>()
+
+    suspend fun getTaste(userId: String): com.seerflix.tv.core.data.TasteData {
+        if (userId.isBlank()) return com.seerflix.tv.core.data.TasteData()
+        tasteCache[userId]?.let { return it }
+        val raw = dataStore.data.first()[Keys.taste(userId)]
+        val parsed = raw?.let {
+            runCatching { json.decodeFromString<com.seerflix.tv.core.data.TasteData>(it) }.getOrNull()
+        } ?: com.seerflix.tv.core.data.TasteData()
+        tasteCache[userId] = parsed
+        return parsed
+    }
+
+    suspend fun updateTaste(
+        userId: String,
+        transform: (com.seerflix.tv.core.data.TasteData) -> com.seerflix.tv.core.data.TasteData
+    ): com.seerflix.tv.core.data.TasteData {
+        if (userId.isBlank()) return com.seerflix.tv.core.data.TasteData()
+        var result = com.seerflix.tv.core.data.TasteData()
+        dataStore.edit { prefs ->
+            val key = Keys.taste(userId)
+            val current = prefs[key]?.let {
+                runCatching { json.decodeFromString<com.seerflix.tv.core.data.TasteData>(it) }.getOrNull()
+            } ?: com.seerflix.tv.core.data.TasteData()
+            result = transform(current)
+            prefs[key] = json.encodeToString(result)
+        }
+        tasteCache[userId] = result
+        return result
+    }
+
+    /** The Trakt account this Jellyfin user connected (null = not connected). */
+    suspend fun getTraktToken(userId: String): TraktTokenDto? {
+        if (userId.isBlank()) return null
+        val raw = dataStore.data.first()[Keys.traktToken(userId)] ?: return null
+        return runCatching { json.decodeFromString<TraktTokenDto>(raw) }.getOrNull()?.takeIf { it.accessToken.isNotBlank() }
+    }
+
+    suspend fun saveTraktToken(userId: String, token: TraktTokenDto?) {
+        if (userId.isBlank()) return
+        dataStore.edit { prefs ->
+            if (token == null) prefs.remove(Keys.traktToken(userId))
+            else prefs[Keys.traktToken(userId)] = json.encodeToString(token)
         }
     }
 

@@ -54,6 +54,10 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
@@ -197,6 +201,15 @@ private fun GenreFilterOption.localizedLabel(s: UiStrings): String = when (id) {
  */
 private fun localizedHomeRowTitle(id: String, title: String, s: UiStrings): String {
     genreRowTitle(id, s)?.let { return it }
+    // Personalized rows (0.9.8): several "Because you ..." rows and library genre rows.
+    if (id.startsWith("because_you_watched")) {
+        return when {
+            title.startsWith(BECAUSE_YOU_LIKED_PREFIX) -> s.rowBecauseYouLiked.format(title.removePrefix(BECAUSE_YOU_LIKED_PREFIX))
+            title.startsWith(BECAUSE_YOU_WATCHED_PREFIX) -> s.rowBecauseYouWatched.format(title.removePrefix(BECAUSE_YOU_WATCHED_PREFIX))
+            else -> s.rowBecauseYouWatchedGeneric
+        }
+    }
+    if (id.startsWith("library_genre_")) return s.rowGenreInLibrary.format(title)
     StreamingService.entries.firstOrNull { it.newAndPopularRowId == id }?.let {
         return s.rowTop10OnService.format(it.displayName)
     }
@@ -210,7 +223,20 @@ private fun localizedHomeRowTitle(id: String, title: String, s: UiStrings): Stri
         "next_up" -> s.rowNextUp
         "ready_to_watch" -> s.rowReadyToWatch
         "gems_for_you" -> s.rowGemsForYou
-        "todays_top_picks" -> s.rowTodaysTopPicks
+        "todays_top_picks" ->
+            if (title.startsWith(TOP_PICKS_FOR_PREFIX)) s.rowTopPicksFor.format(title.removePrefix(TOP_PICKS_FOR_PREFIX))
+            else s.rowTodaysTopPicks
+        "unwatched_in_library" -> s.rowUnwatchedInLibrary
+        "hidden_gems" -> s.rowHiddenGems
+        "forgotten_in_library" -> s.rowForgottenInLibrary
+        "short_tonight" -> s.rowShortTonight
+        "popular_household" -> s.rowPopularHousehold
+        "trakt_recommended" -> s.rowTraktRecommended
+        "more_from_person" -> when {
+            title.startsWith(DIRECTED_BY_PREFIX) -> s.rowDirectedBy.format(title.removePrefix(DIRECTED_BY_PREFIX))
+            title.startsWith(STARRING_PREFIX) -> s.rowStarring.format(title.removePrefix(STARRING_PREFIX))
+            else -> title
+        }
         "award_winning_tv" -> s.rowAwardWinningTv
         "top10_tv_now", "np_top10_tv_now" ->
             regionalTop10Title(title, "Top 10 TV Shows", s.rowTop10TvToday, s.rowTop10TvIn, s)
@@ -219,10 +245,6 @@ private fun localizedHomeRowTitle(id: String, title: String, s: UiStrings): Stri
         "my_list", "my_list_page" -> s.navMyList
         "my_list_shows" -> s.rowSavedShows
         "my_list_movies" -> s.rowSavedMovies
-        "because_you_watched" ->
-            if (title.startsWith(BECAUSE_YOU_WATCHED_PREFIX)) {
-                s.rowBecauseYouWatched.format(title.removePrefix(BECAUSE_YOU_WATCHED_PREFIX))
-            } else s.rowBecauseYouWatchedGeneric
         "seasonal_picks" -> when (title) {
             "Date Night & Romance" -> s.rowSeasonalRomance
             "Summer Blockbusters" -> s.rowSeasonalSummer
@@ -275,6 +297,10 @@ private fun syncPlayStateLabel(state: String, s: UiStrings): String = when (stat
 
 private const val CONTINUE_WATCHING_FOR_PREFIX = "Continue Watching for "
 private const val BECAUSE_YOU_WATCHED_PREFIX = "Because you watched "
+private const val BECAUSE_YOU_LIKED_PREFIX = "Because you liked "
+private const val TOP_PICKS_FOR_PREFIX = "Top Picks for "
+private const val DIRECTED_BY_PREFIX = "Directed by "
+private const val STARRING_PREFIX = "Starring "
 
 /** Per-genre rows: `genre_<kind>_<genreId>`, with the genre label localized. */
 private fun genreRowTitle(id: String, s: UiStrings): String? {
@@ -434,7 +460,10 @@ fun HomeScreen(
             onCancelSeriesRecording = viewModel::cancelSeriesRecording,
             onStartAppUpdate = viewModel::startAppUpdate,
             onCancelAppUpdate = viewModel::cancelAppUpdate,
-            onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog
+            onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
+            onRateTitle = viewModel::ratePosterTitle,
+            onNotInterested = viewModel::markPosterNotInterested,
+            onRowItemOpened = viewModel::onRowItemOpened
         )
     )
 }
@@ -460,7 +489,12 @@ data class HomeExtraActions(
     val onCancelAppUpdate: () -> Unit = {},
     val onResumeAppUpdateDialog: () -> Unit = {},
     /** Whether the hero billboard is on screen (trailer work is skipped while it isn't). */
-    val onHeroVisibilityChanged: (Boolean) -> Unit = {}
+    val onHeroVisibilityChanged: (Boolean) -> Unit = {},
+    /** Thumbs down / up / love from the poster menu (null clears). */
+    val onRateTitle: (UnifiedMediaItem, com.seerflix.tv.core.data.TasteRating?) -> Unit = { _, _ -> },
+    val onNotInterested: (UnifiedMediaItem) -> Unit = {},
+    /** A title was opened from this Home row (rows the profile uses move up). */
+    val onRowItemOpened: (rowId: String) -> Unit = {}
 )
 
 @Composable
@@ -783,6 +817,8 @@ fun HomeContent(
                     onDismissPosterOptions()
                     onOpenDetails(target)
                 },
+                onRate = { rating -> extraActions.onRateTitle(target, rating) },
+                onNotInterested = { extraActions.onNotInterested(target) },
                 onDismiss = onDismissPosterOptions
             )
         }
@@ -1369,6 +1405,7 @@ private fun HomeMainCanvas(
                             onCardFocused = onCardFocused,
                             onItemFocus = onItemFocused,
                             onItemClick = { item ->
+                                extraActions.onRowItemOpened(row.id)
                                 if (item.boxSetId != null) {
                                     onOpenCollection(item.boxSetId, item.title, item.collectionId)
                                 } else if (row.style == RowStyle.CONTINUE_WATCHING && item.jellyfinId != null) {
@@ -2141,6 +2178,8 @@ private fun PosterOptionsDialog(
     onToggleMyList: () -> Unit,
     onToggleWatched: () -> Unit,
     onViewDetails: () -> Unit,
+    onRate: (com.seerflix.tv.core.data.TasteRating?) -> Unit = {},
+    onNotInterested: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val colors = SeerflixTokens.colors
@@ -2221,6 +2260,11 @@ private fun PosterOptionsDialog(
                 modifier = firstModifier()
             )
             ContextActionRow(Icons.Filled.Info, strings.homeDetailsCastTrailers, onViewDetails)
+            // Netflix-style ratings: they steer Top Picks and "Because you watched".
+            ContextActionRow(Icons.Filled.ThumbUp, strings.rateLike, { onRate(com.seerflix.tv.core.data.TasteRating.LIKE) })
+            ContextActionRow(Icons.Filled.Favorite, strings.rateLove, { onRate(com.seerflix.tv.core.data.TasteRating.LOVE) })
+            ContextActionRow(Icons.Filled.ThumbDown, strings.rateNotForMe, { onRate(com.seerflix.tv.core.data.TasteRating.DISLIKE) })
+            ContextActionRow(Icons.Filled.Block, strings.actionNotInterested, onNotInterested)
         }
     }
 }
@@ -3640,15 +3684,10 @@ private fun LiveTvGuideContent(
     var windowOffsetHours by rememberSaveable { mutableStateOf(0) }
     val windowStartMs = baseWindowStartMs + windowOffsetHours * 3_600_000L
     val timeSlots = remember(windowStartMs) { com.seerflix.tv.core.data.LiveTvEpgHelper.timeSlots(windowStartMs) }
-    val epgContext = androidx.compose.ui.platform.LocalContext.current
     // App language + the TV's 12/24-hour setting (not a hard-coded "HH:mm" / device locale).
-    val slotTimeFmt = remember(strings.languageCode) {
-        val locale = java.util.Locale.forLanguageTag(strings.languageCode)
-        val skeleton = if (android.text.format.DateFormat.is24HourFormat(epgContext)) "Hm" else "hm"
-        java.time.format.DateTimeFormatter
-            .ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-            .withZone(java.time.ZoneId.systemDefault())
-    }
+    // Also formats every programme's start-end and the scheduled recordings.
+    val slotTimeFmt = rememberLiveTvClockFormatter(strings.languageCode)
+    val recordingTimeFmt = rememberLiveTvClockFormatter(strings.languageCode, datePrefix = "EEEdMMM")
     val dayFmt = remember(strings.languageCode) {
         val locale = java.util.Locale.forLanguageTag(strings.languageCode)
         java.time.format.DateTimeFormatter
@@ -3874,6 +3913,7 @@ private fun LiveTvGuideContent(
                             key(cell.program?.id ?: "gap_${cell.startMs}") {
                                 EpgProgramCell(
                                     cell = cell,
+                                    timeFmt = slotTimeFmt,
                                     noProgramLabel = strings.liveNoProgramData,
                                     recordingLabel = strings.dvrRecordingBadge,
                                     onClick = {
@@ -3981,10 +4021,11 @@ private fun LiveTvGuideContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (cur != null && cur.timeRangeLabel.isNotBlank()) {
+                        val curRange = cur?.let { com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(it, slotTimeFmt) }
+                        if (cur != null && !curRange.isNullOrBlank()) {
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = strings.liveOnNow.format(cur.timeRangeLabel),
+                                text = strings.liveOnNow.format(curRange),
                                 color = colors.matchGreen,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -4029,8 +4070,9 @@ private fun LiveTvGuideContent(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (nxt.timeRangeLabel.isNotBlank()) {
-                                Text(nxt.timeRangeLabel, color = colors.textMuted, fontSize = 11.sp)
+                            val nxtRange = com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(nxt, slotTimeFmt)
+                            if (nxtRange.isNotBlank()) {
+                                Text(nxtRange, color = colors.textMuted, fontSize = 11.sp)
                             }
                         }
                     }
@@ -4096,7 +4138,9 @@ private fun LiveTvGuideContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(rec.title, color = colors.white, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val sub = listOfNotNull(
-                            rec.timeLabel.takeIf { it.isNotBlank() },
+                            (if (!rec.isSeriesRule && rec.startMs > 0L && rec.startMs != Long.MAX_VALUE) {
+                                recordingTimeFmt.format(java.time.Instant.ofEpochMilli(rec.startMs))
+                            } else rec.timeLabel).takeIf { it.isNotBlank() },
                             rec.channelName,
                             strings.dvrRecordSeries.takeIf { rec.isSeriesRule }
                         ).joinToString(" • ")
@@ -4753,6 +4797,26 @@ private fun SmallTextButton(
     }
 }
 
+/**
+ * Clock time in the app language that follows the TV's 12/24-hour setting (never a hard-coded
+ * "HH:mm"), optionally after a date ([datePrefix] is a date skeleton such as "EEEdMMM").
+ */
+@Composable
+private fun rememberLiveTvClockFormatter(
+    languageCode: String,
+    datePrefix: String = ""
+): java.time.format.DateTimeFormatter {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val use24Hour = android.text.format.DateFormat.is24HourFormat(context)
+    return remember(languageCode, use24Hour, datePrefix) {
+        val locale = java.util.Locale.forLanguageTag(languageCode)
+        val skeleton = datePrefix + if (use24Hour) "Hm" else "hm"
+        java.time.format.DateTimeFormatter
+            .ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+            .withZone(java.time.ZoneId.systemDefault())
+    }
+}
+
 @Composable
 private fun RecBadge(label: String) {
     Box(
@@ -4832,6 +4896,7 @@ private fun LiveTvProgramDialog(
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val strings = AppStrings.current
+    val programTimeFmt = rememberLiveTvClockFormatter(strings.languageCode)
     val firstFocus = remember { FocusRequester() }
     // null = keep the server's recording defaults (Dashboard → Live TV).
     var prePaddingMin by remember { mutableStateOf<Int?>(null) }
@@ -4949,8 +5014,9 @@ private fun LiveTvProgramDialog(
             }
 
             programs.forEach { program ->
+                val range = com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(program, programTimeFmt)
                 Text(
-                    "${program.title}${if (program.timeRangeLabel.isNotBlank()) "  •  ${program.timeRangeLabel}" else ""}",
+                    "${program.title}${if (range.isNotBlank()) "  •  $range" else ""}",
                     color = colors.white,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -5006,6 +5072,7 @@ private val EpgCellShape = RoundedCornerShape(8.dp)
 @Composable
 private fun EpgProgramCell(
     cell: com.seerflix.tv.core.data.LiveTvEpgHelper.EpgCell,
+    timeFmt: java.time.format.DateTimeFormatter,
     noProgramLabel: String,
     recordingLabel: String,
     onClick: () -> Unit,
@@ -5053,9 +5120,10 @@ private fun EpgProgramCell(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (prog != null && prog.timeRangeLabel.isNotBlank()) {
+        val progRange = prog?.let { com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(it, timeFmt) }
+        if (prog != null && !progRange.isNullOrBlank()) {
             Text(
-                text = prog.timeRangeLabel,
+                text = progRange,
                 color = subFg,
                 fontSize = 10.sp,
                 maxLines = 1,

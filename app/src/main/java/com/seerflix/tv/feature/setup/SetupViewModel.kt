@@ -95,7 +95,8 @@ class SetupViewModel @Inject constructor(
                 trustSelfSigned = cur.trustSelfSignedCerts,
                 // Never served back over plain HTTP; a blank submit keeps the current key.
                 seerrApiKey = ""
-            )
+            ),
+            onExpired = { _uiState.update { it.copy(companionUrl = null) } }
         ) { submitted ->
             val onlyJf = submitted.seerrUrl.isBlank() && submitted.seerrLocalUrl.isBlank()
             _uiState.update {

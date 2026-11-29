@@ -120,6 +120,12 @@ class AuthRepository @Inject constructor(
                 prefs.setImmediateSeerrCookie(previousSeerrCookie)
                 prefs.setImmediateSeerrUserId(previousSeerrUserId)
             }
+            .onSuccess {
+                if (it.hasPin) {
+                    prefs.setImmediateSeerrCookie(previousSeerrCookie)
+                    prefs.setImmediateSeerrUserId(previousSeerrUserId)
+                }
+            }
     }
 
     private suspend fun signInWithPasswordInternal(username: String, password: String): Result<UserProfile> = runCatchingCancellable {
@@ -171,8 +177,8 @@ class AuthRepository @Inject constructor(
             subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(serverCfg?.subtitleMode),
             playDefaultAudioTrack = serverCfg?.playDefaultAudioTrack ?: true
         )
+        // The stored copy: PIN-locked profiles come back with hasPin and are not active yet.
         prefs.upsertAndActivateProfile(profile)
-        profile
     }
 
     suspend fun initiateQuickConnect(): Result<JellyfinQuickConnectState> = runCatchingCancellable {
@@ -197,6 +203,14 @@ class AuthRepository @Inject constructor(
             .onFailure {
                 prefs.setImmediateSeerrCookie(previousSeerrCookie)
                 prefs.setImmediateSeerrUserId(previousSeerrUserId)
+            }
+            // A PIN-locked profile isn't activated yet (see upsertAndActivateProfile): the
+            // still-active profile keeps its own Seerr session until the PIN is entered.
+            .onSuccess {
+                if (it?.hasPin == true) {
+                    prefs.setImmediateSeerrCookie(previousSeerrCookie)
+                    prefs.setImmediateSeerrUserId(previousSeerrUserId)
+                }
             }
     }
 
@@ -240,8 +254,8 @@ class AuthRepository @Inject constructor(
             subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(serverCfg?.subtitleMode),
             playDefaultAudioTrack = serverCfg?.playDefaultAudioTrack ?: true
         )
+        // The stored copy: PIN-locked profiles come back with hasPin and are not active yet.
         prefs.upsertAndActivateProfile(profile)
-        profile
     }
 
     /**
@@ -337,7 +351,8 @@ class AuthRepository @Inject constructor(
         screensaverTimeoutMinutes: Int? = null,
         cinemaIntrosEnabled: Boolean? = null,
         themeSongsEnabled: Boolean? = null,
-        nightModeEnabled: Boolean? = null
+        nightModeEnabled: Boolean? = null,
+        personalizedRowOrder: Boolean? = null
     ) {
         prefs.updatePlaybackPreferences(
             autoSkipIntro = autoSkipIntro,
@@ -352,7 +367,8 @@ class AuthRepository @Inject constructor(
             screensaverTimeoutMinutes = screensaverTimeoutMinutes,
             cinemaIntrosEnabled = cinemaIntrosEnabled,
             themeSongsEnabled = themeSongsEnabled,
-            nightModeEnabled = nightModeEnabled
+            nightModeEnabled = nightModeEnabled,
+            personalizedRowOrder = personalizedRowOrder
         )
     }
 
