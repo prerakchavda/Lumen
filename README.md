@@ -33,8 +33,20 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 ### Search, People & Genre Discovery
 ![Search Screen](screenshots/search.png)
 
+### Recent Searches (Per Profile)
+![Recent Searches](screenshots/search-recent.png)
+
 ### Media3 Player Overlays (Episodes Drawer, Chapters, ASS/SSA & Stream Info)
 ![Player Overlays](screenshots/player-overlays.png)
+
+### Skip Ad Break, Segment Bands on the Seek Bar & Chapter Thumbnails
+![Segments and Chapters](screenshots/player-segments-chapters.png)
+
+### "You're Watching" Pause Screen
+![Pause Screen](screenshots/player-pause-screen.png)
+
+### "More Like This" After a Movie
+![More Like This](screenshots/player-more-like-this.png)
 
 ### Requests & Downloads Hub (HD & 4K Queue, Live Progress & Admin Approvals)
 ![Requests Screen](screenshots/requests.png)

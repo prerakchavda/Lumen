@@ -10,6 +10,12 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1114,6 +1120,144 @@ class ScreenshotGeneratorTest {
                 )
             )
         )
+    }
+
+    // ---- Playback polish (pause screen, More Like This, segments & chapters, recent searches) ----
+
+    private fun playerSession() = PlaybackSessionData(
+        itemId = "movie1",
+        title = "Dune: Part Two",
+        subtitle = "2024",
+        streamUrl = "http://example/stream",
+        isHls = false,
+        mediaSourceId = "src",
+        playSessionId = "sess",
+        resumeTicks = 0L,
+        runtimeTicks = 99_600_000_000L,
+        overview = "Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family. Facing a choice between the love of his life and the fate of the universe, he must prevent a terrible future only he can foresee."
+    )
+
+    @androidx.compose.runtime.Composable
+    private fun VideoFrame(content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+            com.seerflix.tv.ui.components.SizedAsyncImage(
+                url = "art://backdrop/dune2/ /0xFF3A2410/0xFFE0A050",
+                contentDescription = null,
+                width = 1920.dp,
+                height = 1080.dp,
+                modifier = Modifier.fillMaxSize()
+            )
+            content()
+        }
+    }
+
+    @Test
+    fun playerPauseScreen() {
+        snapshotScreen("player_pause_screen") {
+            VideoFrame { com.seerflix.tv.feature.player.PauseInfoOverlay(session = playerSession()) }
+        }
+    }
+
+    @Test
+    fun playerMoreLikeThis() {
+        val items = listOf(
+            samplePosterItem("m2", "Interstellar", "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jf2"),
+            samplePosterItem("m3", "Arrival", "art://poster/arrival/ARRIVAL/0xFF1F2A38/0xFF90CAF9", hd = AvailabilityTier.AVAILABLE, jfId = "jf3"),
+            samplePosterItem("m4", "Blade Runner 2049", "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jf4"),
+            samplePosterItem("m5", "Dune", "art://poster/dune1/DUNE/0xFF3A2410/0xFFE0A050", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jf5"),
+            samplePosterItem("m6", "Sicario", "art://poster/sicario/SICARIO/0xFF2B1B17/0xFFD4AF37", hd = AvailabilityTier.AVAILABLE, jfId = "jf6"),
+            samplePosterItem("m7", "Prisoners", "art://poster/prisoners/PRISONERS/0xFF1B2E3C/0xFF90A4AE", hd = AvailabilityTier.AVAILABLE, jfId = "jf7"),
+            samplePosterItem("m8", "Enemy", "art://poster/enemy/ENEMY/0xFF3D2A0A/0xFFFFD54F", hd = AvailabilityTier.AVAILABLE, jfId = "jf8")
+        )
+        snapshotScreen("player_more_like_this") {
+            VideoFrame {
+                com.seerflix.tv.feature.player.PostPlayOverlay(items = items, ended = false, onPlay = {}, onDismiss = {})
+            }
+        }
+    }
+
+    @Test
+    fun playerSegmentsAndChapters() {
+        fun sec(s: Long) = s * 10_000_000L
+        val chapters = listOf(
+            com.seerflix.tv.core.model.ChapterMarker("Cold Open", 0L, imageUrl = "art://still/c1/ /0xFF3A2410/0xFFE0A050"),
+            com.seerflix.tv.core.model.ChapterMarker("Welcome Back", 300_000L, imageUrl = "art://still/c2/ /0xFF4A3010/0xFFF0B060"),
+            com.seerflix.tv.core.model.ChapterMarker("The Retreat", 900_000L, imageUrl = "art://still/c3/ /0xFF1F2A38/0xFF90CAF9"),
+            com.seerflix.tv.core.model.ChapterMarker("Woe's Hollow", 1_500_000L, imageUrl = "art://still/c4/ /0xFF3E1810/0xFFFF9800"),
+            com.seerflix.tv.core.model.ChapterMarker("The Cave", 2_100_000L, imageUrl = "art://still/c5/ /0xFF2B1B17/0xFFD4AF37"),
+            com.seerflix.tv.core.model.ChapterMarker("Revelation", 2_700_000L, imageUrl = "art://still/c6/ /0xFF3D0A0E/0xFFE50914")
+        )
+        val segments = listOf(
+            com.seerflix.tv.core.player.SkipSegment(com.seerflix.tv.core.player.SkipSegmentType.INTRO, sec(60), sec(150)),
+            com.seerflix.tv.core.player.SkipSegment(com.seerflix.tv.core.player.SkipSegmentType.COMMERCIAL, sec(1200), sec(1380)),
+            com.seerflix.tv.core.player.SkipSegment(com.seerflix.tv.core.player.SkipSegmentType.CREDITS, sec(2760), sec(3000))
+        )
+        val loader = com.seerflix.tv.core.player.TrickplayThumbnailLoader(okhttp3.OkHttpClient())
+        snapshotScreen("player_segments_chapters") {
+            VideoFrame {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(0.44f)
+                        .padding(start = 48.dp, bottom = 40.dp)
+                ) {
+                    com.seerflix.tv.ui.components.HeroPillButton(
+                        text = "Skip Ad Break",
+                        icon = androidx.compose.material.icons.Icons.Filled.SkipNext,
+                        isPrimary = true,
+                        onClick = {}
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    com.seerflix.tv.feature.player.OsdSeekBar(
+                        positionMs = { 1_250_000L },
+                        durationMs = { 3_000_000L },
+                        scrubPreviewMs = { null },
+                        trickplayInfo = null,
+                        trickplayLoader = loader,
+                        chapters = chapters,
+                        skipSegments = segments,
+                        onScrub = {},
+                        onScrubFinished = {}
+                    )
+                }
+                com.seerflix.tv.feature.player.ChaptersSideSheet(
+                    chapters = chapters,
+                    trickplayInfo = null,
+                    trickplayLoader = loader,
+                    positionMs = { 1_250_000L },
+                    onJumpToChapter = {},
+                    onClose = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun searchRecent() {
+        val state = SearchUiState(
+            query = "",
+            recentSearches = listOf("Severance", "Denis Villeneuve", "Shōgun", "Studio Ghibli", "The Bear"),
+            trendingItems = listOf(
+                sampleDune(),
+                samplePosterItem("m2", "Interstellar", "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942", uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf2"),
+                samplePosterItem("m3", "Arrival", "art://poster/arrival/ARRIVAL/0xFF1F2A38/0xFF90CAF9", hd = AvailabilityTier.AVAILABLE, jfId = "jf3"),
+                samplePosterItem("m4", "Blade Runner 2049", "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800", uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf4"),
+                samplePosterItem("t4", "Shōgun", "art://poster/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37", hd = AvailabilityTier.AVAILABLE, jfId = "jft4"),
+                samplePosterItem("t5", "Fallout", "art://poster/fallout/FALLOUT/0xFF1B2E3C/0xFFFFD54F", hd = AvailabilityTier.AVAILABLE, jfId = "jft5")
+            )
+        )
+        snapshotScreen("search_recent") {
+            SearchContent(
+                state = state,
+                onBack = {},
+                onQueryChange = {},
+                onVoiceSearch = {},
+                onSelectGenre = {},
+                onSelectPerson = {},
+                onClearFilter = {},
+                onOpenDetails = {}
+            )
+        }
     }
 
     private fun snapshotScreen(

@@ -2337,7 +2337,7 @@ private fun Modifier.wrapAlignEnd(): Modifier = this
 
 /** "More Like This" after a movie: a row of titles to play next, plus Watch Credits / Close. */
 @Composable
-private fun PostPlayOverlay(
+internal fun PostPlayOverlay(
     items: List<com.seerflix.tv.core.model.UnifiedMediaItem>,
     ended: Boolean,
     onPlay: (com.seerflix.tv.core.model.UnifiedMediaItem) -> Unit,
@@ -2403,7 +2403,7 @@ private fun PostPlayOverlay(
 
 /** "You're watching" pause screen: title, episode line and synopsis over a dimmed frame. */
 @Composable
-private fun PauseInfoOverlay(session: PlaybackSessionData) {
+internal fun PauseInfoOverlay(session: PlaybackSessionData) {
     val colors = SeerflixTokens.colors
     val strings = AppStrings.current
     Box(
@@ -2696,7 +2696,7 @@ fun NextEpisodeOverlayCard(
  * composable recomposes on position ticks / scrub steps.
  */
 @Composable
-private fun OsdSeekBar(
+internal fun OsdSeekBar(
     positionMs: () -> Long,
     durationMs: () -> Long,
     scrubPreviewMs: () -> Long?,
@@ -3927,7 +3927,7 @@ private fun formatAudioTrackLabel(
 }
 
 @Composable
-private fun ChaptersSideSheet(
+internal fun ChaptersSideSheet(
     chapters: List<ChapterMarker>,
     trickplayInfo: TrickplayInfo?,
     trickplayLoader: TrickplayThumbnailLoader,
