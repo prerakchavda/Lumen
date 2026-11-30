@@ -403,6 +403,46 @@ fun SettingsScreen(
                 }
             }
 
+            // ---- TorBox streaming (via the Lumen TorBox proxy) ----
+            item { SectionHeader(strings.settingsTorBoxSection) }
+            item(key = "torbox_desc") {
+                Text(
+                    strings.settingsTorBoxDesc,
+                    color = colors.textSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.widthIn(max = 1100.dp)
+                )
+            }
+            item(key = "torbox_url") {
+                SettingsTextField(
+                    value = state.torBoxUrl,
+                    onValueChange = viewModel::updateTorBoxUrl,
+                    label = strings.settingsTorBoxUrlLabel,
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri
+                )
+            }
+            item(key = "torbox_token") {
+                SettingsTextField(
+                    value = state.torBoxToken,
+                    onValueChange = viewModel::updateTorBoxToken,
+                    label = strings.settingsTorBoxTokenLabel,
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                    secret = true
+                )
+            }
+            item(key = "torbox_save") {
+                ActionRow(
+                    strings.commonSave,
+                    state.torBoxMessage,
+                    onClick = { viewModel.requestServerAccess(viewModel::saveTorBoxProxy) }
+                )
+            }
+            if (state.torBoxConfigured) {
+                item(key = "torbox_clear") {
+                    ActionRow(strings.settingsTorBoxClear, null, onClick = { viewModel.requestServerAccess(viewModel::clearTorBoxProxy) })
+                }
+            }
+
             // ---- Other servers (merged into the same library) ----
             item { SectionHeader(strings.serversSection) }
             state.servers.forEach { status ->
@@ -560,6 +600,43 @@ private fun ToggleRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    keyboardType: androidx.compose.ui.text.input.KeyboardType,
+    secret: Boolean = false
+) {
+    val colors = SeerflixTokens.colors
+    com.seerflix.tv.ui.components.TvTextFieldContainer(
+        modifier = Modifier.fillMaxWidth().widthIn(max = 1100.dp),
+        focusRingColor = colors.accent
+    ) { fieldModifier ->
+        androidx.compose.material3.OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label) },
+            singleLine = true,
+            visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation()
+            else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = keyboardType,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+            ),
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colors.white,
+                unfocusedTextColor = colors.textPrimary,
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = Color(0x55FFFFFF),
+                focusedLabelColor = colors.accent,
+                unfocusedLabelColor = colors.textSecondary
+            ),
+            modifier = fieldModifier.fillMaxWidth()
+        )
     }
 }
 

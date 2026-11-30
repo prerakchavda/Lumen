@@ -87,7 +87,9 @@ data class DetailsUiState(
     val themeSongUrl: String? = null,
     /** This profile's thumbs rating for the title (drives Top Picks / "Because you watched"). */
     val tasteRating: com.seerflix.tv.core.data.TasteRating? = null,
-    val showRateMenu: Boolean = false
+    val showRateMenu: Boolean = false,
+    /** A Lumen TorBox proxy is set up: episodes not on the server can stream from TorBox. */
+    val torBoxEnabled: Boolean = false
 )
 
 /** Identifies a season uniquely (season numbers can repeat, see [DetailsUiState.selectedSeasonKey]). */
@@ -134,6 +136,11 @@ class DetailsViewModel @Inject constructor(
 
     init {
         loadAll()
+        viewModelScope.launch {
+            sessionPreferences.torBoxProxyFlow.collect { proxy ->
+                _uiState.update { it.copy(torBoxEnabled = proxy.isConfigured) }
+            }
+        }
         // The player's "stopped" report can land after this screen is back on top (the Details
         // entry is STARTED when the exit transition begins, before the player is disposed).
         viewModelScope.launch {

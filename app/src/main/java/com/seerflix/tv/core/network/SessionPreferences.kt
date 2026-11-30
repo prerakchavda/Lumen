@@ -111,6 +111,9 @@ class SessionPreferences private constructor(
         val JELLYFIN_SERVERS_JSON = stringPreferencesKey("jellyfin_servers_json")
         val SCHEMA_VERSION = stringPreferencesKey("schema_version")
         val PIN_THROTTLE_JSON = stringPreferencesKey("pin_throttle_json")
+        /** Lumen TorBox proxy (device-wide). The TorBox API key itself lives on the proxy. */
+        val TORBOX_PROXY_URL = stringPreferencesKey("torbox_proxy_url")
+        val TORBOX_PROXY_TOKEN = stringPreferencesKey("torbox_proxy_token")
 
         fun localMyList(profileId: String) = stringPreferencesKey("local_my_list_$profileId")
         fun reminders(profileId: String) = stringPreferencesKey("reminders_$profileId")
@@ -466,6 +469,27 @@ class SessionPreferences private constructor(
 
     val allowRemoteControlFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         (prefs[Keys.ALLOW_REMOTE_CONTROL] != "false").also { cachedAllowRemoteControl = it }
+    }
+
+    /** Device-wide: the Lumen TorBox proxy used to stream episodes that aren't on the server. */
+    val torBoxProxyFlow: Flow<com.seerflix.tv.core.debrid.TorBoxProxySettings> = dataStore.data.map { prefs ->
+        com.seerflix.tv.core.debrid.TorBoxProxySettings(
+            url = prefs[Keys.TORBOX_PROXY_URL].orEmpty(),
+            token = prefs[Keys.TORBOX_PROXY_TOKEN].orEmpty()
+        )
+    }.distinctUntilChanged()
+
+    /** Blank [url] or [token] turns TorBox streaming off. */
+    suspend fun setTorBoxProxy(url: String, token: String) {
+        dataStore.edit {
+            if (url.isBlank() || token.isBlank()) {
+                it.remove(Keys.TORBOX_PROXY_URL)
+                it.remove(Keys.TORBOX_PROXY_TOKEN)
+            } else {
+                it[Keys.TORBOX_PROXY_URL] = url.trim()
+                it[Keys.TORBOX_PROXY_TOKEN] = token.trim()
+            }
+        }
     }
 
     /** Wrong-PIN counters per profile id, kept on disk so killing the app does not reset a lockout. */

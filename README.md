@@ -199,6 +199,14 @@ For GitHub release builds, add it as the `TRAKT_CLIENT_ID` repository secret.
 
 To offer **Connect Trakt** (personal recommendations), also add the app's **Client Secret** as `trakt.clientSecret=...` in `local.properties`, or as the `TRAKT_CLIENT_SECRET` repository secret. Without it the option is hidden. Like any TV app using Trakt's device sign-in, the secret ships inside the APK. Without a key those two rows fall back to TMDB popularity through Seerr. Either way, titles that aren't released yet never appear in a Top 10 row; they're in the Coming Soon rows instead.
 
+### TorBox streaming (optional proxy)
+Episodes that aren't on your Jellyfin server can play straight from cached TorBox releases (1080p only, no 4K / REMUX, files up to 8 GB; nothing is downloaded to disk). TorBox is reached through a small proxy in [`server/`](server/README.md), so your `TORBOX_API_KEY` stays off the TV:
+
+1. On a PC / NAS: `cd server && cp .env.example .env`, set `TORBOX_API_KEY` and `LUMEN_PROXY_TOKEN`, then `docker build -t lumen-torbox-proxy . && docker run -d --env-file .env -p 8787:8787 lumen-torbox-proxy`.
+2. In Lumen: **Settings → TorBox streaming**, enter the proxy URL and the same token, **Save**.
+
+On a show's Details page, episodes marked **Stream via TorBox** play from TorBox (hold OK to request them instead). Releases come from Torrentio by default; Prowlarr can be added with `TORRENT_SOURCES=torrentio,prowlarr`.
+
 ## Tests & Screenshot Verification
 ```bash
 ./gradlew testDebugUnitTest
