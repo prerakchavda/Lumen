@@ -62,6 +62,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
+- **TorBox streaming (new in 0.9.13)**: episodes that aren't on your server can play from cached TorBox releases (1080p) through the optional [TorBox proxy](server/README.md). Set it up under Settings → TorBox streaming.
 - **0.9.11 fix**: on the Netflix and Apple TV looks, pressing Down from the top tabs moves into the page again (it did nothing after picking Movies or TV Shows in 0.9.10).
 - **Modern Netflix Look (new in 0.9.10)**: the Netflix preset now has a text tab bar across the top (it fades away once you scroll into the rows), a taller banner with a **"#1 in Movies Today"** line for Top 10 titles, Netflix-style rectangular buttons, and poster cards that **widen to the title's backdrop, name and details** when you rest on them. "4K" / "In Library" stickers and the play icon on Continue Watching cards are gone.
 - **Playback Polish (new in 0.9.10)**:
@@ -198,6 +199,14 @@ trakt.clientId=YOUR_CLIENT_ID
 For GitHub release builds, add it as the `TRAKT_CLIENT_ID` repository secret.
 
 To offer **Connect Trakt** (personal recommendations), also add the app's **Client Secret** as `trakt.clientSecret=...` in `local.properties`, or as the `TRAKT_CLIENT_SECRET` repository secret. Without it the option is hidden. Like any TV app using Trakt's device sign-in, the secret ships inside the APK. Without a key those two rows fall back to TMDB popularity through Seerr. Either way, titles that aren't released yet never appear in a Top 10 row; they're in the Coming Soon rows instead.
+
+### TorBox streaming (optional proxy)
+Episodes that aren't on your Jellyfin server can play straight from cached TorBox releases (1080p only, no 4K / REMUX, files up to 8 GB; nothing is downloaded to disk). TorBox is reached through a small proxy in [`server/`](server/README.md), so your `TORBOX_API_KEY` stays off the TV:
+
+1. On a PC / NAS: `cd server && cp .env.example .env`, set `TORBOX_API_KEY` and `LUMEN_PROXY_TOKEN`, then `docker build -t lumen-torbox-proxy . && docker run -d --env-file .env -p 8787:8787 lumen-torbox-proxy`.
+2. In Lumen: **Settings → TorBox streaming**, enter the proxy URL and the same token, **Save**.
+
+On a show's Details page, episodes marked **Stream via TorBox** play from TorBox (hold OK to request them instead). Releases come from Torrentio by default; Prowlarr can be added with `TORRENT_SOURCES=torrentio,prowlarr`.
 
 ## Tests & Screenshot Verification
 ```bash

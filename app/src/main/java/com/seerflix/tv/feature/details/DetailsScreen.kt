@@ -150,7 +150,9 @@ data class DetailsExtraActions(
     val onOpenRateMenu: () -> Unit = {},
     val onDismissRateMenu: () -> Unit = {},
     val onRate: (com.seerflix.tv.core.data.TasteRating?) -> Unit = {},
-    val onNotInterested: () -> Unit = {}
+    val onNotInterested: () -> Unit = {},
+    /** Stream an episode that isn't on the server from TorBox (series IMDb id, episode). */
+    val onStreamTorBox: (imdbId: String, episode: EpisodeSummary) -> Unit = { _, _ -> }
 )
 
 @Composable
@@ -167,6 +169,7 @@ fun DetailsScreen(
     onSearchPerson: (name: String, personId: Int?, jellyfinPersonId: String?) -> Unit = { name, pid, _ ->
         onSearchActor(name, pid)
     },
+    onStreamTorBox: (imdbId: String, seriesTitle: String, episode: EpisodeSummary) -> Unit = { _, _, _ -> },
     viewModel: DetailsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -247,7 +250,8 @@ fun DetailsScreen(
             onOpenRateMenu = viewModel::openRateMenu,
             onDismissRateMenu = viewModel::dismissRateMenu,
             onRate = viewModel::rateTitle,
-            onNotInterested = viewModel::markNotInterested
+            onNotInterested = viewModel::markNotInterested,
+            onStreamTorBox = { imdbId, ep -> onStreamTorBox(imdbId, state.item?.title.orEmpty(), ep) }
         )
     )
 }
@@ -566,20 +570,33 @@ fun DetailsContent(
                                     EpisodeRowSkeleton(modifier = Modifier.padding(horizontal = 48.dp, vertical = 6.dp))
                                 }
                             } else {
+                                // Episodes not on the server stream from TorBox when a proxy is set
+                                // up and the show has an IMDb id; holding OK still requests them.
+                                // Not for Kids / rating-limited profiles (they can't request either).
+                                val torBoxImdbId = item.imdbId?.takeIf {
+                                    state.torBoxEnabled && !state.isRestrictedProfile && it.startsWith("tt")
+                                }
                                 items(state.episodes, key = { it.id }) { ep ->
+                                    val viaTorBox = !ep.isAvailableInJellyfin && torBoxImdbId != null
                                     EpisodeRowCard(
                                         episode = ep,
+                                        streamsFromTorBox = viaTorBox,
                                         onClick = {
                                             if (ep.isAvailableInJellyfin) {
                                                 focusMemory.lastPlayedEpisodeId = ep.id
                                                 onPlayItem(ep.id, null)
+                                            } else if (viaTorBox) {
+                                                focusMemory.lastPlayedEpisodeId = ep.id
+                                                extraActions.onStreamTorBox(torBoxImdbId!!, ep)
                                             } else {
                                                 onOpenRequestModal()
                                             }
                                         },
-                                        onLongClick = if (ep.isAvailableInJellyfin) {
-                                            { extraActions.onOpenEpisodeMenu(ep) }
-                                        } else null,
+                                        onLongClick = when {
+                                            ep.isAvailableInJellyfin -> { { extraActions.onOpenEpisodeMenu(ep) } }
+                                            viaTorBox -> onOpenRequestModal
+                                            else -> null
+                                        },
                                         modifier = Modifier
                                             .then(
                                                 if (ep.id == focusMemory.lastPlayedEpisodeId) {
@@ -1844,6 +1861,7 @@ private fun SeasonTabChip(
 private fun EpisodeRowCard(
     episode: EpisodeSummary,
     onClick: () -> Unit,
+    streamsFromTorBox: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1891,7 +1909,7 @@ private fun EpisodeRowCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            if (episode.isAvailableInJellyfin) {
+            if (episode.isAvailableInJellyfin || streamsFromTorBox) {
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
                     contentDescription = strings.actionPlay,
@@ -1965,7 +1983,15 @@ private fun EpisodeRowCard(
                             .background(colors.surfaceElevated)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(strings.detailsNotOnServer, color = colors.pendingAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (streamsFromTorBox) strings.detailsStreamTorBox else strings.detailsNotOnServer,
+                            color = if (streamsFromTorBox) colors.matchGreen else colors.pendingAmber,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (streamsFromTorBox && focused) {
+                        Text(text = strings.detailsTorBoxHoldToRequest, color = colors.textMuted, fontSize = 11.sp)
                     }
                 } else if (focused && onLongClick != null) {
                     Text(

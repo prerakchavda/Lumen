@@ -1661,6 +1661,49 @@ data class UiStrings(
         internal set
     var settingsResetTasteDone: String = "Recommendations reset."
         internal set
+    // ---- TorBox streaming (via the Lumen TorBox proxy) ----
+    var settingsTorBoxSection: String = "TorBox streaming"
+        internal set
+    var settingsTorBoxDesc: String = "Stream episodes that aren't on your server from cached TorBox releases (1080p), through your Lumen TorBox proxy. The TorBox API key stays on the proxy."
+        internal set
+    var settingsTorBoxUrlLabel: String = "Proxy URL (e.g. http://192.168.1.10:8787)"
+        internal set
+    var settingsTorBoxTokenLabel: String = "Proxy token (LUMEN_PROXY_TOKEN)"
+        internal set
+    var settingsTorBoxSaved: String = "Saved."
+        internal set
+    var settingsTorBoxCleared: String = "TorBox streaming turned off."
+        internal set
+    var settingsTorBoxInvalidUrl: String = "Enter a full http:// or https:// URL."
+        internal set
+    var settingsTorBoxClear: String = "Turn off TorBox streaming"
+        internal set
+    var detailsStreamTorBox: String = "Stream via TorBox"
+        internal set
+    var detailsTorBoxHoldToRequest: String = "Hold OK to request"
+        internal set
+    var torBoxFinding: String = "Finding a cached 1080p stream on TorBox…"
+        internal set
+    var torBoxNotCached: String = "No cached 1080p stream found"
+        internal set
+    var torBoxNotCachedHint: String = "Nothing for this episode is cached on TorBox in 1080p right now. You can request it instead, or try again later."
+        internal set
+    var torBoxNoReleases: String = "No releases found for this episode"
+        internal set
+    var torBoxNotConfigured: String = "TorBox streaming isn't set up. Add the proxy URL and token in Settings."
+        internal set
+    var torBoxUnauthorized: String = "The proxy rejected the token. Check it in Settings."
+        internal set
+    var torBoxUnreachable: String = "Can't reach the TorBox proxy: %s"
+        internal set
+    var torBoxUpstreamError: String = "TorBox error: %s"
+        internal set
+    var torBoxNoImdbId: String = "This show has no IMDb id, so TorBox can't look it up."
+        internal set
+    var torBoxPlaybackError: String = "Playback failed: %s"
+        internal set
+    var torBoxSourceLine: String = "TorBox · %s"
+        internal set
 }
 
 val SupportedLanguages = listOf(

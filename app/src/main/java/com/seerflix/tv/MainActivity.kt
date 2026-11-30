@@ -222,6 +222,8 @@ private object Routes {
     const val ADD_SERVER = "servers/add?serverId={serverId}"
     const val LIBRARY = "library?parentId={parentId}&title={title}&types={types}&collectionType={collectionType}&folderMode={folderMode}"
     const val TRAILER = "trailer?title={title}&youtubeKey={youtubeKey}&localTrailerId={localTrailerId}"
+    /** An episode streamed from TorBox through the Lumen TorBox proxy. */
+    const val TORBOX_PLAYER = "torbox/{imdbId}/{season}/{episode}?title={title}"
 
     fun search(
         query: String = "",
@@ -273,6 +275,9 @@ private object Routes {
         "library?parentId=${Uri.encode(parentId.orEmpty())}&title=${Uri.encode(title)}&types=${Uri.encode(types)}&collectionType=${Uri.encode(collectionType.orEmpty())}&folderMode=$folderMode"
 
     fun addServer(serverId: String? = null): String = "servers/add?serverId=${Uri.encode(serverId.orEmpty())}"
+
+    fun torBoxPlayer(imdbId: String, season: Int, episode: Int, title: String): String =
+        "torbox/${Uri.encode(imdbId)}/$season/$episode?title=${Uri.encode(title)}"
 
     fun trailer(title: String, youtubeKey: String?, localTrailerId: String?): String {
         val encTitle = Uri.encode(title)
@@ -645,6 +650,11 @@ private fun SeerflixNavGraph(
                 onPlayTrailer = { title, ytKey, localId ->
                     navController.navigate(Routes.trailer(title, ytKey, localId))
                 },
+                onStreamTorBox = { imdbId, seriesTitle, ep ->
+                    playbackQueueManager.clear()
+                    val label = "$seriesTitle · S${ep.seasonNumber}E${ep.episodeNumber} · ${ep.name}"
+                    navController.navigate(Routes.torBoxPlayer(imdbId, ep.seasonNumber, ep.episodeNumber, label))
+                },
                 onOpenDetails = { item -> navController.navigate(Routes.details(item)) },
                 onSearchActor = { name, personId ->
                     navController.navigate(
@@ -681,6 +691,18 @@ private fun SeerflixNavGraph(
             )
         ) {
             PlayerScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(
+            route = Routes.TORBOX_PLAYER,
+            arguments = listOf(
+                navArgument("imdbId") { type = NavType.StringType },
+                navArgument("season") { type = NavType.IntType },
+                navArgument("episode") { type = NavType.IntType },
+                navArgument("title") { type = NavType.StringType; defaultValue = "" }
+            )
+        ) {
+            com.seerflix.tv.feature.player.TorBoxPlayerScreen(onBack = { navController.popBackStack() })
         }
 
         composable(
@@ -751,7 +773,8 @@ private fun SeerflixNavGraph(
         currentRoute != Routes.SETUP &&
         currentRoute != Routes.PROFILES &&
         currentRoute != Routes.PLAYER &&
-        currentRoute != Routes.TRAILER
+        currentRoute != Routes.TRAILER &&
+        currentRoute != Routes.TORBOX_PLAYER
     val screensaverTimeoutMin = activeProfile?.screensaverTimeoutMinutes ?: 0
     val screensaverLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(screensaverEligible, screensaverTimeoutMin, activeProfile?.id, showScreensaver) {

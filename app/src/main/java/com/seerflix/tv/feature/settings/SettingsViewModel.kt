@@ -55,7 +55,12 @@ data class SettingsUiState(
     val traktConnected: Boolean = false,
     /** Sign-in in progress: the code and URL to show. */
     val traktCode: com.seerflix.tv.core.network.TraktDeviceCodeDto? = null,
-    val traktMessage: String? = null
+    val traktMessage: String? = null,
+    /** TorBox proxy fields as being edited, and whether a proxy is saved. */
+    val torBoxUrl: String = "",
+    val torBoxToken: String = "",
+    val torBoxConfigured: Boolean = false,
+    val torBoxMessage: String? = null
 )
 
 @HiltViewModel
@@ -152,6 +157,18 @@ class SettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            prefs.torBoxProxyFlow.collect { saved ->
+                // Fill the fields from what's saved, without clobbering an edit in progress.
+                _uiState.update {
+                    it.copy(
+                        torBoxUrl = if (it.torBoxConfigured || it.torBoxUrl.isBlank()) saved.url else it.torBoxUrl,
+                        torBoxToken = if (it.torBoxConfigured || it.torBoxToken.isBlank()) saved.token else it.torBoxToken,
+                        torBoxConfigured = saved.isConfigured
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
             authRepository.activeProfileFlow.collect { p ->
                 _uiState.update { it.copy(profile = p) }
                 refreshTraktState()
@@ -207,6 +224,30 @@ class SettingsViewModel @Inject constructor(
 
     fun setSoftwareAudioDecoding(enabled: Boolean) {
         viewModelScope.launch { prefs.setSoftwareAudioDecoding(enabled) }
+    }
+
+    fun updateTorBoxUrl(value: String) = _uiState.update { it.copy(torBoxUrl = value, torBoxMessage = null) }
+
+    fun updateTorBoxToken(value: String) = _uiState.update { it.copy(torBoxToken = value, torBoxMessage = null) }
+
+    fun saveTorBoxProxy() {
+        val state = _uiState.value
+        val url = com.seerflix.tv.core.debrid.TorBoxProxyClient.normalizeProxyUrl(state.torBoxUrl)
+        if (url == null || state.torBoxToken.isBlank()) {
+            _uiState.update { it.copy(torBoxMessage = strings.settingsTorBoxInvalidUrl) }
+            return
+        }
+        viewModelScope.launch {
+            prefs.setTorBoxProxy(url, state.torBoxToken)
+            _uiState.update { it.copy(torBoxUrl = url, torBoxMessage = strings.settingsTorBoxSaved) }
+        }
+    }
+
+    fun clearTorBoxProxy() {
+        viewModelScope.launch {
+            prefs.setTorBoxProxy("", "")
+            _uiState.update { it.copy(torBoxUrl = "", torBoxToken = "", torBoxMessage = strings.settingsTorBoxCleared) }
+        }
     }
 
     fun setAllowRemoteControl(enabled: Boolean) {
