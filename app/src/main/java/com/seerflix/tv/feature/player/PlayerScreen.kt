@@ -159,6 +159,7 @@ import com.seerflix.tv.core.player.AssActiveCuesOverlay
 import com.seerflix.tv.core.player.AssCue
 import com.seerflix.tv.core.player.AssCueIndex
 import com.seerflix.tv.core.player.AudioDelayProcessor
+import com.seerflix.tv.core.player.ChannelDownmixProcessor
 import com.seerflix.tv.core.player.NextPreviousCommandsListener
 import com.seerflix.tv.core.player.NightModeProcessor
 import com.seerflix.tv.core.player.withNextPrevious
@@ -198,6 +199,11 @@ fun PlayerScreen(
     val subtitleOffsetUsRef = remember { AtomicLong(0L) }
     val audioDelayProcessor = remember { AudioDelayProcessor() }
     val nightModeProcessor = remember { NightModeProcessor() }
+    val channelDownmixProcessor = remember {
+        ChannelDownmixProcessor(
+            initialMaxOutputChannels = if (state.stereoDownmixEnabled) 2 else state.sinkMaxPcmChannels
+        )
+    }
     // The audio sink (HDMI passthrough vs. local PCM decoding) is fixed when the renderers are
     // built, so toggling passthrough builds a new player; the VM reloads the item into it.
     val audioPassthroughForPlayer = state.audioPassthroughEnabled
@@ -214,6 +220,7 @@ fun PlayerScreen(
                 enableSoftwareAudioDecoding = viewModel.softwareAudioDecodingEnabled,
                 audioDelayProcessor = audioDelayProcessor,
                 nightModeProcessor = nightModeProcessor,
+                channelDownmixProcessor = channelDownmixProcessor,
                 audioPassthroughEnabled = audioPassthroughForPlayer
             )
         )
@@ -355,13 +362,27 @@ fun PlayerScreen(
         }
     }
 
-    // Leaving the app (Home / input switch / screensaver) must not keep playing in the background.
+    // Leaving the app (Home / input switch / TV sleep) must not keep playing in the background,
+    // and must flush a stop report so other devices immediately see the latest position instead of
+    // leaving a stale paused session open on Jellyfin.
     val lifecycleOwner = LocalLifecycleOwner.current
+    var isPlayerForeground by remember { mutableStateOf(true) }
     DisposableEffect(lifecycleOwner, player) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && player.playWhenReady) {
-                player.pause()
-                osdVisible = true
+            when (event) {
+                Lifecycle.Event.ON_START -> isPlayerForeground = true
+                Lifecycle.Event.ON_STOP -> {
+                    isPlayerForeground = false
+                    if (player.playWhenReady) {
+                        player.pause()
+                        osdVisible = true
+                    }
+                    viewModel.reportBackgroundStopped(
+                        player.currentPosition.coerceAtLeast(0L),
+                        buildLiveReportState()
+                    )
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -439,6 +460,17 @@ fun PlayerScreen(
                         audioDescriptionAppliedForItem = activeSession.itemId
                         viewModel.selectServerAudioTrack(describedTrackIndex, player.currentPosition.coerceAtLeast(0L))
                         return
+                    }
+                    if (!activeSession.isHls && audioGroups.isNotEmpty() &&
+                        audioGroups.none { it.isSelected } &&
+                        audioGroups.none { g -> (0 until g.length).any { g.isTrackSupported(it) } }
+                    ) {
+                        // DirectPlay container has audio, but neither HDMI passthrough nor any
+                        // decoder (MediaCodec / FFmpeg) can play any track: let Jellyfin DirectStream
+                        // the 4K HDR video untouched and transcode only the audio to AAC.
+                        if (viewModel.fallbackToServerAudioTranscode(player.currentPosition.coerceAtLeast(0L))) {
+                            return
+                        }
                     }
                     if (!activeSession.isHls && audioGroups.isNotEmpty() &&
                         initialAudioAppliedForPlaySession != activeSession.playSessionId
@@ -576,6 +608,24 @@ fun PlayerScreen(
                 initializationDurationMs: Long
             ) {
                 activeAudioDecoderName = decoderName
+            }
+
+            override fun onAudioSinkError(
+                eventTime: AnalyticsListener.EventTime,
+                audioSinkError: Exception
+            ) {
+                if (state.session?.isHls == false) {
+                    viewModel.fallbackToServerAudioTranscode(player.currentPosition.coerceAtLeast(0L))
+                }
+            }
+
+            override fun onAudioCodecError(
+                eventTime: AnalyticsListener.EventTime,
+                audioCodecError: Exception
+            ) {
+                if (state.session?.isHls == false) {
+                    viewModel.fallbackToServerAudioTranscode(player.currentPosition.coerceAtLeast(0L))
+                }
             }
         }
         player.addListener(listener)
@@ -871,6 +921,11 @@ fun PlayerScreen(
         initialSubtitleAppliedForPlaySession = null
         initialAudioAppliedForPlaySession = null
         autoSkipUndoPrompt = null
+        // Update the PCM channel-downmix limit before preparing the new stream so multi-channel
+        // FFmpeg PCM (e.g. 7.1 DTS-HD MA) is always folded to what this TV / ARC / AVR accepts.
+        channelDownmixProcessor.setMaxOutputChannels(
+            if (state.stereoDownmixEnabled) 2 else state.sinkMaxPcmChannels
+        )
         // Drop the previous item's position so auto-skip / up-next don't evaluate the new item
         // against stale values before the progress loop catches up.
         currentPosMs = (session.resumeTicks / 10_000L).coerceAtLeast(0L)
@@ -978,9 +1033,10 @@ fun PlayerScreen(
         player.setPlaybackSpeed(state.selectedSpeed)
     }
 
-    // Track position & report progress to Jellyfin every 10s.
-    // currentPosMs is only read in narrowly scoped places (derived flags, the OSD seek bar, effects)
-    // so this 2 Hz update doesn't recompose the whole screen.
+    // Track position & report progress to Jellyfin every 10s while actively playing in the
+    // foreground. Pause/resume transitions report immediately in onPlayWhenReadyChanged, and
+    // backgrounding sends a stop report — never keep pinging paused progress from an idle TV,
+    // which would keep bumping an older episode's LastPlayedDate over another device's progress.
     LaunchedEffect(player, state.session?.itemId) {
         var lastReportAt = System.currentTimeMillis()
         while (true) {
@@ -988,9 +1044,11 @@ fun PlayerScreen(
             currentPosMs = player.currentPosition.coerceAtLeast(0L)
             durationMs = player.duration.coerceAtLeast(0L)
             val now = System.currentTimeMillis()
-            if (now - lastReportAt >= PROGRESS_REPORT_INTERVAL_MS && state.session != null) {
+            if (isPlayerForeground && player.isPlaying &&
+                now - lastReportAt >= PROGRESS_REPORT_INTERVAL_MS && state.session != null
+            ) {
                 lastReportAt = now
-                viewModel.reportProgress(currentPosMs, !player.playWhenReady, buildLiveReportState())
+                viewModel.reportProgress(currentPosMs, isPaused = false, buildLiveReportState())
             }
             // 4 Hz while the OSD (time label / seek bar) is on screen, 2 Hz otherwise.
             delay(if (osdVisible) 250L else 500L)
@@ -1143,35 +1201,9 @@ fun PlayerScreen(
         derivedStateOf { state.session?.chapters?.lastOrNull { it.startPositionMs <= currentPosMs }?.name }
     }
 
-    var nextEpisodeCountdown by remember(session?.itemId, state.autoplayNextEpisode, state.autoplayCancelled) {
-        mutableIntStateOf(5)
-    }
-
-    // Keyed on isLoading so the countdown stops once "Play Now"/Next already started loading the
-    // next episode (otherwise it fired a second stopped report + loadItem).
-    LaunchedEffect(showNextEpisode, session?.itemId, state.autoplayNextEpisode, state.autoplayCancelled, state.isLoading, state.sleepTimerOption, state.hasQueueNext, state.showStillWatchingPrompt) {
-        val hasNext = state.session?.isLiveTv != true && (state.hasQueueNext || state.session?.nextEpisodeId != null)
-        val blockedBySleepEnd = state.sleepTimerOption == SleepTimerOption.END_OF_VIDEO
-        // While "Still watching?" is up, only the user's answer moves on (never the countdown).
-        if (showNextEpisode && !state.isLoading && !state.showStillWatchingPrompt && state.autoplayNextEpisode && !state.autoplayCancelled && !blockedBySleepEnd && hasNext) {
-            nextEpisodeCountdown = 5
-            while (nextEpisodeCountdown > 0) {
-                delay(1000L)
-                // Paused (by the user, or the sleep timer): the countdown waits too.
-                if (currentPlayer.playWhenReady) nextEpisodeCountdown--
-            }
-            // The queue's next entry when a queue is active, otherwise the next episode.
-            viewModel.playNextInQueueOrEpisode(
-                currentPosMs = currentPosMs,
-                reportState = buildLiveReportState(),
-                fromAutoplay = true
-            )
-        }
-    }
-
     // Reaching the end of the stream: roll straight into the next episode when autoplay is on
-    // (e.g. the countdown was skipped by seeking to the end), otherwise leave the player instead
-    // of sitting frozen on the last frame (movies, last episode, autoplay cancelled/off).
+    // (after the outro/credits finish playing), otherwise leave the player instead of sitting
+    // frozen on the last frame (movies, last episode, autoplay cancelled/off).
     LaunchedEffect(playbackEnded, state.isLoading) {
         if (!playbackEnded || state.isLoading) return@LaunchedEffect
         val s = state.session ?: return@LaunchedEffect
@@ -1849,18 +1881,16 @@ fun PlayerScreen(
                     }
                 }
 
-                // Next Episode Overlay Card with Auto-Play Countdown
+                // Next Episode Overlay Card (stays quietly on screen while the outro plays;
+                // auto-play only advances once the video finishes so the outro is never cut short)
                 if (showNextEpisode && session != null && !showEpisodesDrawer && activeSheet == null && !state.showStillWatchingPrompt) {
                     // An active queue decides what comes next (and its title), not the series order.
                     val upNextTitle = if (state.hasQueueNext) state.queueNextTitle else session.nextEpisodeTitle
                     NextEpisodeOverlayCard(
                         nextEpisodeTitle = upNextTitle ?: strings.playerNextEpisode,
-                        autoplayEnabled = state.autoplayNextEpisode && !state.autoplayCancelled && state.sleepTimerOption != SleepTimerOption.END_OF_VIDEO,
-                        countdownSeconds = { nextEpisodeCountdown },
                         onPlayNow = {
                             viewModel.playNextInQueueOrEpisode(currentPosMs, buildLiveReportState())
                         },
-                        onWatchCredits = viewModel::cancelAutoplayNext,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 48.dp, bottom = if (osdVisible) 136.dp else 48.dp)
@@ -2682,11 +2712,11 @@ private fun StillWatchingOverlay(
 @Composable
 fun NextEpisodeOverlayCard(
     nextEpisodeTitle: String,
-    autoplayEnabled: Boolean,
+    autoplayEnabled: Boolean = false,
     // Lambda: the per-second countdown recomposes only this card, not the screen.
-    countdownSeconds: () -> Int,
+    countdownSeconds: () -> Int = { 0 },
     onPlayNow: () -> Unit,
-    onWatchCredits: () -> Unit,
+    onWatchCredits: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = SeerflixTokens.colors

@@ -153,6 +153,7 @@ class HomeViewModel @Inject constructor(
     private val syncPlayManager: SyncPlayManager,
     private val appUpdateChecker: AppUpdateChecker,
     private val appUpdateInstaller: AppUpdateInstaller,
+    private val playbackManager: com.seerflix.tv.core.player.JellyfinPlaybackManager,
     private val prefs: SessionPreferences,
     /** Honours the self-signed-certificate toggle; used by the hero trailer preview player. */
     @MediaClient val previewHttpClient: OkHttpClient,
@@ -724,6 +725,9 @@ class HomeViewModel @Inject constructor(
 
     fun onScreenResumed() {
         isScreenVisible = true
+        // While Home was paused/backgrounded (or the TV was asleep), the WebSocket was closed and
+        // may have missed UserDataChanged events from other devices: drop stale Details cache.
+        catalogRepository.invalidateDetailsCache()
         val liveTvStale = _uiState.value.activeTab == HomeTab.LIVE_TV &&
             android.os.SystemClock.elapsedRealtime() - lastNetworkLoadAtMs > LIVE_TV_STALE_MS
         if (pendingLibraryRefresh || liveTvStale) {
@@ -753,8 +757,9 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Called whenever Home becomes visible again (e.g. back from the player). Only swaps the
-     * Continue Watching row in place so focus and the rest of the page stay put.
+     * Called whenever Home becomes visible again (e.g. back from the player or waking up after
+     * watching on another device) or on `ServerEvent.UserDataChanged`. Swaps Continue Watching /
+     * Next Up in place so focus and the rest of the page stay put.
      */
     fun refreshContinueWatching() {
         val state = _uiState.value
@@ -765,10 +770,12 @@ class HomeViewModel @Inject constructor(
             state.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id
         ) return
         if (lastLoadedTab != tab || state.isLoading || catalogJob?.isActive == true) return
-        if (continueWatchingJob?.isActive == true) return
         val profile = state.profile ?: return
         val startGeneration = catalogGeneration
+        // Cancel any older refresh in flight so a newer resume / UserDataChanged always wins.
+        continueWatchingJob?.cancel()
         continueWatchingJob = viewModelScope.launch(Dispatchers.IO) {
+            playbackManager.awaitPendingStops()
             val (allCw, allNextUp) = try {
                 catalogRepository.loadContinueWatchingAndNextUp(profile.jellyfinUserId, profile)
             } catch (e: CancellationException) {
@@ -787,6 +794,8 @@ class HomeViewModel @Inject constructor(
                 ?.let { cwStrings.homeContinueWatchingFor.format(it) }
                 ?: cwStrings.rowContinueWatching
             val hiddenRows = profile.hiddenHomeRowIds.toSet()
+            val freshWatching = cwItems + nextUpItems
+            var updatedRowsForCache: List<CatalogRow>? = null
             _uiState.update { s ->
                 // The page may have changed to a filtered / genre view (or another tab) meanwhile.
                 if (s.activeTab != tab || s.isLoading || lastLoadedTab != tab ||
@@ -794,7 +803,7 @@ class HomeViewModel @Inject constructor(
                     s.availabilityFilter != AvailabilityFilter.ALL ||
                     s.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id
                 ) return@update s
-                var updated = s.rows.toMutableList()
+                val updated = s.rows.toMutableList()
                 val cwIdx = updated.indexOfFirst { it.id == "continue_watching" }
                 when {
                     cwIdx >= 0 && (cwItems.isEmpty() || "continue_watching" in hiddenRows) -> updated.removeAt(cwIdx)
@@ -830,7 +839,29 @@ class HomeViewModel @Inject constructor(
                         )
                     }
                 }
-                if (updated == s.rows) s else s.copy(rows = updated)
+                // If the featured banner/header was showing an older episode of a series that just
+                // moved ahead on another device, swap it to the fresh episode too.
+                val updatedFeatured = s.featuredItem?.let { current ->
+                    if (current.mediaType == MediaType.EPISODE && !current.seriesJellyfinId.isNullOrBlank()) {
+                        freshWatching.firstOrNull {
+                            it.seriesJellyfinId == current.seriesJellyfinId
+                        } ?: current
+                    } else {
+                        freshWatching.firstOrNull { it.id == current.id } ?: current
+                    }
+                }
+                if (updated == s.rows && updatedFeatured == s.featuredItem) {
+                    s
+                } else {
+                    updatedRowsForCache = updated
+                    s.copy(rows = updated, featuredItem = updatedFeatured)
+                }
+            }
+            updatedRowsForCache?.let { rowsToCache ->
+                displayedContent?.first?.let { cacheKey ->
+                    displayedContent = cacheKey to rowsToCache
+                    runCatching { homeContentCache.write(cacheKey, rowsToCache, currentJellyfinBase()) }
+                }
             }
             // The launcher's Watch Next row: new progress / the next episode right after playback,
             // not only on the next full Home load.
@@ -1259,7 +1290,7 @@ class HomeViewModel @Inject constructor(
         focusPreviewJob?.cancel()
         focusPreviewJob = viewModelScope.launch(Dispatchers.IO) {
             if (!force) {
-                delay(550L)
+                delay(250L)
             }
             _uiState.update { it.copy(featuredItem = item, previewStream = null) }
 

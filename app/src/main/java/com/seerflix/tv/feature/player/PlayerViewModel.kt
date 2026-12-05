@@ -130,6 +130,8 @@ data class PlayerUiState(
     val frameRateMatchMode: FrameRateMatchMode = FrameRateMatchMode.OFF,
     val audioPassthroughEnabled: Boolean = true,
     val stereoDownmixEnabled: Boolean = false,
+    /** Maximum linear PCM channel count supported by the active HDMI / TV audio sink. */
+    val sinkMaxPcmChannels: Int = 8,
     val assSubtitleMode: AssSubtitleMode = AssSubtitleMode.STYLED,
     val burnInSubtitleIndex: Int? = null,
     val activeAssCues: List<AssCue> = emptyList(),
@@ -232,6 +234,8 @@ class PlayerViewModel @Inject constructor(
     private var requestedItemId: String? = null
     /** True when onPlaybackError pinned a transcode quality; the next item starts at AUTO again. */
     private var qualityPinnedByError = false
+    /** Item+source key that already fell back from silent/failed DirectPlay audio to server audio transcode. */
+    private var audioTranscodeFallbackKey: String? = null
     private var assLoadJob: Job? = null
 
     /** Episodes-drawer data is not needed to start playback; it loads a few seconds later or on open. */
@@ -283,6 +287,8 @@ class PlayerViewModel @Inject constructor(
     }
     /** Play session handed to an external player (reporting restarts if playback resumes here). */
     private var externalHandoffPlaySessionId: String? = null
+    /** Play session stopped when the app moved to the background (restarts only if explicitly unpaused). */
+    private var backgroundStoppedPlaySessionId: String? = null
     /** Whether the last loadItem() asked to skip Cinema Intros / was an intro clip (for Retry). */
     private var requestedSkipCinemaIntros = false
     private var requestedIsCinemaIntroClip = false
@@ -387,6 +393,7 @@ class PlayerViewModel @Inject constructor(
         burnInSubtitleOverride: Int? = KEEP_BURN_IN,
         audioStreamIndexOverride: Int? = KEEP_AUDIO_INDEX,
         forceHls: Boolean = false,
+        forceServerAudioTranscode: Boolean = false,
         /** True when the group asked for this item; otherwise a new item becomes the group's queue. */
         fromSyncPlay: Boolean = false,
         /**
@@ -421,6 +428,7 @@ class PlayerViewModel @Inject constructor(
         }
         val isSameItem = _uiState.value.session?.itemId == itemId
         if (!isSameItem) {
+            audioTranscodeFallbackKey = null
             // The "Still watching?" limit itself is checked before the queue / session move on
             // (playNextInQueueOrEpisode), so declining it leaves both as they were.
             if (isAutoplayAdvance) consecutiveAutoplayedEpisodes++ else consecutiveAutoplayedEpisodes = 0
@@ -577,7 +585,8 @@ class PlayerViewModel @Inject constructor(
                 audioStreamIndex = resolvedAudioIndex,
                 subtitleStreamIndex = resolvedInitialSubIndex,
                 softwareAudioDecodingEnabled = prefs.cachedSoftwareAudioDecoding,
-                forceHls = forceHls
+                forceHls = forceHls,
+                forceServerAudioTranscode = forceServerAudioTranscode
             )
                 .onSuccess { prepared ->
                     preparedPlaySessionId = prepared.session.playSessionId
@@ -708,6 +717,7 @@ class PlayerViewModel @Inject constructor(
                             preselectedSubtitleStreamIndex = effectiveSubtitleChoice,
                             burnInSubtitleIndex = resolvedBurnIn,
                             videoFrameRateHint = prepared.videoFrameRate,
+                            sinkMaxPcmChannels = prepared.maxPcmChannels,
                             drawerSeasons = if (seriesChanged) emptyList() else it.drawerSeasons,
                             drawerEpisodes = if (seriesChanged) emptyList() else it.drawerEpisodes,
                             drawerEpisodesLoading = if (seriesChanged) false else it.drawerEpisodesLoading,
@@ -885,6 +895,27 @@ class PlayerViewModel @Inject constructor(
                 skipCinemaIntros = requestedSkipCinemaIntros && !requestedIsCinemaIntroClip
             )
         }
+    }
+
+    /**
+     * Falls back from a DirectPlay stream whose audio could not be decoded or output by the HDMI
+     * sink to a server-side audio-only HLS DirectStream (`-c:v copy` + AAC audio). Runs at most
+     * once per item/media source so it can never loop.
+     */
+    fun fallbackToServerAudioTranscode(currentPosMs: Long): Boolean {
+        val session = _uiState.value.session ?: return false
+        if (session.isTrailer || session.isCinemaIntro || session.isHls) return false
+        val key = "${session.itemId}|${session.mediaSourceId}"
+        if (audioTranscodeFallbackKey == key) return false
+        audioTranscodeFallbackKey = key
+        reportStopped(currentPosMs)
+        loadItem(
+            itemId = session.itemId,
+            resumeOverrideMs = currentPosMs.takeIf { it > 0L },
+            forceHls = true,
+            forceServerAudioTranscode = true
+        )
+        return true
     }
 
     fun onPlaybackError(errorDetail: String?, currentPosMs: Long) {
@@ -1800,15 +1831,33 @@ class PlayerViewModel @Inject constructor(
         // doesn't stop the session: it keeps reporting, paused, while the prompt is up.)
         if (session.isTrailer || session.isCinemaIntro || state.isLoading || state.errorMessage != null) return
         if (session.playSessionId == stoppedPlaySessionId) {
-            // Handed to an external player, then resumed here: report this session again.
-            if (externalHandoffPlaySessionId != session.playSessionId || isPaused) return
+            // Handed to an external player or stopped on backgrounding, then explicitly unpaused
+            // here: start reporting this session again. Never resurrect a stopped session on pause.
+            val canResume = externalHandoffPlaySessionId == session.playSessionId ||
+                backgroundStoppedPlaySessionId == session.playSessionId
+            if (!canResume || isPaused) return
             externalHandoffPlaySessionId = null
+            backgroundStoppedPlaySessionId = null
             stoppedPlaySessionId = null
             reportStart(positionMs, reportState)
             return
         }
         val full = buildDefaultReportState(reportState)
         playbackManager.enqueueProgress(session, positionMs * 10_000L, isPaused, full)
+    }
+
+    /**
+     * Called when the player moves to the background (TV turned off, Home pressed, input switch):
+     * flushes the current position with a stop report so other devices immediately see the latest
+     * watch point and closes the active server session, while allowing reporting to restart if the
+     * user later returns to this screen and explicitly unpauses.
+     */
+    fun reportBackgroundStopped(positionMs: Long, reportState: PlaybackReportState? = null) {
+        val session = _uiState.value.session ?: return
+        if (session.isTrailer || session.isCinemaIntro || session.isLiveTv) return
+        if (session.playSessionId == stoppedPlaySessionId) return
+        backgroundStoppedPlaySessionId = session.playSessionId
+        reportStopped(positionMs, reportState)
     }
 
     fun reportStopped(positionMs: Long, reportState: PlaybackReportState? = null) {

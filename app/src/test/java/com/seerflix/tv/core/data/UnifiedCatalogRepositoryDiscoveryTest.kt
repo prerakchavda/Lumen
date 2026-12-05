@@ -1235,7 +1235,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         override suspend fun logout() = Unit
         override suspend fun getEpisodesLite(seriesId: String, userId: String, seasonId: String?, startItemId: String?, limit: Int?, fields: String?, enableImages: Boolean, isMissing: Boolean?) = JellyfinItemsResponse()
         override suspend fun getResumeItemsLite(userId: String, parentId: String?, limit: Int, mediaTypes: String, enableImages: Boolean) = JellyfinItemsResponse()
-        override suspend fun getNextUp(userId: String, limit: Int, fields: String, enableRewatching: Boolean, disableFirstEpisode: Boolean, nextUpDateCutoff: String?) =
+        override suspend fun getNextUp(userId: String, limit: Int, fields: String, enableRewatching: Boolean, disableFirstEpisode: Boolean, nextUpDateCutoff: String?, seriesId: String?) =
             JellyfinItemsResponse(nextUpItems, nextUpItems.size)
         override suspend fun getPlaylists(userId: String, recursive: Boolean, includeItemTypes: String, fields: String, sortBy: String, sortOrder: String, limit: Int) = JellyfinItemsResponse()
         override suspend fun getPlaylistItems(playlistId: String, userId: String, fields: String, limit: Int) = JellyfinItemsResponse()

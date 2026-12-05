@@ -471,7 +471,7 @@ interface JellyfinApi {
         @Query("MaxOfficialRating") maxOfficialRating: String? = null,
         @Query("StartIndex") startIndex: Int = 0,
         @Query("Limit") limit: Int = 60,
-        @Query("Fields") fields: String = "ProviderIds,ProductionYear,OfficialRating,CommunityRating,UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks",
+        @Query("Fields") fields: String = "ProviderIds,ProductionYear,OfficialRating,CommunityRating,UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks,Overview",
         @Query("ImageTypeLimit") imageTypeLimit: Int = 1,
         @Query("EnableImageTypes") enableImageTypes: String = "Primary,Backdrop,Thumb",
         @Query("EnableTotalRecordCount") enableTotalRecordCount: Boolean = true
@@ -494,7 +494,8 @@ interface JellyfinApi {
         @Query("Fields") fields: String = "PrimaryImageAspectRatio,BasicSyncInfo,Overview,Genres,ProviderIds,UserData,RunTimeTicks,MediaStreams",
         @Query("EnableRewatching") enableRewatching: Boolean = false,
         @Query("DisableFirstEpisode") disableFirstEpisode: Boolean = false,
-        @Query("NextUpDateCutoff") nextUpDateCutoff: String? = null
+        @Query("NextUpDateCutoff") nextUpDateCutoff: String? = null,
+        @Query("SeriesId") seriesId: String? = null
     ): JellyfinItemsResponse
 
     @GET("Users/{userId}/Items")

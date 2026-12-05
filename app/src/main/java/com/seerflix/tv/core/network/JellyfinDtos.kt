@@ -267,11 +267,11 @@ data class JellyfinDeviceProfileDto(
     @SerialName("CodecProfiles") val codecProfiles: List<JellyfinCodecProfileDto> = emptyList()
 )
 
-/** Limits on a codec (bit depth, HDR type, size) that decide direct play vs remux / transcode. */
+/** Limits on a codec (bit depth, HDR type, size, audio channels) that decide direct play vs remux / transcode. */
 @Serializable
 data class JellyfinCodecProfileDto(
     @SerialName("Type") val type: String,
-    @SerialName("Codec") val codec: String,
+    @SerialName("Codec") val codec: String? = null,
     @SerialName("Conditions") val conditions: List<JellyfinProfileConditionDto> = emptyList()
 )
 
@@ -304,7 +304,14 @@ data class JellyfinTranscodingProfileDto(
     @SerialName("Type") val type: String,
     @SerialName("VideoCodec") val videoCodec: String,
     @SerialName("AudioCodec") val audioCodec: String,
-    @SerialName("Protocol") val protocol: String
+    @SerialName("Protocol") val protocol: String,
+    @SerialName("Context") val context: String = "Streaming",
+    @SerialName("MaxAudioChannels") val maxAudioChannels: String? = null,
+    @SerialName("MinSegments") val minSegments: Int = 2,
+    @SerialName("BreakOnNonKeyFrames") val breakOnNonKeyFrames: Boolean = true,
+    @SerialName("EstimateContentLength") val estimateContentLength: Boolean = false,
+    @SerialName("EnableMpegtsM2TsMode") val enableMpegtsM2TsMode: Boolean = false,
+    @SerialName("CopyTimestamps") val copyTimestamps: Boolean = false
 )
 
 @Serializable

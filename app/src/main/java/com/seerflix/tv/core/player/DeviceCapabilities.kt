@@ -2,6 +2,9 @@ package com.seerflix.tv.core.player
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
@@ -48,7 +51,14 @@ data class DeviceMediaCapabilities(
     val passthroughEac3: Boolean,
     val passthroughDts: Boolean,
     val passthroughTrueHd: Boolean,
-    val softwareAudioDecoderAvailable: Boolean = false
+    val softwareAudioDecoderAvailable: Boolean = false,
+    /** True when the HDMI sink explicitly supports lossless DTS-HD MA / DTS:X passthrough (not just 5.1 core DTS). */
+    val passthroughDtsHd: Boolean = passthroughDts,
+    /**
+     * Maximum linear PCM channel count accepted by the connected TV / ARC / AVR sink
+     * (2 for stereo TVs and HDMI ARC, 6 for 5.1 PCM sinks, 8 for 7.1 eARC / AVR sinks).
+     */
+    val maxPcmChannels: Int = 8
 ) {
     /** One-line summary for logs and the "Playback compatibility" screen. */
     fun summary(): String = buildString {
@@ -69,7 +79,8 @@ data class DeviceMediaCapabilities(
         val pt = listOfNotNull(
             "AC3".takeIf { passthroughAc3 },
             "E-AC3".takeIf { passthroughEac3 },
-            "DTS".takeIf { passthroughDts },
+            "DTS-HD".takeIf { passthroughDtsHd },
+            "DTS".takeIf { passthroughDts && !passthroughDtsHd },
             "TrueHD".takeIf { passthroughTrueHd }
         )
         append(if (pt.isEmpty()) "none" else pt.joinToString(", "))
@@ -79,7 +90,7 @@ data class DeviceMediaCapabilities(
         if (dtsDecoder) append(", DTS")
         if (trueHdDecoder) append(", TrueHD")
         if (softwareAudioDecoderAvailable) append(" (+ FFmpeg PCM)")
-        append('.')
+        append(". PCM out: ${maxPcmChannels}ch.")
     }
 
     companion object {
@@ -93,7 +104,8 @@ data class DeviceMediaCapabilities(
             dolbyVisionDecoder = true, dolbyVisionProfile5 = true, dolbyVisionProfile7 = true,
             displayHdr10 = true, displayHdr10Plus = true, displayHlg = true, displayDolbyVision = true,
             ac3Decoder = true, eac3Decoder = true, dtsDecoder = true, trueHdDecoder = true,
-            passthroughAc3 = true, passthroughEac3 = true, passthroughDts = true, passthroughTrueHd = true
+            passthroughAc3 = true, passthroughEac3 = true, passthroughDts = true, passthroughTrueHd = true,
+            passthroughDtsHd = true, maxPcmChannels = 8
         )
 
         /** A typical 1080p SDR stick with no passthrough: H.264/HEVC 8-bit only, stereo PCM out. */
@@ -103,7 +115,8 @@ data class DeviceMediaCapabilities(
             dolbyVisionDecoder = false, dolbyVisionProfile5 = false, dolbyVisionProfile7 = false,
             displayHdr10 = false, displayHdr10Plus = false, displayHlg = false, displayDolbyVision = false,
             ac3Decoder = false, eac3Decoder = false, dtsDecoder = false, trueHdDecoder = false,
-            passthroughAc3 = false, passthroughEac3 = false, passthroughDts = false, passthroughTrueHd = false
+            passthroughAc3 = false, passthroughEac3 = false, passthroughDts = false, passthroughTrueHd = false,
+            passthroughDtsHd = false, maxPcmChannels = 2
         )
 
         /**
@@ -174,7 +187,9 @@ class AndroidDeviceCapabilityProvider @Inject constructor(
             passthroughEac3 = pt.eac3,
             passthroughDts = pt.dts,
             passthroughTrueHd = pt.trueHd,
-            softwareAudioDecoderAvailable = FfmpegAudioSupport.isAvailable()
+            softwareAudioDecoderAvailable = FfmpegAudioSupport.isAvailable(),
+            passthroughDtsHd = pt.dtsHd,
+            maxPcmChannels = pt.maxPcmChannels
         ).also { Log.i(TAG, it.summary()) }
     }
 
@@ -207,7 +222,9 @@ class AndroidDeviceCapabilityProvider @Inject constructor(
         val ac3: Boolean = false,
         val eac3: Boolean = false,
         val dts: Boolean = false,
-        val trueHd: Boolean = false
+        val dtsHd: Boolean = false,
+        val trueHd: Boolean = false,
+        val maxPcmChannels: Int = 2
     )
 
     @OptIn(UnstableApi::class)
@@ -215,12 +232,84 @@ class AndroidDeviceCapabilityProvider @Inject constructor(
         @Suppress("DEPRECATION")
         val caps = AudioCapabilities.getCapabilities(context)
         @Suppress("DEPRECATION")
+        val ac3 = caps.supportsEncoding(C.ENCODING_AC3)
+        @Suppress("DEPRECATION")
+        val eac3 = caps.supportsEncoding(C.ENCODING_E_AC3) || caps.supportsEncoding(C.ENCODING_E_AC3_JOC)
+        @Suppress("DEPRECATION")
+        val dtsHd = caps.supportsEncoding(C.ENCODING_DTS_HD)
+        @Suppress("DEPRECATION")
+        val dts = caps.supportsEncoding(C.ENCODING_DTS) || dtsHd
+        @Suppress("DEPRECATION")
+        val trueHd = caps.supportsEncoding(C.ENCODING_DOLBY_TRUEHD)
+        val hasSurroundPassthrough = ac3 || eac3 || dts || trueHd
+        val maxPcm = detectMaxPcmChannels(caps, hasSurroundPassthrough)
         return Passthrough(
-            ac3 = caps.supportsEncoding(C.ENCODING_AC3),
-            eac3 = caps.supportsEncoding(C.ENCODING_E_AC3) || caps.supportsEncoding(C.ENCODING_E_AC3_JOC),
-            dts = caps.supportsEncoding(C.ENCODING_DTS) || caps.supportsEncoding(C.ENCODING_DTS_HD),
-            trueHd = caps.supportsEncoding(C.ENCODING_DOLBY_TRUEHD)
+            ac3 = ac3,
+            eac3 = eac3,
+            dts = dts,
+            dtsHd = dtsHd,
+            trueHd = trueHd,
+            maxPcmChannels = maxPcm
         )
+    }
+
+    /**
+     * Queries the active TV / HDMI / ARC output device for its maximum linear PCM channel count.
+     *
+     * Media3's [AudioCapabilities.getMaxChannelCount] defaults to 10 even on stereo TVs and HDMI
+     * ARC sinks (which only carry 2ch LPCM even when 5.1 AC3 bitstream passthrough is supported).
+     * Feeding 8-channel PCM from FFmpeg into a 2ch TV HAL causes silent audio on many Google TVs,
+     * so inspecting the output device's PCM_16BIT profile prevents sending unsupported 7.1 PCM.
+     */
+    @OptIn(UnstableApi::class)
+    private fun detectMaxPcmChannels(caps: AudioCapabilities, hasSurroundPassthrough: Boolean): Int {
+        val audioManager = context.getSystemService(AudioManager::class.java)
+        val outputs = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+        if (!outputs.isNullOrEmpty()) {
+            val externalDigitalTypes = buildSet {
+                add(AudioDeviceInfo.TYPE_HDMI)
+                add(AudioDeviceInfo.TYPE_HDMI_ARC)
+                add(AudioDeviceInfo.TYPE_LINE_DIGITAL)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    add(AudioDeviceInfo.TYPE_HDMI_EARC)
+                }
+            }
+            val external = outputs.filter { it.type in externalDigitalTypes }
+            val candidates = external.ifEmpty {
+                outputs.filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            }
+            var bestPcm = 0
+            for (dev in candidates) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val pcmProfiles = dev.audioProfiles.filter {
+                        it.format == AudioFormat.ENCODING_PCM_16BIT || it.format == AudioFormat.ENCODING_PCM_FLOAT
+                    }
+                    for (profile in pcmProfiles) {
+                        for (mask in profile.channelMasks) {
+                            bestPcm = maxOf(bestPcm, Integer.bitCount(mask))
+                        }
+                        for (idxMask in profile.channelIndexMasks) {
+                            bestPcm = maxOf(bestPcm, Integer.bitCount(idxMask))
+                        }
+                    }
+                }
+                if (bestPcm == 0 && dev.channelCounts.isNotEmpty()) {
+                    // On API 26-30 AudioDeviceInfo doesn't separate PCM from bitstream profiles;
+                    // HDMI ARC / optical links are capped to 2ch LPCM by specification.
+                    val deviceMax = dev.channelCounts.maxOrNull() ?: 0
+                    val capped = if (dev.type == AudioDeviceInfo.TYPE_HDMI_ARC || dev.type == AudioDeviceInfo.TYPE_LINE_DIGITAL) {
+                        minOf(deviceMax, 2)
+                    } else {
+                        deviceMax
+                    }
+                    bestPcm = maxOf(bestPcm, capped)
+                }
+            }
+            if (bestPcm >= 2) return bestPcm.coerceAtMost(8)
+        }
+        // No explicit PCM channel profile reported: stereo TVs without surround passthrough are 2ch.
+        if (!hasSurroundPassthrough) return 2
+        return caps.maxChannelCount.coerceIn(2, 8)
     }
 
     private data class DecoderSupport(

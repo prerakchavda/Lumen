@@ -648,10 +648,7 @@ class ScreenshotGeneratorTest {
                 )
                 NextEpisodeOverlayCard(
                     nextEpisodeTitle = "S2:E5 • Trojan's Horse",
-                    autoplayEnabled = true,
-                    countdownSeconds = { 4 },
                     onPlayNow = {},
-                    onWatchCredits = {},
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(32.dp)

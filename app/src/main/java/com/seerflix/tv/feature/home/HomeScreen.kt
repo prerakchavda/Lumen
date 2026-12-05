@@ -4,7 +4,6 @@ import com.seerflix.tv.ui.theme.focusRing
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.delay
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -168,6 +167,7 @@ import com.seerflix.tv.ui.components.SizedAsyncImage
 import com.seerflix.tv.ui.components.Top10PosterCard
 import com.seerflix.tv.ui.components.TitleMetaLine
 import com.seerflix.tv.ui.components.UiPresetPickerDialog
+import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.launch
@@ -994,7 +994,21 @@ private class HomeListBringIntoViewSpec(
 private val COMPACT_HEADER_HEIGHT = 150.dp
 
 /** Row title + spacing above a row's cards (see CatalogRowSection). */
-private val ROW_TITLE_ALLOWANCE = 44.dp
+private val ROW_TITLE_ALLOWANCE = 48.dp
+
+/**
+ * Scroll offset while item 0 (the hero billboard) is still partially visible past which its title
+ * and metadata have scrolled off the top, so the compact info header takes over and the floating
+ * top tabs fade out.
+ */
+private val HERO_SCROLLED_AWAY_THRESHOLD = 40.dp
+
+internal fun isHeroScrolledAway(
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+    hasHero: Boolean,
+    thresholdPx: Int
+): Boolean = firstVisibleItemIndex > 0 || (hasHero && firstVisibleItemScrollOffset > thresholdPx)
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -1048,12 +1062,24 @@ private fun HomeMainCanvas(
 
     // Hoisted out of the list branch so it survives a visit to Collections / Live TV.
     val listState = rememberLazyListState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val heroScrollThresholdPx = remember(density) { with(density) { HERO_SCROLLED_AWAY_THRESHOLD.roundToPx() } }
+    val hasHero = state.featuredItem != null
 
-    // Scrolled into the rows, only the compact header shows the featured title: tell the VM so
-    // it doesn't fetch / decode trailers nobody can see.
+    // Scrolled into the rows (including partial scroll of the tall hero on Movies / TV Shows),
+    // only the compact header shows the featured title: tell the VM so it doesn't fetch / decode
+    // trailers nobody can see, and fade out the floating Netflix top tabs.
     val onHeroVisibilityChanged by rememberUpdatedState(extraActions.onHeroVisibilityChanged)
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex == 0 }
+    val currentHasHero by rememberUpdatedState(hasHero)
+    LaunchedEffect(listState, heroScrollThresholdPx) {
+        snapshotFlow {
+            !isHeroScrolledAway(
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                hasHero = currentHasHero,
+                thresholdPx = heroScrollThresholdPx
+            )
+        }
             .distinctUntilChanged()
             .collect { onHeroVisibilityChanged(it) }
     }
@@ -1304,7 +1330,6 @@ private fun HomeMainCanvas(
                 // Platform spec (pivot on Android TV) for the horizontal rows; the vertical list gets
                 // the Home-specific spec below. Captured before it is overridden for the LazyColumn.
                 val rowBringIntoViewSpec = LocalBringIntoViewSpec.current
-                val density = androidx.compose.ui.platform.LocalDensity.current
                 // The pivot positions the focused CARD; leave room above it for the row's title.
                 val pivotPx = with(density) { (topInset + COMPACT_HEADER_HEIGHT + ROW_TITLE_ALLOWANCE).toPx() }
                 val homeBringIntoViewSpec = remember(listState, pivotPx) { HomeListBringIntoViewSpec(listState, pivotPx) }
@@ -1481,10 +1506,18 @@ private fun HomeMainCanvas(
                 }
                 }
 
-                // Once the banner has scrolled away, a compact header keeps the focused title's
-                // name, details and synopsis on screen above the rows.
-                val showCompactHeader by remember(listState) {
-                    derivedStateOf { listState.firstVisibleItemIndex > 0 }
+                // Once the banner has scrolled away (even partially, e.g. on the first row of
+                // Movies / TV Shows), a compact header keeps the focused title's name, details and
+                // synopsis cleanly visible above the rows.
+                val showCompactHeader by remember(listState, hasHero, heroScrollThresholdPx) {
+                    derivedStateOf {
+                        isHeroScrolledAway(
+                            firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                            hasHero = hasHero,
+                            thresholdPx = heroScrollThresholdPx
+                        )
+                    }
                 }
                 val headerItem = state.featuredItem
                 if (showCompactHeader && headerItem != null) {
@@ -1533,9 +1566,8 @@ private fun CompactInfoHeader(
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
-    // Reaches a little past the pivot line so the previous row's card titles don't peek out
-    // between the header and the focused row's title.
-    val height = topInset + COMPACT_HEADER_HEIGHT + 14.dp
+    // Covers the previous row's bottom while leaving clean clearance above the focused row's title.
+    val height = topInset + COMPACT_HEADER_HEIGHT + 6.dp
     val bg = colors.background
     Box(
         modifier = modifier
@@ -1562,8 +1594,8 @@ private fun CompactInfoHeader(
                     val horizontal = Brush.horizontalGradient(
                         colorStops = arrayOf(
                             0.0f to bg,
-                            0.45f to bg,
-                            0.75f to bg.copy(alpha = 0.55f),
+                            0.50f to bg,
+                            0.78f to bg.copy(alpha = 0.65f),
                             1.0f to bg.copy(alpha = 0.15f)
                         )
                     )
@@ -1580,7 +1612,7 @@ private fun CompactInfoHeader(
         )
         Column(
             modifier = Modifier
-                .padding(start = spec.contentStartPaddingDp.dp, top = topInset + 18.dp)
+                .padding(start = spec.contentStartPaddingDp.dp, top = topInset + 14.dp)
                 .fillMaxWidth(0.58f)
         ) {
             Text(
@@ -3917,7 +3949,7 @@ private fun LiveTvGuideContent(
                                 RoundedCornerShape(8.dp)
                             )
                             .onFocusChanged { chFocused = it.isFocused || it.hasFocus }
-                            .combinedClickable(
+                            .tvClickable(
                                 onClick = { onTuneChannel(ch.id) },
                                 onLongClick = {
                                     val (cur, nxt) = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(ch, System.currentTimeMillis())
@@ -4016,7 +4048,7 @@ private fun LiveTvGuideContent(
                         )
                         .onFocusChanged { focused = it.isFocused || it.hasFocus }
                         // OK tunes in; holding OK opens record / cancel / favorite options.
-                        .combinedClickable(
+                        .tvClickable(
                             onClick = { onTuneChannel(ch.id) },
                             onLongClick = { onOpenChannelMenu(ch, null) }
                         )
@@ -5171,7 +5203,7 @@ private fun EpgProgramCell(
                 EpgCellShape
             )
             .onFocusChanged { cellFocused = it.isFocused || it.hasFocus }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .tvClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

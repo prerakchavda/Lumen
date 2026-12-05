@@ -62,6 +62,7 @@ import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.components.TabularNumbers
+import com.seerflix.tv.ui.components.TitleMetaLine
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 
@@ -88,6 +89,16 @@ fun LibraryScreen(
     // Saveable (like the card id below) so coming back from Details is told apart from a first visit.
     var focusedFirstPage by rememberSaveable { mutableStateOf(false) }
     var lastFocusedId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Held as raw State and read inside LibraryFocusedInfoStrip so focus moves don't recompose the grid.
+    val focusedItem = remember { mutableStateOf<UnifiedMediaItem?>(null) }
+    // Keep the top info strip populated on initial load or after sort/filter/folder reloads.
+    LaunchedEffect(state.items) {
+        val current = focusedItem.value
+        if (current == null || state.items.none { it.id == current.id }) {
+            focusedItem.value = lastFocusedId?.let { id -> state.items.firstOrNull { it.id == id } }
+                ?: state.items.firstOrNull()
+        }
+    }
     // Read once and unobserved: every focus move writes lastFocusedId and must not recompose all cards.
     val returnTargetId = remember { Snapshot.withoutReadObservation { lastFocusedId } }
     val lastFocusedRequester = remember { FocusRequester() }
@@ -160,7 +171,7 @@ fun LibraryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .padding(top = 28.dp)
+            .padding(top = 24.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -203,6 +214,16 @@ fun LibraryScreen(
             )
         }
 
+        if (state.items.isNotEmpty()) {
+            LibraryFocusedInfoStrip(
+                focusedItem = { focusedItem.value },
+                fallbackItem = state.items.first(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 48.dp, end = 48.dp, top = 10.dp)
+            )
+        }
+
         Row(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 when {
@@ -237,7 +258,7 @@ fun LibraryScreen(
                     else -> LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Adaptive(minSize = 128.dp),
-                        contentPadding = PaddingValues(start = 48.dp, end = 12.dp, top = 16.dp, bottom = 48.dp),
+                        contentPadding = PaddingValues(start = 48.dp, end = 12.dp, top = 12.dp, bottom = 48.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize()
@@ -247,6 +268,7 @@ fun LibraryScreen(
                                 item = item,
                                 onFocus = {
                                     lastFocusedId = item.id
+                                    focusedItem.value = item
                                     if (index >= state.items.size - LOAD_MORE_THRESHOLD) viewModel.loadMore()
                                 },
                                 onClick = {
@@ -339,6 +361,58 @@ fun LibraryScreen(
 }
 
 private const val LOAD_MORE_THRESHOLD = 18
+
+/**
+ * Compact non-focusable summary of the currently focused library item: title, metadata line
+ * (rating, year, maturity rating, runtime, badges), and one-line synopsis/genres. Fixed height
+ * keeps the grid steady as focus moves between items with and without descriptions.
+ */
+@Composable
+private fun LibraryFocusedInfoStrip(
+    focusedItem: () -> UnifiedMediaItem?,
+    fallbackItem: UnifiedMediaItem,
+    modifier: Modifier = Modifier
+) {
+    val item = focusedItem() ?: fallbackItem
+    val colors = SeerflixTokens.colors
+    val detailLine = remember(item.overview, item.genres) {
+        item.overview.takeIf { it.isNotBlank() }
+            ?: item.genres.filter { it.isNotBlank() }.distinct().take(4).joinToString(" • ")
+    }
+    Column(
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier.height(54.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = item.title,
+                color = colors.white,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (!item.isFolder) {
+                TitleMetaLine(item = item, fontSize = 12.sp)
+            }
+        }
+        if (detailLine.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = detailLine,
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
 @Composable
 private fun SortFilterButton(

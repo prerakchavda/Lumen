@@ -82,6 +82,12 @@ object PlayerTuning {
         /** Night mode compressor, after the delay processor. PCM only, like the delay. */
         nightModeProcessor: NightModeProcessor? = null,
         /**
+         * Downmixes multi-channel PCM (e.g. 7.1 DTS-HD MA decoded by FFmpeg) to the TV / HDMI
+         * sink's PCM channel limit. Placed after [nightModeProcessor] so dialogue boost still sees
+         * the discrete center channel before folding to stereo / 5.1.
+         */
+        channelDownmixProcessor: ChannelDownmixProcessor? = null,
+        /**
          * False: ignore the HDMI sink's encoded-audio capabilities so AC3 / E-AC3 / DTS are decoded
          * to PCM locally (which is also what lets the PCM audio-delay processor act on them).
          * Changing it requires a new player: the audio sink is built with the renderers.
@@ -111,7 +117,11 @@ object PlayerTuning {
                 builder
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                val processors = listOfNotNull<androidx.media3.common.audio.AudioProcessor>(audioDelayProcessor, nightModeProcessor)
+                val processors = listOfNotNull<androidx.media3.common.audio.AudioProcessor>(
+                    audioDelayProcessor,
+                    nightModeProcessor,
+                    channelDownmixProcessor
+                )
                 if (processors.isNotEmpty()) {
                     builder.setAudioProcessors(processors.toTypedArray())
                 }

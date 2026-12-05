@@ -1209,9 +1209,8 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         // Episodes are rated through their series in the index (see seriesForRatingFallback).
         ensureLibraryIndex(userId)
-        val rawResume = resumeDeferred.await()
-        val rawNextUp = CrossServerMerge.dedupeNextUpAgainstResume(
-            resumeItems = rawResume,
+        val (rawResume, rawNextUp) = CrossServerMerge.reconcileContinueWatchingAndNextUp(
+            resumeItems = resumeDeferred.await(),
             nextUpItems = nextUpDeferred.await(),
             links = links
         )
@@ -1329,8 +1328,15 @@ class UnifiedCatalogRepository @Inject constructor(
         val myListDeferred = async {
             runCatchingCancellable { loadMyList(userId) }.getOrDefault(emptyList())
         }
+        val reconciledWatchingDeferred = async {
+            CrossServerMerge.reconcileContinueWatchingAndNextUp(
+                resumeItems = resumeDeferred.await(),
+                nextUpItems = nextUpDeferred.await(),
+                links = links
+            )
+        }
         val resumeItemsDeferred = async {
-            val rawResume = resumeDeferred.await()
+            val rawResume = reconciledWatchingDeferred.await().first
             val mappedResume = rawResume
                 .map { mapJellyfinItem(it) }
                 .filter {
@@ -1343,12 +1349,7 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val nextUpItemsDeferred = async {
             if (filterType == MediaType.MOVIE) return@async emptyList<UnifiedMediaItem>()
-            val rawResume = resumeDeferred.await()
-            val deduped = CrossServerMerge.dedupeNextUpAgainstResume(
-                resumeItems = rawResume,
-                nextUpItems = nextUpDeferred.await(),
-                links = links
-            )
+            val deduped = reconciledWatchingDeferred.await().second
             deduped.map { mapJellyfinItem(it, isNextUp = true) }
                 .filter { availabilityFilter.matches(it) }
         }

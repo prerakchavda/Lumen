@@ -2,7 +2,6 @@ package com.seerflix.tv.ui.components
 
 import com.seerflix.tv.ui.theme.focusRing
 import com.seerflix.tv.ui.theme.focusScale
-import android.view.KeyEvent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -16,8 +15,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -268,17 +265,8 @@ fun NetflixPosterCard(
                     focused = isNowFocused
                     if (isNowFocused) onFocus()
                 }
-                .onPreviewKeyEvent { keyEvent ->
-                    if (onOptionsMenu != null &&
-                        keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                        keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                    ) {
-                        onOptionsMenu()
-                        true
-                    } else false
-                }
                 .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-                .combinedClickable(
+                .tvClickable(
                     onClick = onClick,
                     onLongClick = onOptionsMenu
                 )
@@ -405,17 +393,8 @@ fun NetflixPosterCard(
                 focused = isNowFocused
                 if (isNowFocused) onFocus()
             }
-            .onPreviewKeyEvent { keyEvent ->
-                if (onOptionsMenu != null &&
-                    keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                ) {
-                    onOptionsMenu()
-                    true
-                } else false
-            }
             .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-            .combinedClickable(
+            .tvClickable(
                 onClick = onClick,
                 onLongClick = onOptionsMenu
             )
@@ -756,17 +735,8 @@ fun Top10PosterCard(
                         focused = isNowFocused
                         if (isNowFocused) onFocus()
                     }
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (onOptionsMenu != null &&
-                            keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                            keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                        ) {
-                            onOptionsMenu()
-                            true
-                        } else false
-                    }
                     .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-                    .combinedClickable(
+                    .tvClickable(
                         onClick = onClick,
                         onLongClick = onOptionsMenu
                     )
@@ -838,17 +808,8 @@ fun Top10PosterCard(
                         focused = isNowFocused
                         if (isNowFocused) onFocus()
                     }
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (onOptionsMenu != null &&
-                            keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                            keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                        ) {
-                            onOptionsMenu()
-                            true
-                        } else false
-                    }
                     .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-                    .combinedClickable(
+                    .tvClickable(
                         onClick = onClick,
                         onLongClick = onOptionsMenu
                     )
@@ -928,17 +889,8 @@ fun Top10PosterCard(
                         focused = isNowFocused
                         if (isNowFocused) onFocus()
                     }
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (onOptionsMenu != null &&
-                            keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                            keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                        ) {
-                            onOptionsMenu()
-                            true
-                        } else false
-                    }
                     .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-                    .combinedClickable(
+                    .tvClickable(
                         onClick = onClick,
                         onLongClick = onOptionsMenu
                     )
@@ -1061,17 +1013,8 @@ fun ContinueWatchingCard(
                 focused = isNowFocused
                 if (isNowFocused) onFocus()
             }
-            .onPreviewKeyEvent { keyEvent ->
-                if (onOptionsMenu != null &&
-                    keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                ) {
-                    onOptionsMenu()
-                    true
-                } else false
-            }
             .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
-            .combinedClickable(
+            .tvClickable(
                 onClick = onClick,
                 onLongClick = onOptionsMenu
             )
