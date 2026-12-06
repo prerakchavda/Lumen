@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.profiles
 
+import com.seerflix.tv.ui.components.tvFocusScale
 import com.seerflix.tv.ui.theme.focusRing
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
@@ -1047,35 +1048,38 @@ private fun NetflixAvatarTile(
     modifier: Modifier = Modifier
 ) {
     val colors = SeerflixTokens.colors
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.08f else 1f, label = "avatarScale")
+    val shape = remember { RoundedCornerShape(8.dp) }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .onFocusChanged { focused = it.isFocused }
+            .tvFocusScale(
+                focusedScale = 1.08f,
+                reduceMotion = reduceMotion,
+                onFocusStateChanged = { focused = it }
+            )
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .size(132.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(shape)
                 .background(Color(profile.avatarColorHex))
                 .then(
-                    if (focused) Modifier.border(focusRing(3.dp), colors.focusBorder, RoundedCornerShape(8.dp))
+                    if (focused) Modifier.border(focusRing(3.dp), colors.focusBorder, shape)
                     else Modifier
                 ),
             contentAlignment = Alignment.Center
         ) {
             if (!profile.avatarUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = profile.avatarUrl,
+                com.seerflix.tv.ui.components.SizedAsyncImage(
+                    url = profile.avatarUrl,
                     contentDescription = profile.name,
-                    contentScale = ContentScale.Crop,
+                    width = 132.dp,
+                    height = 132.dp,
+                    maxRequestWidthPx = 240,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -1135,9 +1139,9 @@ private fun NetflixAvatarTile(
             Spacer(Modifier.height(4.dp))
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(shape)
                     .background(Color(profile.uiPreset.accentHex).copy(alpha = 0.22f))
-                    .border(1.dp, Color(profile.uiPreset.accentHex).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .border(1.dp, Color(profile.uiPreset.accentHex).copy(alpha = 0.6f), shape)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
@@ -1157,27 +1161,28 @@ private fun AddProfileTile(
     modifier: Modifier = Modifier
 ) {
     val colors = SeerflixTokens.colors
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.08f else 1f, label = "addProfileScale")
+    val shape = remember { RoundedCornerShape(8.dp) }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .onFocusChanged { focused = it.isFocused }
+            .tvFocusScale(
+                focusedScale = 1.08f,
+                reduceMotion = reduceMotion,
+                onFocusStateChanged = { focused = it }
+            )
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .size(132.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(shape)
                 .background(if (focused) colors.surfaceElevated else colors.surface)
                 .then(
-                    if (focused) Modifier.border(focusRing(3.dp), colors.focusBorder, RoundedCornerShape(8.dp))
-                    else Modifier.border(1.dp, colors.badgeBorder, RoundedCornerShape(8.dp))
+                    if (focused) Modifier.border(focusRing(3.dp), colors.focusBorder, shape)
+                    else Modifier.border(1.dp, colors.badgeBorder, shape)
                 ),
             contentAlignment = Alignment.Center
         ) {

@@ -1,5 +1,6 @@
 package com.seerflix.tv.ui.components
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -8,11 +9,52 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import coil3.size.Precision
 import com.seerflix.tv.core.data.MediaImageUrls
+
+/**
+ * Builds the exact Coil [ImageRequest] used by [SizedAsyncImage] so startup preloading and row
+ * prefetching populate the exact same memory-cache keys (URL + size + precision).
+ */
+fun buildSizedImageRequest(
+    context: Context,
+    url: String?,
+    widthPx: Int,
+    heightPx: Int,
+    maxRequestWidthPx: Int = 1280,
+    placeholderMemoryCacheKey: MemoryCache.Key? = null
+): ImageRequest {
+    val w = widthPx.coerceAtLeast(1)
+    val h = heightPx.coerceAtLeast(1)
+    return ImageRequest.Builder(context)
+        .data(MediaImageUrls.forDisplayWidth(url, w, maxRequestWidthPx))
+        .size(w, h)
+        .precision(Precision.INEXACT)
+        .apply {
+            if (placeholderMemoryCacheKey != null) placeholderMemoryCacheKey(placeholderMemoryCacheKey)
+        }
+        .build()
+}
+
+/**
+ * Enqueues a non-blocking prefetch into Coil's memory + disk caches using the exact cache key
+ * [SizedAsyncImage] will later read.
+ */
+fun prefetchSizedImage(
+    context: Context,
+    url: String?,
+    widthPx: Int,
+    heightPx: Int,
+    maxRequestWidthPx: Int = 1280
+) {
+    if (url.isNullOrBlank()) return
+    val loader = SingletonImageLoader.get(context)
+    loader.enqueue(buildSizedImageRequest(context, url, widthPx, heightPx, maxRequestWidthPx))
+}
 
 /**
  * [AsyncImage] for fixed-size artwork slots (cards, hero, thumbnails).
@@ -46,15 +88,14 @@ fun SizedAsyncImage(
     // Plain holder (not snapshot state): updating it must not trigger recomposition / a new request.
     val lastLoadedKey = remember { arrayOfNulls<MemoryCache.Key>(1) }
     val request = remember(url, widthPx, heightPx, maxRequestWidthPx, keepPreviousWhileLoading) {
-        ImageRequest.Builder(context)
-            .data(MediaImageUrls.forDisplayWidth(url, widthPx, maxRequestWidthPx))
-            .size(widthPx, heightPx)
-            .precision(Precision.INEXACT)
-            .apply {
-                val previous = lastLoadedKey[0]
-                if (keepPreviousWhileLoading && previous != null) placeholderMemoryCacheKey(previous)
-            }
-            .build()
+        buildSizedImageRequest(
+            context = context,
+            url = url,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            maxRequestWidthPx = maxRequestWidthPx,
+            placeholderMemoryCacheKey = if (keepPreviousWhileLoading) lastLoadedKey[0] else null
+        )
     }
     AsyncImage(
         model = request,

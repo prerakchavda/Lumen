@@ -81,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -946,10 +947,12 @@ private fun CastSection(
                         .padding(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    AsyncImage(
-                        model = member.imageUrl,
+                    com.seerflix.tv.ui.components.SizedAsyncImage(
+                        url = member.imageUrl,
                         contentDescription = member.name,
-                        contentScale = ContentScale.Crop,
+                        width = 84.dp,
+                        height = 84.dp,
+                        maxRequestWidthPx = 240,
                         modifier = Modifier
                             .size(84.dp)
                             .clip(RoundedCornerShape(42.dp))
@@ -1107,7 +1110,7 @@ private fun RelatedVideoCard(
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
-    val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
+    val corner = remember(spec.cardCornerRadiusDp) { RoundedCornerShape(spec.cardCornerRadiusDp.dp) }
     var focused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
@@ -1126,10 +1129,12 @@ private fun RelatedVideoCard(
                     else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
                 )
         ) {
-            AsyncImage(
-                model = video.thumbnailUrl ?: fallbackBackdropUrl,
+            com.seerflix.tv.ui.components.SizedAsyncImage(
+                url = video.thumbnailUrl ?: fallbackBackdropUrl,
                 contentDescription = video.title,
-                contentScale = ContentScale.Crop,
+                width = 220.dp,
+                height = 124.dp,
+                maxRequestWidthPx = 480,
                 modifier = Modifier.fillMaxSize()
             )
             Icon(
@@ -1174,7 +1179,7 @@ private fun ExtrasFeatureCard(
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
-    val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
+    val corner = remember(spec.cardCornerRadiusDp) { RoundedCornerShape(spec.cardCornerRadiusDp.dp) }
     var focused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
@@ -1193,10 +1198,12 @@ private fun ExtrasFeatureCard(
                     else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
                 )
         ) {
-            AsyncImage(
-                model = extra.thumbnailUrl ?: fallbackBackdropUrl,
+            com.seerflix.tv.ui.components.SizedAsyncImage(
+                url = extra.thumbnailUrl ?: fallbackBackdropUrl,
                 contentDescription = extra.name,
-                contentScale = ContentScale.Crop,
+                width = 220.dp,
+                height = 124.dp,
+                maxRequestWidthPx = 480,
                 modifier = Modifier.fillMaxSize()
             )
             Icon(
@@ -1272,44 +1279,48 @@ private fun DetailsHeaderSection(
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val strings = AppStrings.current
-    val backCorner = RoundedCornerShape(spec.buttonCornerRadiusDp.dp)
+    val backCorner = remember(spec.buttonCornerRadiusDp) { RoundedCornerShape(spec.buttonCornerRadiusDp.dp) }
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(400.dp)
     ) {
-        AsyncImage(
-            model = item.backdropUrl ?: item.posterUrl,
+        com.seerflix.tv.ui.components.SizedAsyncImage(
+            url = item.backdropUrl ?: item.posterUrl,
             contentDescription = item.title,
-            contentScale = ContentScale.Crop,
+            width = screenWidthDp,
+            height = 400.dp,
+            maxRequestWidthPx = 1280,
+            keepPreviousWhileLoading = true,
             modifier = Modifier.fillMaxSize()
         )
-        Box(
+        val headerBg = colors.background
+        val headerBlack = colors.deepBlack
+        Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
+                .drawWithCache {
+                    val horizontal = Brush.horizontalGradient(
                         colorStops = arrayOf(
-                            0.0f to colors.background.copy(alpha = 0.98f),
-                            0.45f to colors.background.copy(alpha = 0.85f),
-                            1.0f to colors.background.copy(alpha = 0.2f)
+                            0.0f to headerBg.copy(alpha = 0.98f),
+                            0.45f to headerBg.copy(alpha = 0.85f),
+                            1.0f to headerBg.copy(alpha = 0.2f)
                         )
                     )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
+                    val vertical = Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to colors.deepBlack.copy(alpha = 0.4f),
+                            0.0f to headerBlack.copy(alpha = 0.4f),
                             0.60f to Color.Transparent,
-                            1.0f to colors.background
+                            1.0f to headerBg
                         )
                     )
-                )
+                    onDrawBehind {
+                        drawRect(horizontal)
+                        drawRect(vertical)
+                    }
+                }
         )
 
         // Back button top-left
@@ -1388,8 +1399,21 @@ private fun DetailsHeaderSection(
             Spacer(Modifier.height(10.dp))
 
             if (!item.clearLogoUrl.isNullOrBlank()) {
+                val logoCtx = LocalContext.current
+                val logoDensity = androidx.compose.ui.platform.LocalDensity.current
+                val logoW = with(logoDensity) { (screenWidthDp * 0.5f).roundToPx() }.coerceAtLeast(1)
+                val logoH = with(logoDensity) { 72.dp.roundToPx() }.coerceAtLeast(1)
+                val logoReq = remember(item.clearLogoUrl, logoW, logoH) {
+                    com.seerflix.tv.ui.components.buildSizedImageRequest(
+                        context = logoCtx,
+                        url = item.clearLogoUrl,
+                        widthPx = logoW,
+                        heightPx = logoH,
+                        maxRequestWidthPx = 480
+                    )
+                }
                 AsyncImage(
-                    model = item.clearLogoUrl,
+                    model = logoReq,
                     contentDescription = item.title,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart,
@@ -2030,10 +2054,12 @@ private fun EpisodeRowCard(
                 .clip(RoundedCornerShape(6.dp))
                 .background(colors.surfaceElevated)
         ) {
-            AsyncImage(
-                model = episode.stillUrl,
+            com.seerflix.tv.ui.components.SizedAsyncImage(
+                url = episode.stillUrl,
                 contentDescription = episode.name,
-                contentScale = ContentScale.Crop,
+                width = 168.dp,
+                height = 95.dp,
+                maxRequestWidthPx = 480,
                 modifier = Modifier.fillMaxSize()
             )
             if (episode.isAvailableInJellyfin) {

@@ -31,12 +31,16 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.seerflix.tv.core.data.AppStartupPreloader
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.network.JellyfinSocketClient
 import com.seerflix.tv.core.network.ServerEvent
 import com.seerflix.tv.core.player.SyncPlayAction
 import com.seerflix.tv.core.player.SyncPlayManager
+import com.seerflix.tv.ui.components.SPLASH_FADE_OUT_MS
+import com.seerflix.tv.ui.components.SPLASH_MIN_DISPLAY_MS
 import com.seerflix.tv.ui.components.ServerMessageOverlay
+import com.seerflix.tv.ui.components.StartupSplashScreen
 import com.seerflix.tv.core.data.DetailsSeedCache
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.UiPreset
@@ -71,6 +75,9 @@ class MainActivity : ComponentActivity() {
     lateinit var authRepository: AuthRepository
 
     @Inject
+    lateinit var startupPreloader: AppStartupPreloader
+
+    @Inject
     lateinit var socketClient: JellyfinSocketClient
 
     // Injected so it is created up front and listens for group messages from the first connect.
@@ -91,6 +98,8 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var lastUserInputAtMs: Long = android.os.SystemClock.elapsedRealtime()
     private var screensaverVisible by mutableStateOf(false)
+    @Volatile
+    private var splashBlockingInput: Boolean = true
     /** Key whose remaining events (repeats + key-up) belong to the press that woke the screensaver. */
     private var swallowedWakeKeyCode: Int = android.view.KeyEvent.KEYCODE_UNKNOWN
 
@@ -100,6 +109,10 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         markUserInput()
+        // Ignore stray remote presses while the startup splash screen is preloading the UI.
+        if (splashBlockingInput && event.keyCode != android.view.KeyEvent.KEYCODE_BACK) {
+            return true
+        }
         // The screensaver never takes focus (so the card underneath keeps it and Back keeps
         // working); the key that wakes it is consumed here, including its repeats and key-up.
         if (event.keyCode == swallowedWakeKeyCode) {
@@ -167,6 +180,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                 SeerflixNavGraph(
                     authRepository = authRepository,
+                    startupPreloader = startupPreloader,
                     socketClient = socketClient,
                     syncPlayManager = syncPlayManager,
                     playbackQueueManager = playbackQueueManager,
@@ -180,6 +194,7 @@ class MainActivity : ComponentActivity() {
                         markUserInput()
                         screensaverVisible = visible
                     },
+                    onSplashVisibilityChanged = { visible -> splashBlockingInput = visible },
                     incomingIntent = latestIntentState,
                     onIntentHandled = { latestIntentState = null }
                 )
@@ -312,6 +327,7 @@ private fun resolveDeepLinkRoute(intent: Intent?): String? {
 @Composable
 private fun SeerflixNavGraph(
     authRepository: AuthRepository,
+    startupPreloader: AppStartupPreloader,
     socketClient: JellyfinSocketClient,
     syncPlayManager: SyncPlayManager,
     playbackQueueManager: PlaybackQueueManager,
@@ -322,11 +338,15 @@ private fun SeerflixNavGraph(
     hasWindowFocus: () -> Boolean,
     screensaverVisible: () -> Boolean,
     setScreensaverVisible: (Boolean) -> Unit,
+    onSplashVisibilityChanged: (Boolean) -> Unit,
     incomingIntent: Intent?,
     onIntentHandled: () -> Unit
 ) {
     val navController = rememberNavController()
     var startDestination by remember { mutableStateOf<String?>(null) }
+    var showSplash by remember { mutableStateOf(true) }
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
 
     val launchQueue: (List<QueueEntry>, Boolean) -> Unit = { entries, shuffle ->
         val first = playbackQueueManager.setQueue(entries, startIndex = 0, shuffle = shuffle)
@@ -342,14 +362,30 @@ private fun SeerflixNavGraph(
     }
 
     LaunchedEffect(Unit) {
-        authRepository.warmup()
-        val config = authRepository.serverConfigFlow.first()
-        val activeProfile = authRepository.activeProfileFlow.first()
-        startDestination = when {
-            !config.isConfigured -> Routes.SETUP
-            activeProfile == null || activeProfile.hasPin -> Routes.PROFILES
-            else -> Routes.HOME
+        onSplashVisibilityChanged(true)
+        val startedAtMs = android.os.SystemClock.elapsedRealtime()
+        val hasDirectDeepLink = resolveDeepLinkRoute(incomingIntent) != null
+        val result = startupPreloader.preload(screenWidthDp = screenWidthDp, density = density)
+        val dest = when (result.route) {
+            AppStartupPreloader.StartRoute.SETUP -> Routes.SETUP
+            AppStartupPreloader.StartRoute.PROFILES -> Routes.PROFILES
+            AppStartupPreloader.StartRoute.HOME -> Routes.HOME
         }
+        // Mount the destination underneath the splash so its first composition, layout, and GPU
+        // upload complete while the splash is still covering the screen.
+        startDestination = dest
+        val reduceMotion = result.activeProfile?.reduceMotion == true
+        val minDisplayMs = if (hasDirectDeepLink || reduceMotion) 0L else SPLASH_MIN_DISPLAY_MS
+        val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAtMs
+        val remainingMs = (minDisplayMs - elapsedMs).coerceAtLeast(0L)
+        if (remainingMs > 0L) {
+            kotlinx.coroutines.delay(remainingMs)
+        }
+        // Give the mounted screen two frames to lay out and settle initial focus behind the splash.
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        showSplash = false
+        onSplashVisibilityChanged(false)
     }
 
     // Deep links (Watch Next, voice search, seerflix:// URIs) are held until the user is past
@@ -455,19 +491,8 @@ private fun SeerflixNavGraph(
         }
     }
 
-    if (startDestination == null) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(SeerflixTokens.colors.background),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator(color = SeerflixTokens.colors.accent)
-        }
-        return
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(SeerflixTokens.colors.background)) {
+    if (startDestination != null) {
     NavHost(
         navController = navController,
         startDestination = startDestination!!,
@@ -694,6 +719,7 @@ private fun SeerflixNavGraph(
             PlayerScreen(onBack = { navController.popBackStack() })
         }
     }
+    }
 
     // After a crash: offer once (on Home) to store the report on the user's Jellyfin server.
     var crashReport by remember { mutableStateOf<String?>(null) }
@@ -701,8 +727,8 @@ private fun SeerflixNavGraph(
     // (it is offered again on the next launch).
     var crashHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val crashScope = androidx.compose.runtime.rememberCoroutineScope()
-    LaunchedEffect(currentRoute) {
-        if (currentRoute == Routes.HOME && crashReport == null && !crashHandled) {
+    LaunchedEffect(currentRoute, showSplash) {
+        if (!showSplash && currentRoute == Routes.HOME && crashReport == null && !crashHandled) {
             crashReport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.pendingCrash() }
         }
     }
@@ -791,6 +817,13 @@ private fun SeerflixNavGraph(
             slides = screensaverSlides,
             onDismiss = { setScreensaverVisible(false) }
         )
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = showSplash,
+        enter = fadeIn(animationSpec = tween(0)),
+        exit = fadeOut(animationSpec = tween(SPLASH_FADE_OUT_MS))
+    ) {
+        StartupSplashScreen()
     }
     }
 }

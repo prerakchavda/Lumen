@@ -1,5 +1,6 @@
 package com.seerflix.tv.ui.components
 
+import com.seerflix.tv.ui.theme.LocalAccessibilityPrefs
 import com.seerflix.tv.ui.theme.focusRing
 import com.seerflix.tv.ui.theme.focusScale
 import androidx.compose.animation.core.animateDpAsState
@@ -7,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -67,7 +70,53 @@ import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.Top10Style
 import kotlin.math.roundToInt
 
-private val WIDESCREEN_CARD_WIDTH = 224.dp
+internal val WIDESCREEN_CARD_WIDTH = 224.dp
+
+/** Leaf title composable that reads [focusedState] locally so card artwork never recomposes on focus. */
+@Composable
+private fun FocusAwareCardTitle(
+    text: String,
+    focusedState: State<Boolean>,
+    focusedColor: Color,
+    unfocusedColor: Color,
+    fontSize: TextUnit,
+    focusedWeight: FontWeight,
+    unfocusedWeight: FontWeight
+) {
+    val focused = focusedState.value
+    Text(
+        text = text,
+        color = if (focused) focusedColor else unfocusedColor,
+        fontSize = fontSize,
+        fontWeight = if (focused) focusedWeight else unfocusedWeight,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/** Leaf "Hold OK" badge that reads [focusedState] locally so Continue Watching cards don't recompose on focus. */
+@Composable
+private fun FocusHoldOkPill(
+    focusedState: State<Boolean>,
+    modifier: Modifier = Modifier
+) {
+    if (!focusedState.value) return
+    val colors = SeerflixTokens.colors
+    Box(
+        modifier = modifier
+            .padding(6.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(colors.deepBlack.copy(alpha = 0.78f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = AppStrings.current.cardHoldOk,
+            color = colors.textSecondary,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
 
 /** Card legibility scrim; cached so focus-driven recompositions don't re-allocate the shader brush. */
 @Composable
@@ -249,31 +298,35 @@ fun NetflixPosterCard(
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
+    val reduceMotion = LocalAccessibilityPrefs.current.reduceMotion
+    val focusRingWidth = focusRing(2.5.dp)
     val isWidescreen = !forcePortrait && spec.cardStyle == CardPresentationStyle.WIDESCREEN_16_9
-    val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
+    val cornerRadiusDp = spec.cardCornerRadiusDp.dp
+    val corner = remember(spec.cardCornerRadiusDp) { RoundedCornerShape(cornerRadiusDp) }
 
-    var focused by remember { mutableStateOf(false) }
+    val focusedState = remember { mutableStateOf(false) }
     val cardA11yStrings = AppStrings.current
-    val scale by animateFloatAsState(
-        targetValue = focusScale(focused, 1.07f),
-        animationSpec = tween(durationMillis = 120),
-        label = "posterScale"
-    )
+    val stateDesc = remember(item, cardA11yStrings) { cardStateDescription(item, cardA11yStrings) }
 
     if (isWidescreen) {
+        val meta = remember(item.releaseYear, item.mediaType, cardA11yStrings) {
+            listOfNotNull(
+                item.releaseYear,
+                if (item.mediaType.name == "MOVIE") cardA11yStrings.commonMovie else cardA11yStrings.commonSeries
+            ).joinToString(" • ")
+        }
         Column(
             modifier = modifier
                 .width(WIDESCREEN_CARD_WIDTH)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .onFocusChanged {
-                    val isNowFocused = it.isFocused || it.hasFocus
-                    focused = isNowFocused
-                    if (isNowFocused) onFocus()
-                }
-                .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
+                .tvFocusScale(
+                    focusedScale = 1.07f,
+                    reduceMotion = reduceMotion,
+                    onFocusStateChanged = { isNowFocused ->
+                        focusedState.value = isNowFocused
+                        if (isNowFocused) onFocus()
+                    }
+                )
+                .semantics { stateDesc?.let { stateDescription = it } }
                 .tvClickable(
                     onClick = onClick,
                     onLongClick = onOptionsMenu
@@ -285,12 +338,13 @@ fun NetflixPosterCard(
                     .aspectRatio(16f / 9f)
                     .clip(corner)
                     .background(colors.surface)
-                    .then(
-                        if (focused) {
-                            Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                        } else {
-                            Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
-                        }
+                    .tvFocusBorder(
+                        focusedState = focusedState,
+                        cornerRadius = cornerRadiusDp,
+                        focusedWidth = focusRingWidth,
+                        focusedColor = colors.focusBorder,
+                        unfocusedWidth = 1.dp,
+                        unfocusedColor = colors.badgeBorder.copy(alpha = 0.45f)
                     )
             ) {
                 CardArtwork(
@@ -331,18 +385,15 @@ fun NetflixPosterCard(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Text(
+            FocusAwareCardTitle(
                 text = item.title,
-                color = if (focused) colors.white else colors.textPrimary,
+                focusedState = focusedState,
+                focusedColor = colors.white,
+                unfocusedColor = colors.textPrimary,
                 fontSize = 13.sp,
-                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                focusedWeight = FontWeight.Bold,
+                unfocusedWeight = FontWeight.SemiBold
             )
-            val meta = listOfNotNull(
-                item.releaseYear,
-                if (item.mediaType.name == "MOVIE") AppStrings.current.commonMovie else AppStrings.current.commonSeries
-            ).joinToString(" • ")
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
@@ -358,9 +409,77 @@ fun NetflixPosterCard(
 
     val cardWidth = if (spec.preset == UiPreset.DISNEY_PLUS) 142.dp else 136.dp
     val cardHeight = cardWidth * 1.5f
-    val canExpand = (expandOnFocus || expandedPreview) && !isWidescreen
+    val canExpand = expandOnFocus || expandedPreview
+
+    // Fast path (default): fixed-width poster card with zero recomposition on focus/scale.
+    if (!canExpand) {
+        Column(
+            modifier = modifier
+                .width(cardWidth)
+                .tvFocusScale(
+                    focusedScale = 1.07f,
+                    reduceMotion = reduceMotion,
+                    onFocusStateChanged = { isNowFocused ->
+                        focusedState.value = isNowFocused
+                        if (isNowFocused) onFocus()
+                    }
+                )
+                .semantics { stateDesc?.let { stateDescription = it } }
+                .tvClickable(
+                    onClick = onClick,
+                    onLongClick = onOptionsMenu
+                )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(cardHeight)
+                    .clip(corner)
+                    .background(colors.surface)
+                    .tvFocusBorder(
+                        focusedState = focusedState,
+                        cornerRadius = cornerRadiusDp,
+                        focusedWidth = focusRingWidth,
+                        focusedColor = colors.focusBorder,
+                        unfocusedWidth = 1.dp,
+                        unfocusedColor = Color(0x22FFFFFF)
+                    )
+            ) {
+                CardArtwork(
+                    url = item.posterUrl ?: item.backdropUrl,
+                    item = item,
+                    width = cardWidth,
+                    height = cardHeight
+                )
+                PosterCardOverlays(
+                    item = item,
+                    showExpandedLayer = false
+                )
+            }
+            if (spec.showPosterTitleBelow) {
+                Spacer(Modifier.height(5.dp))
+                FocusAwareCardTitle(
+                    text = item.title,
+                    focusedState = focusedState,
+                    focusedColor = colors.white,
+                    unfocusedColor = colors.textSecondary,
+                    fontSize = 12.sp,
+                    focusedWeight = FontWeight.Bold,
+                    unfocusedWeight = FontWeight.Medium
+                )
+            }
+        }
+        return
+    }
+
     val expandedWidth = cardWidth * EXPANDED_CARD_WIDTH_FACTOR
+    var focused by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(expandedPreview) }
+    val scaleState = animateFloatAsState(
+        targetValue = focusScale(focused, 1.07f),
+        animationSpec = tween(durationMillis = 120),
+        label = "posterScale"
+    )
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     if (expandOnFocus && !expandedPreview) {
         LaunchedEffect(focused) {
@@ -368,204 +487,206 @@ fun NetflixPosterCard(
                 expanded = false
                 return@LaunchedEffect
             }
-            // Only expand once the user rests here, so scrolling quickly along a row doesn't
-            // animate (and re-lay out the row for) every card it passes.
             delay(EXPAND_DWELL_MS)
             expanded = true
-            // The row scrolled the narrow card into view; keep the wide one fully on screen.
             delay(EXPAND_ANIM_MS.toLong())
             runCatching { bringIntoViewRequester.bringIntoView() }
         }
     }
     val animatedWidth by animateDpAsState(
-        targetValue = if (canExpand && expanded) expandedWidth else cardWidth,
+        targetValue = if (expanded) expandedWidth else cardWidth,
         animationSpec = tween(durationMillis = if (expandedPreview) 0 else EXPAND_ANIM_MS),
         label = "posterExpand"
     )
-    val expandFraction = if (canExpand) {
-        ((animatedWidth - cardWidth) / (expandedWidth - cardWidth)).coerceIn(0f, 1f)
-    } else 0f
+    val expandFraction = ((animatedWidth - cardWidth) / (expandedWidth - cardWidth)).coerceIn(0f, 1f)
     val showExpandedLayer = expandFraction > 0f
     Column(
         modifier = modifier
             .width(animatedWidth)
-            .then(if (canExpand) Modifier.bringIntoViewRequester(bringIntoViewRequester) else Modifier)
+            .bringIntoViewRequester(bringIntoViewRequester)
             .graphicsLayer {
-                // A wide card zoomed 7% would overlap its neighbours; ease the zoom off as it widens.
-                val s = 1f + (scale - 1f) * (1f - 0.7f * expandFraction)
+                val s = 1f + (scaleState.value - 1f) * (1f - 0.7f * expandFraction)
                 scaleX = s
                 scaleY = s
             }
             .onFocusChanged {
                 val isNowFocused = it.isFocused || it.hasFocus
                 focused = isNowFocused
+                focusedState.value = isNowFocused
                 if (isNowFocused) onFocus()
             }
-            .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
+            .semantics { stateDesc?.let { stateDescription = it } }
             .tvClickable(
                 onClick = onClick,
                 onLongClick = onOptionsMenu
             )
     ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(cardHeight)
-            .clip(corner)
-            .background(colors.surface)
-            .then(
-                if (focused || expandedPreview) {
-                    Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                } else {
-                    Modifier.border(1.dp, Color(0x22FFFFFF), corner)
-                }
-            )
-    ) {
-        // The poster keeps its own width; while the card widens, the backdrop fades in over it.
-        Box(modifier = Modifier.width(cardWidth).fillMaxHeight()) {
-            CardArtwork(
-                url = item.posterUrl ?: item.backdropUrl,
-                item = item,
-                width = cardWidth,
-                height = cardHeight
-            )
-        }
-        if (showExpandedLayer) {
-            ExpandedPosterLayer(
-                item = item,
-                width = expandedWidth,
-                height = cardHeight,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = expandFraction }
-            )
-        }
-
-        // The expanded card shows these labels above its title instead.
-        val hasUpcomingBadge = !item.upcomingBadgeLabel.isNullOrBlank() && !showExpandedLayer
-        val hasNetflixBadge = !hasUpcomingBadge &&
-            !item.netflixBadgeLabel.isNullOrBlank() &&
-            spec.preset == UiPreset.NETFLIX &&
-            item.boxSetId == null &&
-            !showExpandedLayer
-        val hasBottomBadge = hasUpcomingBadge || hasNetflixBadge
-        if (hasBottomBadge) {
-            // Legibility gradient, only when something is drawn over the bottom of the poster.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(rememberBottomScrim(colors.deepBlack, 0.78f))
-            )
-        }
-
-        // Top-left Netflix TOP 10 corner ribbon, Folder, or Collection badge
-        if (item.boxSetId != null || item.isFolder) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.navBarBackground)
-                    .border(1.dp, colors.badgeBorder, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = if (item.isFolder) AppStrings.current.libraryFolderBadge else AppStrings.current.cardCollection,
-                    color = colors.white,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(cardHeight)
+                .clip(corner)
+                .background(colors.surface)
+                .tvFocusBorder(
+                    focusedState = focusedState,
+                    cornerRadius = cornerRadiusDp,
+                    focusedWidth = focusRingWidth,
+                    focusedColor = colors.focusBorder,
+                    unfocusedWidth = 1.dp,
+                    unfocusedColor = Color(0x22FFFFFF),
+                    alwaysFocused = expandedPreview
+                )
+        ) {
+            Box(modifier = Modifier.width(cardWidth).fillMaxHeight()) {
+                CardArtwork(
+                    url = item.posterUrl ?: item.backdropUrl,
+                    item = item,
+                    width = cardWidth,
+                    height = cardHeight
                 )
             }
-        } else {
-            if (item.isTop10 && spec.preset == UiPreset.NETFLIX) {
-                Top10CornerRibbon(
-                    modifier = Modifier.align(Alignment.TopStart)
-                )
-            }
-            // Placed at TopEnd so it never collides with Netflix's TopStart TOP 10 ribbon
-            AvailabilityBadge(
-                item = item,
-                compact = true,
-                modifier = Modifier
-                    .align(if (spec.preset == UiPreset.NETFLIX) Alignment.TopEnd else Alignment.TopStart)
-                    .padding(6.dp)
-            )
-        }
-
-        // Upcoming countdown / completion pill OR Netflix centered bottom status ribbon
-        if (hasUpcomingBadge) {
-            // Highlight comes from the parsed badge (arrived reminder / airing today), not its text.
-            val isHighlight = remember(item.upcomingBadgeLabel) { UpcomingDateFormatter.isHighlightBadge(item.upcomingBadgeLabel) }
-            val badgeStrings = AppStrings.current
-            val badgeText = remember(item.upcomingBadgeLabel, badgeStrings) {
-                UpcomingDateFormatter.localizeBadge(item.upcomingBadgeLabel!!, badgeStrings)
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(horizontal = 6.dp, vertical = if (item.watchProgressFraction > 0f) 8.dp else 6.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(
-                        if (isHighlight) colors.accent.copy(alpha = 0.92f)
-                        else colors.navBarBackground
-                    )
-                    .border(
-                        1.dp,
-                        if (isHighlight) Color.Transparent else colors.badgeBorder,
-                        RoundedCornerShape(4.dp)
-                    )
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = badgeText,
-                    color = colors.white,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TabularNumbers
-                )
-            }
-        } else if (hasNetflixBadge) {
-            NetflixBottomRibbon(
-                label = item.netflixBadgeLabel!!,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (item.watchProgressFraction > 0f) 4.dp else 0.dp)
-            )
-        }
-
-        if (item.watchProgressFraction > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(Color(0x66FFFFFF))
-            ) {
-                Box(
+            if (showExpandedLayer) {
+                ExpandedPosterLayer(
+                    item = item,
+                    width = expandedWidth,
+                    height = cardHeight,
                     modifier = Modifier
-                        .fillMaxWidth(item.watchProgressFraction)
-                        .fillMaxHeight()
-                        .background(colors.progressFill)
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = expandFraction }
                 )
             }
+            PosterCardOverlays(
+                item = item,
+                showExpandedLayer = showExpandedLayer
+            )
+        }
+        if (spec.showPosterTitleBelow) {
+            Spacer(Modifier.height(5.dp))
+            FocusAwareCardTitle(
+                text = item.title,
+                focusedState = focusedState,
+                focusedColor = colors.white,
+                unfocusedColor = colors.textSecondary,
+                fontSize = 12.sp,
+                focusedWeight = FontWeight.Bold,
+                unfocusedWeight = FontWeight.Medium
+            )
         }
     }
-    if (spec.showPosterTitleBelow) {
-        // Title under poster for presets that show labels (Apple TV+ / Disney+); Netflix keeps full-bleed posters.
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = item.title,
-            color = if (focused) colors.white else colors.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.PosterCardOverlays(
+    item: UnifiedMediaItem,
+    showExpandedLayer: Boolean
+) {
+    val colors = SeerflixTokens.colors
+    val spec = SeerflixTokens.spec
+    val hasUpcomingBadge = !item.upcomingBadgeLabel.isNullOrBlank() && !showExpandedLayer
+    val hasNetflixBadge = !hasUpcomingBadge &&
+        !item.netflixBadgeLabel.isNullOrBlank() &&
+        spec.preset == UiPreset.NETFLIX &&
+        item.boxSetId == null &&
+        !showExpandedLayer
+    val hasBottomBadge = hasUpcomingBadge || hasNetflixBadge
+    if (hasBottomBadge) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .align(Alignment.BottomCenter)
+                .background(rememberBottomScrim(colors.deepBlack, 0.78f))
         )
     }
+
+    if (item.boxSetId != null || item.isFolder) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(colors.navBarBackground)
+                .border(1.dp, colors.badgeBorder, RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = if (item.isFolder) AppStrings.current.libraryFolderBadge else AppStrings.current.cardCollection,
+                color = colors.white,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    } else {
+        if (item.isTop10 && spec.preset == UiPreset.NETFLIX) {
+            Top10CornerRibbon(
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+        }
+        AvailabilityBadge(
+            item = item,
+            compact = true,
+            modifier = Modifier
+                .align(if (spec.preset == UiPreset.NETFLIX) Alignment.TopEnd else Alignment.TopStart)
+                .padding(6.dp)
+        )
+    }
+
+    if (hasUpcomingBadge) {
+        val isHighlight = remember(item.upcomingBadgeLabel) { UpcomingDateFormatter.isHighlightBadge(item.upcomingBadgeLabel) }
+        val badgeStrings = AppStrings.current
+        val badgeText = remember(item.upcomingBadgeLabel, badgeStrings) {
+            UpcomingDateFormatter.localizeBadge(item.upcomingBadgeLabel!!, badgeStrings)
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 6.dp, vertical = if (item.watchProgressFraction > 0f) 8.dp else 6.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(
+                    if (isHighlight) colors.accent.copy(alpha = 0.92f)
+                    else colors.navBarBackground
+                )
+                .border(
+                    1.dp,
+                    if (isHighlight) Color.Transparent else colors.badgeBorder,
+                    RoundedCornerShape(4.dp)
+                )
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = badgeText,
+                color = colors.white,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TabularNumbers
+            )
+        }
+    } else if (hasNetflixBadge) {
+        NetflixBottomRibbon(
+            label = item.netflixBadgeLabel!!,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (item.watchProgressFraction > 0f) 4.dp else 0.dp)
+        )
+    }
+
+    if (item.watchProgressFraction > 0f) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .align(Alignment.BottomCenter)
+                .background(Color(0x66FFFFFF))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(item.watchProgressFraction)
+                    .fillMaxHeight()
+                    .background(colors.progressFill)
+            )
+        }
     }
 }
 
@@ -720,30 +841,28 @@ fun Top10PosterCard(
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
-    val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
-    var focused by remember { mutableStateOf(false) }
+    val reduceMotion = LocalAccessibilityPrefs.current.reduceMotion
+    val focusRingWidth = focusRing(2.5.dp)
+    val cornerRadiusDp = spec.cardCornerRadiusDp.dp
+    val corner = remember(spec.cardCornerRadiusDp) { RoundedCornerShape(cornerRadiusDp) }
+    val focusedState = remember { mutableStateOf(false) }
     val cardA11yStrings = AppStrings.current
-    val scale by animateFloatAsState(
-        targetValue = focusScale(focused, 1.06f),
-        animationSpec = tween(durationMillis = 120),
-        label = "top10Scale"
-    )
+    val stateDesc = remember(item, cardA11yStrings) { cardStateDescription(item, cardA11yStrings) }
 
     when (spec.top10Style) {
         Top10Style.CORNER_PILL_BADGE -> {
             Column(
                 modifier = modifier
                     .width(232.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .onFocusChanged {
-                        val isNowFocused = it.isFocused || it.hasFocus
-                        focused = isNowFocused
-                        if (isNowFocused) onFocus()
-                    }
-                    .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
+                    .tvFocusScale(
+                        focusedScale = 1.06f,
+                        reduceMotion = reduceMotion,
+                        onFocusStateChanged = { isNowFocused ->
+                            focusedState.value = isNowFocused
+                            if (isNowFocused) onFocus()
+                        }
+                    )
+                    .semantics { stateDesc?.let { stateDescription = it } }
                     .tvClickable(
                         onClick = onClick,
                         onLongClick = onOptionsMenu
@@ -755,9 +874,13 @@ fun Top10PosterCard(
                         .aspectRatio(16f / 9f)
                         .clip(corner)
                         .background(colors.surface)
-                        .then(
-                            if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                            else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
+                        .tvFocusBorder(
+                            focusedState = focusedState,
+                            cornerRadius = cornerRadiusDp,
+                            focusedWidth = focusRingWidth,
+                            focusedColor = colors.focusBorder,
+                            unfocusedWidth = 1.dp,
+                            unfocusedColor = colors.badgeBorder.copy(alpha = 0.45f)
                         )
                 ) {
                     CardArtwork(
@@ -792,13 +915,14 @@ fun Top10PosterCard(
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(
+                FocusAwareCardTitle(
                     text = item.title,
-                    color = if (focused) colors.white else colors.textPrimary,
+                    focusedState = focusedState,
+                    focusedColor = colors.white,
+                    unfocusedColor = colors.textPrimary,
                     fontSize = 13.sp,
-                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    focusedWeight = FontWeight.Bold,
+                    unfocusedWeight = FontWeight.SemiBold
                 )
             }
         }
@@ -807,25 +931,28 @@ fun Top10PosterCard(
                 modifier = modifier
                     .width(146.dp)
                     .aspectRatio(2f / 3f)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .onFocusChanged {
-                        val isNowFocused = it.isFocused || it.hasFocus
-                        focused = isNowFocused
-                        if (isNowFocused) onFocus()
-                    }
-                    .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
+                    .tvFocusScale(
+                        focusedScale = 1.06f,
+                        reduceMotion = reduceMotion,
+                        onFocusStateChanged = { isNowFocused ->
+                            focusedState.value = isNowFocused
+                            if (isNowFocused) onFocus()
+                        }
+                    )
+                    .semantics { stateDesc?.let { stateDescription = it } }
                     .tvClickable(
                         onClick = onClick,
                         onLongClick = onOptionsMenu
                     )
                     .clip(corner)
                     .background(colors.surface)
-                    .then(
-                        if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                        else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
+                    .tvFocusBorder(
+                        focusedState = focusedState,
+                        cornerRadius = cornerRadiusDp,
+                        focusedWidth = focusRingWidth,
+                        focusedColor = colors.focusBorder,
+                        unfocusedWidth = 1.dp,
+                        unfocusedColor = colors.badgeBorder.copy(alpha = 0.4f)
                     )
             ) {
                 CardArtwork(
@@ -882,22 +1009,22 @@ fun Top10PosterCard(
                 }
             }
             val glyphBounds = remember { android.graphics.Rect() }
-            val strokeColor = if (focused) colors.white else TOP10_NUMERAL_IDLE
-            val fillColor = colors.background
+            val focusedStrokeArgb = colors.white.toArgb()
+            val idleStrokeArgb = TOP10_NUMERAL_IDLE.toArgb()
+            val fillArgb = colors.background.toArgb()
             Box(
                 modifier = modifier
                     .width(TOP10_NUMERAL_SLOT + TOP10_POSTER_WIDTH)
                     .height(TOP10_POSTER_HEIGHT)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .onFocusChanged {
-                        val isNowFocused = it.isFocused || it.hasFocus
-                        focused = isNowFocused
-                        if (isNowFocused) onFocus()
-                    }
-                    .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
+                    .tvFocusScale(
+                        focusedScale = 1.06f,
+                        reduceMotion = reduceMotion,
+                        onFocusStateChanged = { isNowFocused ->
+                            focusedState.value = isNowFocused
+                            if (isNowFocused) onFocus()
+                        }
+                    )
+                    .semantics { stateDesc?.let { stateDescription = it } }
                     .tvClickable(
                         onClick = onClick,
                         onLongClick = onOptionsMenu
@@ -914,8 +1041,9 @@ fun Top10PosterCard(
                 ) {
                     val strokePx = TOP10_NUMERAL_STROKE.toPx()
                     strokePaint.strokeWidth = strokePx
-                    strokePaint.color = strokeColor.toArgb()
-                    fillPaint.color = fillColor.toArgb()
+                    // Read focusedState inside draw scope so focus changes never recompose the card.
+                    strokePaint.color = if (focusedState.value) focusedStrokeArgb else idleStrokeArgb
+                    fillPaint.color = fillArgb
                     val scaleX = if (rankText.length > 1) 0.72f else 1f
                     strokePaint.textScaleX = scaleX
                     fillPaint.textScaleX = scaleX
@@ -946,12 +1074,13 @@ fun Top10PosterCard(
                         .align(Alignment.CenterEnd)
                         .clip(corner)
                         .background(colors.surface)
-                        .then(
-                            if (focused) {
-                                Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                            } else {
-                                Modifier.border(1.dp, Color(0x22FFFFFF), corner)
-                            }
+                        .tvFocusBorder(
+                            focusedState = focusedState,
+                            cornerRadius = cornerRadiusDp,
+                            focusedWidth = focusRingWidth,
+                            focusedColor = colors.focusBorder,
+                            unfocusedWidth = 1.dp,
+                            unfocusedColor = Color(0x22FFFFFF)
                         )
                 ) {
                     CardArtwork(
@@ -979,8 +1108,8 @@ fun Top10PosterCard(
     }
 }
 
-private val TOP10_POSTER_WIDTH = 128.dp
-private val TOP10_POSTER_HEIGHT = 192.dp
+internal val TOP10_POSTER_WIDTH = 128.dp
+internal val TOP10_POSTER_HEIGHT = 192.dp
 /** Visible width left of the poster for the numeral. */
 private val TOP10_NUMERAL_SLOT = 76.dp
 /** How far the numeral runs under the poster's left edge. */
@@ -999,29 +1128,27 @@ fun ContinueWatchingCard(
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
-    val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
+    val reduceMotion = LocalAccessibilityPrefs.current.reduceMotion
+    val focusRingWidth = focusRing(2.5.dp)
+    val cornerRadiusDp = spec.cardCornerRadiusDp.dp
+    val corner = remember(spec.cardCornerRadiusDp) { RoundedCornerShape(cornerRadiusDp) }
     val cardWidth = if (spec.preset == UiPreset.APPLE_TV) 228.dp else 212.dp
-    var focused by remember { mutableStateOf(false) }
+    val focusedState = remember { mutableStateOf(false) }
     val cardA11yStrings = AppStrings.current
-    val scale by animateFloatAsState(
-        targetValue = focusScale(focused, 1.06f),
-        animationSpec = tween(durationMillis = 120),
-        label = "cwScale"
-    )
+    val stateDesc = remember(item, cardA11yStrings) { cardStateDescription(item, cardA11yStrings) }
 
     Column(
         modifier = modifier
             .width(cardWidth)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .onFocusChanged {
-                val isNowFocused = it.isFocused || it.hasFocus
-                focused = isNowFocused
-                if (isNowFocused) onFocus()
-            }
-            .semantics { cardStateDescription(item, cardA11yStrings)?.let { stateDescription = it } }
+            .tvFocusScale(
+                focusedScale = 1.06f,
+                reduceMotion = reduceMotion,
+                onFocusStateChanged = { isNowFocused ->
+                    focusedState.value = isNowFocused
+                    if (isNowFocused) onFocus()
+                }
+            )
+            .semantics { stateDesc?.let { stateDescription = it } }
             .tvClickable(
                 onClick = onClick,
                 onLongClick = onOptionsMenu
@@ -1033,12 +1160,13 @@ fun ContinueWatchingCard(
                 .aspectRatio(16f / 9f)
                 .clip(corner)
                 .background(colors.surface)
-                .then(
-                    if (focused) {
-                        Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                    } else {
-                        Modifier.border(1.dp, Color(0x22FFFFFF), corner)
-                    }
+                .tvFocusBorder(
+                    focusedState = focusedState,
+                    cornerRadius = cornerRadiusDp,
+                    focusedWidth = focusRingWidth,
+                    focusedColor = colors.focusBorder,
+                    unfocusedWidth = 1.dp,
+                    unfocusedColor = Color(0x22FFFFFF)
                 )
         ) {
             CardArtwork(
@@ -1056,22 +1184,11 @@ fun ContinueWatchingCard(
                     .background(rememberBottomScrim(colors.deepBlack, 0.85f))
             )
 
-            if (focused && onOptionsMenu != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.deepBlack.copy(alpha = 0.78f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = AppStrings.current.cardHoldOk,
-                        color = colors.textSecondary,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+            if (onOptionsMenu != null) {
+                FocusHoldOkPill(
+                    focusedState = focusedState,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                )
             }
 
             // Progress bar (shown for in-progress titles; omitted for unstarted Next Up episodes)
@@ -1094,13 +1211,14 @@ fun ContinueWatchingCard(
         }
 
         Spacer(Modifier.height(6.dp))
-        Text(
+        FocusAwareCardTitle(
             text = item.seriesName?.takeIf { it.isNotBlank() && !item.episodeLabel.isNullOrBlank() } ?: item.title,
-            color = if (focused) colors.white else colors.textPrimary,
+            focusedState = focusedState,
+            focusedColor = colors.white,
+            unfocusedColor = colors.textPrimary,
             fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            focusedWeight = FontWeight.SemiBold,
+            unfocusedWeight = FontWeight.SemiBold
         )
         // "S2 E5 · Up Next" for Next Up episodes, or "S2 E4 · 32m left" for in-progress titles.
         val strings = AppStrings.current

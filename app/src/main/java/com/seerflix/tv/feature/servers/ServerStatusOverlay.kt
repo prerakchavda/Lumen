@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 
+@androidx.compose.runtime.Immutable
 data class ServerStatusUiState(
     /** Extra servers that are offline right now (quiet pill only). */
     val offline: List<ServerStatus> = emptyList(),

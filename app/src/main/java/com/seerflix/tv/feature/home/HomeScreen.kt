@@ -173,6 +173,7 @@ import com.seerflix.tv.ui.components.Top10PosterCard
 import com.seerflix.tv.ui.components.TitleMetaLine
 import com.seerflix.tv.ui.components.UiPresetPickerDialog
 import com.seerflix.tv.ui.components.tvClickable
+import com.seerflix.tv.ui.components.tvFocusBorder
 import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.launch
@@ -391,8 +392,35 @@ fun HomeScreen(
         viewModel.onScreenResumed()
         onPauseOrDispose { viewModel.onScreenPaused() }
     }
+    val extraActions = remember(viewModel, onOpenLibrary, onOpenLibraryView, onPlayQueue) {
+        HomeExtraActions(
+            onHeroVisibilityChanged = viewModel::setHeroVisible,
+            onBrowseAll = onOpenLibrary,
+            onOpenLibraryView = onOpenLibraryView,
+            onOpenLibraries = viewModel::openLibrariesDialog,
+            onDismissLibraries = viewModel::dismissLibrariesDialog,
+            onOpenPlaylist = viewModel::openPlaylist,
+            onDismissPlaylist = viewModel::dismissPlaylistDetails,
+            onRemovePlaylistItem = viewModel::removePlaylistItem,
+            onPlayQueue = onPlayQueue,
+            onOpenLiveTvMenu = viewModel::openLiveTvMenu,
+            onDismissLiveTvMenu = viewModel::dismissLiveTvMenu,
+            onToggleLiveTvFavorite = viewModel::toggleLiveTvChannelFavorite,
+            onRecordProgram = viewModel::recordProgram,
+            onCancelRecording = viewModel::cancelRecording,
+            onCancelSeriesRecording = viewModel::cancelSeriesRecording,
+            onStartAppUpdate = viewModel::startAppUpdate,
+            onCancelAppUpdate = viewModel::cancelAppUpdate,
+            onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
+            onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
+            onRateTitle = viewModel::ratePosterTitle,
+            onNotInterested = viewModel::markPosterNotInterested,
+            onRowItemOpened = viewModel::onRowItemOpened
+        )
+    }
     HomeContent(
         state = state,
+        featuredStateFlow = viewModel.featuredState,
         onOpenDetails = onOpenDetails,
         onPlayDirect = onPlayDirect,
         onOpenSearch = onOpenSearch,
@@ -453,30 +481,7 @@ fun HomeScreen(
         onOpenUpdateDialog = viewModel::openUpdateDialog,
         onDismissUpdateDialog = viewModel::dismissUpdateDialog,
         previewHttpClient = viewModel.previewHttpClient,
-        extraActions = HomeExtraActions(
-            onHeroVisibilityChanged = viewModel::setHeroVisible,
-            onBrowseAll = onOpenLibrary,
-            onOpenLibraryView = onOpenLibraryView,
-            onOpenLibraries = viewModel::openLibrariesDialog,
-            onDismissLibraries = viewModel::dismissLibrariesDialog,
-            onOpenPlaylist = viewModel::openPlaylist,
-            onDismissPlaylist = viewModel::dismissPlaylistDetails,
-            onRemovePlaylistItem = viewModel::removePlaylistItem,
-            onPlayQueue = onPlayQueue,
-            onOpenLiveTvMenu = viewModel::openLiveTvMenu,
-            onDismissLiveTvMenu = viewModel::dismissLiveTvMenu,
-            onToggleLiveTvFavorite = viewModel::toggleLiveTvChannelFavorite,
-            onRecordProgram = viewModel::recordProgram,
-            onCancelRecording = viewModel::cancelRecording,
-            onCancelSeriesRecording = viewModel::cancelSeriesRecording,
-            onStartAppUpdate = viewModel::startAppUpdate,
-            onCancelAppUpdate = viewModel::cancelAppUpdate,
-            onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
-            onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
-            onRateTitle = viewModel::ratePosterTitle,
-            onNotInterested = viewModel::markPosterNotInterested,
-            onRowItemOpened = viewModel::onRowItemOpened
-        )
+        extraActions = extraActions
     )
 }
 
@@ -555,7 +560,8 @@ fun HomeContent(
     onOpenUpdateDialog: () -> Unit = {},
     onDismissUpdateDialog: () -> Unit = {},
     previewHttpClient: OkHttpClient? = null,
-    extraActions: HomeExtraActions = HomeExtraActions()
+    extraActions: HomeExtraActions = HomeExtraActions(),
+    featuredStateFlow: kotlinx.coroutines.flow.StateFlow<FeaturedHeroState>? = null
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
@@ -633,6 +639,7 @@ fun HomeContent(
                 ) {
                     HomeMainCanvas(
                         state = state,
+                        featuredStateFlow = featuredStateFlow,
                         onOpenDetails = onOpenDetails,
                         onPlayDirect = onPlayDirect,
                         onRefresh = onRefresh,
@@ -692,6 +699,7 @@ fun HomeContent(
                 ) {
                     HomeMainCanvas(
                         state = state,
+                        featuredStateFlow = featuredStateFlow,
                         onOpenDetails = onOpenDetails,
                         onPlayDirect = onPlayDirect,
                         onRefresh = onRefresh,
@@ -755,6 +763,7 @@ fun HomeContent(
 
                     HomeMainCanvas(
                         state = state,
+                        featuredStateFlow = featuredStateFlow,
                         onOpenDetails = onOpenDetails,
                         onPlayDirect = onPlayDirect,
                         onRefresh = onRefresh,
@@ -1023,6 +1032,7 @@ internal fun isHeroScrolledAway(
 @Composable
 private fun HomeMainCanvas(
     state: HomeUiState,
+    featuredStateFlow: kotlinx.coroutines.flow.StateFlow<FeaturedHeroState>? = null,
     onOpenDetails: (UnifiedMediaItem) -> Unit,
     onPlayDirect: (String) -> Unit,
     onRefresh: () -> Unit,
@@ -1053,6 +1063,16 @@ private fun HomeMainCanvas(
 
     // Duplicate row ids would crash LazyColumn ("Key was already used").
     val rows = remember(state.rows) { state.rows.distinctBy { it.id } }
+    // Precompute Top-10 rank lookup once per catalog update instead of scanning rows on every focus.
+    val top10RankById = remember(rows) {
+        buildMap {
+            rows.forEach { row ->
+                if (row.style == RowStyle.TOP_10) {
+                    row.items.forEachIndexed { idx, item -> putIfAbsent(item.id, idx + 1) }
+                }
+            }
+        }
+    }
 
     // --- D-pad focus bookkeeping -------------------------------------------------------------
     // Key of the last focused card; saveable so it survives navigating to Details and back.
@@ -1063,7 +1083,9 @@ private fun HomeMainCanvas(
     val restoreFocusKey = remember { Snapshot.withoutReadObservation { lastFocusedCardKey.value } }
     val restoreFocusRequester = remember { FocusRequester() }
     val heroFocusRequester = remember { FocusRequester() }
-    // The first row (entered at its first card): where focus starts on launch.
+    // Movies / TV Shows / New & Popular: the filter chips are the top of the page when there is no banner.
+    val filterBarFocusRequester = remember { FocusRequester() }
+    // The first row (entered at its first card): fallback when there is neither a hero nor a filter bar.
     val firstCardFocusRequester = remember { FocusRequester() }
     var initialFocusHandled by rememberSaveable { mutableStateOf(false) }
     var contentHasFocus by remember { mutableStateOf(false) }
@@ -1096,15 +1118,16 @@ private fun HomeMainCanvas(
     val focusTop: suspend () -> Boolean = {
         withFrameNanos { }
         withFrameNanos { }
-        // The banner's Play button: it is not inside a recycled row, so it is always the real
-        // top of the page. (Targeting the first row after scrolling back up could land mid-row.)
+        // The banner's Play button (or the top filter bar when there is no banner): it is not
+        // inside a recycled row, so it is always the real top of the page at scroll offset 0.
         runCatching { heroFocusRequester.requestFocus() }.getOrDefault(false) ||
+            runCatching { filterBarFocusRequester.requestFocus() }.getOrDefault(false) ||
             runCatching { firstCardFocusRequester.requestFocus() }.getOrDefault(false)
     }
 
     // Restore focus to the card the user left from instead of dumping it on the hero / nothing.
     // Coming back with no saved card (e.g. the player was opened from a Watch Next/deep link)
-    // lands on the first row.
+    // lands at the top of the page.
     LaunchedEffect(Unit) {
         if (restoreFocusKey == null && !initialFocusHandled) return@LaunchedEffect
         withFrameNanos { }
@@ -1114,15 +1137,13 @@ private fun HomeMainCanvas(
         // something has focus (and Back doesn't go straight to the system and close the app).
         if (!restored && !focusTop()) onBackToNav()
     }
-    // One-shot initial focus once the first load settles: the first card of the first row, so the
-    // whole first row is on screen and Down/Right work immediately.
+    // One-shot initial focus once the first load settles: start at the top of the screen
+    // (hero banner CTA, or filter bar / first row if there is no banner) so the list stays at
+    // scroll offset 0 instead of scrolling down to bring the first row into view.
     LaunchedEffect(state.isLoading) {
         if (state.isLoading || initialFocusHandled || restoreFocusKey != null) return@LaunchedEffect
         initialFocusHandled = true
-        withFrameNanos { }
-        val ok = runCatching { firstCardFocusRequester.requestFocus() }.getOrDefault(false) ||
-            runCatching { heroFocusRequester.requestFocus() }.getOrDefault(false)
-        if (!ok && state.errorMessage == null) onBackToNav()
+        if (!focusTop() && state.errorMessage == null) onBackToNav()
     }
 
     // --- Per-tab scroll memory ------------------------------------------------------------
@@ -1176,8 +1197,6 @@ private fun HomeMainCanvas(
     // the remote pointing at nothing.
     val collectionsFocusRequester = remember { FocusRequester() }
     val liveTvFocusRequester = remember { FocusRequester() }
-    // Movies / TV Shows / New & Popular: the filter chips are the top of the page when there is no banner.
-    val filterBarFocusRequester = remember { FocusRequester() }
     if (contentEntry != null) {
         SideEffect {
             contentEntry.focusContent = {
@@ -1220,8 +1239,9 @@ private fun HomeMainCanvas(
             HomeTab.COLLECTIONS ->
                 runCatching { collectionsFocusRequester.requestFocus() }.getOrDefault(false)
             HomeTab.LIVE_TV -> false
-            else -> runCatching { firstCardFocusRequester.requestFocus() }.getOrDefault(false) ||
-                runCatching { heroFocusRequester.requestFocus() }.getOrDefault(false)
+            else -> runCatching { heroFocusRequester.requestFocus() }.getOrDefault(false) ||
+                runCatching { filterBarFocusRequester.requestFocus() }.getOrDefault(false) ||
+                runCatching { firstCardFocusRequester.requestFocus() }.getOrDefault(false)
         }
         if (!ok) onBackToNav()
     }
@@ -1343,6 +1363,29 @@ private fun HomeMainCanvas(
                 val pivotPx = with(density) { (topInset + COMPACT_HEADER_HEIGHT + ROW_TITLE_ALLOWANCE).toPx() }
                 val homeBringIntoViewSpec = remember(listState, pivotPx) { HomeListBringIntoViewSpec(listState, pivotPx) }
                 val isMoviesOrShows = state.activeTab == HomeTab.SHOWS || state.activeTab == HomeTab.MOVIES
+                // Proactively warm Coil memory cache for the next 2 rows below the visible viewport
+                // so pressing D-pad Down brings in rows whose artwork is already decoded.
+                val prefetchContext = androidx.compose.ui.platform.LocalContext.current
+                LaunchedEffect(listState, rows, spec.preset) {
+                    if (rows.isEmpty()) return@LaunchedEffect
+                    val rowIndexById = rows.withIndex().associate { (idx, r) -> r.id to idx }
+                    snapshotFlow {
+                        listState.layoutInfo.visibleItemsInfo
+                            .mapNotNull { info -> rowIndexById[info.key] }
+                            .maxOrNull() ?: -1
+                    }
+                        .distinctUntilChanged()
+                        .collect { lastVisibleRowIdx ->
+                            val start = (lastVisibleRowIdx + 1).coerceAtLeast(0)
+                            val end = (start + 2).coerceAtMost(rows.size)
+                            for (rIdx in start until end) {
+                                val row = rows[rIdx]
+                                row.items.take(ROW_NESTED_PREFETCH_COUNT).forEach { item ->
+                                    prefetchRowCardArtwork(prefetchContext, density.density, spec, row.style, item)
+                                }
+                            }
+                        }
+                }
                 CompositionLocalProvider(LocalBringIntoViewSpec provides homeBringIntoViewSpec) {
                 LazyColumn(
                     state = listState,
@@ -1353,40 +1396,22 @@ private fun HomeMainCanvas(
                         .focusRestorer(),
                     contentPadding = PaddingValues(top = listTopPadding, bottom = 48.dp)
                 ) {
-                    state.featuredItem?.let { hero ->
+                    if (hasHero) {
                         item(key = "hero_billboard", contentType = "hero") {
-                            val heroTop10Rank = remember(rows, hero.id) {
-                                rows.firstOrNull { row -> row.style == RowStyle.TOP_10 && row.items.any { it.id == hero.id } }
-                                    ?.items?.indexOfFirst { it.id == hero.id }?.plus(1)
-                            }
-                            HeroBillboard(
-                                item = hero,
-                                top10Rank = heroTop10Rank,
-                                previewStream = state.previewStream,
-                                isMuted = state.isPreviewMuted,
+                            HomeHeroSlot(
+                                featuredStateFlow = featuredStateFlow,
+                                fallbackItem = state.featuredItem,
+                                fallbackPreviewStream = state.previewStream,
+                                fallbackIsMuted = state.isPreviewMuted,
+                                top10RankById = top10RankById,
                                 primaryFocusRequester = heroFocusRequester,
                                 previewHttpClient = previewHttpClient,
                                 onToggleMute = onTogglePreviewMute,
-                                onPrimaryAction = {
-                                    if (hero.boxSetId != null) {
-                                        onOpenCollection(hero.boxSetId, hero.title, hero.collectionId)
-                                    } else if (hero.isPlayable && hero.jellyfinId != null) {
-                                        onPlayDirect(hero.jellyfinId)
-                                    } else {
-                                        onOpenDetails(hero)
-                                    }
-                                },
-                                onMoreInfo = {
-                                    if (hero.boxSetId != null) {
-                                        onOpenCollection(hero.boxSetId, hero.title, hero.collectionId)
-                                    } else {
-                                        onOpenDetails(hero)
-                                    }
-                                },
+                                onOpenCollection = onOpenCollection,
+                                onPlayDirect = onPlayDirect,
+                                onOpenDetails = onOpenDetails,
                                 onToggleMyList = onToggleFeaturedMyList,
-                                // Remember the hero too, so Back from Details lands here (no card
-                                // requester matches this key, so restore falls back to the first row).
-                                modifier = Modifier.onFocusChanged { if (it.hasFocus) onCardFocused("hero_billboard") }
+                                onCardFocused = onCardFocused
                             )
                         }
                     }
@@ -1515,27 +1540,17 @@ private fun HomeMainCanvas(
                 }
                 }
 
-                // Once the banner has scrolled away (even partially, e.g. on the first row of
-                // Movies / TV Shows), a compact header keeps the focused title's name, details and
-                // synopsis cleanly visible above the rows.
-                val showCompactHeader by remember(listState, hasHero, heroScrollThresholdPx) {
-                    derivedStateOf {
-                        isHeroScrolledAway(
-                            firstVisibleItemIndex = listState.firstVisibleItemIndex,
-                            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
-                            hasHero = hasHero,
-                            thresholdPx = heroScrollThresholdPx
-                        )
-                    }
-                }
-                val headerItem = state.featuredItem
-                if (showCompactHeader && headerItem != null) {
-                    CompactInfoHeader(
-                        item = headerItem,
-                        topInset = topInset,
-                        modifier = Modifier.align(Alignment.TopStart)
-                    )
-                }
+                // Isolated sibling overlay: neither scrolling past the hero nor changing the
+                // focused title recomposes HomeMainCanvas or the LazyColumn rows.
+                HomeCompactHeaderOverlay(
+                    listState = listState,
+                    hasHero = hasHero,
+                    heroScrollThresholdPx = heroScrollThresholdPx,
+                    featuredStateFlow = featuredStateFlow,
+                    fallbackFeaturedItem = state.featuredItem,
+                    topInset = topInset,
+                    modifier = Modifier.align(Alignment.TopStart)
+                )
             }
         }
 
@@ -1560,6 +1575,94 @@ private fun HomeMainCanvas(
             }
         }
     }
+}
+
+/**
+ * Isolated wrapper around [HeroBillboard] that collects [featuredStateFlow] locally so moving
+ * D-pad focus between cards recomposes only the billboard, never the LazyColumn or any row.
+ */
+@Composable
+private fun HomeHeroSlot(
+    featuredStateFlow: kotlinx.coroutines.flow.StateFlow<FeaturedHeroState>?,
+    fallbackItem: UnifiedMediaItem?,
+    fallbackPreviewStream: com.seerflix.tv.core.player.ResolvedPreviewStream?,
+    fallbackIsMuted: Boolean,
+    top10RankById: Map<String, Int>,
+    primaryFocusRequester: FocusRequester,
+    previewHttpClient: OkHttpClient?,
+    onToggleMute: () -> Unit,
+    onOpenCollection: (boxSetId: String, title: String, tmdbCollectionId: Int?) -> Unit,
+    onPlayDirect: (String) -> Unit,
+    onOpenDetails: (UnifiedMediaItem) -> Unit,
+    onToggleMyList: () -> Unit,
+    onCardFocused: (String) -> Unit
+) {
+    val live = featuredStateFlow?.collectAsState()?.value
+    val hero = live?.featuredItem ?: fallbackItem ?: return
+    val previewStream = if (live != null) live.previewStream else fallbackPreviewStream
+    val isMuted = live?.isPreviewMuted ?: fallbackIsMuted
+    HeroBillboard(
+        item = hero,
+        top10Rank = top10RankById[hero.id],
+        previewStream = previewStream,
+        isMuted = isMuted,
+        primaryFocusRequester = primaryFocusRequester,
+        previewHttpClient = previewHttpClient,
+        onToggleMute = onToggleMute,
+        onPrimaryAction = {
+            if (hero.boxSetId != null) {
+                onOpenCollection(hero.boxSetId, hero.title, hero.collectionId)
+            } else if (hero.isPlayable && hero.jellyfinId != null) {
+                onPlayDirect(hero.jellyfinId)
+            } else {
+                onOpenDetails(hero)
+            }
+        },
+        onMoreInfo = {
+            if (hero.boxSetId != null) {
+                onOpenCollection(hero.boxSetId, hero.title, hero.collectionId)
+            } else {
+                onOpenDetails(hero)
+            }
+        },
+        onToggleMyList = onToggleMyList,
+        // Remember the hero too, so Back from Details lands here (no card
+        // requester matches this key, so restore falls back to the first row).
+        modifier = Modifier.onFocusChanged { if (it.hasFocus) onCardFocused("hero_billboard") }
+    )
+}
+
+/**
+ * Isolated compact header overlay that observes both scroll state and [featuredStateFlow]
+ * locally so scrolling or moving focus never recomposes [HomeMainCanvas].
+ */
+@Composable
+private fun HomeCompactHeaderOverlay(
+    listState: LazyListState,
+    hasHero: Boolean,
+    heroScrollThresholdPx: Int,
+    featuredStateFlow: kotlinx.coroutines.flow.StateFlow<FeaturedHeroState>?,
+    fallbackFeaturedItem: UnifiedMediaItem?,
+    topInset: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier
+) {
+    val showCompactHeader by remember(listState, hasHero, heroScrollThresholdPx) {
+        derivedStateOf {
+            isHeroScrolledAway(
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                hasHero = hasHero,
+                thresholdPx = heroScrollThresholdPx
+            )
+        }
+    }
+    if (!showCompactHeader) return
+    val headerItem = featuredStateFlow?.collectAsState()?.value?.featuredItem ?: fallbackFeaturedItem ?: return
+    CompactInfoHeader(
+        item = headerItem,
+        topInset = topInset,
+        modifier = modifier
+    )
 }
 
 /**
@@ -2565,6 +2668,21 @@ private fun CatalogRowSection(
     // The same title can legitimately be returned twice for a row (e.g. merged Jellyfin + Seerr
     // results); duplicate LazyRow keys crash with "Key ... was already used".
     val rowItems = remember(row.items) { row.items.distinctBy { it.id } }
+    // Prefetch the next few off-screen cards in this row into Coil's memory cache as the user moves right.
+    val prefetchContext = androidx.compose.ui.platform.LocalContext.current
+    val prefetchDensity = androidx.compose.ui.platform.LocalDensity.current.density
+    LaunchedEffect(rowListState, rowItems, row.style, spec.preset) {
+        if (rowItems.isEmpty()) return@LaunchedEffect
+        snapshotFlow { rowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .distinctUntilChanged()
+            .collect { lastVisibleIdx ->
+                val start = (lastVisibleIdx + 1).coerceAtLeast(0)
+                val end = (start + HORIZONTAL_PREFETCH_LOOKAHEAD).coerceAtMost(rowItems.size)
+                for (i in start until end) {
+                    prefetchRowCardArtwork(prefetchContext, prefetchDensity, spec, row.style, rowItems[i])
+                }
+            }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2659,6 +2777,49 @@ private fun CatalogRowSection(
 
 /** ~one 1080p screen width of the narrowest (Netflix portrait) cards plus a partial one. */
 private const val ROW_NESTED_PREFETCH_COUNT = 7
+private const val HORIZONTAL_PREFETCH_LOOKAHEAD = 5
+
+/**
+ * Pre-enqueues a row card's artwork into Coil's memory cache at the exact display-size pixel
+ * dimensions [MediaCard] will request, so off-screen squares appear instantly when scrolled in.
+ */
+private fun prefetchRowCardArtwork(
+    context: android.content.Context,
+    density: Float,
+    spec: com.seerflix.tv.ui.theme.SeerflixUiSpec,
+    style: RowStyle,
+    item: UnifiedMediaItem
+) {
+    val (url, widthDp, heightDp) = when (style) {
+        RowStyle.CONTINUE_WATCHING -> {
+            val w = if (spec.preset == UiPreset.APPLE_TV) 228f else 212f
+            Triple(item.backdropUrl ?: item.posterUrl, w, w * 9f / 16f)
+        }
+        RowStyle.TOP_10 -> when (spec.top10Style) {
+            com.seerflix.tv.ui.theme.Top10Style.CORNER_PILL_BADGE ->
+                Triple(item.backdropUrl ?: item.posterUrl, 232f, 232f * 9f / 16f)
+            com.seerflix.tv.ui.theme.Top10Style.SAPPHIRE_BADGE ->
+                Triple(item.posterUrl ?: item.backdropUrl, 146f, 219f)
+            com.seerflix.tv.ui.theme.Top10Style.OUTLINED_NUMERAL ->
+                Triple(item.posterUrl ?: item.backdropUrl, com.seerflix.tv.ui.components.TOP10_POSTER_WIDTH.value, com.seerflix.tv.ui.components.TOP10_POSTER_HEIGHT.value)
+        }
+        else -> {
+            if (spec.cardStyle == com.seerflix.tv.ui.theme.CardPresentationStyle.WIDESCREEN_16_9) {
+                val w = com.seerflix.tv.ui.components.WIDESCREEN_CARD_WIDTH.value
+                Triple(item.backdropUrl ?: item.posterUrl, w, w * 9f / 16f)
+            } else {
+                val w = if (spec.preset == UiPreset.DISNEY_PLUS) 142f else 136f
+                Triple(item.posterUrl ?: item.backdropUrl, w, w * 1.5f)
+            }
+        }
+    }
+    com.seerflix.tv.ui.components.prefetchSizedImage(
+        context = context,
+        url = url,
+        widthPx = kotlin.math.round(widthDp * density).toInt().coerceAtLeast(1),
+        heightPx = kotlin.math.round(heightDp * density).toInt().coerceAtLeast(1)
+    )
+}
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -3138,6 +3299,7 @@ private fun CollectionsHubContent(
 
         itemsIndexed(
             rows,
+            key = { idx, chunk -> chunk.firstOrNull()?.id ?: idx },
             contentType = { _, _ -> "collection_row" }
         ) { rowIndex, chunk ->
             Row(
@@ -3145,8 +3307,11 @@ private fun CollectionsHubContent(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 chunk.forEachIndexed { colIndex, col ->
-                    var focused by remember { mutableStateOf(false) }
-                    Column(
+                    CollectionHubCard(
+                        col = col,
+                        cardCorner = cardCorner,
+                        cornerRadiusDp = spec.cardCornerRadiusDp.dp,
+                        onClick = { onOpenCollection(col) },
                         modifier = Modifier
                             .weight(1f)
                             .then(
@@ -3154,63 +3319,87 @@ private fun CollectionsHubContent(
                                     Modifier.focusRequester(firstCardFocusRequester)
                                 } else Modifier
                             )
-                            .clip(cardCorner)
-                            .background(if (focused) colors.surfaceElevated else colors.surface)
-                            .then(
-                                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, cardCorner)
-                                else Modifier.border(1.dp, colors.badgeBorder, cardCorner)
-                            )
-                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                            .clickable { onOpenCollection(col) }
-                            .padding(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape((spec.cardCornerRadiusDp - 2).coerceAtLeast(4).dp))
-                                .background(colors.surfaceElevated)
-                        ) {
-                            SizedAsyncImage(
-                                url = col.backdropUrl ?: col.posterUrl,
-                                contentDescription = col.name,
-                                // ~quarter of the canvas width; exact size isn't needed for Crop.
-                                width = 240.dp,
-                                height = 135.dp,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(6.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(colors.navBarBackground)
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = UpcomingDateFormatter.collectionCompletionLabel(col.ownedCount, col.totalCount, AppStrings.current),
-                                    color = colors.white,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = col.name,
-                            color = colors.white,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    )
                 }
                 repeat(4 - chunk.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CollectionHubCard(
+    col: CollectionSummary,
+    cardCorner: RoundedCornerShape,
+    cornerRadiusDp: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SeerflixTokens.colors
+    val spec = SeerflixTokens.spec
+    val focusRingWidth = focusRing(2.dp)
+    val focusedState = remember { mutableStateOf(false) }
+    val innerCorner = remember(spec.cardCornerRadiusDp) {
+        RoundedCornerShape((spec.cardCornerRadiusDp - 2).coerceAtLeast(4).dp)
+    }
+    Column(
+        modifier = modifier
+            .clip(cardCorner)
+            .background(colors.surface)
+            .tvFocusBorder(
+                focusedState = focusedState,
+                cornerRadius = cornerRadiusDp,
+                focusedWidth = focusRingWidth,
+                focusedColor = colors.focusBorder,
+                unfocusedWidth = 1.dp,
+                unfocusedColor = colors.badgeBorder
+            )
+            .onFocusChanged { focusedState.value = it.isFocused || it.hasFocus }
+            .clickable(onClick = onClick)
+            .padding(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(innerCorner)
+                .background(colors.surfaceElevated)
+        ) {
+            SizedAsyncImage(
+                url = col.backdropUrl ?: col.posterUrl,
+                contentDescription = col.name,
+                // ~quarter of the canvas width; exact size isn't needed for Crop.
+                width = 240.dp,
+                height = 135.dp,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.navBarBackground)
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = UpcomingDateFormatter.collectionCompletionLabel(col.ownedCount, col.totalCount, AppStrings.current),
+                    color = colors.white,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = col.name,
+            color = colors.white,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

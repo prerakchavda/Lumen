@@ -20,6 +20,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@androidx.compose.runtime.Immutable
 data class ProfilePickerUiState(
     val profiles: List<UserProfile> = emptyList(),
     val publicUsers: List<String> = emptyList(),

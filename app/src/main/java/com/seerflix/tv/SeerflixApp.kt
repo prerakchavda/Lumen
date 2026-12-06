@@ -38,10 +38,10 @@ class SeerflixApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: Context): ImageLoader {
         return ImageLoader.Builder(context)
             .memoryCache {
-                // Percent of the app's heap class (~192-256 MB on 2 GB Google TV sticks) => ~35-45 MB,
-                // i.e. a few hundred display-size RGB_565 posters.
+                // Percent of the app's heap class (~192-256 MB on 2 GB Google TV sticks) => ~42-56 MB,
+                // holding preloaded startup rows + several scrolled rows of RGB_565 artwork in RAM.
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.18)
+                    .maxSizePercent(context, 0.22)
                     .build()
             }
             .diskCache {

@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
+@androidx.compose.runtime.Immutable
 data class SettingsUiState(
     val profile: UserProfile? = null,
     val matchDeviceCapabilities: Boolean = true,

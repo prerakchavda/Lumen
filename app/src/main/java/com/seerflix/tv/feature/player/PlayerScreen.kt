@@ -3157,10 +3157,12 @@ fun EpisodesDrawerOverlay(
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(colors.surfaceElevated)
                             ) {
-                                AsyncImage(
-                                    model = ep.stillUrl,
+                                com.seerflix.tv.ui.components.SizedAsyncImage(
+                                    url = ep.stillUrl,
                                     contentDescription = ep.name,
-                                    contentScale = ContentScale.Crop,
+                                    width = 120.dp,
+                                    height = 68.dp,
+                                    maxRequestWidthPx = 340,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

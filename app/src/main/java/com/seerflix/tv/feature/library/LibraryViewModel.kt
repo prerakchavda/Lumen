@@ -36,6 +36,7 @@ enum class LibraryFilter(val jellyfinFilter: String?) {
     FAVORITES("IsFavorite")
 }
 
+@androidx.compose.runtime.Immutable
 data class LibraryUiState(
     val title: String = "",
     val items: List<UnifiedMediaItem> = emptyList(),

@@ -149,21 +149,22 @@ fun HeroBillboard(
                 onFirstFrame = { isVideoReady = true }
             )
         }
-        val backdropAlpha by animateFloatAsState(
+        val backdropAlphaState = animateFloatAsState(
             targetValue = if (previewStream != null && isVideoReady) 0f else 1f,
             animationSpec = tween(if (isVideoReady) 500 else 0),
             label = "heroBackdropAlpha"
         )
+        val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
         SizedAsyncImage(
             url = item.backdropUrl ?: item.posterUrl,
             contentDescription = item.title,
-            width = LocalConfiguration.current.screenWidthDp.dp,
+            width = screenWidthDp,
             height = spec.heroHeightDp.dp,
             maxRequestWidthPx = 1280,
             keepPreviousWhileLoading = true,
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = backdropAlpha }
+                .graphicsLayer { alpha = backdropAlphaState.value }
         )
 
         // Preset-aware horizontal & vertical cinematic gradients, drawn by ONE node with cached
@@ -245,15 +246,14 @@ fun HeroBillboard(
                         UiPreset.DISNEY_PLUS -> if (item.mediaType.name == "MOVIE") strings.heroFeaturedFilm else strings.heroFeaturedSeries
                         UiPreset.NETFLIX -> if (item.mediaType.name == "MOVIE") strings.heroFilm else strings.heroSeries
                     }
+                    val pillShape = remember(spec.preset) {
+                        RoundedCornerShape(if (spec.preset == UiPreset.APPLE_TV) 12.dp else 4.dp)
+                    }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(if (spec.preset == UiPreset.APPLE_TV) 12.dp else 4.dp))
+                            .clip(pillShape)
                             .background(colors.surfaceElevated.copy(alpha = 0.85f))
-                            .border(
-                                1.dp,
-                                colors.badgeBorder,
-                                RoundedCornerShape(if (spec.preset == UiPreset.APPLE_TV) 12.dp else 4.dp)
-                            )
+                            .border(1.dp, colors.badgeBorder, pillShape)
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
@@ -275,23 +275,36 @@ fun HeroBillboard(
             // logo has actually loaded, and stays if it fails — the billboard is never untitled.
             val logoUrl = item.clearLogoUrl?.takeIf { it.isNotBlank() }
             var logoLoaded by remember(logoUrl) { mutableStateOf(false) }
+            val logoHeightDp = when (spec.preset) {
+                UiPreset.APPLE_TV -> 66.dp
+                UiPreset.NETFLIX -> 64.dp
+                else -> 56.dp
+            }
+            val logoMaxWidthDp = screenWidthDp * 0.46f
             Box(contentAlignment = Alignment.CenterStart) {
                 if (logoUrl != null) {
+                    val logoContext = LocalContext.current
+                    val logoDensity = androidx.compose.ui.platform.LocalDensity.current
+                    val logoWidthPx = with(logoDensity) { logoMaxWidthDp.roundToPx() }.coerceAtLeast(1)
+                    val logoHeightPx = with(logoDensity) { logoHeightDp.roundToPx() }.coerceAtLeast(1)
+                    val logoRequest = remember(logoUrl, logoWidthPx, logoHeightPx) {
+                        buildSizedImageRequest(
+                            context = logoContext,
+                            url = logoUrl,
+                            widthPx = logoWidthPx,
+                            heightPx = logoHeightPx,
+                            maxRequestWidthPx = 480
+                        )
+                    }
                     AsyncImage(
-                        model = logoUrl,
+                        model = logoRequest,
                         contentDescription = item.title,
                         contentScale = ContentScale.Fit,
                         alignment = Alignment.CenterStart,
                         onSuccess = { logoLoaded = true },
                         onError = { logoLoaded = false },
                         modifier = Modifier
-                            .height(
-                                when (spec.preset) {
-                                    UiPreset.APPLE_TV -> 66.dp
-                                    UiPreset.NETFLIX -> 64.dp
-                                    else -> 56.dp
-                                }
-                            )
+                            .height(logoHeightDp)
                             .fillMaxWidth(0.75f)
                     )
                 }
@@ -499,12 +512,8 @@ fun HeroPillButton(
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = focusScale(focused, 1.05f),
-        animationSpec = tween(durationMillis = 120),
-        label = "pillScale"
-    )
 
     val bg = when {
         isPrimary -> colors.primaryButtonBg
@@ -512,15 +521,16 @@ fun HeroPillButton(
         else -> colors.secondaryButtonBg
     }
     val fg = if (isPrimary) colors.primaryButtonFg else colors.white
-    val shape = RoundedCornerShape(spec.buttonCornerRadiusDp.dp)
+    val shape = remember(spec.buttonCornerRadiusDp) { RoundedCornerShape(spec.buttonCornerRadiusDp.dp) }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .tvFocusScale(
+                focusedScale = 1.05f,
+                reduceMotion = reduceMotion,
+                onFocusStateChanged = { focused = it }
+            )
             .clip(shape)
             .background(bg)
             .then(
@@ -534,7 +544,6 @@ fun HeroPillButton(
                     Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.65f), shape)
                 } else Modifier
             )
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
             .padding(
                 horizontal = if (spec.preset == UiPreset.APPLE_TV || spec.preset == UiPreset.NETFLIX) 22.dp else 20.dp,

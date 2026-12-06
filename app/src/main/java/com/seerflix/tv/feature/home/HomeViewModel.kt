@@ -144,6 +144,13 @@ data class HomeUiState(
     val errorMessage: String? = null
 )
 
+@Immutable
+data class FeaturedHeroState(
+    val featuredItem: UnifiedMediaItem? = null,
+    val previewStream: ResolvedPreviewStream? = null,
+    val isPreviewMuted: Boolean = true
+)
+
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -160,11 +167,35 @@ class HomeViewModel @Inject constructor(
     @MediaClient val previewHttpClient: OkHttpClient,
     /** Last good rows per (profile, tab, genre, filter): painted instantly, then revalidated. */
     private val homeContentCache: HomeContentCache,
+    /** Warmed startup rows from the splash screen so frame 0 renders with zero spinner. */
+    private val startupPreloader: com.seerflix.tv.core.data.AppStartupPreloader,
     socketClient: JellyfinSocketClient
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(HomeUiState())
+    private val initialPreload = startupPreloader.peekPreloadedHome()
+
+    private val _uiState = MutableStateFlow(
+        if (initialPreload != null && initialPreload.rows.isNotEmpty()) {
+            HomeUiState(
+                activeTab = initialPreload.tab,
+                rows = initialPreload.rows,
+                featuredItem = initialPreload.featured,
+                isLoading = false
+            )
+        } else {
+            HomeUiState()
+        }
+    )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    /**
+     * Dedicated flow for the focused hero billboard / compact info header so moving D-pad focus
+     * between cards never recomposes the Home rows, nav bar, or LazyColumn.
+     */
+    private val _featuredState = MutableStateFlow(
+        FeaturedHeroState(featuredItem = initialPreload?.featured)
+    )
+    val featuredState: StateFlow<FeaturedHeroState> = _featuredState.asStateFlow()
 
     /** UI strings for the active profile's language, read when a message is produced. */
     private val strings: UiStrings
@@ -181,9 +212,9 @@ class HomeViewModel @Inject constructor(
         heroVisible = visible
         if (visible) {
             // Back at the top: resolve the trailer that was skipped while scrolled away.
+            val featured = _featuredState.value.featuredItem ?: _uiState.value.featuredItem ?: return
             val state = _uiState.value
-            val featured = state.featuredItem ?: return
-            if (state.previewStream == null && state.profile?.let { it.autoplayPreviews && !it.reduceMotion } == true) {
+            if (_featuredState.value.previewStream == null && state.profile?.let { it.autoplayPreviews && !it.reduceMotion } == true) {
                 onItemFocused(featured, force = true)
             }
         }
@@ -200,7 +231,8 @@ class HomeViewModel @Inject constructor(
      * is written back when the user leaves that view so its cached copy doesn't resurrect them.
      */
     @Volatile
-    private var displayedContent: Pair<HomeContentCache.Key, List<CatalogRow>>? = null
+    private var displayedContent: Pair<HomeContentCache.Key, List<CatalogRow>>? =
+        initialPreload?.cacheKey?.let { it to initialPreload.rows }
 
     /** Monotonic token so a superseded catalog load can never overwrite a newer one. */
     @Volatile
@@ -208,9 +240,10 @@ class HomeViewModel @Inject constructor(
 
     /** Tab whose content is currently held in [HomeUiState.rows]/collections/live TV. */
     @Volatile
-    private var lastLoadedTab: HomeTab? = null
+    private var lastLoadedTab: HomeTab? = initialPreload?.tab
     /** When the current tab's data last came from the network ([android.os.SystemClock.elapsedRealtime]). */
-    private var lastNetworkLoadAtMs: Long = 0L
+    private var lastNetworkLoadAtMs: Long =
+        if (initialPreload?.fromNetwork == true) android.os.SystemClock.elapsedRealtime() else 0L
 
     /** True while Home is the screen on top (resumed). */
     @Volatile
@@ -231,10 +264,10 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             catalogRepository.deletedItemIds.collect { deleted ->
                 if (deleted.isEmpty()) return@collect
-                val before = _uiState.value.featuredItem
+                val before = _featuredState.value.featuredItem ?: _uiState.value.featuredItem
                 val after = _uiState.updateAndGet { state ->
                     val rows = state.rows.withoutDeleted()
-                    val featuredGone = state.featuredItem?.isDeletedBy(deleted) == true
+                    val featuredGone = before?.isDeletedBy(deleted) == true
                     state.copy(
                         rows = rows,
                         featuredItem = if (!featuredGone) state.featuredItem
@@ -242,7 +275,14 @@ class HomeViewModel @Inject constructor(
                         // The deleted title's trailer must not keep playing under the new hero.
                         previewStream = if (featuredGone) null else state.previewStream
                     )
-                }.featuredItem
+                }.let { updated ->
+                    val featuredGone = before?.isDeletedBy(deleted) == true
+                    val nextFeatured = if (!featuredGone) before else updated.rows.firstOrNull()?.items?.firstOrNull()
+                    if (featuredGone) {
+                        _featuredState.update { it.copy(featuredItem = nextFeatured, previewStream = null) }
+                    }
+                    nextFeatured
+                }
                 if (after != null && after.id != before?.id) onItemFocused(after, force = true)
             }
         }
@@ -302,6 +342,7 @@ class HomeViewModel @Inject constructor(
                     if (ratingChanged) {
                         lastLoadedTab = null
                         displayedContent = null
+                        _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
                         _uiState.update { it.copy(rows = emptyList(), featuredItem = null, previewStream = null) }
                     }
                     val s = _uiState.value
@@ -334,7 +375,38 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val initialProfile = authRepository.activeProfileFlow.first()
             val startTab = initialProfile?.defaultStartupTab?.toHomeTab() ?: HomeTab.HOME
-            loadCatalog(startTab, GenreFilterOption.ALL_GENRES.first(), AvailabilityFilter.ALL)
+            val preloaded = initialProfile?.let { startupPreloader.consumePreloadedHome(it.id, startTab) }
+            if (preloaded != null && preloaded.rows.isNotEmpty()) {
+                val filteredRows = preloaded.rows.withoutDeleted()
+                val featured = preloaded.featured
+                lastLoadedTab = startTab
+                displayedContent = preloaded.cacheKey?.let { it to filteredRows }
+                _featuredState.update { it.copy(featuredItem = featured, previewStream = null) }
+                _uiState.update {
+                    it.copy(
+                        activeTab = startTab,
+                        profile = initialProfile,
+                        isSeerrConfigured = prefs.isSeerrConfigured,
+                        rows = filteredRows,
+                        featuredItem = featured,
+                        isLoading = false
+                    )
+                }
+                if (featured != null) onItemFocused(featured, force = true)
+                refreshAuxiliaryState(initialProfile)
+                if (!preloaded.fromNetwork) {
+                    // Cached rows are already painted; revalidate quietly in the background.
+                    loadCatalog(
+                        tab = startTab,
+                        genre = GenreFilterOption.ALL_GENRES.first(),
+                        availabilityFilter = AvailabilityFilter.ALL,
+                        forceRefresh = false,
+                        background = true
+                    )
+                }
+            } else {
+                loadCatalog(startTab, GenreFilterOption.ALL_GENRES.first(), AvailabilityFilter.ALL)
+            }
         }
         viewModelScope.launch {
             prefs.autoUpdateEnabledFlow.collect { enabled ->
@@ -342,6 +414,8 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            // Defer update network check until Home has settled so it doesn't compete with launch.
+            delay(4_500L)
             val upd = runCatching { appUpdateChecker.checkForUpdate() }.getOrNull()
             if (upd != null) {
                 _uiState.update { it.copy(updateInfo = upd) }
@@ -933,7 +1007,8 @@ class HomeViewModel @Inject constructor(
                 }
                 // If the featured banner/header was showing an older episode of a series that just
                 // moved ahead on another device, swap it to the fresh episode too.
-                val updatedFeatured = s.featuredItem?.let { current ->
+                val liveFeatured = _featuredState.value.featuredItem ?: s.featuredItem
+                val updatedFeatured = liveFeatured?.let { current ->
                     if (current.mediaType == MediaType.EPISODE && !current.seriesJellyfinId.isNullOrBlank()) {
                         freshWatching.firstOrNull {
                             it.seriesJellyfinId == current.seriesJellyfinId
@@ -942,11 +1017,14 @@ class HomeViewModel @Inject constructor(
                         freshWatching.firstOrNull { it.id == current.id } ?: current
                     }
                 }
-                if (updated == s.rows && updatedFeatured == s.featuredItem) {
+                if (updatedFeatured != liveFeatured) {
+                    _featuredState.update { it.copy(featuredItem = updatedFeatured) }
+                }
+                if (updated == s.rows) {
                     s
                 } else {
                     updatedRowsForCache = updated
-                    s.copy(rows = updated, featuredItem = updatedFeatured)
+                    s.copy(rows = updated)
                 }
             }
             updatedRowsForCache?.let { rowsToCache ->
@@ -967,11 +1045,11 @@ class HomeViewModel @Inject constructor(
     }
 
     fun togglePreviewMute() {
-        _uiState.update { it.copy(isPreviewMuted = !it.isPreviewMuted) }
+        _featuredState.update { it.copy(isPreviewMuted = !it.isPreviewMuted) }
     }
 
     fun toggleFeaturedMyList() {
-        val featured = _uiState.value.featuredItem ?: return
+        val featured = _featuredState.value.featuredItem ?: _uiState.value.featuredItem ?: return
         toggleMyListForItem(featured)
     }
 
@@ -988,6 +1066,10 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             catalogRepository.markWatched(profile.jellyfinUserId, jfId, nextWatched)
                 .onSuccess {
+                    _featuredState.update { fs ->
+                        if (fs.featuredItem?.id == item.id) fs.copy(featuredItem = fs.featuredItem.copy(isWatched = nextWatched))
+                        else fs
+                    }
                     _uiState.update { state ->
                         val updatedFeatured = if (state.featuredItem?.id == item.id) {
                             state.featuredItem.copy(isWatched = nextWatched)
@@ -1019,6 +1101,10 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             catalogRepository.toggleMyList(profile.jellyfinUserId, target)
                 .onSuccess { inList ->
+                    _featuredState.update { fs ->
+                        if (fs.featuredItem?.id == target.id) fs.copy(featuredItem = fs.featuredItem.copy(isInMyList = inList))
+                        else fs
+                    }
                     _uiState.update { state ->
                         val updatedFeatured = if (state.featuredItem?.id == target.id) {
                             state.featuredItem.copy(isInMyList = inList)
@@ -1168,13 +1254,14 @@ class HomeViewModel @Inject constructor(
                 is4k = is4k,
                 seasons = seasons
             ).onSuccess {
+                val applyStatus: (UnifiedMediaItem) -> UnifiedMediaItem = { current ->
+                    if (current.id == item.id || (current.tmdbId == tmdbId && current.mediaType == item.mediaType)) {
+                        if (is4k) current.copy(uhdStatus = AvailabilityTier.PENDING)
+                        else current.copy(hdStatus = AvailabilityTier.PENDING)
+                    } else current
+                }
+                _featuredState.update { fs -> fs.copy(featuredItem = fs.featuredItem?.let(applyStatus)) }
                 _uiState.update { state ->
-                    val applyStatus: (UnifiedMediaItem) -> UnifiedMediaItem = { current ->
-                        if (current.id == item.id || (current.tmdbId == tmdbId && current.mediaType == item.mediaType)) {
-                            if (is4k) current.copy(uhdStatus = AvailabilityTier.PENDING)
-                            else current.copy(hdStatus = AvailabilityTier.PENDING)
-                        } else current
-                    }
                     state.copy(
                         featuredItem = state.featuredItem?.let(applyStatus),
                         rows = state.rows.map { row -> row.copy(items = row.items.map(applyStatus)) },
@@ -1370,7 +1457,7 @@ class HomeViewModel @Inject constructor(
     fun onItemFocused(item: UnifiedMediaItem, force: Boolean = false) {
         if (!force) {
             if (focusTargetId == item.id) return
-            if (_uiState.value.featuredItem?.id == item.id) {
+            if (_featuredState.value.featuredItem?.id == item.id) {
                 // Back on the featured card (A -> B -> A) before B's delayed switch fired:
                 // cancel it, or the hero would change to B while A is focused.
                 focusPreviewJob?.cancel()
@@ -1384,7 +1471,8 @@ class HomeViewModel @Inject constructor(
             if (!force) {
                 delay(250L)
             }
-            _uiState.update { it.copy(featuredItem = item, previewStream = null) }
+            // Only update _featuredState so Home rows, nav bar, and LazyColumn never recompose on focus moves.
+            _featuredState.update { it.copy(featuredItem = item, previewStream = null) }
 
             if (item.boxSetId != null) return@launch
             val profile = _uiState.value.profile ?: return@launch
@@ -1413,7 +1501,7 @@ class HomeViewModel @Inject constructor(
                     episodeLabel = item.episodeLabel ?: enriched.episodeLabel,
                     resumePositionTicks = if (item.resumePositionTicks > 0L) item.resumePositionTicks else enriched.resumePositionTicks
                 )?.also { merged ->
-                    _uiState.update { state ->
+                    _featuredState.update { state ->
                         if (state.featuredItem?.id == item.id) {
                             state.copy(featuredItem = merged)
                         } else state
@@ -1433,7 +1521,7 @@ class HomeViewModel @Inject constructor(
                 youtubeKey = target.youtubeTrailerKey
             )
             if (stream != null) {
-                _uiState.update { state ->
+                _featuredState.update { state ->
                     if (state.featuredItem?.id == item.id) {
                         state.copy(previewStream = stream)
                     } else state
@@ -1474,6 +1562,14 @@ class HomeViewModel @Inject constructor(
         val clearPreviousTab = !background && lastLoadedTab != null && lastLoadedTab != tab
         if (clearPreviousTab) lastLoadedTab = null
         catalogJob = viewModelScope.launch(Dispatchers.IO) {
+            if (clearPreviousTab || !background) {
+                _featuredState.update {
+                    it.copy(
+                        featuredItem = if (clearPreviousTab) null else it.featuredItem,
+                        previewStream = if (background) it.previewStream else null
+                    )
+                }
+            }
             _uiState.update {
                 it.copy(
                     activeTab = tab,
@@ -1519,6 +1615,7 @@ class HomeViewModel @Inject constructor(
                     val cachedFeatured = pickInitialFeatured(cachedRows)
                     lastLoadedTab = tab
                     displayedContent = cacheKey to cachedRows
+                    _featuredState.update { it.copy(featuredItem = cachedFeatured, previewStream = null) }
                     _uiState.update {
                         it.copy(rows = cachedRows, featuredItem = cachedFeatured, isLoading = false)
                     }
@@ -1633,9 +1730,12 @@ class HomeViewModel @Inject constructor(
                 lastNetworkLoadAtMs = android.os.SystemClock.elapsedRealtime()
                 // Background swap over cached content: keep the hero (and its enrichment / preview)
                 // when the title the user is looking at is still on the page, so nothing jumps.
-                val currentFeaturedId = _uiState.value.featuredItem?.id
+                val currentFeaturedId = _featuredState.value.featuredItem?.id ?: _uiState.value.featuredItem?.id
                 val keepFeatured = (showingCachedContent || background) && currentFeaturedId != null &&
                     bundle.rows.any { row -> row.items.any { it.id == currentFeaturedId } }
+                if (!keepFeatured) {
+                    _featuredState.update { it.copy(featuredItem = bundle.featured, previewStream = null) }
+                }
                 _uiState.update {
                     it.copy(
                         rows = bundle.rows,
@@ -1673,6 +1773,9 @@ class HomeViewModel @Inject constructor(
             }.onFailure { err ->
                 val message = UnifiedCatalogRepository.formatHttpError(err, strings.homeLoadFailed)
                 val keepsCurrentContent = lastLoadedTab == tab
+                if (!keepsCurrentContent) {
+                    _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
+                }
                 _uiState.update {
                     if (keepsCurrentContent) {
                         // Refresh of the visible tab failed: keep what's on screen.

@@ -304,6 +304,17 @@ class UnifiedCatalogRepository @Inject constructor(
         FORCE
     }
 
+    /**
+     * Loads the persisted library index from disk into memory without triggering a network fetch.
+     * Called during the startup splash so the in-memory lookup maps are hot before Home renders.
+     */
+    suspend fun warmLibraryIndexFromDisk(userId: String) {
+        if (userId.isBlank()) return
+        requestedIndexUserId = userId
+        syncIndexWithServers(userId)
+        runCatchingCancellable { currentOrDiskIndex(userId) }
+    }
+
     // The index is deliberately NOT filtered by MaxOfficialRating: it is used to match Seerr
     // results to owned items. If restricted titles were dropped here, an R-rated movie that is
     // in the library would surface in discovery rows as an unrated, "requestable" Seerr item and
