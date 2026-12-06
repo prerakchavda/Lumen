@@ -107,6 +107,7 @@ class SessionPreferences private constructor(
         val MATCH_DEVICE_CAPS = stringPreferencesKey("match_device_capabilities")
         val SOFTWARE_AUDIO_DECODING = stringPreferencesKey("software_audio_decoding")
         val ALLOW_REMOTE_CONTROL = stringPreferencesKey("allow_remote_control")
+        val AUTO_UPDATE_ENABLED = stringPreferencesKey("auto_update_enabled")
         /** Every Jellyfin server (home first). The home entry's URLs live in the keys above. */
         val JELLYFIN_SERVERS_JSON = stringPreferencesKey("jellyfin_servers_json")
         val SCHEMA_VERSION = stringPreferencesKey("schema_version")
@@ -468,6 +469,15 @@ class SessionPreferences private constructor(
         (prefs[Keys.ALLOW_REMOTE_CONTROL] != "false").also { cachedAllowRemoteControl = it }
     }
 
+    /** Device-wide: automatically download new app updates on startup and prompt to install (default off). */
+    @Volatile
+    var cachedAutoUpdateEnabled: Boolean = false
+        private set
+
+    val autoUpdateEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        (prefs[Keys.AUTO_UPDATE_ENABLED] == "true").also { cachedAutoUpdateEnabled = it }
+    }
+
     /** Wrong-PIN counters per profile id, kept on disk so killing the app does not reset a lockout. */
     suspend fun pinThrottleState(): Map<String, PinThrottleEntry> {
         val raw = dataStore.data.first()[Keys.PIN_THROTTLE_JSON] ?: return emptyMap()
@@ -481,6 +491,11 @@ class SessionPreferences private constructor(
     suspend fun setAllowRemoteControl(enabled: Boolean) {
         cachedAllowRemoteControl = enabled
         dataStore.edit { it[Keys.ALLOW_REMOTE_CONTROL] = enabled.toString() }
+    }
+
+    suspend fun setAutoUpdateEnabled(enabled: Boolean) {
+        cachedAutoUpdateEnabled = enabled
+        dataStore.edit { it[Keys.AUTO_UPDATE_ENABLED] = enabled.toString() }
     }
 
     suspend fun setMatchDeviceCapabilities(enabled: Boolean) {
@@ -595,6 +610,7 @@ class SessionPreferences private constructor(
         matchDeviceCapabilitiesFlow.first()
         softwareAudioDecodingFlow.first()
         allowRemoteControlFlow.first()
+        autoUpdateEnabledFlow.first()
         activeProfileFlow.first()
         dataStore.edit { prefs ->
             if (prefs[Keys.DEVICE_ID].isNullOrBlank()) {

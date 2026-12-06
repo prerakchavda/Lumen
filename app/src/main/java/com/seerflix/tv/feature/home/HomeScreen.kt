@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.lazy.LazyColumn
@@ -130,6 +132,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -164,6 +168,7 @@ import com.seerflix.tv.ui.components.ContinueWatchingCard
 import com.seerflix.tv.ui.components.HeroBillboard
 import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.components.SizedAsyncImage
+import com.seerflix.tv.ui.components.TabularNumbers
 import com.seerflix.tv.ui.components.Top10PosterCard
 import com.seerflix.tv.ui.components.TitleMetaLine
 import com.seerflix.tv.ui.components.UiPresetPickerDialog
@@ -467,6 +472,7 @@ fun HomeScreen(
             onStartAppUpdate = viewModel::startAppUpdate,
             onCancelAppUpdate = viewModel::cancelAppUpdate,
             onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
+            onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
             onRateTitle = viewModel::ratePosterTitle,
             onNotInterested = viewModel::markPosterNotInterested,
             onRowItemOpened = viewModel::onRowItemOpened
@@ -494,6 +500,7 @@ data class HomeExtraActions(
     val onStartAppUpdate: () -> Unit = {},
     val onCancelAppUpdate: () -> Unit = {},
     val onResumeAppUpdateDialog: () -> Unit = {},
+    val onToggleAutoUpdate: (Boolean) -> Unit = {},
     /** Whether the hero billboard is on screen (trailer work is skipped while it isn't). */
     val onHeroVisibilityChanged: (Boolean) -> Unit = {},
     /** Thumbs down / up / love from the poster menu (null clears). */
@@ -938,9 +945,11 @@ fun HomeContent(
     }
 
     if (state.showUpdateDialog && state.updateInfo != null) {
-        AppUpdateDialog(
+        com.seerflix.tv.ui.components.AppUpdateDialog(
             updateInfo = state.updateInfo,
             installState = state.updateInstallState,
+            autoUpdateEnabled = state.autoUpdateEnabled,
+            onToggleAutoUpdate = extraActions.onToggleAutoUpdate,
             onStartUpdate = extraActions.onStartAppUpdate,
             onCancelUpdate = extraActions.onCancelAppUpdate,
             onResume = extraActions.onResumeAppUpdateDialog,
@@ -1810,7 +1819,7 @@ private fun TopBarUtilities(
     onOpenProfileMenu: () -> Unit
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         TopBarUtilityIcon(Icons.Filled.Search, strings.navSearch, onClick = onOpenSearch)
@@ -1834,15 +1843,51 @@ private fun TopBarUtilities(
 private fun TopBarProfileButton(profileName: String, showDot: Boolean, onClick: () -> Unit) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .border(if (focused) 2.dp else 0.dp, if (focused) colors.focusBorder else Color.Transparent, CircleShape)
+                .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                .clickable(onClick = onClick)
+                .padding(2.dp)
+        ) {
+            ProfileInitialAvatar(name = profileName, size = 30.dp, showDot = showDot)
+        }
+        if (focused) {
+            TopBarFocusTooltip(
+                text = profileName,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .wrapContentSize(unbounded = true)
+                    .offset(y = 26.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopBarFocusTooltip(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = SeerflixTokens.colors
+    val shape = RoundedCornerShape(6.dp)
     Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .border(if (focused) 2.dp else 0.dp, if (focused) colors.focusBorder else Color.Transparent, CircleShape)
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick)
-            .padding(2.dp)
+        modifier = modifier
+            .clip(shape)
+            .background(colors.dialogSurface.copy(alpha = 0.96f))
+            .border(1.dp, colors.badgeBorder, shape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
     ) {
-        ProfileInitialAvatar(name = profileName, size = 30.dp, showDot = showDot)
+        Text(
+            text = text,
+            color = colors.white,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 
@@ -1904,52 +1949,79 @@ private fun TopBarUtilityIcon(
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(
-                when {
-                    focused -> colors.secondaryButtonFocusedBg
-                    highlighted -> colors.accent.copy(alpha = 0.25f)
-                    else -> colors.navBarBackground
-                }
-            )
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = when {
-                    focused -> colors.focusBorder
-                    highlighted -> colors.accent
-                    else -> colors.navBarBorder
+    Box(contentAlignment = Alignment.Center) {
+        // Keep the circular button clip separate from the count pill so the badge sits cleanly
+        // outside the top-right edge instead of clipping or overlapping the cloud icon inside.
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        focused -> colors.white
+                        highlighted -> colors.accent.copy(alpha = 0.25f)
+                        else -> colors.navBarBackground
+                    }
+                )
+                .border(
+                    width = if (focused) 2.dp else 1.dp,
+                    color = when {
+                        focused -> colors.focusBorder
+                        highlighted -> colors.accent
+                        else -> colors.navBarBorder
+                    },
+                    shape = CircleShape
+                )
+                .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = when {
+                    focused -> colors.deepBlack
+                    highlighted -> colors.white
+                    else -> colors.textPrimary
                 },
-                shape = CircleShape
+                modifier = Modifier.size(18.dp)
             )
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (focused || highlighted) colors.white else colors.textPrimary,
-            modifier = Modifier.size(17.dp)
-        )
+        }
         if (badgeCount > 0) {
+            val badgeText = if (badgeCount > 99) "99+" else badgeCount.toString()
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(14.dp)
-                    .clip(CircleShape)
-                    .background(colors.downloadingBlue),
+                    .offset(x = 5.dp, y = (-4).dp)
+                    .height(17.dp)
+                    .widthIn(min = 17.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(colors.downloadingBlue)
+                    .border(1.5.dp, colors.background, RoundedCornerShape(9.dp))
+                    .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = badgeCount.coerceAtMost(9).toString(),
+                    text = badgeText,
                     color = colors.white,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 9.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    style = TabularNumbers.merge(
+                        TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                    )
                 )
             }
+        }
+        if (focused) {
+            TopBarFocusTooltip(
+                text = if (badgeCount > 0) "$label ($badgeCount)" else label,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .wrapContentSize(unbounded = true)
+                    .offset(y = 26.dp)
+            )
         }
     }
 }
@@ -2291,9 +2363,11 @@ private fun PosterOptionsDialog(
         Column(
             modifier = Modifier
                 .width(400.dp)
+                .heightIn(max = 560.dp)
                 .clip(dialogShape)
                 .background(colors.dialogSurface)
                 .border(1.dp, colors.badgeBorder, dialogShape)
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -2310,7 +2384,11 @@ private fun PosterOptionsDialog(
                 add(if (item.mediaType == MediaType.MOVIE) strings.commonMovie else strings.commonTvSeries)
                 when {
                     item.isPlayable -> add(strings.commonInLibrary)
-                    item.overallAvailability.isRequestedOrDownloading -> add(strings.homeRequestedDownloading)
+                    item.activeDownload != null -> add(item.activeDownload!!.label)
+                    item.isUnreleased() -> add(strings.statusNotReleasedYet)
+                    item.isTheatricalOnly -> add(strings.statusInTheaters)
+                    item.overallAvailability == AvailabilityTier.PROCESSING -> add(strings.statusSearchingForDownload)
+                    item.overallAvailability == AvailabilityTier.PENDING -> add(strings.commonRequested)
                     item.canRequestHd -> add(strings.homeAvailableToRequest)
                 }
             }.joinToString(" • ")
@@ -2648,7 +2726,7 @@ private fun NetflixTopTabBar(
                 badgeCount = activeDownloadCount,
                 onClick = onOpenRequests
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(14.dp))
         }
         // Everything that is an action rather than a place lives in the profile menu.
         TopBarProfileButton(
@@ -2921,24 +2999,33 @@ private fun NavRailItem(
                 tint = tint,
                 modifier = Modifier.size(22.dp)
             )
-            if (badgeCount > 0) {
+            if (badgeCount > 0 && !expanded) {
+                val badgeText = if (badgeCount > 99) "99+" else badgeCount.toString()
                 Box(
                     modifier = Modifier
-                        .size(15.dp)
                         .align(Alignment.TopEnd)
-                        .offset(x = 5.dp, y = (-4).dp)
-                        .clip(CircleShape)
-                        .background(colors.downloadingBlue),
+                        .offset(x = 6.dp, y = (-5).dp)
+                        .height(16.dp)
+                        .widthIn(min = 16.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.downloadingBlue)
+                        .border(1.5.dp, colors.background, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (badgeCount > 9) "9+" else badgeCount.toString(),
+                        text = badgeText,
                         color = colors.white,
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
+                        lineHeight = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        style = TabularNumbers.merge(
+                            TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                        )
                     )
                 }
-            } else if (showDot) {
+            } else if (showDot && !expanded) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
@@ -2956,8 +3043,34 @@ private fun NavRailItem(
                 fontSize = 15.sp,
                 fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            if (badgeCount > 0) {
+                val badgeText = if (badgeCount > 99) "99+" else badgeCount.toString()
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .height(20.dp)
+                        .widthIn(min = 20.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.downloadingBlue)
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = colors.white,
+                        fontSize = 10.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        style = TabularNumbers.merge(
+                            TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                        )
+                    )
+                }
+            }
         }
     }
 }
@@ -3579,7 +3692,10 @@ private fun CollectionDetailsDialog(
                                         part.releaseYear,
                                         when {
                                             part.isPlayable -> strings.commonInLibrary
-                                            part.overallAvailability == AvailabilityTier.PROCESSING -> strings.commonDownloading
+                                            part.activeDownload != null -> part.activeDownload!!.label
+                                            part.isUnreleased() -> strings.statusNotReleasedYet
+                                            part.isTheatricalOnly -> strings.statusInTheaters
+                                            part.overallAvailability == AvailabilityTier.PROCESSING -> strings.statusSearchingForDownload
                                             part.overallAvailability == AvailabilityTier.PENDING -> strings.commonRequested
                                             part.canRequestHd -> strings.homeMissingFromLibrary
                                             else -> null
@@ -4656,178 +4772,6 @@ private fun SyncPlayDialog(
             SmallTextButton(text = strings.commonClose, isPrimary = false, onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         }
     }
-}
-
-@Composable
-private fun AppUpdateDialog(
-    updateInfo: AppUpdateInfo,
-    installState: AppUpdateInstallState,
-    onStartUpdate: () -> Unit,
-    onCancelUpdate: () -> Unit,
-    onResume: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colors = SeerflixTokens.colors
-    val spec = SeerflixTokens.spec
-    val dialogShape = RoundedCornerShape(spec.dialogCornerRadiusDp.dp)
-    val strings = AppStrings.current
-    val primaryFocusRequester = remember { FocusRequester() }
-    val secondaryFocusRequester = remember { FocusRequester() }
-    val hasDownloadUrl = !updateInfo.downloadUrl.isNullOrBlank()
-    val isDownloading = installState is AppUpdateInstallState.Downloading
-
-    // When returning from TV's "Install unknown apps" settings screen, automatically resume install.
-    LifecycleResumeEffect(Unit) {
-        onResume()
-        onPauseOrDispose { }
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        LaunchedEffect(isDownloading, hasDownloadUrl) {
-            withFrameNanos { }
-            val target = if (!isDownloading && hasDownloadUrl) primaryFocusRequester else secondaryFocusRequester
-            runCatching { target.requestFocus() }
-        }
-        Column(
-            modifier = Modifier
-                .width(520.dp)
-                .clip(dialogShape)
-                .background(colors.dialogSurface)
-                .border(1.dp, colors.badgeBorder, dialogShape)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = colors.matchGreen, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = strings.updateAvailable.format(updateInfo.latestVersion),
-                    color = colors.white,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            if (updateInfo.releaseNotes.isNotBlank()) {
-                Text(
-                    text = updateInfo.releaseNotes,
-                    color = colors.textSecondary,
-                    fontSize = 13.sp,
-                    maxLines = 8,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            when (installState) {
-                is AppUpdateInstallState.Downloading -> {
-                    val progress = installState.progress
-                    val statusText = if (progress != null && installState.totalBytes > 0L) {
-                        val pct = (progress * 100f).toInt().coerceIn(0, 100)
-                        strings.updateDownloadingPercent.format(
-                            pct,
-                            formatUpdateMegabytes(installState.bytesRead),
-                            formatUpdateMegabytes(installState.totalBytes)
-                        )
-                    } else {
-                        strings.updateDownloading
-                    }
-                    Text(
-                        text = statusText,
-                        color = colors.downloadingBlue,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (progress != null) {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = colors.downloadingBlue,
-                            trackColor = colors.surface
-                        )
-                    } else {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = colors.downloadingBlue,
-                            trackColor = colors.surface
-                        )
-                    }
-                }
-                is AppUpdateInstallState.NeedsInstallPermission -> {
-                    Text(
-                        text = strings.updatePermissionHint,
-                        color = colors.pendingAmber,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-                }
-                is AppUpdateInstallState.ReadyToInstall -> {
-                    Text(
-                        text = strings.updateReadyHint,
-                        color = colors.matchGreen,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-                }
-                is AppUpdateInstallState.Failed -> {
-                    Text(
-                        text = strings.updateFailedPrefix.format(installState.message),
-                        color = colors.accent,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-                }
-                AppUpdateInstallState.Idle -> Unit
-            }
-
-            Text(
-                text = strings.updateReleaseLink.format(updateInfo.htmlUrl),
-                color = colors.textMuted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (!isDownloading && hasDownloadUrl) {
-                    val primaryLabel = when (installState) {
-                        is AppUpdateInstallState.NeedsInstallPermission -> strings.updateAllowPermission
-                        is AppUpdateInstallState.ReadyToInstall -> strings.updateInstallNow
-                        is AppUpdateInstallState.Failed -> strings.updateRetry
-                        else -> strings.updateDownloadAndInstall
-                    }
-                    SmallTextButton(
-                        text = primaryLabel,
-                        isPrimary = true,
-                        onClick = onStartUpdate,
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(primaryFocusRequester)
-                    )
-                }
-                SmallTextButton(
-                    text = if (isDownloading) strings.actionCancel else strings.commonClose,
-                    isPrimary = !hasDownloadUrl || isDownloading,
-                    onClick = if (isDownloading) onCancelUpdate else onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(secondaryFocusRequester)
-                )
-            }
-        }
-    }
-}
-
-private fun formatUpdateMegabytes(bytes: Long): String {
-    val mb = bytes.coerceAtLeast(0L) / (1024f * 1024f)
-    return java.util.Locale.US.let { String.format(it, "%.1f MB", mb) }
 }
 
 @Composable

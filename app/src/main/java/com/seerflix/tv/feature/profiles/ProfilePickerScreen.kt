@@ -189,8 +189,14 @@ fun ProfilePickerContent(
                 fontSize = 38.sp,
                 fontWeight = FontWeight.Medium
             )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (state.isManageMode) strings.profileManageHint else strings.profileSelectHint,
+                color = colors.textSecondary,
+                fontSize = 15.sp
+            )
 
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(32.dp))
 
             // Scrollable so households with many profiles don't push tiles (and "Add Profile")
             // off-screen where D-pad focus can reach them but the user can't see them. The inner
@@ -1085,10 +1091,24 @@ private fun NetflixAvatarTile(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x88000000)),
+                        .background(Color(0x99000000)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Edit, contentDescription = AppStrings.current.profileEdit, tint = colors.white, modifier = Modifier.size(36.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(colors.background.copy(alpha = 0.96f))
+                            .border(1.5.dp, colors.white.copy(alpha = 0.9f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = AppStrings.current.profileEdit,
+                            tint = colors.white,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             } else if (profile.hasPin) {
                 Box(

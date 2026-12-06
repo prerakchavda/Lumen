@@ -3371,7 +3371,8 @@ class UnifiedCatalogRepository @Inject constructor(
             resumePositionTicks = jf.userData?.playbackPositionTicks ?: 0L,
             stillUrl = primaryImage(jfBase, jf.id, 480),
             isAvailableInJellyfin = true,
-            isWatched = jf.userData?.played == true
+            isWatched = jf.userData?.played == true,
+            airDate = jf.premiereDate
         )
 
         if (seerrEps.isNotEmpty()) {
@@ -3389,7 +3390,8 @@ class UnifiedCatalogRepository @Inject constructor(
                     stillUrl = jf?.let { primaryImage(jfBase, it.id, 480) }
                         ?: MediaImageUrls.tmdbBackdrop(ep.stillPath),
                     isAvailableInJellyfin = jf != null,
-                    isWatched = jf?.userData?.played == true
+                    isWatched = jf?.userData?.played == true,
+                    airDate = ep.airDate ?: jf?.premiereDate
                 )
             }
             // Episodes TMDB doesn't list (extras, specials numbered differently) are still on the
@@ -3746,6 +3748,7 @@ class UnifiedCatalogRepository @Inject constructor(
             seerrApi.getRequests(take = 50, skip = 0, filter = "all", sort = "added")
         }.getOrNull() ?: return 0
         return page.results.count { req ->
+            if (req.status == 3) return@count false
             val downloads = if (req.is4k) req.media?.downloadStatus4k else req.media?.downloadStatus
             DownloadProgressParser.parse(downloads.orEmpty(), is4k = req.is4k) != null ||
                 AvailabilityTier.fromSeerrCode(
@@ -3758,6 +3761,10 @@ class UnifiedCatalogRepository @Inject constructor(
         val title: String,
         val posterPath: String?,
         val backdropPath: String?,
+        val releaseDate: String?,
+        val homeReleaseDate: String?,
+        val isUnreleased: Boolean,
+        val isTheatricalOnly: Boolean,
         val atMs: Long
     )
 
@@ -3790,6 +3797,7 @@ class UnifiedCatalogRepository @Inject constructor(
         if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
         val page = seerrApi.getRequests(take = 50, skip = 0, filter = "all", sort = "added")
         val wanted = if (onlyRequestIds == null) page.results else page.results.filter { it.id in onlyRequestIds }
+        val today = LocalDate.now()
         coroutineScope {
             wanted.map { req ->
                 async {
@@ -3803,6 +3811,10 @@ class UnifiedCatalogRepository @Inject constructor(
                     var title = "Request #${req.id}"
                     var posterPath: String? = null
                     var backdropPath: String? = null
+                    var releaseDate: String? = null
+                    var homeReleaseDate: String? = null
+                    var isUnreleased = false
+                    var isTheatricalOnly = false
                     var downloadProgress = if (req.is4k) {
                         DownloadProgressParser.parse(req.media?.downloadStatus4k.orEmpty(), is4k = true)
                     } else {
@@ -3819,6 +3831,10 @@ class UnifiedCatalogRepository @Inject constructor(
                         title = cached.title
                         posterPath = cached.posterPath
                         backdropPath = cached.backdropPath
+                        releaseDate = cached.releaseDate
+                        homeReleaseDate = cached.homeReleaseDate
+                        isUnreleased = cached.isUnreleased
+                        isTheatricalOnly = cached.isTheatricalOnly
                     }
                     // Details are still fetched for a download in progress whose request carries no
                     // download status (they hold it in mediaInfo).
@@ -3828,6 +3844,11 @@ class UnifiedCatalogRepository @Inject constructor(
                                 title = m.title
                                 posterPath = m.posterPath
                                 backdropPath = m.backdropPath
+                                releaseDate = m.releaseDate?.takeIf { it.isNotBlank() }
+                                val homeRelease = MovieReleaseClassifier.homeReleaseDate(m)
+                                homeReleaseDate = homeRelease?.date?.toString()
+                                isUnreleased = UpcomingDateFormatter.isFutureDate(m.releaseDate, today)
+                                isTheatricalOnly = !isUnreleased && !MovieReleaseClassifier.isAvailableAtHome(m, today)
                                 if (downloadProgress == null) {
                                     val list = if (req.is4k) m.mediaInfo?.downloadStatus4k else m.mediaInfo?.downloadStatus
                                     downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
@@ -3838,6 +3859,9 @@ class UnifiedCatalogRepository @Inject constructor(
                                 title = tv.name
                                 posterPath = tv.posterPath
                                 backdropPath = tv.backdropPath
+                                releaseDate = tv.firstAirDate?.takeIf { it.isNotBlank() }
+                                isUnreleased = UpcomingDateFormatter.isFutureDate(tv.firstAirDate, today)
+                                isTheatricalOnly = false
                                 if (downloadProgress == null) {
                                     val list = if (req.is4k) tv.mediaInfo?.downloadStatus4k else tv.mediaInfo?.downloadStatus
                                     downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
@@ -3845,8 +3869,16 @@ class UnifiedCatalogRepository @Inject constructor(
                             }
                         }
                         if (title != "Request #${req.id}") {
-                            requestTitleCache[cacheKey] =
-                                RequestTitleInfo(title, posterPath, backdropPath, System.currentTimeMillis())
+                            requestTitleCache[cacheKey] = RequestTitleInfo(
+                                title = title,
+                                posterPath = posterPath,
+                                backdropPath = backdropPath,
+                                releaseDate = releaseDate,
+                                homeReleaseDate = homeReleaseDate,
+                                isUnreleased = isUnreleased,
+                                isTheatricalOnly = isTheatricalOnly,
+                                atMs = System.currentTimeMillis()
+                            )
                         }
                     }
 
@@ -3870,7 +3902,11 @@ class UnifiedCatalogRepository @Inject constructor(
                             ?: "User",
                         createdAt = req.createdAt.orEmpty(),
                         downloadProgress = downloadProgress,
-                        requestedByJellyfinUsername = req.requestedBy?.jellyfinUsername
+                        requestedByJellyfinUsername = req.requestedBy?.jellyfinUsername,
+                        releaseDate = releaseDate,
+                        homeReleaseDate = homeReleaseDate,
+                        isUnreleased = isUnreleased,
+                        isTheatricalOnly = isTheatricalOnly
                     )
                 }
             }.map { it.await() }
@@ -4716,6 +4752,10 @@ class UnifiedCatalogRepository @Inject constructor(
         val backdropUrl = MediaImageUrls.tmdbBackdrop(seerr.backdropPath)
             ?: jf?.let { jellyfinBackdropUrl(jfBase, it) }
         val collection = seerr.resolvedCollection
+        val today = LocalDate.now()
+        val homeRelease = MovieReleaseClassifier.homeReleaseDate(seerr)
+        val isFutureRelease = UpcomingDateFormatter.isFutureDate(seerr.releaseDate, today)
+        val isTheatricalOnly = !isFutureRelease && !MovieReleaseClassifier.isAvailableAtHome(seerr, today)
 
         return UnifiedMediaItem(
             id = "tmdb_MOVIE_${seerr.id}",
@@ -4728,6 +4768,8 @@ class UnifiedCatalogRepository @Inject constructor(
             tagline = seerr.tagline,
             releaseYear = seerr.releaseDate?.take(4),
             releaseDate = seerr.releaseDate,
+            homeReleaseDate = homeRelease?.date?.toString(),
+            isTheatricalOnly = isTheatricalOnly,
             collectionId = collection?.id,
             collectionName = collection?.name,
             runtimeMinutes = seerr.runtime ?: jf?.runTimeTicks?.let { (it / 600_000_000L).toInt() },
@@ -4832,6 +4874,7 @@ class UnifiedCatalogRepository @Inject constructor(
             overview = seerr.overview.orEmpty(),
             tagline = seerr.tagline,
             releaseYear = seerr.firstAirDate?.take(4),
+            releaseDate = seerr.firstAirDate,
             runtimeMinutes = seerr.episodeRunTime.firstOrNull(),
             maturityRating = jf?.officialRating ?: seerr.certification(),
             voteAverage = seerr.voteAverage,

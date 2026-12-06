@@ -1,6 +1,9 @@
 package com.seerflix.tv.core.model
 
 import androidx.compose.runtime.Immutable
+import com.seerflix.tv.core.data.UpcomingDateFormatter
+import com.seerflix.tv.core.i18n.UiStrings
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
 enum class MediaType {
@@ -85,7 +88,8 @@ data class EpisodeSummary(
     val resumePositionTicks: Long,
     val stillUrl: String?,
     val isAvailableInJellyfin: Boolean,
-    val isWatched: Boolean
+    val isWatched: Boolean,
+    val airDate: String? = null
 ) {
     val progressFraction: Float
         get() = if (runtimeTicks > 0L && resumePositionTicks > 0L) {
@@ -94,6 +98,9 @@ data class EpisodeSummary(
 
     val runtimeMinutes: Int
         get() = (runtimeTicks / 600_000_000L).toInt()
+
+    fun isUnreleased(today: LocalDate = LocalDate.now()): Boolean =
+        !isAvailableInJellyfin && UpcomingDateFormatter.isFutureDate(airDate, today)
 }
 
 @Immutable
@@ -244,19 +251,66 @@ data class MediaRequestSummary(
     val createdAt: String,
     val downloadProgress: DownloadProgressInfo?,
     /** The requester's Jellyfin user name (null for Seerr-local accounts). */
-    val requestedByJellyfinUsername: String? = null
+    val requestedByJellyfinUsername: String? = null,
+    val releaseDate: String? = null,
+    val homeReleaseDate: String? = null,
+    val isUnreleased: Boolean = false,
+    val isTheatricalOnly: Boolean = false
 ) {
+    /** True when this request is waiting for theatrical/streaming release rather than actively downloading. */
+    val isWaitingForRelease: Boolean
+        get() = downloadProgress == null &&
+            !mediaStatus.isInLibrary &&
+            requestStatus != 3 &&
+            (isUnreleased || isTheatricalOnly)
+
+    /** True when this request is actively downloading or searching for a released title. */
+    val isActivelyDownloadingOrSearching: Boolean
+        get() = downloadProgress != null ||
+            (mediaStatus == AvailabilityTier.PROCESSING && !isWaitingForRelease && requestStatus != 3)
+
     val statusBadgeText: String
-        get() = when {
-            downloadProgress != null -> downloadProgress.label
-            mediaStatus == AvailabilityTier.AVAILABLE -> if (is4k) "4K Available" else "Available"
-            mediaStatus == AvailabilityTier.PARTIALLY_AVAILABLE -> "Partially Available"
-            mediaStatus == AvailabilityTier.PROCESSING -> if (is4k) "Downloading 4K..." else "Downloading..."
-            requestStatus == 1 -> "Pending Approval"
-            mediaStatus == AvailabilityTier.PENDING -> "Requested"
-            requestStatus == 3 -> "Declined"
-            else -> "Requested"
+        get() = localizedStatusText(UiStrings())
+
+    fun localizedStatusText(strings: UiStrings, today: LocalDate = LocalDate.now()): String {
+        if (downloadProgress != null) return downloadProgress.label
+        if (mediaStatus == AvailabilityTier.AVAILABLE) {
+            return if (is4k) strings.statusReadyToWatch4k else strings.statusReadyToWatch
         }
+        if (mediaStatus == AvailabilityTier.PARTIALLY_AVAILABLE) {
+            return if (mediaType == MediaType.SERIES) strings.statusSomeEpisodesReady else strings.statusPartiallyReady
+        }
+        if (requestStatus == 3) return strings.statusDeclined
+        if (requestStatus == 1) {
+            val dateLabel = if (isUnreleased) UpcomingDateFormatter.formatReleaseDateLabel(releaseDate, strings, today) else null
+            return if (dateLabel != null) {
+                strings.statusWaitingApprovalWithDate.format(dateLabel)
+            } else {
+                strings.statusWaitingForApproval
+            }
+        }
+        if (isUnreleased) {
+            val dateLabel = UpcomingDateFormatter.formatReleaseDateLabel(releaseDate, strings, today)
+            return if (dateLabel != null) {
+                strings.statusNotReleasedWithDate.format(dateLabel)
+            } else {
+                strings.statusNotReleasedYet
+            }
+        }
+        if (isTheatricalOnly) {
+            val homeDateLabel = UpcomingDateFormatter.formatReleaseDateLabel(homeReleaseDate, strings, today)
+            return if (homeDateLabel != null) {
+                strings.statusInTheatersWithDate.format(homeDateLabel)
+            } else {
+                strings.statusInTheaters
+            }
+        }
+        return when (mediaStatus) {
+            AvailabilityTier.PROCESSING -> strings.statusSearchingForDownload
+            AvailabilityTier.PENDING -> strings.commonRequested
+            else -> strings.commonRequested
+        }
+    }
 }
 
 @Immutable
@@ -297,6 +351,8 @@ data class UnifiedMediaItem(
     /** Episodes (and seasons) from Jellyfin: the series' Jellyfin id, so deleting the show drops them too. */
     val seriesId: String? = null,
     val releaseDate: String? = null,
+    val homeReleaseDate: String? = null,
+    val isTheatricalOnly: Boolean = false,
     val nextAirDate: String? = null,
     val upcomingBadgeLabel: String? = null,
     /** True when this title is in today's Top 10 Movies or TV Shows (renders Netflix's corner ribbon). */
@@ -332,6 +388,12 @@ data class UnifiedMediaItem(
 ) {
     val isPlayable: Boolean
         get() = jellyfinId != null
+
+    fun isUnreleased(today: LocalDate = LocalDate.now()): Boolean =
+        !isPlayable && UpcomingDateFormatter.isFutureDate(releaseDate, today)
+
+    fun isWaitingForRelease(today: LocalDate = LocalDate.now()): Boolean =
+        !isPlayable && (isUnreleased(today) || isTheatricalOnly)
 
     val hasHd: Boolean
         get() = hdStatus.isInLibrary || jellyfinId != null

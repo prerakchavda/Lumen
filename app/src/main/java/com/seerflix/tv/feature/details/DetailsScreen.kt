@@ -42,10 +42,15 @@ import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -55,6 +60,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Theaters
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Checkbox
@@ -150,7 +156,8 @@ data class DetailsExtraActions(
     val onOpenRateMenu: () -> Unit = {},
     val onDismissRateMenu: () -> Unit = {},
     val onRate: (com.seerflix.tv.core.data.TasteRating?) -> Unit = {},
-    val onNotInterested: () -> Unit = {}
+    val onNotInterested: () -> Unit = {},
+    val onShowInfoBanner: (String) -> Unit = {}
 )
 
 @Composable
@@ -247,7 +254,8 @@ fun DetailsScreen(
             onOpenRateMenu = viewModel::openRateMenu,
             onDismissRateMenu = viewModel::dismissRateMenu,
             onRate = viewModel::rateTitle,
-            onNotInterested = viewModel::markNotInterested
+            onNotInterested = viewModel::markNotInterested,
+            onShowInfoBanner = { msg -> viewModel.showInfoBanner(msg) }
         )
     )
 }
@@ -414,9 +422,11 @@ fun DetailsContent(
                             isRefining = state.isRefining,
                             focusMemory = focusMemory,
                             isSeerrConfigured = state.isSeerrConfigured,
+                            has4kServer = state.has4kServer,
                             canSubmitRequests = state.canSubmitRequests,
                             canDeleteItems = !state.isRestrictedProfile,
                             feedbackBanner = state.feedbackBanner,
+                            feedbackIsError = state.feedbackIsError,
                             onBack = onBack,
                             onPlay = {
                                 focusMemory.lastPlayedEpisodeId = null
@@ -566,13 +576,34 @@ fun DetailsContent(
                                     EpisodeRowSkeleton(modifier = Modifier.padding(horizontal = 48.dp, vertical = 6.dp))
                                 }
                             } else {
+                                val activeSeason = state.selectedSeasonIn(item.seasons)
+                                val activeSeasonStatus = when {
+                                    activeSeason == null -> item.overallAvailability
+                                    activeSeason.hdStatus != AvailabilityTier.UNKNOWN -> activeSeason.hdStatus
+                                    activeSeason.uhdStatus != AvailabilityTier.UNKNOWN -> activeSeason.uhdStatus
+                                    else -> item.overallAvailability
+                                }
                                 items(state.episodes, key = { it.id }) { ep ->
                                     EpisodeRowCard(
                                         episode = ep,
+                                        seasonStatus = activeSeasonStatus,
+                                        canRequest = state.isSeerrConfigured && state.canSubmitRequests,
                                         onClick = {
                                             if (ep.isAvailableInJellyfin) {
                                                 focusMemory.lastPlayedEpisodeId = ep.id
                                                 onPlayItem(ep.id, null)
+                                            } else if (ep.isUnreleased() && activeSeasonStatus.isRequestedOrDownloading) {
+                                                val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
+                                                    ep.airDate,
+                                                    strings,
+                                                    isEpisode = true
+                                                )
+                                                val msg = if (dateLabel != null) {
+                                                    strings.detailsAlreadyRequestedAirs.format(dateLabel)
+                                                } else {
+                                                    strings.detailsAlreadyRequestedSoon
+                                                }
+                                                extraActions.onShowInfoBanner(msg)
                                             } else {
                                                 onOpenRequestModal()
                                             }
@@ -1214,8 +1245,10 @@ private fun DetailsHeaderSection(
     isRefining: Boolean,
     focusMemory: DetailsFocusMemory,
     isSeerrConfigured: Boolean,
+    has4kServer: Boolean,
     canSubmitRequests: Boolean,
     feedbackBanner: String?,
+    feedbackIsError: Boolean = false,
     onBack: () -> Unit,
     canDeleteItems: Boolean = true,
     onPlay: () -> Unit,
@@ -1316,10 +1349,39 @@ private fun DetailsHeaderSection(
                     SkeletonBlock(96.dp, 20.dp, corner = 4.dp)
                     SkeletonBlock(96.dp, 20.dp, corner = 4.dp)
                 } else {
-                    // One status per tier. A tier that is downloading is shown by its progress
-                    // card below instead (it used to appear as a badge, a pill AND the card).
-                    if (item.hdDownload == null && item.hdStatus != AvailabilityTier.UNKNOWN) TierPill("HD", item.hdStatus)
-                    if (item.uhdDownload == null && item.uhdStatus != AvailabilityTier.UNKNOWN) TierPill("4K", item.uhdStatus)
+                    val hasAnyTierPill = (item.hdDownload == null && item.hdStatus != AvailabilityTier.UNKNOWN) ||
+                        (item.uhdDownload == null && item.uhdStatus != AvailabilityTier.UNKNOWN)
+                    if (item.hdDownload == null && item.hdStatus != AvailabilityTier.UNKNOWN) {
+                        TierPill("HD", item.hdStatus, item)
+                    }
+                    if (item.uhdDownload == null && item.uhdStatus != AvailabilityTier.UNKNOWN) {
+                        TierPill("4K", item.uhdStatus, item)
+                    }
+                    // When not yet requested and not in library, tell the viewer clearly if it
+                    // isn't released yet or is still in theaters only.
+                    if (!hasAnyTierPill && !item.isPlayable) {
+                        if (item.isUnreleased()) {
+                            val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
+                                item.releaseDate,
+                                strings
+                            )
+                            ReleaseStatusPill(
+                                icon = Icons.Filled.Event,
+                                label = if (dateLabel != null) strings.statusNotReleasedWithDate.format(dateLabel) else strings.statusNotReleasedYet,
+                                accentColor = Color(0xFFB39DDB)
+                            )
+                        } else if (item.isTheatricalOnly) {
+                            val homeLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
+                                item.homeReleaseDate,
+                                strings
+                            )
+                            ReleaseStatusPill(
+                                icon = Icons.Filled.Theaters,
+                                label = if (homeLabel != null) strings.statusInTheatersWithDate.format(homeLabel) else strings.statusInTheaters,
+                                accentColor = Color(0xFFB39DDB)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1379,8 +1441,25 @@ private fun DetailsHeaderSection(
             }
 
             feedbackBanner?.let { msg ->
-                Spacer(Modifier.height(8.dp))
-                Text(msg, color = colors.matchGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                val bannerColor = if (feedbackIsError) colors.accent else colors.matchGreen
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(bannerColor.copy(alpha = 0.16f))
+                        .border(1.dp, bannerColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (feedbackIsError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = bannerColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(msg, color = colors.white, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -1391,7 +1470,10 @@ private fun DetailsHeaderSection(
             // (request, My List, watched, reminder, issue, cancel) waits for the full load.
             val canPlay = item.isPlayable || hasPlayableEpisode
             val actionsReady = !isRefining
-            val showReqButton = actionsReady && isSeerrConfigured && item.tmdbId != null && (item.canRequestHd || item.canRequest4k || item.mediaType == MediaType.SERIES)
+            val hasUnownedSeasons = item.mediaType == MediaType.SERIES &&
+                (item.seasons.isEmpty() || item.seasons.any { !it.isPlayable })
+            val canRequestAnything = item.canRequestHd || (has4kServer && item.canRequest4k) || hasUnownedSeasons
+            val showReqButton = actionsReady && isSeerrConfigured && item.tmdbId != null && canRequestAnything
             val showMyList = actionsReady
             val showWatched = actionsReady && item.jellyfinId != null
             val showRemind = actionsReady && !canPlay && item.overallAvailability == AvailabilityTier.UNKNOWN && item.tmdbId != null
@@ -1485,9 +1567,16 @@ private fun DetailsHeaderSection(
                     val reqModifier = (if (!canPlay) Modifier.focusRequester(primaryActionFocusRequester) else Modifier)
                         .trackActionFocus("act_req")
                     if (canSubmitRequests) {
+                        val reqLabel = when {
+                            !canPlay && item.isWaitingForRelease() -> strings.detailsRequestForRelease
+                            !canPlay -> strings.detailsRequestHd4k
+                            hasUnownedSeasons && !(has4kServer && item.canRequest4k) -> strings.detailsRequestMoreSeasons
+                            has4kServer && item.canRequest4k && !hasUnownedSeasons -> strings.actionRequest4k
+                            else -> strings.detailsRequest4kMore
+                        }
                         HeroPillButton(
-                            text = if (canPlay) strings.detailsRequest4kMore else strings.detailsRequestHd4k,
-                            icon = Icons.Filled.Add,
+                            text = reqLabel,
+                            icon = if (!canPlay && item.isWaitingForRelease()) Icons.Filled.Event else Icons.Filled.Add,
                             isPrimary = !canPlay,
                             onClick = onRequestClick,
                             modifier = reqModifier
@@ -1716,14 +1805,60 @@ private fun DetailsMoreMenu(
 }
 
 @Composable
-private fun TierPill(tierName: String, status: AvailabilityTier) {
+private fun ReleaseStatusPill(
+    icon: ImageVector,
+    label: String,
+    accentColor: Color
+) {
+    val colors = SeerflixTokens.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(colors.surface.copy(alpha = 0.85f))
+            .border(1.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(13.dp))
+        Text(text = label, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun TierPill(tierName: String, status: AvailabilityTier, item: UnifiedMediaItem) {
     val colors = SeerflixTokens.colors
     val strings = AppStrings.current
+    val upcomingTint = Color(0xFFB39DDB)
     val (label, color) = when (status) {
         AvailabilityTier.AVAILABLE -> strings.detailsTierAvailable.format(tierName) to colors.matchGreen
         AvailabilityTier.PARTIALLY_AVAILABLE -> strings.detailsTierPartial.format(tierName) to colors.pendingAmber
-        AvailabilityTier.PROCESSING -> strings.detailsTierDownloading.format(tierName) to colors.downloadingBlue
-        AvailabilityTier.PENDING -> strings.detailsTierRequested.format(tierName) to colors.pendingAmber
+        AvailabilityTier.PROCESSING -> when {
+            item.isUnreleased() -> {
+                val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(item.releaseDate, strings)
+                val text = if (dateLabel != null) {
+                    "${strings.commonRequested} · ${strings.statusReleasesDate.format(dateLabel)}"
+                } else {
+                    strings.statusRequestedWaitingRelease
+                }
+                text to upcomingTint
+            }
+            item.isTheatricalOnly -> strings.statusRequestedWaitingStreaming to upcomingTint
+            else -> strings.detailsTierSearching.format(tierName) to colors.downloadingBlue
+        }
+        AvailabilityTier.PENDING -> {
+            if (item.isUnreleased()) {
+                val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(item.releaseDate, strings)
+                val text = if (dateLabel != null) {
+                    "${strings.commonRequested} · ${strings.statusReleasesDate.format(dateLabel)}"
+                } else {
+                    strings.statusRequestedWaitingRelease
+                }
+                text to upcomingTint
+            } else {
+                strings.detailsTierRequested.format(tierName) to colors.pendingAmber
+            }
+        }
         else -> strings.detailsTierNotInLibrary.format(tierName) to colors.textMuted
     }
     Box(
@@ -1742,6 +1877,16 @@ private fun DownloadProgressCard(dl: DownloadProgressInfo) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
+    val remainingText = remember(dl.sizeLeftBytes, dl.sizeBytes) {
+        if (dl.sizeBytes > 0L && dl.sizeLeftBytes > 0L) {
+            val gb = dl.sizeLeftBytes / (1024.0 * 1024.0 * 1024.0)
+            if (gb >= 1.0) String.format(java.util.Locale.US, "%.1f GB left", gb)
+            else {
+                val mb = (dl.sizeLeftBytes / (1024L * 1024L)).coerceAtLeast(1L)
+                "$mb MB left"
+            }
+        } else null
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth(0.7f)
@@ -1761,14 +1906,12 @@ private fun DownloadProgressCard(dl: DownloadProgressInfo) {
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
-            dl.title?.let {
+            remainingText?.let {
                 Text(
                     text = it,
                     color = colors.textSecondary,
                     fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(180.dp)
+                    maxLines = 1
                 )
             }
         }
@@ -1843,6 +1986,8 @@ private fun SeasonTabChip(
 @Composable
 private fun EpisodeRowCard(
     episode: EpisodeSummary,
+    seasonStatus: AvailabilityTier = AvailabilityTier.UNKNOWN,
+    canRequest: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -1949,7 +2094,8 @@ private fun EpisodeRowCard(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (episode.runtimeMinutes > 0) {
                     Text(
@@ -1959,13 +2105,41 @@ private fun EpisodeRowCard(
                     )
                 }
                 if (!episode.isAvailableInJellyfin) {
+                    val upcomingTint = Color(0xFFB39DDB)
+                    val (badgeText, badgeColor) = when {
+                        episode.isUnreleased() -> {
+                            val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
+                                episode.airDate,
+                                strings,
+                                isEpisode = true
+                            )
+                            val label = if (dateLabel != null) {
+                                strings.statusAirsDate.format(dateLabel)
+                            } else {
+                                strings.statusNotReleasedYet
+                            }
+                            label to upcomingTint
+                        }
+                        episode.airDate.isNullOrBlank() -> strings.statusComingSoon to upcomingTint
+                        seasonStatus == AvailabilityTier.PROCESSING -> strings.statusSearchingForDownload to colors.downloadingBlue
+                        seasonStatus == AvailabilityTier.PENDING -> strings.commonRequested to colors.pendingAmber
+                        else -> strings.detailsNotOnServer to colors.pendingAmber
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surfaceElevated)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .background(badgeColor.copy(alpha = 0.16f))
+                            .border(1.dp, badgeColor.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
-                        Text(strings.detailsNotOnServer, color = colors.pendingAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(badgeText, color = badgeColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (focused && canRequest && !seasonStatus.isRequestedOrDownloading) {
+                        Text(
+                            text = strings.detailsEpisodePressToRequest,
+                            color = colors.textMuted,
+                            fontSize = 11.sp
+                        )
                     }
                 } else if (focused && onLongClick != null) {
                     Text(
@@ -2058,6 +2232,9 @@ private fun RequestQualityModal(
         }
     }
 
+    var showAdvancedOptions by remember { mutableStateOf(false) }
+    val hasAdvancedOptions = (requestHd && hdServers.isNotEmpty()) || (request4k && has4kServer && uhdServers.isNotEmpty())
+
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -2078,10 +2255,23 @@ private fun RequestQualityModal(
                 overflow = TextOverflow.Ellipsis
             )
 
+            val introText = when {
+                item.isUnreleased() -> {
+                    val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
+                        item.releaseDate,
+                        strings
+                    )
+                    if (dateLabel != null) strings.detailsRequestIntroUnreleased.format(dateLabel)
+                    else strings.detailsRequestIntroUnreleasedNoDate
+                }
+                item.isTheatricalOnly -> strings.detailsRequestIntroTheaters
+                else -> strings.detailsRequestIntro
+            }
             Text(
-                text = strings.detailsRequestIntro,
+                text = introText,
                 color = colors.textSecondary,
-                fontSize = 13.sp
+                fontSize = 13.sp,
+                lineHeight = 18.sp
             )
 
             // HD Option
@@ -2090,24 +2280,12 @@ private fun RequestQualityModal(
                 subtitle = when {
                     !isSeries && item.hasHd -> strings.detailsAlreadyInLibrary
                     !hdRequestable -> strings.detailsAlreadyRequested
-                    else -> selectedHdServer?.name ?: strings.detailsStandardProfile
+                    else -> strings.detailsStandardProfile
                 },
                 checked = requestHd && hdRequestable,
                 enabled = hdRequestable,
                 onToggle = { requestHd = !requestHd }
             )
-
-            if (requestHd && hdServers.isNotEmpty()) {
-                ArrServerOverrideSection(
-                    servers = hdServers,
-                    selectedServer = selectedHdServer,
-                    selectedProfileId = selectedHdProfileId,
-                    selectedRootFolder = selectedHdRoot,
-                    onSelectServer = { selectedHdServer = it },
-                    onSelectProfile = { selectedHdProfileId = it },
-                    onSelectRoot = { selectedHdRoot = it }
-                )
-            }
 
             // 4K Option
             if (has4kServer) {
@@ -2116,37 +2294,52 @@ private fun RequestQualityModal(
                     subtitle = when {
                         !isSeries && item.has4k -> strings.detailsAlreadyInLibrary
                         !uhdRequestable -> strings.detailsAlreadyRequested
-                        else -> selectedUhdServer?.name ?: strings.details4kProfile
+                        else -> strings.details4kProfile
                     },
                     checked = request4k && uhdRequestable,
                     enabled = uhdRequestable,
                     onToggle = { request4k = !request4k }
                 )
-
-                if (request4k && uhdServers.isNotEmpty()) {
-                    ArrServerOverrideSection(
-                        servers = uhdServers,
-                        selectedServer = selectedUhdServer,
-                        selectedProfileId = selectedUhdProfileId,
-                        selectedRootFolder = selectedUhdRoot,
-                        onSelectServer = { selectedUhdServer = it },
-                        onSelectProfile = { selectedUhdProfileId = it },
-                        onSelectRoot = { selectedUhdRoot = it }
-                    )
-                }
-            }
-
-            if (arrServersLoading) {
-                Text(strings.detailsLoadingProfiles, color = colors.textMuted, fontSize = 12.sp)
             }
 
             if (item.mediaType == MediaType.SERIES && item.seasons.isNotEmpty()) {
-                Text(
-                    text = strings.detailsSelectSeasons.format(selectedSeasons.size),
-                    color = colors.textPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.detailsSelectSeasons.format(selectedSeasons.size),
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val missingSeasons = remember(item.seasons) { item.seasons.filter { !it.isPlayable }.map { it.seasonNumber } }
+                    if (item.seasons.size > 2) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (missingSeasons.isNotEmpty() && missingSeasons.size < item.seasons.size) {
+                                SeasonTabChip(
+                                    label = strings.detailsSelectAllMissing,
+                                    isSelected = selectedSeasons.toSet() == missingSeasons.toSet(),
+                                    isAvailable = false,
+                                    onClick = {
+                                        selectedSeasons.clear()
+                                        selectedSeasons.addAll(missingSeasons)
+                                    }
+                                )
+                            }
+                            SeasonTabChip(
+                                label = strings.detailsSelectAllSeasons,
+                                isSelected = selectedSeasons.size == item.seasons.size,
+                                isAvailable = false,
+                                onClick = {
+                                    selectedSeasons.clear()
+                                    selectedSeasons.addAll(item.seasons.map { it.seasonNumber })
+                                }
+                            )
+                        }
+                    }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(item.seasons, key = { idx, season -> "req_season_${idx}_${season.seasonNumber}" }) { _, s ->
                         val isPicked = s.seasonNumber in selectedSeasons
@@ -2158,6 +2351,70 @@ private fun RequestQualityModal(
                                 if (isPicked) selectedSeasons.remove(s.seasonNumber)
                                 else selectedSeasons.add(s.seasonNumber)
                             }
+                        )
+                    }
+                }
+            }
+
+            // Keep technical Radarr/Sonarr server, profile & root folder overrides tucked away so
+            // everyday users get a simple one-click request while admins still have full control.
+            if (hasAdvancedOptions || arrServersLoading) {
+                var advFocused by remember { mutableStateOf(false) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (advFocused) colors.surfaceElevated else Color.Transparent)
+                        .then(if (advFocused) Modifier.border(focusRing(1.5.dp), colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
+                        .onFocusChanged { advFocused = it.isFocused }
+                        .clickable { showAdvancedOptions = !showAdvancedOptions }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Tune,
+                        contentDescription = null,
+                        tint = if (advFocused) colors.white else colors.textSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (showAdvancedOptions) strings.detailsHideAdvancedOptions else strings.detailsAdvancedOptions,
+                        color = if (advFocused) colors.white else colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Icon(
+                        imageVector = if (showAdvancedOptions) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = if (advFocused) colors.white else colors.textSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                if (showAdvancedOptions) {
+                    if (arrServersLoading) {
+                        Text(strings.detailsLoadingProfiles, color = colors.textMuted, fontSize = 12.sp)
+                    }
+                    if (requestHd && hdServers.isNotEmpty()) {
+                        ArrServerOverrideSection(
+                            servers = hdServers,
+                            selectedServer = selectedHdServer,
+                            selectedProfileId = selectedHdProfileId,
+                            selectedRootFolder = selectedHdRoot,
+                            onSelectServer = { selectedHdServer = it },
+                            onSelectProfile = { selectedHdProfileId = it },
+                            onSelectRoot = { selectedHdRoot = it }
+                        )
+                    }
+                    if (request4k && has4kServer && uhdServers.isNotEmpty()) {
+                        ArrServerOverrideSection(
+                            servers = uhdServers,
+                            selectedServer = selectedUhdServer,
+                            selectedProfileId = selectedUhdProfileId,
+                            selectedRootFolder = selectedUhdRoot,
+                            onSelectServer = { selectedUhdServer = it },
+                            onSelectProfile = { selectedUhdProfileId = it },
+                            onSelectRoot = { selectedUhdRoot = it }
                         )
                     }
                 }

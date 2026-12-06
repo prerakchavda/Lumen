@@ -67,6 +67,7 @@ data class DetailsUiState(
     /** Kids / rating-limited profiles never get destructive actions, whatever the Jellyfin account may do. */
     val isRestrictedProfile: Boolean = false,
     val feedbackBanner: String? = null,
+    val feedbackIsError: Boolean = false,
     val isLoading: Boolean = true,
     /**
      * [item] is still the clicked card's data (seed from [DetailsSeedCache]) while the full load
@@ -513,17 +514,23 @@ class DetailsViewModel @Inject constructor(
             }
 
             val s = strings
+            val successMsg = if (item.isWaitingForRelease()) s.detailsRequestSentUnreleased else s.detailsRequestSent
             _uiState.update {
                 it.copy(
                     isSubmittingRequest = false,
                     showRequestModal = false,
-                    feedbackBanner = if (anySuccess) s.detailsRequestSent else s.requestFailed.format(lastError ?: s.commonUnknownError)
+                    feedbackBanner = if (anySuccess) successMsg else s.requestFailed.format(lastError ?: s.commonUnknownError),
+                    feedbackIsError = !anySuccess
                 )
             }
             if (anySuccess) {
                 refreshStatusSilently()
             }
         }
+    }
+
+    fun showInfoBanner(message: String, isError: Boolean = false) {
+        _uiState.update { it.copy(feedbackBanner = message, feedbackIsError = isError) }
     }
 
     fun cancelRequest(requestId: Int) {
@@ -549,14 +556,19 @@ class DetailsViewModel @Inject constructor(
                             )
                             else -> cur
                         }
-                        state.copy(item = updated, feedbackBanner = strings.detailsRequestCancelled)
+                        state.copy(item = updated, feedbackBanner = strings.detailsRequestCancelled, feedbackIsError = false)
                     }
                     pollingJob?.cancel()
                     pollingJob = null
                 }
                 .onFailure { err ->
                     val s = strings
-                    _uiState.update { it.copy(feedbackBanner = s.detailsCancelFailed.format(err.message ?: s.commonUnknownError)) }
+                    _uiState.update {
+                        it.copy(
+                            feedbackBanner = s.detailsCancelFailed.format(err.message ?: s.commonUnknownError),
+                            feedbackIsError = true
+                        )
+                    }
                 }
         }
     }

@@ -40,22 +40,23 @@ data class RequestsUiState(
     val isKidsLocked: Boolean = false,
     val busyRequestId: Int? = null,
     val actionMessage: String? = null,
+    val actionIsError: Boolean = false,
     val isLoading: Boolean = true,
     val errorMessage: String? = null
 ) {
-    val visibleRequests: List<MediaRequestSummary>
-        get() = when (filter) {
-            RequestFilter.ALL -> allRequests
-            RequestFilter.DOWNLOADING -> allRequests.filter {
-                it.downloadProgress != null || it.mediaStatus == AvailabilityTier.PROCESSING
-            }
-            RequestFilter.PENDING -> allRequests.filter {
-                it.mediaStatus == AvailabilityTier.PENDING || it.requestStatus == 1
-            }
-            RequestFilter.AVAILABLE -> allRequests.filter {
-                it.mediaStatus.isInLibrary
-            }
+    fun requestsFor(target: RequestFilter): List<MediaRequestSummary> = when (target) {
+        RequestFilter.ALL -> allRequests
+        RequestFilter.DOWNLOADING -> allRequests.filter { it.isActivelyDownloadingOrSearching }
+        RequestFilter.PENDING -> allRequests.filter {
+            it.requestStatus == 1 || it.mediaStatus == AvailabilityTier.PENDING || it.isWaitingForRelease
         }
+        RequestFilter.AVAILABLE -> allRequests.filter { it.mediaStatus.isInLibrary }
+    }
+
+    fun countFor(target: RequestFilter): Int = requestsFor(target).size
+
+    val visibleRequests: List<MediaRequestSummary>
+        get() = requestsFor(filter)
 }
 
 @HiltViewModel
@@ -180,7 +181,8 @@ class RequestsViewModel @Inject constructor(
         // Claim the busy slot synchronously: setting it inside the IO coroutine let a quick
         // double OK start two requests before either had marked itself busy.
         if (_uiState.value.busyRequestId != null) return
-        _uiState.update { it.copy(busyRequestId = requestId, actionMessage = null) }
+        val title = _uiState.value.allRequests.firstOrNull { it.requestId == requestId }?.title ?: "#$requestId"
+        _uiState.update { it.copy(busyRequestId = requestId, actionMessage = null, actionIsError = false) }
         viewModelScope.launch(Dispatchers.IO) {
             catalogRepository.approveRequest(requestId)
                 .onSuccess {
@@ -189,7 +191,8 @@ class RequestsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             busyRequestId = null,
-                            actionMessage = strings.requestsApproved.format(requestId),
+                            actionMessage = strings.requestsApproved.format(title),
+                            actionIsError = false,
                             allRequests = it.allRequests.withRequestStatus(requestId, 2)
                         )
                     }
@@ -199,7 +202,8 @@ class RequestsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             busyRequestId = null,
-                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsApproveFailed)
+                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsApproveFailed),
+                            actionIsError = true
                         )
                     }
                 }
@@ -210,7 +214,8 @@ class RequestsViewModel @Inject constructor(
         // Claim the busy slot synchronously: setting it inside the IO coroutine let a quick
         // double OK start two requests before either had marked itself busy.
         if (_uiState.value.busyRequestId != null) return
-        _uiState.update { it.copy(busyRequestId = requestId, actionMessage = null) }
+        val title = _uiState.value.allRequests.firstOrNull { it.requestId == requestId }?.title ?: "#$requestId"
+        _uiState.update { it.copy(busyRequestId = requestId, actionMessage = null, actionIsError = false) }
         viewModelScope.launch(Dispatchers.IO) {
             catalogRepository.declineRequest(requestId)
                 .onSuccess {
@@ -218,7 +223,8 @@ class RequestsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             busyRequestId = null,
-                            actionMessage = strings.requestsDeclined.format(requestId),
+                            actionMessage = strings.requestsDeclined.format(title),
+                            actionIsError = false,
                             allRequests = it.allRequests.withRequestStatus(requestId, 3)
                         )
                     }
@@ -228,7 +234,8 @@ class RequestsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             busyRequestId = null,
-                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsDeclineFailed)
+                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsDeclineFailed),
+                            actionIsError = true
                         )
                     }
                 }

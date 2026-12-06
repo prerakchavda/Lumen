@@ -26,8 +26,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -179,6 +181,29 @@ fun LibraryScreen(
                 .fillMaxWidth()
                 .padding(start = 48.dp, end = 48.dp)
         ) {
+            var backFocused by remember { mutableStateOf(false) }
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(if (backFocused) colors.surfaceElevated else colors.surface)
+                    .then(
+                        if (backFocused) Modifier.border(com.seerflix.tv.ui.theme.focusRing(2.dp), colors.focusBorder, CircleShape)
+                        else Modifier
+                    )
+                    .onFocusChanged { backFocused = it.isFocused }
+                    .clickable {
+                        if (!viewModel.navigateUpFolder()) onBack()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = strings.commonBack,
+                    tint = colors.white
+                )
+            }
+            Spacer(Modifier.width(14.dp))
             Text(
                 text = state.displayTitle,
                 color = colors.textPrimary,

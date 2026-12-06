@@ -14,12 +14,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -50,6 +56,7 @@ import com.seerflix.tv.core.model.SubtitlePosition
 import com.seerflix.tv.core.model.SubtitleTextColor
 import com.seerflix.tv.core.network.SocketState
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
 
 @Composable
@@ -79,6 +86,18 @@ fun SettingsScreen(
             )
         }
     }
+    if (state.showUpdateDialog && state.updateInfo != null) {
+        com.seerflix.tv.ui.components.AppUpdateDialog(
+            updateInfo = state.updateInfo!!,
+            installState = state.updateInstallState,
+            autoUpdateEnabled = state.autoUpdateEnabled,
+            onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
+            onStartUpdate = viewModel::startAppUpdate,
+            onCancelUpdate = viewModel::cancelAppUpdate,
+            onResume = viewModel::onResumeAppUpdateDialog,
+            onDismiss = viewModel::dismissUpdateDialog
+        )
+    }
     LaunchedEffect(Unit) {
         delay(80L)
         runCatching { firstFocus.requestFocus() }
@@ -92,13 +111,35 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text(
-                strings.settingsTitle,
-                color = colors.textPrimary,
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.padding(top = 36.dp, bottom = 8.dp)
-            )
+            ) {
+                var backFocused by remember { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (backFocused) colors.surfaceElevated else colors.surface)
+                        .then(if (backFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, CircleShape) else Modifier)
+                        .onFocusChanged { backFocused = it.isFocused }
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = strings.commonBack,
+                        tint = colors.white
+                    )
+                }
+                Text(
+                    strings.settingsTitle,
+                    color = colors.textPrimary,
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         // ---- Playback ----
@@ -443,6 +484,33 @@ fun SettingsScreen(
             }
             item {
                 ActionRow(strings.serversAddTitle, strings.serversAddDesc, onClick = { viewModel.requestServerAccess(onAddServer) })
+            }
+        }
+
+        if (state.profile?.isRestricted != true) {
+            item { SectionHeader(strings.settingsUpdatesSection) }
+            item {
+                ToggleRow(
+                    title = strings.settingsAutoUpdateTitle,
+                    description = strings.settingsAutoUpdateDesc,
+                    checked = state.autoUpdateEnabled,
+                    onToggle = { viewModel.setAutoUpdateEnabled(!state.autoUpdateEnabled) },
+                    strings = strings
+                )
+            }
+            item {
+                val updateDesc = when {
+                    state.checkingForUpdate -> strings.settingsCheckingUpdates
+                    state.updateInfo != null -> strings.settingsUpdateFound.format(state.updateInfo!!.latestVersion)
+                    state.updateUpToDate -> strings.settingsUpdateUpToDate.format(state.appVersion)
+                    state.updateCheckFailed -> strings.settingsUpdateCheckFailed
+                    else -> strings.settingsCheckUpdatesDesc.format(state.appVersion)
+                }
+                ActionRow(
+                    title = strings.settingsCheckUpdatesTitle,
+                    description = updateDesc,
+                    onClick = viewModel::checkForUpdates
+                )
             }
         }
 

@@ -405,6 +405,36 @@ class ScreenshotGeneratorTest {
                     )
                 ),
                 MediaRequestSummary(
+                    requestId = 104,
+                    tmdbId = 95396,
+                    mediaType = MediaType.MOVIE,
+                    title = "Project Hail Mary",
+                    posterUrl = "art://poster/phm/HAIL MARY/0xFF1A237E/0xFF7986CB",
+                    backdropUrl = null,
+                    is4k = true,
+                    requestStatus = 2,
+                    mediaStatus = AvailabilityTier.PROCESSING,
+                    requestedBy = "Prerak",
+                    createdAt = "2026-11-12",
+                    downloadProgress = null,
+                    releaseDate = "2027-03-20",
+                    isUnreleased = true
+                ),
+                MediaRequestSummary(
+                    requestId = 103,
+                    tmdbId = 202555,
+                    mediaType = MediaType.SERIES,
+                    title = "Daredevil: Born Again",
+                    posterUrl = "art://poster/dd/DAREDEVIL/0xFF3D0A0E/0xFFE50914",
+                    backdropUrl = null,
+                    is4k = true,
+                    requestStatus = 1,
+                    mediaStatus = AvailabilityTier.PENDING,
+                    requestedBy = "Sam",
+                    createdAt = "2026-11-13",
+                    downloadProgress = null
+                ),
+                MediaRequestSummary(
                     requestId = 102,
                     tmdbId = 549509,
                     mediaType = MediaType.MOVIE,
@@ -428,22 +458,8 @@ class ScreenshotGeneratorTest {
                     )
                 ),
                 MediaRequestSummary(
-                    requestId = 103,
-                    tmdbId = 202555,
-                    mediaType = MediaType.SERIES,
-                    title = "Daredevil: Born Again",
-                    posterUrl = "art://poster/dd/DAREDEVIL/0xFF3D0A0E/0xFFE50914",
-                    backdropUrl = null,
-                    is4k = true,
-                    requestStatus = 1,
-                    mediaStatus = AvailabilityTier.PENDING,
-                    requestedBy = "Sam",
-                    createdAt = "2026-11-13",
-                    downloadProgress = null
-                ),
-                MediaRequestSummary(
-                    requestId = 104,
-                    tmdbId = 95396,
+                    requestId = 105,
+                    tmdbId = 95397,
                     mediaType = MediaType.SERIES,
                     title = "Severance",
                     posterUrl = "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8",

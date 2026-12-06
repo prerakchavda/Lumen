@@ -65,6 +65,47 @@ object UpcomingDateFormatter {
         }
     }
 
+    /** True when [rawDate] parses to a calendar day strictly after [today]. */
+    fun isFutureDate(
+        rawDate: String?,
+        today: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Boolean {
+        val date = parseLocalDate(rawDate, zone) ?: return false
+        return date.isAfter(today)
+    }
+
+    /**
+     * Human-friendly localized label for an upcoming release or air date (e.g. "Tomorrow",
+     * "In 5 days", "May 12", or "May 12, 2027" when in a future year). Returns null for past or
+     * unreadable dates.
+     */
+    fun formatReleaseDateLabel(
+        rawDate: String?,
+        strings: UiStrings,
+        today: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        isEpisode: Boolean = false
+    ): String? {
+        val date = parseLocalDate(rawDate, zone) ?: return null
+        val daysUntil = ChronoUnit.DAYS.between(today, date)
+        if (daysUntil < 0L) return null
+        val locale = Locale.forLanguageTag(strings.languageCode)
+        return when {
+            daysUntil == 0L -> if (isEpisode) strings.upcomingTonight else strings.upcomingToday
+            daysUntil == 1L -> strings.upcomingTomorrow
+            daysUntil <= 14L -> strings.upcomingInDays.format(daysUntil.toInt())
+            date.year == today.year -> runCatching {
+                date.format(DateTimeFormatter.ofPattern(strings.upcomingDatePattern, locale))
+            }.getOrDefault(date.format(shortMonthDayFormatter))
+            else -> runCatching {
+                date.format(DateTimeFormatter.ofPattern(strings.upcomingDateWithYearPattern, locale))
+            }.getOrDefault(date.format(shortMonthDayYearFormatter))
+        }
+    }
+
+    private val shortMonthDayYearFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
     // ---- Display ----
     // Badge labels are stored on items (and in the Home cache) in this canonical English form.
     // Screens localize them when drawn, and decide the highlight from the parsed badge, never

@@ -124,6 +124,7 @@ data class HomeUiState(
     val activeSyncPlayGroup: SyncPlayGroup? = null,
     val updateInfo: AppUpdateInfo? = null,
     val updateInstallState: AppUpdateInstallState = AppUpdateInstallState.Idle,
+    val autoUpdateEnabled: Boolean = false,
     val activeCollectionDetails: CollectionSummary? = null,
     val collectionDetailsLoading: Boolean = false,
     val featuredItem: UnifiedMediaItem? = null,
@@ -218,6 +219,12 @@ class HomeViewModel @Inject constructor(
     /** The server reported a library change while Home was hidden: refresh when it comes back. */
     @Volatile
     private var pendingLibraryRefresh = false
+
+    /** Version we already auto-triggered during this session so dismissing "Later" won't re-nag. */
+    private var autoUpdateTriggeredForVersion: String? = null
+
+    /** True when an auto-update APK finished downloading while Home was hidden; prompt on return. */
+    private var pendingAutoUpdateReady = false
 
     init {
         // A title deleted from its Details page disappears from Home right away.
@@ -329,10 +336,21 @@ class HomeViewModel @Inject constructor(
             val startTab = initialProfile?.defaultStartupTab?.toHomeTab() ?: HomeTab.HOME
             loadCatalog(startTab, GenreFilterOption.ALL_GENRES.first(), AvailabilityFilter.ALL)
         }
+        viewModelScope.launch {
+            prefs.autoUpdateEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(autoUpdateEnabled = enabled) }
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val upd = runCatching { appUpdateChecker.checkForUpdate() }.getOrNull()
             if (upd != null) {
                 _uiState.update { it.copy(updateInfo = upd) }
+                val autoEnabled = runCatching { prefs.autoUpdateEnabledFlow.first() }.getOrDefault(false)
+                if (autoEnabled && !upd.downloadUrl.isNullOrBlank()) {
+                    withContext(Dispatchers.Main) {
+                        maybeTriggerAutoUpdate(upd)
+                    }
+                }
             } else {
                 // Up to date (e.g. right after installing an update): reclaim cached APK space.
                 runCatching { appUpdateInstaller.cleanupCachedApks() }
@@ -504,11 +522,33 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setAutoUpdateEnabled(enabled)
+        }
+    }
+
+    private fun maybeTriggerAutoUpdate(upd: AppUpdateInfo) {
+        if (autoUpdateTriggeredForVersion == upd.latestVersion) return
+        if (_uiState.value.profile?.isRestricted == true) return
+        autoUpdateTriggeredForVersion = upd.latestVersion
+        if (isScreenVisible) {
+            _uiState.update { it.copy(showUpdateDialog = true) }
+            startAppUpdate(silentBackground = false)
+        } else {
+            // User already navigated away (e.g. straight into a video): silently pre-download
+            // the APK so it's ready to install the moment they return to Home.
+            startAppUpdate(silentBackground = true)
+        }
+    }
+
     fun openUpdateDialog() {
+        pendingAutoUpdateReady = false
         _uiState.update { it.copy(showUpdateDialog = true) }
     }
 
     fun dismissUpdateDialog() {
+        pendingAutoUpdateReady = false
         val currentState = _uiState.value.updateInstallState
         if (currentState is AppUpdateInstallState.Downloading) {
             appUpdateJob?.cancel()
@@ -526,7 +566,9 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun startAppUpdate() {
+    fun startAppUpdate() = startAppUpdate(silentBackground = false)
+
+    private fun startAppUpdate(silentBackground: Boolean) {
         val currentState = _uiState.value.updateInstallState
         if (currentState is AppUpdateInstallState.Downloading) return
 
@@ -536,7 +578,11 @@ class HomeViewModel @Inject constructor(
             else -> null
         }
         if (existingPath != null && File(existingPath).isFile) {
-            triggerInstallOrPermission(existingPath)
+            if (silentBackground && !isScreenVisible) {
+                pendingAutoUpdateReady = true
+            } else {
+                triggerInstallOrPermission(existingPath)
+            }
             return
         }
 
@@ -556,16 +602,35 @@ class HomeViewModel @Inject constructor(
                     }
                 }
                 withContext(Dispatchers.Main) {
-                    triggerInstallOrPermission(apkFile.absolutePath)
+                    val canPromptNow = isScreenVisible &&
+                        (!silentBackground || (_uiState.value.autoUpdateEnabled && _uiState.value.profile?.isRestricted != true))
+                    if (canPromptNow) {
+                        if (!_uiState.value.showUpdateDialog) {
+                            _uiState.update { it.copy(showUpdateDialog = true) }
+                        }
+                        triggerInstallOrPermission(apkFile.absolutePath)
+                    } else {
+                        // Don't interrupt playback on another screen; keep cached APK ready for Home.
+                        _uiState.update {
+                            it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkFile.absolutePath))
+                        }
+                        if (_uiState.value.autoUpdateEnabled) {
+                            pendingAutoUpdateReady = true
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 _uiState.update {
                     it.copy(
-                        updateInstallState = AppUpdateInstallState.Failed(
-                            e.message?.takeIf { msg -> msg.isNotBlank() } ?: strings.updateDownloadFailed
-                        )
+                        updateInstallState = if (silentBackground && !it.showUpdateDialog) {
+                            AppUpdateInstallState.Idle
+                        } else {
+                            AppUpdateInstallState.Failed(
+                                e.message?.takeIf { msg -> msg.isNotBlank() } ?: strings.updateDownloadFailed
+                            )
+                        }
                     )
                 }
             }
@@ -573,6 +638,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun cancelAppUpdate() {
+        pendingAutoUpdateReady = false
         appUpdateJob?.cancel()
         appUpdateJob = null
         _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.Idle) }
@@ -725,6 +791,19 @@ class HomeViewModel @Inject constructor(
 
     fun onScreenResumed() {
         isScreenVisible = true
+        if (pendingAutoUpdateReady &&
+            _uiState.value.autoUpdateEnabled &&
+            _uiState.value.profile?.isRestricted != true
+        ) {
+            val ready = _uiState.value.updateInstallState as? AppUpdateInstallState.ReadyToInstall
+            if (ready != null && File(ready.apkPath).isFile) {
+                pendingAutoUpdateReady = false
+                _uiState.update { it.copy(showUpdateDialog = true) }
+                triggerInstallOrPermission(ready.apkPath)
+            } else {
+                pendingAutoUpdateReady = false
+            }
+        }
         // While Home was paused/backgrounded (or the TV was asleep), the WebSocket was closed and
         // may have missed UserDataChanged events from other devices: drop stale Details cache.
         catalogRepository.invalidateDetailsCache()
@@ -736,6 +815,19 @@ class HomeViewModel @Inject constructor(
             refreshInBackground()
         } else {
             refreshContinueWatching()
+            refreshRequestBadgeCount()
+        }
+    }
+
+    private var badgeRefreshJob: Job? = null
+
+    /** Keeps the top-bar Requests badge in sync when returning from Details or Requests. */
+    private fun refreshRequestBadgeCount() {
+        if (!prefs.isSeerrConfigured || _uiState.value.isLoading) return
+        if (badgeRefreshJob?.isActive == true) return
+        badgeRefreshJob = viewModelScope.launch(Dispatchers.IO) {
+            val count = runCatching { catalogRepository.loadActiveDownloadCount() }.getOrNull() ?: return@launch
+            _uiState.update { if (it.activeDownloadCount == count) it else it.copy(activeDownloadCount = count) }
         }
     }
 

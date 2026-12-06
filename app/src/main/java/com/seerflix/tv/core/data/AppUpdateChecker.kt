@@ -29,6 +29,12 @@ private data class GitHubReleaseDto(
     val draft: Boolean = false
 )
 
+sealed interface AppUpdateCheckResult {
+    data class UpdateAvailable(val info: AppUpdateInfo) : AppUpdateCheckResult
+    data object UpToDate : AppUpdateCheckResult
+    data object Failed : AppUpdateCheckResult
+}
+
 @Singleton
 class AppUpdateChecker @Inject constructor(
     @GeneralClient private val okHttpClient: OkHttpClient,
@@ -36,18 +42,28 @@ class AppUpdateChecker @Inject constructor(
 ) {
     suspend fun checkForUpdate(
         currentVersion: String = BuildConfig.VERSION_NAME
-    ): AppUpdateInfo? = withContext(Dispatchers.IO) {
+    ): AppUpdateInfo? = when (val result = checkForUpdateResult(currentVersion)) {
+        is AppUpdateCheckResult.UpdateAvailable -> result.info
+        AppUpdateCheckResult.UpToDate,
+        AppUpdateCheckResult.Failed -> null
+    }
+
+    suspend fun checkForUpdateResult(
+        currentVersion: String = BuildConfig.VERSION_NAME
+    ): AppUpdateCheckResult = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             val request = Request.Builder()
                 .url(LATEST_RELEASE_URL)
                 .header("Accept", "application/vnd.github+json")
                 .build()
             okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                val body = response.body?.string() ?: return@use null
-                parseRelease(body, currentVersion)
+                if (!response.isSuccessful) return@use AppUpdateCheckResult.Failed
+                val body = response.body?.string() ?: return@use AppUpdateCheckResult.Failed
+                val parsed = parseRelease(body, currentVersion)
+                if (parsed != null) AppUpdateCheckResult.UpdateAvailable(parsed)
+                else AppUpdateCheckResult.UpToDate
             }
-        }.getOrNull()
+        }.getOrElse { AppUpdateCheckResult.Failed }
     }
 
     fun parseRelease(rawJson: String, currentVersion: String): AppUpdateInfo? {

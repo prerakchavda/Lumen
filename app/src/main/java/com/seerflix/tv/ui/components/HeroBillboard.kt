@@ -390,11 +390,18 @@ fun HeroBillboard(
                     item.isPlayable && item.resumePositionTicks > 0L -> strings.actionResume
                     item.isPlayable && item.mediaType.name == "MOVIE" -> strings.actionPlayMovie
                     item.isPlayable -> strings.actionPlayShow
-                    item.activeDownload != null || item.overallAvailability == AvailabilityTier.PROCESSING -> strings.heroViewProgress
-                    item.overallAvailability == AvailabilityTier.PENDING -> strings.commonRequested
+                    item.activeDownload != null -> strings.heroViewProgress
+                    item.overallAvailability == AvailabilityTier.PROCESSING && !item.isWaitingForRelease() -> strings.heroViewProgress
+                    item.overallAvailability.isRequestedOrDownloading -> strings.commonRequested
+                    item.isWaitingForRelease() -> strings.detailsRequestForRelease
                     else -> strings.actionRequestMore
                 }
-                val primaryIcon = if (item.isPlayable) Icons.Filled.PlayArrow else Icons.Filled.Add
+                val primaryIcon = when {
+                    item.isPlayable -> Icons.Filled.PlayArrow
+                    item.activeDownload != null || (item.overallAvailability == AvailabilityTier.PROCESSING && !item.isWaitingForRelease()) -> Icons.Filled.Info
+                    item.overallAvailability.isRequestedOrDownloading -> Icons.Filled.Check
+                    else -> Icons.Filled.Add
+                }
 
                 HeroPillButton(
                     text = primaryLabel,

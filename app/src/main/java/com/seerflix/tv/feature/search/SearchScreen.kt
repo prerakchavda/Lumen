@@ -234,6 +234,17 @@ fun SearchContent(
             )
             }
 
+            if (state.query.isNotEmpty()) {
+                SearchIconCircleButton(
+                    icon = Icons.Filled.Close,
+                    contentDescription = strings.searchClearText,
+                    onClick = {
+                        onQueryChange("")
+                        runCatching { searchInputFocusRequester.requestFocus() }
+                    }
+                )
+            }
+
             SearchIconCircleButton(
                 icon = Icons.Filled.Mic,
                 contentDescription = strings.searchVoice,
@@ -416,12 +427,41 @@ fun SearchContent(
                     }
                 }
                 state.results.isEmpty() && state.personResults.isEmpty() -> {
-                    Text(
-                        text = if (hasActiveFilter) strings.searchNoMatches else strings.searchNoResults.format(state.query),
-                        color = colors.textSecondary,
-                        fontSize = 16.sp,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Text(
+                            text = if (hasActiveFilter) strings.searchNoMatches else strings.searchNoResults.format(state.query),
+                            color = colors.white,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = strings.searchNoResultsHint,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp
+                        )
+                        if (state.query.isNotEmpty() || hasActiveFilter) {
+                            Spacer(Modifier.height(4.dp))
+                            SearchChip(
+                                text = strings.searchClearText,
+                                icon = Icons.Filled.Close,
+                                onClick = {
+                                    onQueryChange("")
+                                    onClearFilter()
+                                    pendingFocusTarget = searchInputFocusRequester
+                                }
+                            )
+                        }
+                    }
                 }
                 else -> {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -479,6 +519,15 @@ fun SearchContent(
                         }
 
                         if (state.results.isNotEmpty()) {
+                            if (state.personResults.isNotEmpty()) {
+                                Text(
+                                    text = strings.searchMoviesAndShows,
+                                    color = colors.white,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(bottom = 10.dp)
+                                )
+                            }
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = gridMinWidth),
                                 contentPadding = PaddingValues(bottom = 32.dp),

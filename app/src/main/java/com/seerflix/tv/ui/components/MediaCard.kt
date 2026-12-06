@@ -177,7 +177,15 @@ fun AvailabilityBadge(
             Triple(label, colors.downloadingBlue.copy(alpha = 0.92f), colors.white)
         }
         item.overallAvailability == AvailabilityTier.PROCESSING -> {
-            Triple(if (compact) "↓ …" else strings.cardDownloading, colors.downloadingBlue.copy(alpha = 0.92f), colors.white)
+            if (item.isWaitingForRelease()) {
+                Triple(strings.commonRequested, colors.pendingAmber.copy(alpha = 0.92f), colors.deepBlack)
+            } else {
+                Triple(
+                    if (compact) strings.commonRequested else strings.statusSearchingForDownload,
+                    colors.pendingAmber.copy(alpha = 0.92f),
+                    colors.deepBlack
+                )
+            }
         }
         item.overallAvailability == AvailabilityTier.PENDING -> {
             Triple(strings.commonRequested, colors.pendingAmber.copy(alpha = 0.92f), colors.deepBlack)

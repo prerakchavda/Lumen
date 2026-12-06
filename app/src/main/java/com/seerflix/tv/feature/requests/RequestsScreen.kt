@@ -23,9 +23,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Theaters
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -143,8 +154,25 @@ fun RequestsContent(
         }
 
         state.actionMessage?.let { msg ->
-            Spacer(Modifier.height(10.dp))
-            Text(msg, color = colors.matchGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            val bannerColor = if (state.actionIsError) colors.accent else colors.matchGreen
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(bannerColor.copy(alpha = 0.14f))
+                    .border(1.dp, bannerColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Icon(
+                    imageVector = if (state.actionIsError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = bannerColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(msg, color = colors.white, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -152,8 +180,10 @@ fun RequestsContent(
         // Plain Row (only 4 chips): every chip stays composed, so the focus requester is always attached.
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             RequestFilter.entries.forEach { filter ->
+                val count = if (state.isLoading) 0 else state.countFor(filter)
+                val chipLabel = if (count > 0) "${filter.localized(strings)} · $count" else filter.localized(strings)
                 FilterChip(
-                    label = filter.localized(strings),
+                    label = chipLabel,
                     selected = state.filter == filter,
                     onClick = { onSelectFilter(filter) },
                     modifier = if (state.filter == filter) Modifier.focusRequester(filterFocusRequester) else Modifier
@@ -211,12 +241,37 @@ fun RequestsContent(
                     }
                 }
                 state.visibleRequests.isEmpty() -> {
-                    Text(
-                        text = strings.requestsEmpty,
-                        color = colors.textSecondary,
-                        fontSize = 15.sp,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
+                    val emptyText = when (state.filter) {
+                        RequestFilter.ALL -> strings.requestsEmpty
+                        RequestFilter.DOWNLOADING -> strings.requestsEmptyDownloading
+                        RequestFilter.PENDING -> strings.requestsEmptyPending
+                        RequestFilter.AVAILABLE -> strings.requestsEmptyAvailable
+                    }
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CloudDownload,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = emptyText,
+                            color = colors.textSecondary,
+                            fontSize = 15.sp
+                        )
+                        if (state.filter != RequestFilter.ALL && state.allRequests.isNotEmpty()) {
+                            HeroPillButton(
+                                text = strings.requestsShowAll,
+                                icon = Icons.Filled.Refresh,
+                                isPrimary = false,
+                                onClick = { onSelectFilter(RequestFilter.ALL) }
+                            )
+                        }
+                    }
                 }
                 else -> {
                     LazyColumn(
@@ -297,17 +352,34 @@ private fun RequestItemCard(
             .clickable(onClick = onClick)
             .padding(14.dp)
     ) {
-        SizedAsyncImage(
-            url = req.posterUrl ?: req.backdropUrl,
-            contentDescription = req.title,
-            width = 64.dp,
-            height = 96.dp,
+        val posterUrl = req.posterUrl ?: req.backdropUrl
+        var posterFailed by remember(posterUrl) { mutableStateOf(posterUrl.isNullOrBlank()) }
+        Box(
             modifier = Modifier
                 .width(64.dp)
                 .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(4.dp))
-                .background(colors.surfaceElevated)
-        )
+                .background(colors.surfaceElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            if (posterFailed) {
+                Icon(
+                    imageVector = if (req.mediaType == MediaType.MOVIE) Icons.Filled.Movie else Icons.Filled.Tv,
+                    contentDescription = req.title,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(26.dp)
+                )
+            } else {
+                SizedAsyncImage(
+                    url = posterUrl,
+                    contentDescription = req.title,
+                    width = 64.dp,
+                    height = 96.dp,
+                    modifier = Modifier.fillMaxSize(),
+                    onError = { posterFailed = true }
+                )
+            }
+        }
 
         Spacer(Modifier.width(18.dp))
 
@@ -343,26 +415,45 @@ private fun RequestItemCard(
 
             Spacer(Modifier.height(4.dp))
             Text(
-                text = strings.requestsRequestedBy.format(req.requestedBy, if (req.mediaType == MediaType.MOVIE) strings.commonMovie else strings.commonTvSeries),
+                text = strings.requestsRequestedBy.format(
+                    req.requestedBy,
+                    if (req.mediaType == MediaType.MOVIE) strings.commonMovie else strings.commonTvSeries
+                ),
                 color = colors.textSecondary,
                 fontSize = 12.sp
             )
 
             Spacer(Modifier.height(8.dp))
 
-            val statusColor = when {
-                req.downloadProgress != null || req.mediaStatus == AvailabilityTier.PROCESSING -> colors.downloadingBlue
-                req.mediaStatus.isInLibrary -> colors.matchGreen
-                req.requestStatus == 3 -> colors.accent
-                else -> colors.pendingAmber
+            val (statusIcon, statusColor) = when {
+                req.downloadProgress != null -> Icons.Filled.CloudDownload to colors.downloadingBlue
+                req.mediaStatus.isInLibrary -> Icons.Filled.CheckCircle to colors.matchGreen
+                req.requestStatus == 3 -> Icons.Filled.Block to colors.accent
+                req.isUnreleased -> Icons.Filled.Event to Color(0xFFB39DDB)
+                req.isTheatricalOnly -> Icons.Filled.Theaters to Color(0xFFB39DDB)
+                req.mediaStatus == AvailabilityTier.PROCESSING -> Icons.Filled.HourglassTop to colors.downloadingBlue
+                else -> Icons.Filled.HourglassTop to colors.pendingAmber
             }
 
-            Text(
-                text = req.statusBadgeText,
-                color = statusColor,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = statusIcon,
+                    contentDescription = null,
+                    tint = statusColor,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = req.localizedStatusText(strings),
+                    color = statusColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             req.downloadProgress?.let { dl ->
                 Spacer(Modifier.height(6.dp))
@@ -408,6 +499,37 @@ private fun RequestItemCard(
                             onDecline()
                         }
                     }
+                )
+            }
+        } else if (focused && req.tmdbId > 0) {
+            Spacer(Modifier.width(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (req.mediaStatus.isInLibrary) colors.matchGreen.copy(alpha = 0.2f) else colors.surface)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                if (req.mediaStatus.isInLibrary) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = colors.matchGreen,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Text(
+                    text = if (req.mediaStatus.isInLibrary) strings.requestsOpenToWatch else strings.requestsViewDetails,
+                    color = if (req.mediaStatus.isInLibrary) colors.matchGreen else colors.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = if (req.mediaStatus.isInLibrary) colors.matchGreen else colors.textSecondary,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

@@ -3,8 +3,13 @@ package com.seerflix.tv.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.BuildConfig
+import com.seerflix.tv.core.data.AppUpdateCheckResult
+import com.seerflix.tv.core.data.AppUpdateChecker
+import com.seerflix.tv.core.data.AppUpdateInstallState
+import com.seerflix.tv.core.data.AppUpdateInstaller
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.ServerAccountRepository
+import com.seerflix.tv.core.model.AppUpdateInfo
 import com.seerflix.tv.core.model.ServerStatus
 import com.seerflix.tv.core.diagnostics.DiagnosticsRepository
 import com.seerflix.tv.core.diagnostics.LogUploadResult
@@ -18,13 +23,16 @@ import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.network.SocketState
 import com.seerflix.tv.core.player.DeviceCapabilityProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 data class SettingsUiState(
@@ -33,6 +41,13 @@ data class SettingsUiState(
     val softwareAudioDecoding: Boolean = true,
     val capabilitySummary: String = "",
     val allowRemoteControl: Boolean = true,
+    val autoUpdateEnabled: Boolean = false,
+    val checkingForUpdate: Boolean = false,
+    val updateInfo: AppUpdateInfo? = null,
+    val updateUpToDate: Boolean = false,
+    val updateCheckFailed: Boolean = false,
+    val updateInstallState: AppUpdateInstallState = AppUpdateInstallState.Idle,
+    val showUpdateDialog: Boolean = false,
     val socketState: SocketState = SocketState.DISCONNECTED,
     val logUploadInProgress: Boolean = false,
     val logUploadMessage: String? = null,
@@ -67,7 +82,9 @@ class SettingsViewModel @Inject constructor(
     private val socketClient: JellyfinSocketClient,
     private val serverAccounts: ServerAccountRepository,
     private val pinThrottle: com.seerflix.tv.core.data.PinAttemptThrottle,
-    private val traktAccount: com.seerflix.tv.core.data.TraktAccount
+    private val traktAccount: com.seerflix.tv.core.data.TraktAccount,
+    private val appUpdateChecker: AppUpdateChecker,
+    private val appUpdateInstaller: AppUpdateInstaller
 ) : ViewModel() {
 
     private var profiles: List<UserProfile> = emptyList()
@@ -173,6 +190,9 @@ class SettingsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             prefs.allowRemoteControlFlow.collect { v -> _uiState.update { it.copy(allowRemoteControl = v) } }
+        }
+        viewModelScope.launch {
+            prefs.autoUpdateEnabledFlow.collect { v -> _uiState.update { it.copy(autoUpdateEnabled = v) } }
         }
         viewModelScope.launch {
             socketClient.state.collect { v -> _uiState.update { it.copy(socketState = v) } }
@@ -391,6 +411,165 @@ class SettingsViewModel @Inject constructor(
                     }
                 )
             }
+        }
+    }
+
+    private var appUpdateJob: Job? = null
+
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setAutoUpdateEnabled(enabled)
+        }
+    }
+
+    fun checkForUpdates() {
+        val current = _uiState.value
+        if (current.checkingForUpdate) return
+        // If we already found an update in this session, re-open the dialog immediately.
+        if (current.updateInfo != null) {
+            _uiState.update { it.copy(showUpdateDialog = true) }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                checkingForUpdate = true,
+                updateUpToDate = false,
+                updateCheckFailed = false
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            when (val result = appUpdateChecker.checkForUpdateResult()) {
+                is AppUpdateCheckResult.UpdateAvailable -> {
+                    _uiState.update {
+                        it.copy(
+                            checkingForUpdate = false,
+                            updateInfo = result.info,
+                            updateUpToDate = false,
+                            updateCheckFailed = false,
+                            showUpdateDialog = true
+                        )
+                    }
+                }
+                AppUpdateCheckResult.UpToDate -> {
+                    runCatching { appUpdateInstaller.cleanupCachedApks() }
+                    _uiState.update {
+                        it.copy(
+                            checkingForUpdate = false,
+                            updateInfo = null,
+                            updateUpToDate = true,
+                            updateCheckFailed = false
+                        )
+                    }
+                }
+                AppUpdateCheckResult.Failed -> {
+                    _uiState.update {
+                        it.copy(
+                            checkingForUpdate = false,
+                            updateUpToDate = false,
+                            updateCheckFailed = true
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        val currentState = _uiState.value.updateInstallState
+        if (currentState is AppUpdateInstallState.Downloading) {
+            appUpdateJob?.cancel()
+            appUpdateJob = null
+        }
+        _uiState.update {
+            it.copy(
+                showUpdateDialog = false,
+                updateInstallState = when (currentState) {
+                    is AppUpdateInstallState.Downloading,
+                    is AppUpdateInstallState.Failed -> AppUpdateInstallState.Idle
+                    else -> currentState
+                }
+            )
+        }
+    }
+
+    fun startAppUpdate() {
+        val currentState = _uiState.value.updateInstallState
+        if (currentState is AppUpdateInstallState.Downloading) return
+
+        val existingPath = when (currentState) {
+            is AppUpdateInstallState.ReadyToInstall -> currentState.apkPath
+            is AppUpdateInstallState.NeedsInstallPermission -> currentState.apkPath
+            else -> null
+        }
+        if (existingPath != null && File(existingPath).isFile) {
+            triggerInstallOrPermission(existingPath)
+            return
+        }
+
+        val info = _uiState.value.updateInfo ?: return
+        appUpdateJob?.cancel()
+        _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.Downloading(0L, -1L)) }
+        appUpdateJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val apkFile = appUpdateInstaller.downloadApk(info) { bytesRead, totalBytes ->
+                    _uiState.update {
+                        it.copy(
+                            updateInstallState = AppUpdateInstallState.Downloading(
+                                bytesRead = bytesRead,
+                                totalBytes = totalBytes
+                            )
+                        )
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    triggerInstallOrPermission(apkFile.absolutePath)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        updateInstallState = AppUpdateInstallState.Failed(
+                            e.message?.takeIf { msg -> msg.isNotBlank() } ?: strings.updateDownloadFailed
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelAppUpdate() {
+        appUpdateJob?.cancel()
+        appUpdateJob = null
+        _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.Idle) }
+    }
+
+    fun onResumeAppUpdateDialog() {
+        val state = _uiState.value.updateInstallState
+        if (state is AppUpdateInstallState.NeedsInstallPermission &&
+            appUpdateInstaller.canRequestPackageInstalls()
+        ) {
+            triggerInstallOrPermission(state.apkPath)
+        }
+    }
+
+    private fun triggerInstallOrPermission(apkPath: String) {
+        if (appUpdateInstaller.canRequestPackageInstalls()) {
+            if (appUpdateInstaller.launchInstaller(apkPath)) {
+                _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
+            } else {
+                _uiState.update {
+                    it.copy(updateInstallState = AppUpdateInstallState.Failed(strings.updateInstallerUnavailable))
+                }
+            }
+            return
+        }
+        if (appUpdateInstaller.openUnknownAppSourcesSettings()) {
+            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
+        } else if (appUpdateInstaller.launchInstaller(apkPath)) {
+            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
+        } else {
+            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
         }
     }
 }

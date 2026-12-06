@@ -2725,7 +2725,7 @@ fun NextEpisodeOverlayCard(
     val corner = RoundedCornerShape(spec.dialogCornerRadiusDp.dp)
     Column(
         modifier = modifier
-            .width(340.dp)
+            .width(400.dp)
             .clip(corner)
             .background(colors.dialogSurface)
             .border(1.dp, colors.badgeBorder, corner)

@@ -2,6 +2,7 @@ package com.seerflix.tv.core.network
 
 import com.seerflix.tv.core.data.AppUpdateChecker
 import com.seerflix.tv.core.data.AppUpdateInstaller
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -223,5 +224,84 @@ class OnboardingNetworkingAndUpdatesTest {
 
         assertNotNull(thrown)
         assertTrue(updatesDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `AppUpdateChecker checkForUpdateResult distinguishes UpdateAvailable, UpToDate, and Failed`() = runTest {
+        val releaseJson = """
+            {
+              "tag_name": "v2.0.0",
+              "body": "Big release",
+              "html_url": "https://github.com/prerakchavda/Lumen/releases/tag/v2.0.0",
+              "prerelease": false,
+              "draft": false,
+              "assets": [
+                {"name": "lumen-v2.0.0.apk", "browser_download_url": "https://github.com/prerakchavda/Lumen/releases/download/v2.0.0/lumen-v2.0.0.apk"}
+              ]
+            }
+        """.trimIndent()
+
+        val okClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(releaseJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        val checker = AppUpdateChecker(okClient, json)
+
+        val avail = checker.checkForUpdateResult("1.0.0")
+        assertTrue(avail is com.seerflix.tv.core.data.AppUpdateCheckResult.UpdateAvailable)
+        assertEquals("v2.0.0", (avail as com.seerflix.tv.core.data.AppUpdateCheckResult.UpdateAvailable).info.latestVersion)
+
+        val upToDate = checker.checkForUpdateResult("2.0.0")
+        assertEquals(com.seerflix.tv.core.data.AppUpdateCheckResult.UpToDate, upToDate)
+
+        val errClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(503)
+                    .message("Service Unavailable")
+                    .body("".toResponseBody("text/plain".toMediaType()))
+                    .build()
+            }
+            .build()
+        val failed = AppUpdateChecker(errClient, json).checkForUpdateResult("1.0.0")
+        assertEquals(com.seerflix.tv.core.data.AppUpdateCheckResult.Failed, failed)
+    }
+
+    @Test
+    fun `SessionPreferences autoUpdateEnabled defaults to false and persists changes`() = runTest {
+        val prefsFile = File(tempFolder.newFolder("prefs_auto_update"), "test.preferences_pb")
+        val prefs = SessionPreferences(prefsFile, json)
+
+        assertFalse(prefs.cachedAutoUpdateEnabled)
+        assertFalse(prefs.autoUpdateEnabledFlow.first())
+
+        prefs.setAutoUpdateEnabled(true)
+        assertTrue(prefs.cachedAutoUpdateEnabled)
+        assertTrue(prefs.autoUpdateEnabledFlow.first())
+
+        prefs.setAutoUpdateEnabled(false)
+        assertFalse(prefs.cachedAutoUpdateEnabled)
+        assertFalse(prefs.autoUpdateEnabledFlow.first())
+    }
+
+    @Test
+    fun `localized auto-update format strings format safely across all languages`() {
+        for (lang in listOf("en", "es", "fr", "de", "ja")) {
+            val s = com.seerflix.tv.core.i18n.stringsForLanguage(lang)
+            assertTrue(s.settingsCheckUpdatesDesc.format("0.9.10").contains("0.9.10"))
+            assertTrue(s.settingsUpdateUpToDate.format("0.9.10").contains("0.9.10"))
+            assertTrue(s.settingsUpdateFound.format("v1.0.0").contains("v1.0.0"))
+            assertTrue(s.settingsAutoUpdateTitle.isNotBlank())
+            assertTrue(s.updateAutoToggleLabel.isNotBlank())
+        }
     }
 }

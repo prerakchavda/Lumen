@@ -236,7 +236,7 @@ data class UiStrings(
         internal set
     var detailsRequest4kMore: String = "Request 4K / More"
         internal set
-    var detailsRequestHd4k: String = "Request HD / 4K"
+    var detailsRequestHd4k: String = "Request to Watch"
         internal set
     var detailsInMyList: String = "In My List"
         internal set
@@ -256,27 +256,27 @@ data class UiStrings(
         internal set
     var detailsTierRequested: String = "%s Requested"
         internal set
-    var detailsTierNotInLibrary: String = "%s Not in Library"
+    var detailsTierNotInLibrary: String = "%s Not Available"
         internal set
-    var detailsNotOnServer: String = "Not on Server"
+    var detailsNotOnServer: String = "Not Available Yet"
         internal set
     var detailsRequestTitle: String = "Request \"%s\""
         internal set
-    var detailsRequestIntro: String = "Choose quality tier, Radarr/Sonarr server, profile & root folder:"
+    var detailsRequestIntro: String = "We'll add this to your library automatically as soon as it's ready."
         internal set
-    var detailsQualityHd: String = "HD (1080p)"
+    var detailsQualityHd: String = "Standard (HD)"
         internal set
-    var detailsQuality4k: String = "4K Ultra HD (2160p)"
+    var detailsQuality4k: String = "Ultra HD (4K)"
         internal set
-    var detailsAlreadyInLibrary: String = "Already in library"
+    var detailsAlreadyInLibrary: String = "Already ready to watch"
         internal set
     var detailsAlreadyRequested: String = "Already requested"
         internal set
-    var detailsStandardProfile: String = "Standard Radarr / Sonarr profile"
+    var detailsStandardProfile: String = "Fast download, works on every TV"
         internal set
-    var details4kProfile: String = "4K Radarr / Sonarr profile"
+    var details4kProfile: String = "Best picture quality for 4K TVs"
         internal set
-    var detailsLoadingProfiles: String = "Loading Radarr / Sonarr profiles..."
+    var detailsLoadingProfiles: String = "Loading advanced options..."
         internal set
     var detailsSelectSeasons: String = "Select Seasons (%d selected):"
         internal set
@@ -298,15 +298,15 @@ data class UiStrings(
         internal set
     var detailsBlockedForProfile: String = "This title isn't available on this profile."
         internal set
-    var detailsRequestSent: String = "Request sent to Seerr!"
+    var detailsRequestSent: String = "Request sent! We'll add it as soon as it's ready."
         internal set
     var detailsRequestCancelled: String = "Request cancelled"
         internal set
     var detailsCancelFailed: String = "Cancel failed: %s"
         internal set
-    var detailsIssueNeedsSeerr: String = "Issue reporting requires Seerr."
+    var detailsIssueNeedsSeerr: String = "Issue reporting isn't set up on this server."
         internal set
-    var detailsIssueReported: String = "Issue reported to Seerr"
+    var detailsIssueReported: String = "Thanks! Issue reported."
         internal set
     var detailsIssueFailed: String = "Failed to report issue: %s"
         internal set
@@ -342,19 +342,19 @@ data class UiStrings(
     // ---- Home screen (0.7) ----
     var homeProfileFallback: String = "Profile"
         internal set
-    var homeLoadingHub: String = "Loading your %s-style hub…"
+    var homeLoadingHub: String = "Loading your library…"
         internal set
     var homeMyListEmpty: String = "Your My List is empty"
         internal set
-    var homeMyListEmptyHint: String = "Add movies and shows from the Hero banner or Details screen to find them here."
+    var homeMyListEmptyHint: String = "Save movies and shows to My List so you can find them here anytime."
         internal set
     var homeNoTitlesMatch: String = "No titles match \"%s\""
         internal set
-    var homeNoTitlesMatchHint: String = "Switch back to All or pick another genre to keep browsing."
+    var homeNoTitlesMatchHint: String = "Switch back to All or pick another category to keep browsing."
         internal set
     var homeNothingYet: String = "Nothing to show here yet"
         internal set
-    var homeNothingYetHint: String = "Your libraries returned no titles. Use Refresh in the menu to try again."
+    var homeNothingYetHint: String = "No titles were found yet. Try Refresh in your profile menu."
         internal set
     var homeAppearance: String = "Appearance"
         internal set
@@ -366,13 +366,13 @@ data class UiStrings(
         internal set
     var homeFilterWatchNow: String = "Watch Now"
         internal set
-    var homeFilterRequestable: String = "Requestable"
+    var homeFilterRequestable: String = "Available to Request"
         internal set
     var homeJellyfinOnlyMode: String = "Jellyfin-Only Mode"
         internal set
     var homeKidsModeActive: String = "Kids Mode Active"
         internal set
-    var homeSyncPlayChip: String = "SyncPlay: %s"
+    var homeSyncPlayChip: String = "Watch Party: %s"
         internal set
     var homeRequestedDownloading: String = "Requested / Downloading"
         internal set
@@ -386,21 +386,21 @@ data class UiStrings(
         internal set
     var homeRemoveFromContinue: String = "Remove from Continue Watching"
         internal set
-    var homeNoCollections: String = "No Jellyfin Collections found"
+    var homeNoCollections: String = "No collections yet"
         internal set
-    var homeNoCollectionsHint: String = "Create BoxSets in Jellyfin to browse sagas and complete missing sequels here."
+    var homeNoCollectionsHint: String = "Movie collections and sagas from your library will appear here."
         internal set
-    var homeCollectionsSubtitle: String = "Browse your Jellyfin BoxSets and discover missing entries to complete every saga."
+    var homeCollectionsSubtitle: String = "Browse movie sagas and see if any sequels are missing."
         internal set
     var homeCollectionEmpty: String = "No titles found in this collection."
         internal set
-    var homeMissingFromLibrary: String = "Missing from Library"
+    var homeMissingFromLibrary: String = "Not in Library Yet"
         internal set
     var homeDetails: String = "Details"
         internal set
     var homeJustArrived: String = "Just Arrived • %s"
         internal set
-    var homeJustArrivedBody: String = "Your Seerr request finished downloading and is ready to watch."
+    var homeJustArrivedBody: String = "Your requested title is ready to watch."
         internal set
     var homeDismiss: String = "Dismiss"
         internal set
@@ -533,7 +533,7 @@ data class UiStrings(
         internal set
 
     // ---- SyncPlay dialog (0.7) ----
-    var syncPlayTitle: String = "SyncPlay • Watch Together"
+    var syncPlayTitle: String = "Watch Together"
         internal set
     var syncPlayDefaultRoom: String = "Movie Night"
         internal set
@@ -547,29 +547,29 @@ data class UiStrings(
         internal set
     var syncPlayCreate: String = "Create Watch Party"
         internal set
-    var syncPlayRooms: String = "Active Jellyfin SyncPlay Rooms"
+    var syncPlayRooms: String = "Active Watch Parties"
         internal set
-    var syncPlayNoRooms: String = "No active rooms yet. Create one above and start playing!"
+    var syncPlayNoRooms: String = "No active watch parties yet. Create one above and start playing!"
         internal set
     var syncPlayParticipants: String = "Participants: %1\$d • %2\$s"
         internal set
     var syncPlayJoin: String = "Join"
         internal set
-    var syncPlayStarted: String = "Started SyncPlay room: %s"
+    var syncPlayStarted: String = "Started watch party: %s"
         internal set
-    var syncPlayUnavailable: String = "SyncPlay unavailable: %s"
+    var syncPlayUnavailable: String = "Watch Together unavailable: %s"
         internal set
-    var syncPlayCheckJellyfin: String = "Check Jellyfin"
+    var syncPlayCheckJellyfin: String = "Check your connection"
         internal set
-    var syncPlayJoined: String = "Joined SyncPlay: %s"
+    var syncPlayJoined: String = "Joined watch party: %s"
         internal set
     var syncPlayRoomFallback: String = "Room"
         internal set
-    var syncPlayJoinFailed: String = "Could not join SyncPlay: %s"
+    var syncPlayJoinFailed: String = "Couldn't join watch party: %s"
         internal set
-    var syncPlayLeft: String = "Left SyncPlay room"
+    var syncPlayLeft: String = "Left the watch party"
         internal set
-    var syncPlayLeaveFailed: String = "Could not leave SyncPlay: %s"
+    var syncPlayLeaveFailed: String = "Couldn't leave watch party: %s"
         internal set
     var syncPlayGroupFallback: String = "Watch Party"
         internal set
@@ -618,6 +618,30 @@ data class UiStrings(
     var updateDownloadFailed: String = "Download failed"
         internal set
     var updateInstallerUnavailable: String = "Could not open Android package installer."
+        internal set
+    var updateAutoToggleLabel: String = "Auto-update when Lumen opens"
+        internal set
+    var updateAutoToggleDesc: String = "Automatically download new versions on startup and prompt to install"
+        internal set
+    var updateLater: String = "Later"
+        internal set
+    var settingsUpdatesSection: String = "App Updates"
+        internal set
+    var settingsAutoUpdateTitle: String = "Auto-Update App"
+        internal set
+    var settingsAutoUpdateDesc: String = "Automatically download new versions when Lumen opens and prompt you to install"
+        internal set
+    var settingsCheckUpdatesTitle: String = "Check for Updates"
+        internal set
+    var settingsCheckUpdatesDesc: String = "Current version: %s · Press OK to check now"
+        internal set
+    var settingsCheckingUpdates: String = "Checking for updates…"
+        internal set
+    var settingsUpdateUpToDate: String = "You're on the latest version (%s)"
+        internal set
+    var settingsUpdateFound: String = "Lumen %s is available · Press OK to update"
+        internal set
+    var settingsUpdateCheckFailed: String = "Couldn't check for updates right now"
         internal set
 
     // ---- Player (0.7) ----
@@ -677,7 +701,7 @@ data class UiStrings(
         internal set
     var playerSelectEpisode: String = "Select an episode to play"
         internal set
-    var playerNotOnJellyfin: String = "Not available on Jellyfin"
+    var playerNotOnJellyfin: String = "Not available yet"
         internal set
     var playerNowPlaying: String = "Now Playing"
         internal set
@@ -694,18 +718,18 @@ data class UiStrings(
         internal set
     var playerChapterN: String = "Chapter %d"
         internal set
-    var playerTrailerResolveFailed: String = "Unable to resolve trailer stream"
+    var playerTrailerResolveFailed: String = "Unable to play trailer right now"
         internal set
-    var playerInvalidItem: String = "Invalid media item ID"
+    var playerInvalidItem: String = "This title couldn't be opened"
         internal set
-    var playerNoProfile: String = "No active Jellyfin profile"
+    var playerNoProfile: String = "Please select a profile first"
         internal set
-    var playerInitFailed: String = "Playback initialization failed"
+    var playerInitFailed: String = "Couldn't start playback"
         internal set
     /** %s = the quality the player fell back to. */
-    var playerTranscodeFallback: String = "Direct Play unsupported — switched to HLS transcode (%s)"
+    var playerTranscodeFallback: String = "Adjusted video format for this TV (%s)"
         internal set
-    var playerStreamError: String = "Stream playback error"
+    var playerStreamError: String = "Couldn't play this video"
         internal set
     var playerPlaybackError: String = "Playback error: %s"
         internal set
@@ -713,7 +737,7 @@ data class UiStrings(
         internal set
     var playerErrorNoEpisodes: String = "No playable episodes found for %s"
         internal set
-    var playerErrorNoSources: String = "No playable media sources returned by Jellyfin"
+    var playerErrorNoSources: String = "This title isn't ready to play right now"
         internal set
     var playerErrorNotSignedIn: String = "Not signed in to that server"
         internal set
@@ -897,37 +921,37 @@ data class UiStrings(
     // ---- Requests screen (0.7) ----
     var requestsTitle: String = "Requests & Downloads"
         internal set
-    var requestsSubtitle: String = "Live status synced with Seerr v3+ • Auto-refreshes every 15s"
+    var requestsSubtitle: String = "Track requested movies & shows • Updates automatically"
         internal set
-    var requestsSubtitleJellyfinOnly: String = "Jellyfin-Only Mode • Add a Seerr URL in Server Settings to enable requests"
+    var requestsSubtitleJellyfinOnly: String = "Requests aren't set up yet • Connect a request server in Settings"
         internal set
-    var requestsSeerrNotConnected: String = "Seerr Not Connected (Jellyfin-Only Mode)"
+    var requestsSeerrNotConnected: String = "Requests Aren't Set Up Yet"
         internal set
-    var requestsSeerrNotConnectedHint: String = "Add a Seerr URL in Server Setup to browse, submit, approve, or track media requests."
+    var requestsSeerrNotConnectedHint: String = "Ask your server admin to connect Seerr in Server Settings to request new movies and shows."
         internal set
-    var requestsEmpty: String = "No requests in this view yet."
+    var requestsEmpty: String = "No requests yet — search for any movie or show to request it."
         internal set
     var requestsRequestedBy: String = "Requested by %1\$s • %2\$s"
         internal set
-    var requestsFilterAvailable: String = "Available"
+    var requestsFilterAvailable: String = "Ready"
         internal set
-    var requestsLoadFailed: String = "Failed to load requests"
+    var requestsLoadFailed: String = "Couldn't load requests"
         internal set
-    var requestsApproved: String = "Request #%d approved"
+    var requestsApproved: String = "Approved \"%s\""
         internal set
-    var requestsDeclined: String = "Request #%d declined"
+    var requestsDeclined: String = "Declined \"%s\""
         internal set
-    var requestsApproveFailed: String = "Approve failed"
+    var requestsApproveFailed: String = "Couldn't approve request"
         internal set
-    var requestsDeclineFailed: String = "Decline failed"
+    var requestsDeclineFailed: String = "Couldn't decline request"
         internal set
 
     // ---- Search screen (0.7) ----
     var searchVoicePrompt: String = "Search movies, TV shows, or actors"
         internal set
-    var searchPlaceholderSeerr: String = "Search movies, TV shows, or cast (Library + Seerr)..."
+    var searchPlaceholderSeerr: String = "Search movies, TV shows, or actors..."
         internal set
-    var searchPlaceholderLibrary: String = "Search movies & TV shows in your Jellyfin library..."
+    var searchPlaceholderLibrary: String = "Search movies, TV shows, or actors..."
         internal set
     var searchVoice: String = "Voice Search"
         internal set
@@ -1458,7 +1482,7 @@ data class UiStrings(
     // Phase 3 (0.9.3): Live TV EPG Grid, DVR options, Channel Switcher, OLED Screensaver, Cinema Intros & Theme Songs
     var liveViewList: String = "List"
         internal set
-    var liveViewGrid: String = "EPG Grid"
+    var liveViewGrid: String = "TV Guide"
         internal set
     var liveFilterAll: String = "All"
         internal set
@@ -1611,7 +1635,7 @@ data class UiStrings(
         internal set
     var rowUnwatchedInLibrary: String = "Unwatched in Your Library"
         internal set
-    var rowHiddenGems: String = "Hidden Gems on Your Server"
+    var rowHiddenGems: String = "Hidden Gems"
         internal set
     var rowForgottenInLibrary: String = "Added a While Ago, Never Started"
         internal set
@@ -1660,6 +1684,95 @@ data class UiStrings(
     var settingsResetTasteConfirm: String = "Press again to reset."
         internal set
     var settingsResetTasteDone: String = "Recommendations reset."
+        internal set
+
+    // ---- Request & Release Status Polish + Everyday UX (0.9.15) ----
+    /** java.time pattern for a future release date in a different year (e.g. "May 12, 2027"). */
+    var upcomingDateWithYearPattern: String = "MMM d, yyyy"
+        internal set
+    var statusNotReleasedYet: String = "Not Released Yet"
+        internal set
+    var statusNotReleasedWithDate: String = "Not Released Yet · %s"
+        internal set
+    var statusReleasesDate: String = "Releases %s"
+        internal set
+    var statusInTheaters: String = "In Theaters · Not on Streaming Yet"
+        internal set
+    var statusInTheatersWithDate: String = "In Theaters · Streaming %s"
+        internal set
+    var statusSearchingForDownload: String = "Searching for Download…"
+        internal set
+    var statusWaitingForApproval: String = "Waiting for Approval"
+        internal set
+    var statusWaitingApprovalWithDate: String = "Waiting for Approval · Releases %s"
+        internal set
+    var statusReadyToWatch: String = "Ready to Watch"
+        internal set
+    var statusReadyToWatch4k: String = "Ready to Watch (4K)"
+        internal set
+    var statusSomeEpisodesReady: String = "Some Episodes Ready"
+        internal set
+    var statusPartiallyReady: String = "Partially Ready"
+        internal set
+    var statusDeclined: String = "Declined"
+        internal set
+    var statusAirsDate: String = "Airs %s"
+        internal set
+    var statusComingSoon: String = "Coming Soon"
+        internal set
+    var statusRequestedWaitingRelease: String = "Requested · Waiting for Release"
+        internal set
+    var statusRequestedWaitingStreaming: String = "Requested · Waiting for Streaming"
+        internal set
+    var detailsTierSearching: String = "Searching for %s"
+        internal set
+    var detailsRequestForRelease: String = "Request for Release"
+        internal set
+    var detailsRequestMoreSeasons: String = "Request More Seasons"
+        internal set
+    var detailsRequestIntroUnreleased: String = "Not released yet (%s). Request it now and it'll be added automatically when it comes out."
+        internal set
+    var detailsRequestIntroUnreleasedNoDate: String = "This title isn't released yet. Request it now and it'll be added automatically when it comes out."
+        internal set
+    var detailsRequestIntroTheaters: String = "Currently in theaters. Request it now and it'll be added automatically when it comes to streaming."
+        internal set
+    var detailsRequestSentUnreleased: String = "Requested! It'll be added automatically when it releases."
+        internal set
+    var detailsAdvancedOptions: String = "Advanced Options"
+        internal set
+    var detailsHideAdvancedOptions: String = "Hide Advanced Options"
+        internal set
+    var detailsSelectAllMissing: String = "Missing Only"
+        internal set
+    var detailsSelectAllSeasons: String = "All Seasons"
+        internal set
+    var detailsEpisodePressToRequest: String = "Press OK to request"
+        internal set
+    var detailsAlreadyRequestedAirs: String = "Already requested — airs %s"
+        internal set
+    var detailsAlreadyRequestedSoon: String = "Already requested — coming soon"
+        internal set
+    var requestsEmptyDownloading: String = "Nothing is downloading right now."
+        internal set
+    var requestsEmptyPending: String = "No waiting requests right now."
+        internal set
+    var requestsEmptyAvailable: String = "None of your requested titles are ready yet."
+        internal set
+    var requestsShowAll: String = "Show All Requests"
+        internal set
+    var requestsOpenToWatch: String = "Open to Watch"
+        internal set
+    var requestsViewDetails: String = "View Details"
+        internal set
+    var searchMoviesAndShows: String = "Movies & TV Shows"
+        internal set
+    var searchNoResultsHint: String = "Try a different spelling or pick a category above."
+        internal set
+    var searchClearText: String = "Clear search"
+        internal set
+    var profileSelectHint: String = "Choose your profile to start watching"
+        internal set
+    var profileManageHint: String = "Choose a profile to edit its settings, language, or PIN"
         internal set
 }
 
@@ -2051,6 +2164,18 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         updateFailedPrefix = "Error al actualizar: %s"
         updateDownloadFailed = "Error en la descarga"
         updateInstallerUnavailable = "No se pudo abrir el instalador de paquetes de Android."
+        updateAutoToggleLabel = "Actualizar automáticamente al abrir Lumen"
+        updateAutoToggleDesc = "Descarga nuevas versiones al iniciar y pide confirmación para instalar"
+        updateLater = "Más tarde"
+        settingsUpdatesSection = "Actualizaciones"
+        settingsAutoUpdateTitle = "Actualización automática"
+        settingsAutoUpdateDesc = "Descarga automáticamente nuevas versiones al abrir Lumen y pide confirmación para instalar"
+        settingsCheckUpdatesTitle = "Buscar actualizaciones"
+        settingsCheckUpdatesDesc = "Versión actual: %s · Pulsa OK para buscar ahora"
+        settingsCheckingUpdates = "Buscando actualizaciones…"
+        settingsUpdateUpToDate = "Tienes la última versión (%s)"
+        settingsUpdateFound = "Lumen %s está disponible · Pulsa OK para actualizar"
+        settingsUpdateCheckFailed = "No se pudieron buscar actualizaciones ahora"
 
         // Player (0.8)
         playerSubtitleSyncHud = "Sincronía de subtítulos: %s"
@@ -2192,23 +2317,23 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Requests screen (0.8)
         requestsTitle = "Solicitudes y descargas"
-        requestsSubtitle = "Estado en tiempo real sincronizado con Seerr v3+ • Se actualiza cada 15 s"
-        requestsSubtitleJellyfinOnly = "Modo solo Jellyfin • Añade una URL de Seerr en los ajustes del servidor para activar las solicitudes"
-        requestsSeerrNotConnected = "Seerr no conectado (modo solo Jellyfin)"
-        requestsSeerrNotConnectedHint = "Añade una URL de Seerr en la configuración del servidor para ver, enviar, aprobar o seguir solicitudes."
-        requestsEmpty = "Aún no hay solicitudes aquí."
+        requestsSubtitle = "Sigue tus películas y series solicitadas • Actualización automática"
+        requestsSubtitleJellyfinOnly = "Las solicitudes no están configuradas • Conecta un servidor en Ajustes"
+        requestsSeerrNotConnected = "Solicitudes no configuradas"
+        requestsSeerrNotConnectedHint = "Pide al administrador que conecte Seerr en los ajustes del servidor para solicitar títulos nuevos."
+        requestsEmpty = "Aún no hay solicitudes — busca cualquier película o serie para pedirla."
         requestsRequestedBy = "Solicitado por %1\$s • %2\$s"
-        requestsFilterAvailable = "Disponible"
+        requestsFilterAvailable = "Listos"
         requestsLoadFailed = "No se pudieron cargar las solicitudes"
-        requestsApproved = "Solicitud n.º %d aprobada"
-        requestsDeclined = "Solicitud n.º %d rechazada"
+        requestsApproved = "Aprobado \"%s\""
+        requestsDeclined = "Rechazado \"%s\""
         requestsApproveFailed = "No se pudo aprobar"
         requestsDeclineFailed = "No se pudo rechazar"
 
         // Search screen (0.8)
         searchVoicePrompt = "Busca películas, series o actores"
-        searchPlaceholderSeerr = "Busca películas, series o reparto (biblioteca + Seerr)..."
-        searchPlaceholderLibrary = "Busca películas y series en tu biblioteca de Jellyfin..."
+        searchPlaceholderSeerr = "Busca películas, series o actores..."
+        searchPlaceholderLibrary = "Busca películas, series o actores..."
         searchVoice = "Búsqueda por voz"
         searchFilmography = "Filmografía • %s"
         searchGenreHeader = "Género • %s"
@@ -2571,6 +2696,49 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsResetTasteDesc = "Olvida las valoraciones, los títulos \"No me interesa\" y el historial de filas de este perfil."
         settingsResetTasteConfirm = "Pulsa de nuevo para restablecer."
         settingsResetTasteDone = "Recomendaciones restablecidas."
+        upcomingDateWithYearPattern = "d MMM yyyy"
+        statusNotReleasedYet = "Aún no estrenado"
+        statusNotReleasedWithDate = "Aún no estrenado · %s"
+        statusReleasesDate = "Estreno: %s"
+        statusInTheaters = "En cines · Aún no en streaming"
+        statusInTheatersWithDate = "En cines · En streaming %s"
+        statusSearchingForDownload = "Buscando descarga…"
+        statusWaitingForApproval = "Esperando aprobación"
+        statusWaitingApprovalWithDate = "Esperando aprobación · Estreno %s"
+        statusReadyToWatch = "Listo para ver"
+        statusReadyToWatch4k = "Listo para ver (4K)"
+        statusSomeEpisodesReady = "Algunos episodios listos"
+        statusPartiallyReady = "Parcialmente listo"
+        statusDeclined = "Rechazado"
+        statusAirsDate = "Se emite %s"
+        statusComingSoon = "Próximamente"
+        statusRequestedWaitingRelease = "Solicitado · Esperando estreno"
+        statusRequestedWaitingStreaming = "Solicitado · Esperando streaming"
+        detailsTierSearching = "Buscando %s"
+        detailsRequestForRelease = "Pedir para el estreno"
+        detailsRequestMoreSeasons = "Pedir más temporadas"
+        detailsRequestIntroUnreleased = "Aún no se ha estrenado (%s). Pídelo ahora y se añadirá automáticamente cuando salga."
+        detailsRequestIntroUnreleasedNoDate = "Este título aún no se ha estrenado. Pídelo ahora y se añadirá automáticamente cuando salga."
+        detailsRequestIntroTheaters = "Actualmente en cines. Pídelo ahora y se añadirá automáticamente cuando llegue a streaming."
+        detailsRequestSentUnreleased = "¡Solicitado! Se añadirá automáticamente cuando se estrene."
+        detailsAdvancedOptions = "Opciones avanzadas"
+        detailsHideAdvancedOptions = "Ocultar opciones avanzadas"
+        detailsSelectAllMissing = "Solo faltantes"
+        detailsSelectAllSeasons = "Todas"
+        detailsEpisodePressToRequest = "Pulsa OK para pedir"
+        detailsAlreadyRequestedAirs = "Ya solicitado — se emite %s"
+        detailsAlreadyRequestedSoon = "Ya solicitado — próximamente"
+        requestsEmptyDownloading = "No hay descargas en curso ahora mismo."
+        requestsEmptyPending = "No hay solicitudes en espera."
+        requestsEmptyAvailable = "Aún no hay títulos solicitados listos."
+        requestsShowAll = "Ver todas las solicitudes"
+        requestsOpenToWatch = "Abrir para ver"
+        requestsViewDetails = "Ver detalles"
+        searchMoviesAndShows = "Películas y series"
+        searchNoResultsHint = "Prueba con otra búsqueda o elige una categoría arriba."
+        searchClearText = "Borrar búsqueda"
+        profileSelectHint = "Elige tu perfil para empezar a ver"
+        profileManageHint = "Elige un perfil para editar sus ajustes, idioma o PIN"
     }
     "fr" -> UiStrings(
         languageCode = "fr",
@@ -2951,6 +3119,18 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         updateFailedPrefix = "Échec de la mise à jour : %s"
         updateDownloadFailed = "Échec du téléchargement"
         updateInstallerUnavailable = "Impossible d'ouvrir le programme d'installation d'Android."
+        updateAutoToggleLabel = "Mise à jour auto à l'ouverture"
+        updateAutoToggleDesc = "Télécharge automatiquement les nouvelles versions au démarrage et propose l'installation"
+        updateLater = "Plus tard"
+        settingsUpdatesSection = "Mises à jour"
+        settingsAutoUpdateTitle = "Mise à jour automatique"
+        settingsAutoUpdateDesc = "Télécharge automatiquement les nouvelles versions à l'ouverture de Lumen et propose l'installation"
+        settingsCheckUpdatesTitle = "Rechercher des mises à jour"
+        settingsCheckUpdatesDesc = "Version actuelle : %s · Appuyez sur OK pour vérifier"
+        settingsCheckingUpdates = "Recherche de mises à jour…"
+        settingsUpdateUpToDate = "Vous utilisez la dernière version (%s)"
+        settingsUpdateFound = "Lumen %s est disponible · Appuyez sur OK pour mettre à jour"
+        settingsUpdateCheckFailed = "Impossible de vérifier les mises à jour maintenant"
 
         // Player (0.8)
         playerSubtitleSyncHud = "Synchro des sous-titres : %s"
@@ -3092,23 +3272,23 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Requests screen (0.8)
         requestsTitle = "Demandes et téléchargements"
-        requestsSubtitle = "Statut en direct synchronisé avec Seerr v3+ • Actualisé toutes les 15 s"
-        requestsSubtitleJellyfinOnly = "Mode Jellyfin uniquement • Ajoutez une URL Seerr dans les paramètres du serveur pour activer les demandes"
-        requestsSeerrNotConnected = "Seerr non connecté (mode Jellyfin uniquement)"
-        requestsSeerrNotConnectedHint = "Ajoutez une URL Seerr dans la configuration du serveur pour parcourir, envoyer, approuver ou suivre les demandes."
-        requestsEmpty = "Aucune demande dans cette vue."
+        requestsSubtitle = "Suivez vos films et séries demandés • Mise à jour automatique"
+        requestsSubtitleJellyfinOnly = "Les demandes ne sont pas configurées • Connectez un serveur dans Paramètres"
+        requestsSeerrNotConnected = "Demandes non configurées"
+        requestsSeerrNotConnectedHint = "Demandez à votre administrateur de connecter Seerr dans les paramètres du serveur."
+        requestsEmpty = "Aucune demande pour l'instant — recherchez un film ou une série pour le demander."
         requestsRequestedBy = "Demandé par %1\$s • %2\$s"
-        requestsFilterAvailable = "Disponible"
+        requestsFilterAvailable = "Prêts"
         requestsLoadFailed = "Impossible de charger les demandes"
-        requestsApproved = "Demande n° %d approuvée"
-        requestsDeclined = "Demande n° %d refusée"
+        requestsApproved = "Approuvé « %s »"
+        requestsDeclined = "Refusé « %s »"
         requestsApproveFailed = "Échec de l'approbation"
         requestsDeclineFailed = "Échec du refus"
 
         // Search screen (0.8)
         searchVoicePrompt = "Recherchez des films, séries ou acteurs"
-        searchPlaceholderSeerr = "Films, séries ou acteurs (bibliothèque + Seerr)..."
-        searchPlaceholderLibrary = "Films et séries de votre bibliothèque Jellyfin..."
+        searchPlaceholderSeerr = "Rechercher des films, séries ou acteurs..."
+        searchPlaceholderLibrary = "Rechercher des films, séries ou acteurs..."
         searchVoice = "Recherche vocale"
         searchFilmography = "Filmographie • %s"
         searchGenreHeader = "Genre • %s"
@@ -3471,6 +3651,49 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsResetTasteDesc = "Oublie les notes, les titres « Pas intéressé » et l'historique des rangées de ce profil."
         settingsResetTasteConfirm = "Appuyez à nouveau pour réinitialiser."
         settingsResetTasteDone = "Recommandations réinitialisées."
+        upcomingDateWithYearPattern = "d MMM yyyy"
+        statusNotReleasedYet = "Pas encore sorti"
+        statusNotReleasedWithDate = "Pas encore sorti · %s"
+        statusReleasesDate = "Sortie : %s"
+        statusInTheaters = "Au cinéma · Pas encore en streaming"
+        statusInTheatersWithDate = "Au cinéma · En streaming %s"
+        statusSearchingForDownload = "Recherche du téléchargement…"
+        statusWaitingForApproval = "En attente d'approbation"
+        statusWaitingApprovalWithDate = "En attente d'approbation · Sortie %s"
+        statusReadyToWatch = "Prêt à regarder"
+        statusReadyToWatch4k = "Prêt à regarder (4K)"
+        statusSomeEpisodesReady = "Certains épisodes prêts"
+        statusPartiallyReady = "Partiellement prêt"
+        statusDeclined = "Refusé"
+        statusAirsDate = "Diffusion %s"
+        statusComingSoon = "Bientôt disponible"
+        statusRequestedWaitingRelease = "Demandé · En attente de sortie"
+        statusRequestedWaitingStreaming = "Demandé · En attente de streaming"
+        detailsTierSearching = "Recherche %s"
+        detailsRequestForRelease = "Demander pour la sortie"
+        detailsRequestMoreSeasons = "Demander plus de saisons"
+        detailsRequestIntroUnreleased = "Pas encore sorti (%s). Demandez-le maintenant et il sera ajouté automatiquement dès sa sortie."
+        detailsRequestIntroUnreleasedNoDate = "Ce titre n'est pas encore sorti. Demandez-le maintenant et il sera ajouté automatiquement dès sa sortie."
+        detailsRequestIntroTheaters = "Actuellement au cinéma. Demandez-le maintenant et il sera ajouté dès sa sortie en streaming."
+        detailsRequestSentUnreleased = "Demandé ! Il sera ajouté automatiquement dès sa sortie."
+        detailsAdvancedOptions = "Options avancées"
+        detailsHideAdvancedOptions = "Masquer les options avancées"
+        detailsSelectAllMissing = "Manquantes"
+        detailsSelectAllSeasons = "Toutes"
+        detailsEpisodePressToRequest = "Appuyez sur OK pour demander"
+        detailsAlreadyRequestedAirs = "Déjà demandé — diffusion %s"
+        detailsAlreadyRequestedSoon = "Déjà demandé — bientôt disponible"
+        requestsEmptyDownloading = "Aucun téléchargement en cours."
+        requestsEmptyPending = "Aucune demande en attente."
+        requestsEmptyAvailable = "Aucun titre demandé n'est encore prêt."
+        requestsShowAll = "Afficher toutes les demandes"
+        requestsOpenToWatch = "Ouvrir pour regarder"
+        requestsViewDetails = "Voir les détails"
+        searchMoviesAndShows = "Films et séries"
+        searchNoResultsHint = "Essayez une autre orthographe ou choisissez une catégorie ci-dessus."
+        searchClearText = "Effacer la recherche"
+        profileSelectHint = "Choisissez votre profil pour commencer"
+        profileManageHint = "Choisissez un profil pour modifier ses paramètres, sa langue ou son PIN"
     }
     "de" -> UiStrings(
         languageCode = "de",
@@ -3851,6 +4074,18 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         updateFailedPrefix = "Update fehlgeschlagen: %s"
         updateDownloadFailed = "Download fehlgeschlagen"
         updateInstallerUnavailable = "Der Android-Paketinstaller konnte nicht geöffnet werden."
+        updateAutoToggleLabel = "Beim Öffnen automatisch aktualisieren"
+        updateAutoToggleDesc = "Lädt neue Versionen beim Start automatisch herunter und fragt zur Installation"
+        updateLater = "Später"
+        settingsUpdatesSection = "App-Updates"
+        settingsAutoUpdateTitle = "Automatische Updates"
+        settingsAutoUpdateDesc = "Lädt neue Versionen beim Öffnen von Lumen automatisch herunter und startet den Installer"
+        settingsCheckUpdatesTitle = "Nach Updates suchen"
+        settingsCheckUpdatesDesc = "Aktuelle Version: %s · OK zum Prüfen drücken"
+        settingsCheckingUpdates = "Suche nach Updates…"
+        settingsUpdateUpToDate = "Du nutzt bereits die neueste Version (%s)"
+        settingsUpdateFound = "Lumen %s ist verfügbar · OK zum Aktualisieren"
+        settingsUpdateCheckFailed = "Konnte gerade nicht nach Updates suchen"
 
         // Player (0.8)
         playerSubtitleSyncHud = "Untertitel-Sync: %s"
@@ -3992,23 +4227,23 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Requests screen (0.8)
         requestsTitle = "Anfragen & Downloads"
-        requestsSubtitle = "Live-Status von Seerr v3+ • Aktualisiert alle 15 s"
-        requestsSubtitleJellyfinOnly = "Nur-Jellyfin-Modus • Füge in den Servereinstellungen eine Seerr-URL hinzu, um Anfragen zu aktivieren"
-        requestsSeerrNotConnected = "Seerr nicht verbunden (Nur-Jellyfin-Modus)"
-        requestsSeerrNotConnectedHint = "Füge im Server-Setup eine Seerr-URL hinzu, um Anfragen zu durchsuchen, zu senden, zu genehmigen oder zu verfolgen."
-        requestsEmpty = "Hier gibt es noch keine Anfragen."
+        requestsSubtitle = "Verfolge angefragte Filme & Serien • Automatische Aktualisierung"
+        requestsSubtitleJellyfinOnly = "Anfragen sind nicht eingerichtet • Verbinde einen Server in den Einstellungen"
+        requestsSeerrNotConnected = "Anfragen nicht eingerichtet"
+        requestsSeerrNotConnectedHint = "Bitte deinen Administrator, Seerr in den Servereinstellungen zu verbinden."
+        requestsEmpty = "Noch keine Anfragen — suche nach einem Film oder einer Serie, um sie anzufragen."
         requestsRequestedBy = "Angefragt von %1\$s • %2\$s"
-        requestsFilterAvailable = "Verfügbar"
+        requestsFilterAvailable = "Bereit"
         requestsLoadFailed = "Anfragen konnten nicht geladen werden"
-        requestsApproved = "Anfrage #%d genehmigt"
-        requestsDeclined = "Anfrage #%d abgelehnt"
+        requestsApproved = "„%s“ genehmigt"
+        requestsDeclined = "„%s“ abgelehnt"
         requestsApproveFailed = "Genehmigen fehlgeschlagen"
         requestsDeclineFailed = "Ablehnen fehlgeschlagen"
 
         // Search screen (0.8)
         searchVoicePrompt = "Filme, Serien oder Schauspieler suchen"
-        searchPlaceholderSeerr = "Filme, Serien oder Besetzung (Mediathek + Seerr)..."
-        searchPlaceholderLibrary = "Filme & Serien in deiner Jellyfin-Mediathek suchen..."
+        searchPlaceholderSeerr = "Filme, Serien oder Schauspieler suchen..."
+        searchPlaceholderLibrary = "Filme, Serien oder Schauspieler suchen..."
         searchVoice = "Sprachsuche"
         searchFilmography = "Filmografie • %s"
         searchGenreHeader = "Genre • %s"
@@ -4371,6 +4606,49 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsResetTasteDesc = "Vergisst Bewertungen, „Kein Interesse“-Titel und Reihenverlauf dieses Profils."
         settingsResetTasteConfirm = "Zum Zurücksetzen erneut drücken."
         settingsResetTasteDone = "Empfehlungen zurückgesetzt."
+        upcomingDateWithYearPattern = "d. MMM yyyy"
+        statusNotReleasedYet = "Noch nicht erschienen"
+        statusNotReleasedWithDate = "Noch nicht erschienen · %s"
+        statusReleasesDate = "Erscheint %s"
+        statusInTheaters = "Im Kino · Noch nicht im Streaming"
+        statusInTheatersWithDate = "Im Kino · Streaming %s"
+        statusSearchingForDownload = "Suche nach Download…"
+        statusWaitingForApproval = "Wartet auf Genehmigung"
+        statusWaitingApprovalWithDate = "Wartet auf Genehmigung · Erscheint %s"
+        statusReadyToWatch = "Bereit zum Abspielen"
+        statusReadyToWatch4k = "Bereit zum Abspielen (4K)"
+        statusSomeEpisodesReady = "Einige Folgen bereit"
+        statusPartiallyReady = "Teilweise bereit"
+        statusDeclined = "Abgelehnt"
+        statusAirsDate = "Ab %s"
+        statusComingSoon = "Demnächst"
+        statusRequestedWaitingRelease = "Angefragt · Wartet auf Release"
+        statusRequestedWaitingStreaming = "Angefragt · Wartet auf Streaming"
+        detailsTierSearching = "Suche %s"
+        detailsRequestForRelease = "Für Release anfragen"
+        detailsRequestMoreSeasons = "Weitere Staffeln anfragen"
+        detailsRequestIntroUnreleased = "Noch nicht erschienen (%s). Jetzt anfragen, damit es bei Release automatisch hinzugefügt wird."
+        detailsRequestIntroUnreleasedNoDate = "Dieser Titel ist noch nicht erschienen. Jetzt anfragen, damit er bei Release automatisch hinzugefügt wird."
+        detailsRequestIntroTheaters = "Derzeit im Kino. Jetzt anfragen, damit er bei Streaming-Start automatisch hinzugefügt wird."
+        detailsRequestSentUnreleased = "Angefragt! Wird automatisch hinzugefügt, sobald es erscheint."
+        detailsAdvancedOptions = "Erweiterte Optionen"
+        detailsHideAdvancedOptions = "Erweiterte Optionen ausblenden"
+        detailsSelectAllMissing = "Nur fehlende"
+        detailsSelectAllSeasons = "Alle Staffeln"
+        detailsEpisodePressToRequest = "OK drücken zum Anfragen"
+        detailsAlreadyRequestedAirs = "Bereits angefragt — ab %s"
+        detailsAlreadyRequestedSoon = "Bereits angefragt — demnächst"
+        requestsEmptyDownloading = "Derzeit wird nichts heruntergeladen."
+        requestsEmptyPending = "Derzeit keine wartenden Anfragen."
+        requestsEmptyAvailable = "Noch keine angefragten Titel bereit."
+        requestsShowAll = "Alle Anfragen anzeigen"
+        requestsOpenToWatch = "Öffnen & ansehen"
+        requestsViewDetails = "Details anzeigen"
+        searchMoviesAndShows = "Filme & Serien"
+        searchNoResultsHint = "Versuche eine andere Schreibweise oder wähle oben eine Kategorie."
+        searchClearText = "Suche löschen"
+        profileSelectHint = "Wähle dein Profil aus, um zu starten"
+        profileManageHint = "Wähle ein Profil aus, um Einstellungen, Sprache oder PIN zu ändern"
     }
     "ja" -> UiStrings(
         languageCode = "ja",
@@ -4751,6 +5029,18 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         updateFailedPrefix = "アップデートに失敗しました: %s"
         updateDownloadFailed = "ダウンロードに失敗しました"
         updateInstallerUnavailable = "Androidのパッケージインストーラーを開けませんでした。"
+        updateAutoToggleLabel = "起動時に自動アップデート"
+        updateAutoToggleDesc = "新しいバージョンを自動でダウンロードしてインストールを確認します"
+        updateLater = "あとで"
+        settingsUpdatesSection = "アプリのアップデート"
+        settingsAutoUpdateTitle = "自動アップデート"
+        settingsAutoUpdateDesc = "Lumenの起動時に新しいバージョンを自動でダウンロードし、インストール案内を表示します"
+        settingsCheckUpdatesTitle = "アップデートを確認"
+        settingsCheckUpdatesDesc = "現在のバージョン: %s · OKを押して確認"
+        settingsCheckingUpdates = "アップデートを確認中…"
+        settingsUpdateUpToDate = "最新バージョンです (%s)"
+        settingsUpdateFound = "Lumen %s が利用可能 · OKを押して更新"
+        settingsUpdateCheckFailed = "アップデートを確認できませんでした"
 
         // Player (0.8)
         playerSubtitleSyncHud = "字幕のタイミング: %s"
@@ -4892,23 +5182,23 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
 
         // Requests screen (0.8)
         requestsTitle = "リクエストとダウンロード"
-        requestsSubtitle = "Seerr v3+と同期したライブ状況 • 15秒ごとに自動更新"
-        requestsSubtitleJellyfinOnly = "Jellyfinのみモード • リクエストを使うにはサーバー設定でSeerrのURLを追加してください"
-        requestsSeerrNotConnected = "Seerr未接続 (Jellyfinのみモード)"
-        requestsSeerrNotConnectedHint = "サーバー設定でSeerrのURLを追加すると、リクエストの閲覧・送信・承認・追跡ができます。"
-        requestsEmpty = "ここにはまだリクエストがありません。"
+        requestsSubtitle = "リクエストした映画や番組の状況 • 自動更新"
+        requestsSubtitleJellyfinOnly = "リクエストは未設定です • 設定でサーバーを接続してください"
+        requestsSeerrNotConnected = "リクエスト機能は未設定です"
+        requestsSeerrNotConnectedHint = "新しい映画や番組をリクエストするには、管理者にサーバー設定でSeerrの接続を依頼してください。"
+        requestsEmpty = "まだリクエストはありません — 映画や番組を検索してリクエストできます。"
         requestsRequestedBy = "%1\$s がリクエスト • %2\$s"
         requestsFilterAvailable = "視聴可能"
         requestsLoadFailed = "リクエストを読み込めませんでした"
-        requestsApproved = "リクエスト #%d を承認しました"
-        requestsDeclined = "リクエスト #%d を却下しました"
+        requestsApproved = "「%s」を承認しました"
+        requestsDeclined = "「%s」を却下しました"
         requestsApproveFailed = "承認できませんでした"
         requestsDeclineFailed = "却下できませんでした"
 
         // Search screen (0.8)
         searchVoicePrompt = "映画、TV番組、俳優を検索"
-        searchPlaceholderSeerr = "映画、TV番組、キャストを検索 (ライブラリ + Seerr)..."
-        searchPlaceholderLibrary = "Jellyfinライブラリの映画・TV番組を検索..."
+        searchPlaceholderSeerr = "映画、TV番組、俳優を検索..."
+        searchPlaceholderLibrary = "映画、TV番組、俳優を検索..."
         searchVoice = "音声検索"
         searchFilmography = "出演作品 • %s"
         searchGenreHeader = "ジャンル • %s"
@@ -5271,6 +5561,49 @@ fun stringsForLanguage(code: String): UiStrings = when (code.lowercase()) {
         settingsResetTasteDesc = "このプロフィールの評価、「興味なし」、列の履歴を消去します。"
         settingsResetTasteConfirm = "もう一度押すとリセットします。"
         settingsResetTasteDone = "おすすめをリセットしました。"
+        upcomingDateWithYearPattern = "yyyy年M月d日"
+        statusNotReleasedYet = "未公開"
+        statusNotReleasedWithDate = "未公開 · %s"
+        statusReleasesDate = "%s 公開予定"
+        statusInTheaters = "劇場公開中 · 配信待ち"
+        statusInTheatersWithDate = "劇場公開中 · %s 配信予定"
+        statusSearchingForDownload = "ダウンロードを検索中…"
+        statusWaitingForApproval = "承認待ち"
+        statusWaitingApprovalWithDate = "承認待ち · %s 公開"
+        statusReadyToWatch = "視聴可能"
+        statusReadyToWatch4k = "視聴可能 (4K)"
+        statusSomeEpisodesReady = "一部エピソード視聴可能"
+        statusPartiallyReady = "一部視聴可能"
+        statusDeclined = "却下済み"
+        statusAirsDate = "%s 放送"
+        statusComingSoon = "近日公開"
+        statusRequestedWaitingRelease = "リクエスト済み · 公開待ち"
+        statusRequestedWaitingStreaming = "リクエスト済み · 配信待ち"
+        detailsTierSearching = "%s を検索中"
+        detailsRequestForRelease = "公開後に自動追加"
+        detailsRequestMoreSeasons = "他のシーズンをリクエスト"
+        detailsRequestIntroUnreleased = "まだ公開されていません (%s)。今リクエストすると公開後に自動で追加されます。"
+        detailsRequestIntroUnreleasedNoDate = "この作品はまだ公開されていません。今リクエストすると公開後に自動で追加されます。"
+        detailsRequestIntroTheaters = "現在劇場公開中です。今リクエストすると配信開始後に自動で追加されます。"
+        detailsRequestSentUnreleased = "リクエストしました！公開後に自動で追加されます。"
+        detailsAdvancedOptions = "詳細オプション"
+        detailsHideAdvancedOptions = "詳細オプションを隠す"
+        detailsSelectAllMissing = "未取得のみ"
+        detailsSelectAllSeasons = "全シーズン"
+        detailsEpisodePressToRequest = "決定でリクエスト"
+        detailsAlreadyRequestedAirs = "リクエスト済み — %s 放送"
+        detailsAlreadyRequestedSoon = "リクエスト済み — 近日公開"
+        requestsEmptyDownloading = "現在ダウンロード中の作品はありません。"
+        requestsEmptyPending = "待機中のリクエストはありません。"
+        requestsEmptyAvailable = "視聴可能になったリクエストはまだありません。"
+        requestsShowAll = "すべてのリクエストを表示"
+        requestsOpenToWatch = "開いて視聴"
+        requestsViewDetails = "詳細を見る"
+        searchMoviesAndShows = "映画とTV番組"
+        searchNoResultsHint = "別のキーワードを試すか、上のカテゴリーから選んでください。"
+        searchClearText = "検索をクリア"
+        profileSelectHint = "プロフィールを選んで視聴を始めましょう"
+        profileManageHint = "設定・言語・PINを変更するプロフィールを選んでください"
     }
     else -> UiStrings()
 }
