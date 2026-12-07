@@ -188,11 +188,14 @@ class DiscoveryEngineTest {
             CatalogRow("todays_top_picks", "Picks", RowStyle.POSTER, shared),
             CatalogRow("top10_movies_now", "Top 10", RowStyle.TOP_10, shared.take(3)),
             CatalogRow("because_you_watched", "B", RowStyle.POSTER, shared.take(4) + (20..27).map { movie(it) }),
+            CatalogRow("recently_added", "Recently Added", RowStyle.POSTER, shared.take(2) + (40..46).map { movie(it) }),
             CatalogRow("hidden_gems", "Gems", RowStyle.POSTER, shared.take(5) + movie(30))
         )
         val out = DiscoveryEngine.dedupeAcrossRows(rows).associateBy { it.id }
         assertEquals(3, out.getValue("top10_movies_now").items.size)
         assertEquals((20..27).toList(), out.getValue("because_you_watched").items.map { it.tmdbId })
+        // Recently Added always reflects the user's server additions, even if shown earlier.
+        assertEquals(listOf(1, 2) + (40..46).toList(), out.getValue("recently_added").items.map { it.tmdbId })
         // Too few would be left: the row keeps its own list rather than becoming a stub.
         assertEquals(6, out.getValue("hidden_gems").items.size)
     }

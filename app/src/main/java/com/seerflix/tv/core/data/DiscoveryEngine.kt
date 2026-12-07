@@ -546,7 +546,13 @@ object DiscoveryEngine {
     fun dedupeAcrossRows(rows: List<CatalogRow>, minItems: Int = 6): List<CatalogRow> {
         val seen = HashSet<String>()
         return rows.map { row ->
-            if (row.id in PERSONAL_STATE_ROWS || isChartRow(row.id) || row.id.startsWith("lib_")) {
+            if (
+                row.id in PERSONAL_STATE_ROWS ||
+                isChartRow(row.id) ||
+                row.id == "recently_added" ||
+                row.id == "np_latest" ||
+                row.id.startsWith("lib_")
+            ) {
                 return@map row
             }
             val fresh = row.items.filterNot { identity(it) in seen }

@@ -53,6 +53,7 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -995,6 +996,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         val newDigital = rows.first { it.id == "new_on_digital" }
         assertEquals("New on Digital & Streaming", newDigital.title)
         assertEquals(listOf("Just Hit Digital"), newDigital.items.map { it.title })
+        assertNull(newDigital.items.first().netflixBadgeLabel)
 
         val comingHome = rows.first { it.id == "coming_to_streaming_dvd" }
         assertEquals("Coming Soon to Streaming & DVD", comingHome.title)
@@ -1005,6 +1007,70 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         assertEquals("Digital • In 7 days", comingHome.items[0].upcomingBadgeLabel)
         assertEquals("DVD / Blu-ray • May 5", comingHome.items[1].upcomingBadgeLabel)
         assertFalse(comingHome.items.any { it.title == "In Theaters Only" })
+    }
+
+    @Test
+    fun `recently added badges and rows only include titles on the user's Jellyfin server`() = runTest {
+        jellyfinApi.latestItems = listOf(
+            JellyfinItemDto(id = "jf-m1", name = "Server Movie", type = "Movie", providerIds = mapOf("Tmdb" to "601")),
+            JellyfinItemDto(id = "jf-s1", name = "Server Show", type = "Series", providerIds = mapOf("Tmdb" to "701"))
+        )
+        jellyfinApi.libraryItems = jellyfinApi.latestItems
+
+        seerrApi.discoverMoviesHandler = { page, _, _, _, _, _ ->
+            if (page == 1) {
+                SeerrDiscoverPageDto(
+                    results = listOf(
+                        movieResult(601, "Server Movie", "2026-03-10", popularity = 400.0),
+                        movieResult(602, "Not On Server Digital Movie", "2026-03-15", popularity = 500.0)
+                    )
+                )
+            } else SeerrDiscoverPageDto()
+        }
+        seerrApi.movieDetailsHandler = { id ->
+            when (id) {
+                601 -> movieDetailsWithReleases(601, "Server Movie", "2026-03-10", listOf(4 to "2026-03-20T00:00:00.000Z"))
+                602 -> movieDetailsWithReleases(602, "Not On Server Digital Movie", "2026-03-15", listOf(4 to "2026-03-22T00:00:00.000Z"))
+                else -> SeerrMovieDetailsDto(id = id, title = "Movie $id")
+            }
+        }
+        seerrApi.airingTvHandler = { page, _, _ ->
+            if (page == 1) {
+                SeerrDiscoverPageDto(
+                    results = listOf(
+                        tvResult(701, "Server Show", "2026-03-01"),
+                        tvResult(702, "Not On Server Premiere", "2026-03-15")
+                    )
+                )
+            } else SeerrDiscoverPageDto()
+        }
+
+        // Home: only the server movie gets "Recently Added"; the requestable digital movie does not.
+        val homeRows = repository.loadHomeRows(userId = "u1", filterType = null, today = fixedToday)
+        assertEquals("Movie,Series", jellyfinApi.lastLatestIncludeItemTypes)
+        val homeDigital = homeRows.first { it.id == "new_on_digital" }
+        assertEquals("Recently Added", homeDigital.items.first { it.tmdbId == 601 }.netflixBadgeLabel)
+        assertNull(homeDigital.items.first { it.tmdbId == 602 }.netflixBadgeLabel)
+
+        // New & Popular: same rule applies to np_new_on_digital.
+        val npRows = repository.loadNewAndPopular(userId = "u1", today = fixedToday)
+        val npDigital = npRows.first { it.id == "np_new_on_digital" }
+        assertEquals("Recently Added", npDigital.items.first { it.tmdbId == 601 }.netflixBadgeLabel)
+        assertNull(npDigital.items.first { it.tmdbId == 602 }.netflixBadgeLabel)
+
+        // Movies tab requests Movie-only latest items.
+        repository.loadHomeRows(userId = "u1", filterType = MediaType.MOVIE, today = fixedToday)
+        assertEquals("Movie", jellyfinApi.lastLatestIncludeItemTypes)
+
+        // TV Shows tab: "recently_added" ("New on Lumen") only contains server shows,
+        // and non-server TV premieres do not get a "New Season" badge.
+        val tvRows = repository.loadHomeRows(userId = "u1", filterType = MediaType.SERIES, today = fixedToday)
+        assertEquals("Series", jellyfinApi.lastLatestIncludeItemTypes)
+        val tvRecentlyAdded = tvRows.first { it.id == "recently_added" }
+        assertEquals(listOf("Server Show"), tvRecentlyAdded.items.map { it.title })
+        val topTv = tvRows.first { it.id == "top10_tv_now" }
+        assertEquals("New Season", topTv.items.first { it.tmdbId == 701 }.netflixBadgeLabel)
+        assertNull(topTv.items.first { it.tmdbId == 702 }.netflixBadgeLabel)
     }
 
     // ---- Personalized discovery (0.9.8) ----
@@ -1135,6 +1201,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         @Volatile var failIndexFetch = false
         var resumeItems: List<JellyfinItemDto> = emptyList()
         var latestItems: List<JellyfinItemDto> = emptyList()
+        @Volatile var lastLatestIncludeItemTypes: String? = null
         var favoriteItems: List<JellyfinItemDto> = emptyList()
         var playedItems: List<JellyfinItemDto> = emptyList()
         var collections: List<JellyfinItemDto> = emptyList()
@@ -1158,8 +1225,10 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         override suspend fun getResumeItems(userId: String, limit: Int, fields: String, mediaTypes: String) =
             JellyfinItemsResponse(resumeItems, resumeItems.size)
 
-        override suspend fun getLatestItems(userId: String, limit: Int, includeItemTypes: String, fields: String) =
-            latestItems
+        override suspend fun getLatestItems(userId: String, limit: Int, includeItemTypes: String, fields: String): List<JellyfinItemDto> {
+            lastLatestIncludeItemTypes = includeItemTypes
+            return latestItems
+        }
 
         override suspend fun getUserViews(userId: String) = JellyfinItemsResponse()
 

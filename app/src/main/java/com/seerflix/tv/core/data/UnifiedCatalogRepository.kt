@@ -679,13 +679,37 @@ class UnifiedCatalogRepository @Inject constructor(
         home = { jellyfinApi.getNextUp(userId = userId, limit = limit).items }
     ).take(limit)
 
-    private suspend fun latestDtos(userId: String, limit: Int): List<JellyfinItemDto> {
+    private suspend fun latestDtos(
+        userId: String,
+        limit: Int,
+        includeItemTypes: String = "Movie,Series"
+    ): List<JellyfinItemDto> {
         // DateCreated is only needed to interleave several servers' lists.
-        if (!hasExtraServers) return jellyfinApi.getLatestItems(userId = userId, limit = limit)
+        if (!hasExtraServers) {
+            return jellyfinApi.getLatestItems(
+                userId = userId,
+                limit = limit,
+                includeItemTypes = includeItemTypes
+            )
+        }
         return mergedItems(
             order = CrossServerMerge.Order.DATE_CREATED,
-            extra = { s -> s.api.getLatestItems(userId = s.userId, limit = limit, fields = LATEST_FIELDS_MERGED) },
-            home = { jellyfinApi.getLatestItems(userId = userId, limit = limit, fields = LATEST_FIELDS_MERGED) }
+            extra = { s ->
+                s.api.getLatestItems(
+                    userId = s.userId,
+                    limit = limit,
+                    includeItemTypes = includeItemTypes,
+                    fields = LATEST_FIELDS_MERGED
+                )
+            },
+            home = {
+                jellyfinApi.getLatestItems(
+                    userId = userId,
+                    limit = limit,
+                    includeItemTypes = includeItemTypes,
+                    fields = LATEST_FIELDS_MERGED
+                )
+            }
         ).take(limit)
     }
 
@@ -1277,9 +1301,16 @@ class UnifiedCatalogRepository @Inject constructor(
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE || filterType == MediaType.MOVIE) emptyList()
             else runCatchingCancellable { nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
         }
+        val latestIncludeTypes = when (filterType) {
+            MediaType.MOVIE -> "Movie"
+            MediaType.SERIES, MediaType.EPISODE -> "Series"
+            null -> "Movie,Series"
+        }
         val latestDeferred = async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else runCatchingCancellable { latestDtos(userId, limit = 20) }.getOrDefault(emptyList())
+            else runCatchingCancellable {
+                latestDtos(userId, limit = 20, includeItemTypes = latestIncludeTypes)
+            }.getOrDefault(emptyList())
         }
         val playedDeferred = async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
@@ -1419,11 +1450,6 @@ class UnifiedCatalogRepository @Inject constructor(
             if (seerrActive && (filterType == null || filterType == MediaType.MOVIE)) {
                 loadHomeReleaseMovieRows(today, availabilityFilter)
             } else HomeReleaseMovieRows.EMPTY
-        }
-        val topNewTvPremieresDeferred = async {
-            if (seerrActive && filterType == MediaType.SERIES) {
-                fetchTop10NewSeriesPremieres(today, availabilityFilter)
-            } else emptyList()
         }
 
         // Home curated editorial rows
@@ -1676,7 +1702,6 @@ class UnifiedCatalogRepository @Inject constructor(
         val latest = latestDeferred.await()
             .map { mapJellyfinItem(it) }
             .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
-        val newPremieres = topNewTvPremieresDeferred.await()
 
         val trendingRaw = trendingDeferred.await()
             .mapNotNull { res ->
@@ -1913,9 +1938,8 @@ class UnifiedCatalogRepository @Inject constructor(
                 if (tvComedies.isNotEmpty()) {
                     rows += CatalogRow("tv_comedies", "TV Comedies", RowStyle.POSTER, tvComedies)
                 }
-                val newOnLumen = (latest + newPremieres).distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
-                if (newOnLumen.isNotEmpty()) {
-                    rows += CatalogRow("recently_added", "New on Lumen", RowStyle.POSTER, newOnLumen)
+                if (latest.isNotEmpty()) {
+                    rows += CatalogRow("recently_added", "New on Lumen", RowStyle.POSTER, latest)
                 }
                 val tvReality = tvRealityDeferred.await()
                 if (tvReality.isNotEmpty()) {
@@ -1996,9 +2020,7 @@ class UnifiedCatalogRepository @Inject constructor(
             top10Movies = top10MoviesNow,
             top10Tv = top10TvNow,
             latestItems = latest,
-            newOnDigital = homeReleaseMovies.newOnDigital,
-            airingThisWeek = airingThisWeek,
-            newSeriesPremieres = newPremieres
+            airingThisWeek = airingThisWeek
         )
         val polished = DiscoveryEngine.dedupeAcrossRows(DiscoveryEngine.filterDisliked(decorated, taste))
         applyRowCustomizationAndParentalFilters(polished, activeProfile, taste.rowOpens)
@@ -2223,9 +2245,7 @@ class UnifiedCatalogRepository @Inject constructor(
             top10Movies = moviesNow,
             top10Tv = tvNow,
             latestItems = latest,
-            newOnDigital = homeReleaseMovies.newOnDigital,
-            airingThisWeek = airingThisWeek,
-            newSeriesPremieres = emptyList()
+            airingThisWeek = airingThisWeek
         )
         applyRowCustomizationAndParentalFilters(decorated, activeProfile)
     }
@@ -2693,27 +2713,6 @@ class UnifiedCatalogRepository @Inject constructor(
         return ratedCard to entry.movieDetails
     }
 
-    private suspend fun fetchTop10NewSeriesPremieres(
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter
-    ): List<UnifiedMediaItem> {
-        val windowStart = today.minusDays(60).toString()
-        val windowEnd = today.toString()
-        return fetchTop10Matching(availabilityFilter) { page ->
-            runCatchingCancellable {
-                seerrApi.getDiscoverTv(
-                    page = page,
-                    language = metaLang,
-                    sortBy = "popularity.desc",
-                    firstAirDateGte = windowStart,
-                    firstAirDateLte = windowEnd
-                ).results
-            }.getOrDefault(emptyList())
-                .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
-                .map { mapSeerrResult(it, MediaType.SERIES, today) }
-        }
-    }
-
     private class CuratedDiscoverCacheEntry(val atMs: Long, val results: List<SeerrMediaResultDto>)
 
     private val curatedDiscoverCache = java.util.concurrent.ConcurrentHashMap<String, CuratedDiscoverCacheEntry>()
@@ -3104,9 +3103,7 @@ class UnifiedCatalogRepository @Inject constructor(
         top10Movies: List<UnifiedMediaItem>,
         top10Tv: List<UnifiedMediaItem>,
         latestItems: List<UnifiedMediaItem>,
-        newOnDigital: List<UnifiedMediaItem>,
-        airingThisWeek: List<UnifiedMediaItem>,
-        newSeriesPremieres: List<UnifiedMediaItem>
+        airingThisWeek: List<UnifiedMediaItem>
     ): List<CatalogRow> {
         val top10MovieTmdb = top10Movies.mapNotNull { it.tmdbId }.toSet()
         val top10TvTmdb = top10Tv.mapNotNull { it.tmdbId }.toSet()
@@ -3116,14 +3113,15 @@ class UnifiedCatalogRepository @Inject constructor(
             jellyfinId?.let { add("jf_$it") }
         }
 
-        val newEpisodeKeys = airingThisWeek.flatMapTo(HashSet()) { it.matchKeys() }
+        val serverLatest = latestItems.filter { it.isPlayable }
+        val newEpisodeKeys = airingThisWeek
+            .filter { it.isPlayable }
+            .flatMapTo(HashSet()) { it.matchKeys() }
         val newSeasonKeys = buildSet {
-            newSeriesPremieres.forEach { addAll(it.matchKeys()) }
-            latestItems.filter { it.mediaType == MediaType.SERIES }.forEach { addAll(it.matchKeys()) }
+            serverLatest.filter { it.mediaType == MediaType.SERIES }.forEach { addAll(it.matchKeys()) }
         }
         val recentlyAddedKeys = buildSet {
-            latestItems.filter { it.mediaType == MediaType.MOVIE }.forEach { addAll(it.matchKeys()) }
-            newOnDigital.forEach { addAll(it.matchKeys()) }
+            serverLatest.filter { it.mediaType == MediaType.MOVIE }.forEach { addAll(it.matchKeys()) }
         }
 
         return rows.map { row ->
