@@ -840,6 +840,110 @@ class UnifiedCatalogRepositoryDiscoveryTest {
     }
 
     @Test
+    fun `december promotes christmas keyword rows near top across home, movies, and tv shows and blends owned titles`() = runTest {
+        val profile = com.seerflix.tv.core.model.UserProfile("p1", "Prerak", "u1", "tok")
+        val dec6 = LocalDate.of(2026, 12, 6)
+
+        jellyfinApi.libraryItems = listOf(
+            JellyfinItemDto(id = "jf-elf", name = "Elf", type = "Movie", genres = listOf("Comedy", "Family"), providerIds = mapOf("Tmdb" to "10719")),
+            JellyfinItemDto(id = "jf-selfless", name = "Selfless", type = "Movie", genres = listOf("Sci-Fi"), providerIds = mapOf("Tmdb" to "99999")),
+            JellyfinItemDto(id = "jf-hawkeye", name = "Hawkeye", type = "Series", genres = listOf("Action"), providerIds = mapOf("Tmdb" to "88329"))
+        )
+        jellyfinApi.taggedItemsByTag = mapOf(
+            "christmas" to listOf(
+                JellyfinItemDto(id = "jf-hawkeye", name = "Hawkeye", type = "Series", genres = listOf("Action"), providerIds = mapOf("Tmdb" to "88329"))
+            )
+        )
+        seerrApi.keywordSearchHandler = { query ->
+            when (query.lowercase()) {
+                "christmas" -> com.seerflix.tv.core.network.SeerrKeywordSearchResponseDto(
+                    results = listOf(com.seerflix.tv.core.network.SeerrKeywordDto(id = 207317, name = "christmas"))
+                )
+                "santa claus" -> com.seerflix.tv.core.network.SeerrKeywordSearchResponseDto(
+                    results = listOf(com.seerflix.tv.core.network.SeerrKeywordDto(id = 1991, name = "santa claus"))
+                )
+                else -> com.seerflix.tv.core.network.SeerrKeywordSearchResponseDto()
+            }
+        }
+        seerrApi.keywordMoviesHandler = { keywords, genre, page ->
+            if (page != 1) SeerrDiscoverPageDto()
+            else when {
+                keywords == "207317" && genre == null -> SeerrDiscoverPageDto(
+                    results = listOf(
+                        movieResult(771, "Home Alone", "1990-11-16"),
+                        movieResult(772, "The Polar Express", "2004-11-10"),
+                        movieResult(773, "Klaus", "2019-11-08"),
+                        movieResult(774, "The Grinch", "2018-11-08"),
+                        movieResult(775, "A Christmas Story", "1983-11-18"),
+                        movieResult(776, "Miracle on 34th Street", "1947-05-02")
+                    )
+                )
+                keywords == "207317" && genre == "35" -> SeerrDiscoverPageDto(
+                    results = listOf(
+                        movieResult(781, "National Lampoon's Christmas Vacation", "1989-12-01"),
+                        movieResult(782, "Love Actually", "2003-11-07"),
+                        movieResult(783, "Spirited", "2022-11-11"),
+                        movieResult(784, "Four Christmases", "2008-11-26"),
+                        movieResult(785, "The Holiday", "2006-12-08"),
+                        movieResult(786, "Last Christmas", "2019-11-07")
+                    )
+                )
+                keywords == "207317" && genre == "10751" -> SeerrDiscoverPageDto(
+                    results = listOf(
+                        movieResult(791, "Arthur Christmas", "2011-11-11"),
+                        movieResult(792, "The Santa Clause", "1994-11-11"),
+                        movieResult(793, "Noelle", "2019-11-12"),
+                        movieResult(794, "The Muppet Christmas Carol", "1992-12-11"),
+                        movieResult(795, "Rudolph the Red-Nosed Reindeer", "1964-12-06"),
+                        movieResult(796, "Frosty the Snowman", "1969-12-07")
+                    )
+                )
+                else -> SeerrDiscoverPageDto()
+            }
+        }
+        seerrApi.keywordTvHandler = { keywords, _, page ->
+            if (page == 1 && keywords == "207317") {
+                SeerrDiscoverPageDto(
+                    results = listOf(
+                        tvResult(881, "Dash & Lily", "2020-11-10"),
+                        tvResult(882, "The Santa Clauses", "2022-11-16"),
+                        tvResult(883, "Home for Christmas", "2019-12-05")
+                    )
+                )
+            } else SeerrDiscoverPageDto()
+        }
+        seerrApi.trendingHandler = {
+            SeerrDiscoverPageDto(results = listOf(movieResult(101, "Trending 1", "2026-10-01")))
+        }
+        seerrApi.discoverMoviesHandler = { page, _, _, _, _, _ ->
+            if (page == 1) SeerrDiscoverPageDto(results = listOf(movieResult(102, "Popular 1", "2026-10-01")))
+            else SeerrDiscoverPageDto()
+        }
+
+        val homeRows = repository.loadHomeRows(userId = "u1", filterType = null, activeProfile = profile, today = dec6)
+        val leadIndex = homeRows.indexOfFirst { it.id == "seasonal_picks" }
+        assertTrue("Expected Christmas row near top of Home, got index=$leadIndex in ${homeRows.map { it.id }}", leadIndex in 0..3)
+        val leadRow = homeRows[leadIndex]
+        assertEquals("Christmas & Holiday Favorites", leadRow.title)
+        assertTrue("Owned Jellyfin Christmas movie Elf should be included", leadRow.items.any { it.jellyfinId == "jf-elf" })
+        assertTrue("Tagged Jellyfin Christmas series Hawkeye should be included", leadRow.items.any { it.jellyfinId == "jf-hawkeye" })
+        assertTrue("TMDB keyword movie Home Alone should be included", leadRow.items.any { it.tmdbId == 771 })
+        assertTrue("Secondary Christmas rows should be present", homeRows.any { it.id == "seasonal_picks_2" } && homeRows.any { it.id == "seasonal_family" })
+        assertTrue("Seerr discover must be queried with single numeric TMDB keyword ID 207317", seerrApi.keywordDiscoverCalls.any { it[1] == "207317" })
+        assertTrue("Must never pass pipe-separated keyword strings to Seerr", seerrApi.keywordDiscoverCalls.none { (it[1] as? String)?.contains("|") == true })
+
+        val movieRows = repository.loadHomeRows(userId = "u1", filterType = MediaType.MOVIE, activeProfile = profile, today = dec6)
+        val movieSeasonalIdx = movieRows.indexOfFirst { it.id == "seasonal_picks" }
+        assertTrue("Movies tab should promote Christmas row near top", movieSeasonalIdx in 0..3)
+        assertTrue(movieRows[movieSeasonalIdx].items.all { it.mediaType == MediaType.MOVIE })
+
+        val tvRows = repository.loadHomeRows(userId = "u1", filterType = MediaType.SERIES, activeProfile = profile, today = dec6)
+        val tvSeasonalIdx = tvRows.indexOfFirst { it.id == "seasonal_picks" }
+        assertTrue("TV Shows tab should promote Christmas row near top", tvSeasonalIdx in 0..3)
+        assertTrue(tvRows[tvSeasonalIdx].items.all { it.mediaType == MediaType.SERIES })
+    }
+
+    @Test
     fun `theater-only movies are excluded from Top 10 and Today's Top Picks while Digital and DVD rows surface home releases`() = runTest {
         seerrApi.discoverMoviesHandler = { page, _, _, _, _, _ ->
             if (page == 1) {
@@ -1059,6 +1163,8 @@ class UnifiedCatalogRepositoryDiscoveryTest {
 
         override suspend fun getUserViews(userId: String) = JellyfinItemsResponse()
 
+        var taggedItemsByTag: Map<String, List<JellyfinItemDto>> = emptyMap()
+
         override suspend fun getLibraryItems(
             userId: String,
             recursive: Boolean,
@@ -1075,12 +1181,21 @@ class UnifiedCatalogRepositoryDiscoveryTest {
             imageTypeLimit: Int?,
             enableImageTypes: String?,
             enableUserData: Boolean?,
-            enableTotalRecordCount: Boolean?
+            enableTotalRecordCount: Boolean?,
+            tags: String?
         ): JellyfinItemsResponse {
             if (ids != null) {
                 overviewBackfillCalls++
                 val wanted = ids.split(",").toSet()
                 val hits = libraryItems.filter { it.id in wanted }
+                return JellyfinItemsResponse(hits, hits.size)
+            }
+            if (tags != null) {
+                val allowedTypes = includeItemTypes.split(",").map { it.trim().lowercase() }.toSet()
+                val hits = tags.split("|", ",")
+                    .flatMap { tag -> taggedItemsByTag[tag.trim().lowercase()].orEmpty() }
+                    .filter { it.type.lowercase() in allowedTypes }
+                    .distinctBy { it.id }
                 return JellyfinItemsResponse(hits, hits.size)
             }
             if (parentId == null) {
@@ -1268,6 +1383,12 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         var movieDetailsHandler: (Int) -> SeerrMovieDetailsDto = { id -> SeerrMovieDetailsDto(id = id, title = "Movie $id") }
         var tvDetailsHandler: (Int) -> SeerrTvDetailsDto = { id -> SeerrTvDetailsDto(id = id, name = "Show $id") }
         var collectionDetailsHandler: (Int) -> SeerrCollectionDetailsDto = { id -> SeerrCollectionDetailsDto(id = id, name = "Collection $id") }
+        /** (type, keywords, genre, page) recorded for every keyword-scoped discover call. */
+        val keywordDiscoverCalls = mutableListOf<List<Any?>>()
+        var keywordMoviesHandler: (String, String?, Int) -> SeerrDiscoverPageDto = { _, _, _ -> SeerrDiscoverPageDto() }
+        var keywordTvHandler: (String, String?, Int) -> SeerrDiscoverPageDto = { _, _, _ -> SeerrDiscoverPageDto() }
+        var keywordSearchHandler: (String) -> com.seerflix.tv.core.network.SeerrKeywordSearchResponseDto =
+            { com.seerflix.tv.core.network.SeerrKeywordSearchResponseDto() }
         val createdRequests = mutableListOf<SeerrCreateRequestBody>()
         var searchHandler: (String) -> SeerrDiscoverPageDto = { SeerrDiscoverPageDto() }
         var seasonDetailsHandler: (Int, Int) -> SeerrSeasonDetailDto = { _, n -> SeerrSeasonDetailDto(seasonNumber = n) }
@@ -1293,9 +1414,15 @@ class UnifiedCatalogRepositoryDiscoveryTest {
             voteCountGte: Int?,
             withRuntimeLte: Int?,
             watchRegion: String?,
-            watchProviders: String?
+            watchProviders: String?,
+            keywords: String?,
+            excludeKeywords: String?
         ) = when {
             watchProviders != null -> streamingMoviesHandler(watchProviders, page)
+            keywords != null -> {
+                keywordDiscoverCalls += listOf("movie", keywords, genre, page)
+                keywordMoviesHandler(keywords, genre, page)
+            }
             genre != null -> {
                 genreDiscoverCalls += listOf("movie", genre, primaryReleaseDateLte, voteCountGte)
                 genre.substringBefore(",").toIntOrNull()?.let { moviesByGenreHandler(it, page) } ?: SeerrDiscoverPageDto()
@@ -1315,9 +1442,15 @@ class UnifiedCatalogRepositoryDiscoveryTest {
             withRuntimeLte: Int?,
             status: String?,
             watchRegion: String?,
-            watchProviders: String?
+            watchProviders: String?,
+            keywords: String?,
+            excludeKeywords: String?
         ) = when {
             watchProviders != null -> streamingTvHandler(watchProviders, page)
+            keywords != null -> {
+                keywordDiscoverCalls += listOf("tv", keywords, genre, page)
+                keywordTvHandler(keywords, genre, page)
+            }
             genre != null -> {
                 genreDiscoverCalls += listOf("tv", genre, firstAirDateLte, voteCountGte)
                 genre.substringBefore(",").toIntOrNull()?.let { tvByGenreHandler(it, page) } ?: SeerrDiscoverPageDto()
@@ -1347,6 +1480,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
             SeerrDiscoverPageDto(results = movieRecommendations[movieId].orEmpty())
         override suspend fun getTvRecommendations(tvId: Int, page: Int, language: String) = SeerrDiscoverPageDto()
         override suspend fun search(query: String, page: Int, language: String) = searchHandler(query)
+        override suspend fun searchKeywords(query: String, page: Int) = keywordSearchHandler(query)
         override suspend fun getPersonDetails(personId: Int, language: String) =
             SeerrPersonDetailsDto(id = personId, name = "Person $personId")
         override suspend fun getPersonCredits(personId: Int, language: String) = SeerrPersonCreditsDto()

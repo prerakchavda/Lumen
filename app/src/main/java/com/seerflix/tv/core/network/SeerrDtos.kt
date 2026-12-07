@@ -62,6 +62,20 @@ data class SeerrDiscoverPageDto(
 )
 
 @Serializable
+data class SeerrKeywordDto(
+    val id: Int,
+    val name: String = ""
+)
+
+@Serializable
+data class SeerrKeywordSearchResponseDto(
+    val page: Int = 1,
+    val totalPages: Int = 1,
+    val totalResults: Int = 0,
+    val results: List<SeerrKeywordDto> = emptyList()
+)
+
+@Serializable
 data class SeerrMediaResultDto(
     val id: Int,
     val mediaType: String? = null,

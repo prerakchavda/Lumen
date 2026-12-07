@@ -125,4 +125,56 @@ class HomeContentCacheTest {
         assertEquals(HomeContentCache.MAX_ROWS, restored.size)
         assertEquals(HomeContentCache.MAX_ITEMS_PER_ROW, restored.first().items.size)
     }
+
+    @Test
+    fun `peekMemory serves hot RAM entries synchronously and rebases jellyfin urls`() {
+        val dir = File(tempFolder.root, "home_mem")
+        val cache = newCache(dir)
+        val k = key()
+        assertNull(cache.peekMemory(k, base))
+
+        cache.write(k, rows, base)
+        val hot = cache.peekMemory(k, "https://jf.new-host.lan/")
+        assertNotNull(hot)
+        assertEquals(
+            "https://jf.new-host.lan/Items/jf1/Images/Primary?maxWidth=340&quality=82",
+            hot!!.single().items.single().posterUrl
+        )
+
+        // Fresh instance has cold RAM until disk read warms it
+        val coldCache = newCache(dir)
+        assertNull(coldCache.peekMemory(k, base))
+        assertNotNull(coldCache.read(k, base))
+        assertNotNull(coldCache.peekMemory(k, base))
+    }
+
+    @Test
+    fun `different seasonKey misses stale seasonal cache`() {
+        val cache = newCache()
+        val thanksgivingKey = HomeContentCache.keyFor(
+            profile = profile,
+            tab = "HOME",
+            genreId = "all",
+            availability = "ALL",
+            seerrConfigured = true,
+            jellyfinServer = "http://jf:8096",
+            seerrServer = "http://seerr:5055",
+            metadataLanguage = "en",
+            seasonKey = "thanksgiving"
+        )
+        val christmasKey = HomeContentCache.keyFor(
+            profile = profile,
+            tab = "HOME",
+            genreId = "all",
+            availability = "ALL",
+            seerrConfigured = true,
+            jellyfinServer = "http://jf:8096",
+            seerrServer = "http://seerr:5055",
+            metadataLanguage = "en",
+            seasonKey = "christmas"
+        )
+        cache.write(thanksgivingKey, rows, base)
+        assertNotNull(cache.read(thanksgivingKey, base))
+        assertNull(cache.read(christmasKey, base))
+    }
 }

@@ -275,8 +275,9 @@ class UnifiedCatalogRepositoryFeaturesTest {
             imageTypeLimit: Int?,
             enableImageTypes: String?,
             enableUserData: Boolean?,
-            enableTotalRecordCount: Boolean?
-        ) = JellyfinItemsResponse(libraryItems, libraryItems.size)
+            enableTotalRecordCount: Boolean?,
+            tags: String?
+        ) = if (tags != null) JellyfinItemsResponse() else JellyfinItemsResponse(libraryItems, libraryItems.size)
         override suspend fun getFavoriteItems(
             userId: String,
             filters: String,
@@ -434,9 +435,9 @@ class UnifiedCatalogRepositoryFeaturesTest {
         override suspend fun checkQuickConnect(secret: String) = SeerrQuickConnectCheckResponse(false)
         override suspend fun authenticateQuickConnect(body: SeerrQuickConnectAuthRequest) = SeerrUserDto(1)
         override suspend fun getTrending(page: Int, language: String): SeerrDiscoverPageDto { seerrCallCount++; return SeerrDiscoverPageDto() }
-        override suspend fun getDiscoverMovies(page: Int, language: String, sortBy: String?, genre: String?, primaryReleaseDateGte: String?, primaryReleaseDateLte: String?, voteAverageGte: Double?, voteCountGte: Int?, withRuntimeLte: Int?, watchRegion: String?, watchProviders: String?) =
+        override suspend fun getDiscoverMovies(page: Int, language: String, sortBy: String?, genre: String?, primaryReleaseDateGte: String?, primaryReleaseDateLte: String?, voteAverageGte: Double?, voteCountGte: Int?, withRuntimeLte: Int?, watchRegion: String?, watchProviders: String?, keywords: String?, excludeKeywords: String?) =
             SeerrDiscoverPageDto().also { seerrCallCount++ }
-        override suspend fun getDiscoverTv(page: Int, language: String, sortBy: String?, genre: String?, firstAirDateGte: String?, firstAirDateLte: String?, voteAverageGte: Double?, voteCountGte: Int?, withRuntimeLte: Int?, status: String?, watchRegion: String?, watchProviders: String?) =
+        override suspend fun getDiscoverTv(page: Int, language: String, sortBy: String?, genre: String?, firstAirDateGte: String?, firstAirDateLte: String?, voteAverageGte: Double?, voteCountGte: Int?, withRuntimeLte: Int?, status: String?, watchRegion: String?, watchProviders: String?, keywords: String?, excludeKeywords: String?) =
             SeerrDiscoverPageDto().also { seerrCallCount++ }
         override suspend fun getUpcomingMovies(page: Int, language: String) = SeerrDiscoverPageDto().also { seerrCallCount++ }
         override suspend fun getUpcomingTv(page: Int, language: String) = SeerrDiscoverPageDto().also { seerrCallCount++ }
@@ -450,6 +451,8 @@ class UnifiedCatalogRepositoryFeaturesTest {
         override suspend fun getMovieRecommendations(movieId: Int, page: Int, language: String) = SeerrDiscoverPageDto()
         override suspend fun getTvRecommendations(tvId: Int, page: Int, language: String) = SeerrDiscoverPageDto()
         override suspend fun search(query: String, page: Int, language: String) = SeerrDiscoverPageDto().also { seerrCallCount++ }
+        override suspend fun searchKeywords(query: String, page: Int) =
+            com.seerflix.tv.core.network.SeerrKeywordSearchResponseDto().also { seerrCallCount++ }
         override suspend fun getPersonDetails(personId: Int, language: String) = SeerrPersonDetailsDto(id = personId, name = "P")
         override suspend fun getPersonCredits(personId: Int, language: String) = SeerrPersonCreditsDto()
         override suspend fun createRequest(body: SeerrCreateRequestBody): SeerrRequestSummaryDto {

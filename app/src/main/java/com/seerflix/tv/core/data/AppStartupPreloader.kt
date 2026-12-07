@@ -163,7 +163,8 @@ class AppStartupPreloader @Inject constructor(
                 jellyfinServer = config.jellyfinUrl.ifBlank { config.jellyfinLocalUrl } +
                     prefs.extraServers.filter { prefs.userIdFor(it.id) != null }.joinToString("") { "+${it.id}" },
                 seerrServer = config.seerrUrl.ifBlank { config.seerrLocalUrl },
-                metadataLanguage = profile.metadataLanguage.ifBlank { "en" }
+                metadataLanguage = profile.metadataLanguage.ifBlank { "en" },
+                seasonKey = SeasonalCatalogEngine.activePlan(java.time.LocalDate.now()).seasonKey
             )
         }
         val jfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }

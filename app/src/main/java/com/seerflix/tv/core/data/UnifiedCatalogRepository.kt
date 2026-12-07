@@ -1450,11 +1450,19 @@ class UnifiedCatalogRepository @Inject constructor(
                 )
             } else emptyList()
         }
-        val seasonalSpec = seasonalRowSpec(today)
-        val seasonalDeferred = async {
-            if (seerrActive && filterType == null) {
-                fetchSeasonalRow(seasonalSpec, today, availabilityFilter)
-            } else emptyList()
+        val seasonalPlan = SeasonalCatalogEngine.activePlan(today, watchRegion)
+        val seasonalRowsDeferred = async {
+            val affinity = discoveryDeferred.await()?.affinity.orEmpty()
+            fetchSeasonalRows(
+                userId = userId,
+                plan = seasonalPlan,
+                filterType = filterType,
+                today = today,
+                availabilityFilter = availabilityFilter,
+                activeProfile = activeProfile,
+                affinity = affinity,
+                taste = taste
+            )
         }
 
         // Movies curated editorial & genre poster rows
@@ -1705,6 +1713,9 @@ class UnifiedCatalogRepository @Inject constructor(
         fun libraryRow(id: String, title: String): CatalogRow? =
             libraryRows[id]?.takeIf { it.isNotEmpty() }?.let { CatalogRow(id, title, RowStyle.POSTER, it) }
 
+        val seasonalRows = seasonalRowsDeferred.await()
+        val profileKey = activeProfile?.id ?: userId
+
         when (filterType) {
             null -> {
                 // ---- HOME TAB ----
@@ -1714,12 +1725,22 @@ class UnifiedCatalogRepository @Inject constructor(
                 if (separateNextUpItems.isNotEmpty()) {
                     rows += CatalogRow("next_up", "Next Up", RowStyle.CONTINUE_WATCHING, separateNextUpItems)
                 }
-                val gems = gemsForYouDeferred.await()
-                if (gems.isNotEmpty()) {
-                    rows += CatalogRow("gems_for_you", "Gems for You", RowStyle.POSTER, gems)
-                }
                 if (todaysTopPicks.isNotEmpty()) {
                     rows += CatalogRow("todays_top_picks", topPicksTitle, RowStyle.POSTER, todaysTopPicks)
+                }
+                // During active holiday seasons (Christmas, Halloween, Thanksgiving, Valentine's, etc.)
+                // promote the lead seasonal row right near the top just like Netflix's holiday takeover.
+                if (seasonalPlan.promoteNearTop) {
+                    seasonalRows.getOrNull(0)?.let { rows += it }
+                }
+                val gems = SeasonalCatalogEngine.applyDailyFreshness(
+                    items = gemsForYouDeferred.await(),
+                    today = today,
+                    profileId = profileKey,
+                    rowId = "gems_for_you"
+                )
+                if (gems.isNotEmpty()) {
+                    rows += CatalogRow("gems_for_you", "Gems for You", RowStyle.POSTER, gems)
                 }
                 becauseRows.getOrNull(0)?.let { rows += it }
                 val traktRecs = traktRecsDeferred.await()
@@ -1736,6 +1757,9 @@ class UnifiedCatalogRepository @Inject constructor(
                 if (top10MoviesNow.isNotEmpty()) {
                     rows += CatalogRow("top10_movies_now", "Top 10 Movies $regionSuffix", RowStyle.TOP_10, top10MoviesNow)
                 }
+                if (seasonalPlan.promoteNearTop) {
+                    seasonalRows.getOrNull(1)?.let { rows += it }
+                }
                 libraryRow("unwatched_in_library", "Unwatched in Your Library")?.let { rows += it }
                 if (myListItems.isNotEmpty()) {
                     rows += CatalogRow("my_list", "My List", RowStyle.POSTER, myListItems)
@@ -1747,9 +1771,10 @@ class UnifiedCatalogRepository @Inject constructor(
                     rows += CatalogRow("popular_household", "Popular in Your Household", RowStyle.POSTER, household)
                 }
                 personRowDeferred.await()?.let { rows += it }
-                val seasonal = seasonalDeferred.await()
-                if (seasonal.isNotEmpty()) {
-                    rows += CatalogRow(seasonalSpec.id, seasonalSpec.title, RowStyle.POSTER, seasonal)
+                if (seasonalPlan.promoteNearTop) {
+                    seasonalRows.drop(2).forEach { rows += it }
+                } else {
+                    seasonalRows.forEach { rows += it }
                 }
                 libraryRow("hidden_gems", "Hidden Gems on Your Server")?.let { rows += it }
                 if (homeReleaseMovies.newOnDigital.isNotEmpty()) {
@@ -1768,6 +1793,9 @@ class UnifiedCatalogRepository @Inject constructor(
                 // ---- MOVIES TAB ----
                 if (todaysTopPicks.isNotEmpty()) {
                     rows += CatalogRow("todays_top_picks", topPicksTitle, RowStyle.POSTER, todaysTopPicks)
+                }
+                if (seasonalPlan.promoteNearTop) {
+                    seasonalRows.getOrNull(0)?.let { rows += it }
                 }
                 if (top10MoviesNow.isNotEmpty()) {
                     rows += CatalogRow("top10_movies_now", "Top 10 Movies $regionSuffix", RowStyle.TOP_10, top10MoviesNow)
@@ -1791,6 +1819,11 @@ class UnifiedCatalogRepository @Inject constructor(
                 val blockbusters = blockbusterMoviesDeferred.await()
                 if (blockbusters.isNotEmpty()) {
                     rows += CatalogRow("blockbuster_movies", "Blockbuster Movies", RowStyle.POSTER, blockbusters)
+                }
+                if (seasonalPlan.promoteNearTop) {
+                    seasonalRows.drop(1).forEach { rows += it }
+                } else {
+                    seasonalRows.forEach { rows += it }
                 }
                 val comedies = movieComediesDeferred.await()
                 if (comedies.isNotEmpty()) {
@@ -1838,6 +1871,9 @@ class UnifiedCatalogRepository @Inject constructor(
                 if (todaysTopPicks.isNotEmpty()) {
                     rows += CatalogRow("todays_top_picks", topPicksTitle, RowStyle.POSTER, todaysTopPicks)
                 }
+                if (seasonalPlan.promoteNearTop) {
+                    seasonalRows.getOrNull(0)?.let { rows += it }
+                }
                 becauseRows.getOrNull(0)?.let { rows += it }
                 libraryRow("unwatched_in_library", "Unwatched in Your Library")?.let { rows += it }
                 traktRecsDeferred.await().takeIf { it.size >= MIN_DISCOVERY_ROW_ITEMS }?.let {
@@ -1858,6 +1894,11 @@ class UnifiedCatalogRepository @Inject constructor(
                 val familiar = familiarTvFavoritesDeferred.await()
                 if (familiar.isNotEmpty()) {
                     rows += CatalogRow("familiar_tv_favorites", "Familiar TV Favorites", RowStyle.POSTER, familiar)
+                }
+                if (seasonalPlan.promoteNearTop) {
+                    seasonalRows.drop(1).forEach { rows += it }
+                } else {
+                    seasonalRows.forEach { rows += it }
                 }
                 if (continueWatchingItems.isNotEmpty()) {
                     rows += CatalogRow("continue_watching", cwTitle, RowStyle.CONTINUE_WATCHING, continueWatchingItems)
@@ -2676,6 +2717,25 @@ class UnifiedCatalogRepository @Inject constructor(
     private class CuratedDiscoverCacheEntry(val atMs: Long, val results: List<SeerrMediaResultDto>)
 
     private val curatedDiscoverCache = java.util.concurrent.ConcurrentHashMap<String, CuratedDiscoverCacheEntry>()
+    private val tmdbKeywordIdCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * Resolves a TMDB keyword name (e.g. "christmas", "thanksgiving", "halloween", "valentine's day")
+     * through Seerr's `/api/v1/search/keyword` endpoint and caches the numeric ID for the session.
+     * Falls back to [SeasonalCatalogEngine.KNOWN_TMDB_KEYWORD_IDS] if lookup fails or returns empty.
+     */
+    private suspend fun resolveTmdbKeywordId(query: String): Int? {
+        val normalized = query.trim().lowercase()
+        if (normalized.isEmpty()) return null
+        tmdbKeywordIdCache[normalized]?.let { cached -> return cached.takeIf { it > 0 } }
+        val resolved = runCatchingCancellable {
+            val results = seerrApi.searchKeywords(query = normalized, page = 1).results
+            results.firstOrNull { it.name.trim().equals(normalized, ignoreCase = true) }?.id
+                ?: results.firstOrNull()?.id
+        }.getOrNull() ?: SeasonalCatalogEngine.KNOWN_TMDB_KEYWORD_IDS[normalized]
+        tmdbKeywordIdCache[normalized] = resolved ?: -1
+        return resolved
+    }
 
     private suspend fun fetchCuratedMovies(
         cacheTag: String,
@@ -2685,9 +2745,11 @@ class UnifiedCatalogRepository @Inject constructor(
         sortBy: String = "popularity.desc",
         voteCountGte: Int = GENRE_MIN_VOTES_MOVIE,
         voteAverageGte: Double? = null,
-        withRuntimeLte: Int? = null
+        withRuntimeLte: Int? = null,
+        keywords: String? = null,
+        excludeKeywords: String? = null
     ): List<UnifiedMediaItem> = fetchCuratedPool(availabilityFilter) { page ->
-        val key = "m_${cacheTag}_${page}_${today}_$metaLang"
+        val key = "m_${cacheTag}_${keywords.orEmpty()}_${page}_${today}_$metaLang"
         val now = System.currentTimeMillis()
         val raw = curatedDiscoverCache[key]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.results
             ?: runCatchingCancellable {
@@ -2699,7 +2761,9 @@ class UnifiedCatalogRepository @Inject constructor(
                     primaryReleaseDateLte = today.toString(),
                     voteAverageGte = voteAverageGte,
                     voteCountGte = voteCountGte,
-                    withRuntimeLte = withRuntimeLte
+                    withRuntimeLte = withRuntimeLte,
+                    keywords = keywords,
+                    excludeKeywords = excludeKeywords
                 ).results
             }.getOrDefault(emptyList()).also {
                 if (it.isNotEmpty()) putBounded(curatedDiscoverCache, key, CuratedDiscoverCacheEntry(now, it)) { e -> e.atMs }
@@ -2716,9 +2780,11 @@ class UnifiedCatalogRepository @Inject constructor(
         sortBy: String = "popularity.desc",
         voteCountGte: Int = GENRE_MIN_VOTES_TV,
         voteAverageGte: Double? = null,
-        withRuntimeLte: Int? = null
+        withRuntimeLte: Int? = null,
+        keywords: String? = null,
+        excludeKeywords: String? = null
     ): List<UnifiedMediaItem> = fetchCuratedPool(availabilityFilter) { page ->
-        val key = "tv_${cacheTag}_${page}_${today}_$metaLang"
+        val key = "tv_${cacheTag}_${keywords.orEmpty()}_${page}_${today}_$metaLang"
         val now = System.currentTimeMillis()
         val raw = curatedDiscoverCache[key]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.results
             ?: runCatchingCancellable {
@@ -2730,7 +2796,9 @@ class UnifiedCatalogRepository @Inject constructor(
                     firstAirDateLte = today.toString(),
                     voteAverageGte = voteAverageGte,
                     voteCountGte = voteCountGte,
-                    withRuntimeLte = withRuntimeLte
+                    withRuntimeLte = withRuntimeLte,
+                    keywords = keywords,
+                    excludeKeywords = excludeKeywords
                 ).results
             }.getOrDefault(emptyList()).also {
                 if (it.isNotEmpty()) putBounded(curatedDiscoverCache, key, CuratedDiscoverCacheEntry(now, it)) { e -> e.atMs }
@@ -2774,71 +2842,240 @@ class UnifiedCatalogRepository @Inject constructor(
         }.distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }.take(CURATED_ROW_SIZE)
     }
 
-    private data class SeasonalRowSpec(
-        val id: String,
-        val title: String,
-        val movieGenre: String?,
-        val tvGenre: String?,
-        val sortBy: String = "popularity.desc",
-        val voteCountGte: Int = 100,
-        val voteAverageGte: Double? = null
-    )
+    /**
+     * Fetches all active seasonal/holiday rows for [plan], blending:
+     * 1. Owned titles from Jellyfin (matched via server Tags and word-boundary title keywords),
+     * 2. Authentic TMDB keyword discoveries via Seerr (e.g. `christmas`, `thanksgiving`, `halloween`,
+     *    `valentine's day`) with genre fallback only when keyword results are sparse, and
+     * 3. Personalized + deterministic daily ranking via [SeasonalCatalogEngine.rankSeasonalItems].
+     */
+    private suspend fun fetchSeasonalRows(
+        userId: String,
+        plan: SeasonalPlan,
+        filterType: MediaType?,
+        today: LocalDate,
+        availabilityFilter: AvailabilityFilter,
+        activeProfile: UserProfile?,
+        affinity: Map<String, Double>,
+        taste: TasteData
+    ): List<CatalogRow> = coroutineScope {
+        val applicableSpecs = plan.rows.filter { spec ->
+            when (filterType) {
+                MediaType.MOVIE -> spec.includeMovies
+                MediaType.SERIES, MediaType.EPISODE -> spec.includeTv
+                null -> spec.includeMovies || spec.includeTv
+            }
+        }
+        if (applicableSpecs.isEmpty()) return@coroutineScope emptyList()
 
-    private fun seasonalRowSpec(today: LocalDate): SeasonalRowSpec = when (today.monthValue) {
-        2 -> SeasonalRowSpec("seasonal_picks", "Date Night & Romance", movieGenre = "10749", tvGenre = "10749")
-        6, 7, 8 -> SeasonalRowSpec("seasonal_picks", "Summer Blockbusters", movieGenre = "28,12", tvGenre = "10759")
-        10 -> SeasonalRowSpec("seasonal_picks", "Spooky Season Picks", movieGenre = "27", tvGenre = "9648")
-        11 -> SeasonalRowSpec("seasonal_picks", "Cozy Autumn & Thanksgiving Picks", movieGenre = "35,10751", tvGenre = "35")
-        12 -> SeasonalRowSpec("seasonal_picks", "Holiday Favorites", movieGenre = "10751", tvGenre = "10751")
-        else -> SeasonalRowSpec(
-            id = "seasonal_picks",
-            title = "Critically Acclaimed Films",
-            movieGenre = null,
-            tvGenre = null,
-            sortBy = "vote_average.desc",
-            voteCountGte = 400,
-            voteAverageGte = 7.6
-        )
+        val profileKey = activeProfile?.id ?: userId
+        val perRowDeferred = applicableSpecs.map { spec ->
+            spec to async {
+                fetchSeasonalRowItems(
+                    userId = userId,
+                    seasonKey = plan.seasonKey,
+                    spec = spec,
+                    filterType = filterType,
+                    today = today,
+                    availabilityFilter = availabilityFilter,
+                    activeProfile = activeProfile,
+                    affinity = affinity,
+                    taste = taste,
+                    profileKey = profileKey
+                )
+            }
+        }
+
+        // Dedupe across seasonal rows (e.g. "Holiday Comedies & Romance" shouldn't repeat the
+        // exact same posters as "Christmas & Holiday Favorites" when enough distinct titles exist).
+        val shownInEarlierSeasonal = HashSet<String>()
+        val result = mutableListOf<CatalogRow>()
+        perRowDeferred.forEachIndexed { idx, (spec, deferred) ->
+            val items = deferred.await()
+            if (items.isEmpty()) return@forEachIndexed
+            val finalItems = if (idx == 0) {
+                items
+            } else {
+                val distinct = items.filterNot { DiscoveryEngine.identity(it) in shownInEarlierSeasonal }
+                if (distinct.size >= MIN_SEASONAL_SECONDARY_ITEMS) distinct else items
+            }
+            if (idx == 0 || finalItems.size >= MIN_SEASONAL_SECONDARY_ITEMS) {
+                finalItems.forEach { shownInEarlierSeasonal += DiscoveryEngine.identity(it) }
+                result += CatalogRow(
+                    id = spec.id,
+                    title = spec.title,
+                    style = RowStyle.POSTER,
+                    items = finalItems.take(CURATED_ROW_SIZE)
+                )
+            }
+        }
+        result
     }
 
-    private suspend fun fetchSeasonalRow(
+    private suspend fun fetchSeasonalRowItems(
+        userId: String,
+        seasonKey: String,
         spec: SeasonalRowSpec,
+        filterType: MediaType?,
         today: LocalDate,
-        availabilityFilter: AvailabilityFilter
+        availabilityFilter: AvailabilityFilter,
+        activeProfile: UserProfile?,
+        affinity: Map<String, Double>,
+        taste: TasteData,
+        profileKey: String
     ): List<UnifiedMediaItem> = coroutineScope {
-        val moviesDeferred = async {
-            fetchCuratedMovies(
-                cacheTag = "seasonal_m_${today.monthValue}",
-                today = today,
-                availabilityFilter = availabilityFilter,
-                genre = spec.movieGenre,
-                sortBy = spec.sortBy,
-                voteCountGte = spec.voteCountGte,
-                voteAverageGte = spec.voteAverageGte
-            )
+        val wantMovies = spec.includeMovies && filterType != MediaType.SERIES && filterType != MediaType.EPISODE
+        val wantTv = spec.includeTv && filterType != MediaType.MOVIE
+        val seerrActive = isSeerrEnabled
+
+        // 1. Owned Jellyfin library matches (fast in-memory title match + server Tags query).
+        val ownedDeferred = async {
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async emptyList<UnifiedMediaItem>()
+            val titleMatches = SeasonalCatalogEngine.matchLibraryTitles(
+                index = allLibraryItems,
+                spec = spec,
+                typeFilter = filterType,
+                limit = CURATED_ROW_SIZE
+            ).filter { it.allowedFor(activeProfile) }
+
+            val tagMatches = if (spec.jellyfinTags.isNotEmpty()) {
+                val includeTypes = when {
+                    wantMovies && wantTv -> "Movie,Series"
+                    wantMovies -> "Movie"
+                    else -> "Series"
+                }
+                val maxRating = activeProfile?.effectiveRatingLimit?.jellyfinMaxOfficialRating
+                runCatchingCancellable {
+                    jellyfinApi.getLibraryItems(
+                        userId = userId,
+                        includeItemTypes = includeTypes,
+                        sortBy = "CommunityRating,SortName",
+                        sortOrder = "Descending",
+                        limit = 24,
+                        maxOfficialRating = maxRating,
+                        tags = spec.jellyfinTags.joinToString("|")
+                    ).items
+                }.getOrDefault(emptyList()).filter { dto ->
+                    val typeOk = (wantMovies && dto.type.equals("Movie", ignoreCase = true)) ||
+                        (wantTv && dto.type.equals("Series", ignoreCase = true))
+                    typeOk && dto.allowedFor(activeProfile)
+                }
+            } else emptyList()
+
+            val combinedDtos = (tagMatches + titleMatches).distinctBy { it.id }.take(CURATED_ROW_SIZE)
+            if (combinedDtos.isEmpty()) emptyList()
+            else withOverviews(userId, combinedDtos)
+                .map { mapJellyfinItem(it) }
+                .filter(availabilityFilter::matches)
         }
-        val tvDeferred = async {
-            if (spec.tvGenre == null) emptyList()
-            else fetchCuratedTv(
-                cacheTag = "seasonal_tv_${today.monthValue}",
-                today = today,
-                availabilityFilter = availabilityFilter,
-                genre = spec.tvGenre,
-                sortBy = spec.sortBy,
-                voteCountGte = spec.voteCountGte / 2,
-                voteAverageGte = spec.voteAverageGte
-            )
-        }
-        val movies = moviesDeferred.await()
-        val tv = tvDeferred.await()
-        if (tv.isEmpty()) return@coroutineScope movies.take(CURATED_ROW_SIZE)
-        buildList {
-            val maxLen = maxOf(movies.size, tv.size)
-            for (i in 0 until maxLen) {
-                if (i < movies.size) add(movies[i])
-                if (i < tv.size) add(tv[i])
+
+        // 2. Seerr / TMDB keyword-powered discoveries.
+        val discoveredDeferred = async {
+            if (!seerrActive) return@async emptyList<UnifiedMediaItem>()
+            val keywordIds = spec.keywordQueries
+                .map { q -> async { resolveTmdbKeywordId(q) } }
+                .mapNotNull { it.await() }
+                .distinct()
+
+            val movieResults = mutableListOf<UnifiedMediaItem>()
+            val tvResults = mutableListOf<UnifiedMediaItem>()
+
+            if (keywordIds.isNotEmpty()) {
+                val movieGenreParam = if (spec.combineGenreWithKeywords) spec.movieGenre else null
+                val tvGenreParam = if (spec.combineGenreWithKeywords) spec.tvGenre else null
+                val kwJobs = keywordIds.map { kwId ->
+                    val mDef = if (wantMovies) async {
+                        fetchCuratedMovies(
+                            cacheTag = "seasonal_${seasonKey}_${spec.id}_kw$kwId",
+                            today = today,
+                            availabilityFilter = availabilityFilter,
+                            genre = movieGenreParam,
+                            sortBy = spec.sortBy,
+                            voteCountGte = spec.voteCountGte,
+                            voteAverageGte = spec.voteAverageGte,
+                            keywords = kwId.toString()
+                        )
+                    } else null
+                    val tvDef = if (wantTv) async {
+                        fetchCuratedTv(
+                            cacheTag = "seasonal_${seasonKey}_${spec.id}_kw$kwId",
+                            today = today,
+                            availabilityFilter = availabilityFilter,
+                            genre = tvGenreParam,
+                            sortBy = spec.sortBy,
+                            voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(10),
+                            voteAverageGte = spec.voteAverageGte,
+                            keywords = kwId.toString()
+                        )
+                    } else null
+                    mDef to tvDef
+                }
+                kwJobs.forEach { (mDef, tvDef) ->
+                    mDef?.await()?.let { movieResults += it }
+                    tvDef?.await()?.let { tvResults += it }
+                }
             }
-        }.distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }.take(CURATED_ROW_SIZE)
+
+            // Fallback / top-up with genre or awards discover if keyword queries were empty or sparse.
+            val combinedKeywordCount = movieResults.size + tvResults.size
+            val needsFallback = spec.keywordQueries.isEmpty() || combinedKeywordCount < MIN_SEASONAL_KEYWORD_RESULTS
+            if (needsFallback && (spec.movieGenre != null || spec.tvGenre != null || spec.voteAverageGte != null)) {
+                val fallbackMovies = if (wantMovies && (spec.movieGenre != null || spec.voteAverageGte != null)) {
+                    async {
+                        fetchCuratedMovies(
+                            cacheTag = "seasonal_fb_${seasonKey}_${spec.id}",
+                            today = today,
+                            availabilityFilter = availabilityFilter,
+                            genre = spec.movieGenre,
+                            sortBy = spec.sortBy,
+                            voteCountGte = spec.voteCountGte,
+                            voteAverageGte = spec.voteAverageGte
+                        )
+                    }
+                } else null
+                val fallbackTv = if (wantTv && (spec.tvGenre != null || spec.voteAverageGte != null)) {
+                    async {
+                        fetchCuratedTv(
+                            cacheTag = "seasonal_fb_${seasonKey}_${spec.id}",
+                            today = today,
+                            availabilityFilter = availabilityFilter,
+                            genre = spec.tvGenre,
+                            sortBy = spec.sortBy,
+                            voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(15),
+                            voteAverageGte = spec.voteAverageGte
+                        )
+                    }
+                } else null
+                fallbackMovies?.await()?.let { movieResults += it }
+                fallbackTv?.await()?.let { tvResults += it }
+            }
+
+            val dedupMovies = movieResults.distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
+            val dedupTv = tvResults.distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
+            if (dedupTv.isEmpty()) dedupMovies
+            else if (dedupMovies.isEmpty()) dedupTv
+            else buildList {
+                val maxLen = maxOf(dedupMovies.size, dedupTv.size)
+                for (i in 0 until maxLen) {
+                    if (i < dedupMovies.size) add(dedupMovies[i])
+                    if (i < dedupTv.size) add(dedupTv[i])
+                }
+            }
+        }
+
+        val owned = ownedDeferred.await()
+        val discovered = discoveredDeferred.await()
+        SeasonalCatalogEngine.rankSeasonalItems(
+            owned = owned,
+            discovered = discovered,
+            affinity = affinity,
+            taste = taste,
+            today = today,
+            profileId = profileKey,
+            rowId = spec.id,
+            excludeGenreNames = spec.excludeGenreNames,
+            limit = CURATED_ROW_SIZE
+        )
     }
 
     private suspend fun fetchCuratedPool(
@@ -5417,6 +5654,8 @@ class UnifiedCatalogRepository @Inject constructor(
         // Top 10 charts & curated rows
         private const val TOP_N = 10
         private const val CURATED_ROW_SIZE = 20
+        private const val MIN_SEASONAL_KEYWORD_RESULTS = 6
+        private const val MIN_SEASONAL_SECONDARY_ITEMS = 4
         /** Chart titles looked up in parallel per round; 12 leaves room for a couple of misses. */
         private const val CHART_BATCH = 12
         private const val CHART_MAX_BATCHES = 3

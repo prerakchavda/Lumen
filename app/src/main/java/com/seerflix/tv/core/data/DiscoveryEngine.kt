@@ -563,6 +563,7 @@ object DiscoveryEngine {
             rowId.startsWith("because_you_watched") -> "because_you_watched"
             rowId.startsWith("more_from_person") -> "more_from_person"
             rowId.startsWith("library_genre_") -> "library_genre"
+            rowId.startsWith("seasonal_") -> "seasonal_picks"
             else -> rowId
         }
     }

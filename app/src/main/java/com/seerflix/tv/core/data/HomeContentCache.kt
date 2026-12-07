@@ -50,6 +50,15 @@ class HomeContentCache internal constructor(
     }
 
     /**
+     * Synchronous RAM-only lookup (zero disk I/O), used on Main during tab switches so already-warm
+     * tabs swap on the exact same frame without ever flashing a spinner or tearing down the UI.
+     */
+    fun peekMemory(key: Key, currentJellyfinBase: String): List<CatalogRow>? {
+        val base = normalizeBase(currentJellyfinBase)
+        return synchronized(memory) { memory[key.raw] }?.let { rebase(it.rows, it.base, base) }
+    }
+
+    /**
      * Cached rows for [key], with Jellyfin image URLs rebased onto [currentJellyfinBase] if the
      * server was reached through a different (LAN/remote) address when they were saved.
      */
@@ -115,11 +124,11 @@ class HomeContentCache internal constructor(
 
     companion object {
         private const val DIR_NAME = "home_cache"
-        internal const val VERSION = 3
+        internal const val VERSION = 4
         internal const val MAX_ROWS = 30
         internal const val MAX_ITEMS_PER_ROW = 40
         private const val MAX_FILES = 40
-        private const val MEMORY_ENTRIES = 6
+        private const val MEMORY_ENTRIES = 12
 
         private val json = Json {
             ignoreUnknownKeys = true
@@ -129,8 +138,8 @@ class HomeContentCache internal constructor(
 
         /**
          * Key for one Home view. Anything that changes which rows/items this profile may see is
-         * part of it, so e.g. tightening a Kids profile's rating limit can never paint cached rows
-         * that were filtered under the old limit.
+         * part of it, so e.g. tightening a Kids profile's rating limit or entering a new holiday
+         * season can never paint stale rows from the previous rule/season.
          */
         fun keyFor(
             profile: UserProfile,
@@ -140,25 +149,27 @@ class HomeContentCache internal constructor(
             seerrConfigured: Boolean,
             jellyfinServer: String,
             seerrServer: String,
-            metadataLanguage: String
+            metadataLanguage: String,
+            seasonKey: String = ""
         ): Key = Key(
-            listOf(
-                "p=${profile.id}",
-                "u=${profile.jellyfinUserId}",
-                "t=$tab",
-                "g=$genreId",
-                "a=$availability",
-                "r=${profile.effectiveRatingLimit.name}",
-                "k=${profile.kidsMode}",
-                "h=${profile.hiddenHomeRowIds.joinToString(",")}",
-                "o=${profile.homeRowOrder.joinToString(",")}",
-                "l=${profile.pinnedLibraryIds.joinToString(",")}",
-                "n=${profile.mergeNextUpIntoContinueWatching}",
-                "s=$seerrConfigured",
-                "j=${normalizeBase(jellyfinServer)}",
-                "e=${normalizeBase(seerrServer)}",
-                "m=$metadataLanguage"
-            ).joinToString("|")
+            buildList {
+                add("p=${profile.id}")
+                add("u=${profile.jellyfinUserId}")
+                add("t=$tab")
+                add("g=$genreId")
+                add("a=$availability")
+                add("r=${profile.effectiveRatingLimit.name}")
+                add("k=${profile.kidsMode}")
+                add("h=${profile.hiddenHomeRowIds.joinToString(",")}")
+                add("o=${profile.homeRowOrder.joinToString(",")}")
+                add("l=${profile.pinnedLibraryIds.joinToString(",")}")
+                add("n=${profile.mergeNextUpIntoContinueWatching}")
+                add("s=$seerrConfigured")
+                add("j=${normalizeBase(jellyfinServer)}")
+                add("e=${normalizeBase(seerrServer)}")
+                add("m=$metadataLanguage")
+                if (seasonKey.isNotBlank()) add("sn=$seasonKey")
+            }.joinToString("|")
         )
 
         private fun normalizeBase(url: String) = url.trim().trimEnd('/')

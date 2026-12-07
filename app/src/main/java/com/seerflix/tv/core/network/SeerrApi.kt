@@ -71,7 +71,9 @@ interface SeerrApi {
         @Query("voteCountGte") voteCountGte: Int? = null,
         @Query("withRuntimeLte") withRuntimeLte: Int? = null,
         @Query("watchRegion") watchRegion: String? = null,
-        @Query("watchProviders") watchProviders: String? = null
+        @Query("watchProviders") watchProviders: String? = null,
+        @Query("keywords") keywords: String? = null,
+        @Query("excludeKeywords") excludeKeywords: String? = null
     ): SeerrDiscoverPageDto
 
     @GET("api/v1/discover/tv")
@@ -88,8 +90,16 @@ interface SeerrApi {
         /** TMDB `with_status`: 0 Returning Series, 1 Planned, 2 In Production, 3 Ended, 4 Cancelled, 5 Pilot. */
         @Query("status") status: String? = null,
         @Query("watchRegion") watchRegion: String? = null,
-        @Query("watchProviders") watchProviders: String? = null
+        @Query("watchProviders") watchProviders: String? = null,
+        @Query("keywords") keywords: String? = null,
+        @Query("excludeKeywords") excludeKeywords: String? = null
     ): SeerrDiscoverPageDto
+
+    @GET("api/v1/search/keyword")
+    suspend fun searchKeywords(
+        @Query("query") query: String,
+        @Query("page") page: Int = 1
+    ): SeerrKeywordSearchResponseDto
 
     @GET("api/v1/discover/movies/upcoming")
     suspend fun getUpcomingMovies(

@@ -2,6 +2,8 @@ package com.seerflix.tv.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
@@ -25,6 +27,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private val TV_FOCUS_SCALE_SPRING = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 420f
+)
+
 /**
  * Animates focus scale entirely in the graphics-layer phase via a [Modifier.Node], so moving
  * D-pad focus across cards triggers ZERO Compose recompositions and spawns coroutines only on
@@ -33,7 +40,7 @@ import kotlinx.coroutines.launch
 fun Modifier.tvFocusScale(
     focusedScale: Float,
     reduceMotion: Boolean,
-    durationMillis: Int = 110,
+    durationMillis: Int = 150,
     onFocusStateChanged: ((Boolean) -> Unit)? = null
 ): Modifier = this.then(
     TvFocusScaleElement(
@@ -112,7 +119,11 @@ private class TvFocusScaleNode(
             } else {
                 scaleAnim.animateTo(
                     targetValue = target,
-                    animationSpec = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing)
+                    animationSpec = if (durationMillis == 150) {
+                        TV_FOCUS_SCALE_SPRING
+                    } else {
+                        tween(durationMillis = durationMillis, easing = FastOutSlowInEasing)
+                    }
                 )
             }
         }
@@ -135,7 +146,8 @@ private class TvFocusScaleNode(
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
-            placeable.placeWithLayer(0, 0) {
+            val z = if (isFocusedNow || scaleAnim.value > 1.001f) 1f else 0f
+            placeable.placeWithLayer(0, 0, zIndex = z) {
                 val s = scaleAnim.value
                 if (s != 1f) {
                     scaleX = s

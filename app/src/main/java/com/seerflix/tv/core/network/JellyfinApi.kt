@@ -76,7 +76,8 @@ interface JellyfinApi {
         @Query("ImageTypeLimit") imageTypeLimit: Int? = null,
         @Query("EnableImageTypes") enableImageTypes: String? = null,
         @Query("EnableUserData") enableUserData: Boolean? = null,
-        @Query("EnableTotalRecordCount") enableTotalRecordCount: Boolean? = null
+        @Query("EnableTotalRecordCount") enableTotalRecordCount: Boolean? = null,
+        @Query("Tags") tags: String? = null
     ): JellyfinItemsResponse
 
     @GET("Users/{userId}/Items")

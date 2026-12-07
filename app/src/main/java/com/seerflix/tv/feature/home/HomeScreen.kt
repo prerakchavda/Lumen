@@ -4,14 +4,27 @@ import com.seerflix.tv.ui.theme.focusRing
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -174,6 +187,7 @@ import com.seerflix.tv.ui.components.TitleMetaLine
 import com.seerflix.tv.ui.components.UiPresetPickerDialog
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.components.tvFocusBorder
+import com.seerflix.tv.ui.components.tvFocusScale
 import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.launch
@@ -257,14 +271,33 @@ private fun localizedHomeRowTitle(id: String, title: String, s: UiStrings): Stri
         "my_list", "my_list_page" -> s.navMyList
         "my_list_shows" -> s.rowSavedShows
         "my_list_movies" -> s.rowSavedMovies
-        "seasonal_picks" -> when (title) {
+        "seasonal_picks", "seasonal_picks_2", "seasonal_family", "seasonal_picks_ca_thanksgiving" -> when (title) {
+            "Christmas & Holiday Favorites" -> s.rowSeasonalChristmas
+            "Holiday Comedies & Romance" -> s.rowSeasonalHolidayRomCom
+            "Holiday Classics for the Whole Family" -> s.rowSeasonalHolidayFamily
+            "Ring in the New Year" -> s.rowSeasonalNewYears
+            "Fresh Starts & Feel-Good Picks" -> s.rowSeasonalFreshStarts
+            "Winter Nights & Snowbound Thrills" -> s.rowSeasonalWinter
+            "Awards Season Spotlight" -> s.rowSeasonalAwards
+            "Valentine's Day & Date Night" -> s.rowSeasonalValentines
+            "Swoon-Worthy Rom-Coms" -> s.rowSeasonalRomComs
+            "St. Patrick's Day & Irish Favorites" -> s.rowSeasonalStPatricks
+            "Easter & Springtime Favorites" -> s.rowSeasonalEaster
+            "Springtime Feel-Good Picks" -> s.rowSeasonalSpring
+            "Mother's Day & Heartwarming Stories" -> s.rowSeasonalMothersDay
+            "Father's Day Favorites" -> s.rowSeasonalFathersDay
+            "Road Trips & Summer Escapes" -> s.rowSeasonalSummerEscapes
+            "Back to School & Cozy Autumn" -> s.rowSeasonalEarlyAutumn
+            "Fright Night Classics & Thrillers" -> s.rowSeasonalSpookyThrillers
+            "Spooky Fun for the Whole Family" -> s.rowSeasonalSpookyFamily
+            "Heartwarming Family Comedies" -> s.rowSeasonalFamilyComedies
             "Date Night & Romance" -> s.rowSeasonalRomance
             "Summer Blockbusters" -> s.rowSeasonalSummer
             "Spooky Season Picks" -> s.rowSeasonalSpooky
             "Cozy Autumn & Thanksgiving Picks" -> s.rowSeasonalAutumn
             "Holiday Favorites" -> s.rowSeasonalHoliday
             "Critically Acclaimed Films" -> s.rowSeasonalAcclaimed
-            else -> s.rowSeasonalPicksGeneric
+            else -> title.ifBlank { s.rowSeasonalPicksGeneric }
         }
         "new_on_digital", "np_new_on_digital" -> s.rowNewOnDigital
         // The TV tab reuses this id for its "New on Lumen" row.
@@ -415,7 +448,8 @@ fun HomeScreen(
             onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
             onRateTitle = viewModel::ratePosterTitle,
             onNotInterested = viewModel::markPosterNotInterested,
-            onRowItemOpened = viewModel::onRowItemOpened
+            onRowItemOpened = viewModel::onRowItemOpened,
+            onTabFocused = viewModel::onTabFocused
         )
     }
     HomeContent(
@@ -512,7 +546,9 @@ data class HomeExtraActions(
     val onRateTitle: (UnifiedMediaItem, com.seerflix.tv.core.data.TasteRating?) -> Unit = { _, _ -> },
     val onNotInterested: (UnifiedMediaItem) -> Unit = {},
     /** A title was opened from this Home row (rows the profile uses move up). */
-    val onRowItemOpened: (rowId: String) -> Unit = {}
+    val onRowItemOpened: (rowId: String) -> Unit = {},
+    /** Focus highlighted a tab in the top bar: pre-warm its cached rows into RAM. */
+    val onTabFocused: (HomeTab) -> Unit = {}
 )
 
 @Composable
@@ -662,33 +698,42 @@ fun HomeContent(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    AnimatedVisibility(
-                        visible = showTopTabs,
-                        enter = fadeIn(tween(160)),
-                        exit = fadeOut(tween(160)),
-                        modifier = Modifier.align(Alignment.TopStart)
-                    ) {
-                        NetflixTopTabBar(
-                            activeTab = state.activeTab,
-                            activeDownloadCount = state.activeDownloadCount,
-                            isSeerrConfigured = state.isSeerrConfigured,
-                            profileName = profileName,
-                            profileHasAlert = profileHasAlert,
-                            strings = strings,
-                            activeTabFocusRequester = navFocusRequester,
-                            onSelectTab = onSelectTab,
-                            onOpenSearch = onOpenSearch,
-                            onOpenRequests = onOpenRequests,
-                            onOpenProfileMenu = { showProfileMenu = true },
-                            onMoveDown = { contentEntry.focusContent() },
-                            modifier = Modifier.onFocusChanged {
+                    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
+                    val topTabsAlpha by animateFloatAsState(
+                        targetValue = if (showTopTabs) 1f else 0f,
+                        animationSpec = if (reduceMotion) snap() else tween(160, easing = FastOutSlowInEasing),
+                        label = "netflixTopTabsAlpha"
+                    )
+                    // Keep mounted permanently so scrolling across the 40dp threshold never tears
+                    // down and recomposes the tab bar mid-scroll.
+                    NetflixTopTabBar(
+                        activeTab = state.activeTab,
+                        activeDownloadCount = state.activeDownloadCount,
+                        isSeerrConfigured = state.isSeerrConfigured,
+                        profileName = profileName,
+                        profileHasAlert = profileHasAlert,
+                        strings = strings,
+                        activeTabFocusRequester = navFocusRequester,
+                        onSelectTab = onSelectTab,
+                        onTabFocused = extraActions.onTabFocused,
+                        onOpenSearch = onOpenSearch,
+                        onOpenRequests = onOpenRequests,
+                        onOpenProfileMenu = { showProfileMenu = true },
+                        onMoveDown = { contentEntry.focusContent() },
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .graphicsLayer {
+                                alpha = topTabsAlpha
+                                translationY = if (reduceMotion) 0f else (1f - topTabsAlpha) * -10f
+                            }
+                            .focusProperties { canFocus = showTopTabs }
+                            .onFocusChanged {
                                 // Only a real focus exit drops the forced show; the bar's first
                                 // (unfocused) callback must not hide it before Back hands it focus.
                                 if (topTabsFocused && !it.hasFocus) forceShowTopTabs = false
                                 topTabsFocused = it.hasFocus
                             }
-                        )
-                    }
+                    )
                 }
             }
             NavLayoutStyle.TOP_GLASS_PILL -> {
@@ -731,6 +776,7 @@ fun HomeContent(
                         strings = strings,
                         activeTabFocusRequester = navFocusRequester,
                         onSelectTab = onSelectTab,
+                        onTabFocused = extraActions.onTabFocused,
                         onOpenSearch = onOpenSearch,
                         onOpenRequests = onOpenRequests,
                         onOpenProfileMenu = { showProfileMenu = true },
@@ -756,6 +802,7 @@ fun HomeContent(
                         strings = strings,
                         activeTabFocusRequester = navFocusRequester,
                         onSelectTab = onSelectTab,
+                        onTabFocused = extraActions.onTabFocused,
                         onOpenSearch = onOpenSearch,
                         onOpenRequests = onOpenRequests,
                         onOpenProfileMenu = { showProfileMenu = true }
@@ -989,12 +1036,27 @@ private val NETFLIX_TOP_TABS_HEIGHT = 64.dp
  * - Further down, the focused row is parked just below the compact info header ([pivotPx]), so
  *   every Down/Up press scrolls by exactly one row (Netflix-style).
  */
+private val TV_VERTICAL_SCROLL_SPRING: AnimationSpec<Float> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 320f
+)
+
+private val TV_HORIZONTAL_SCROLL_SPRING: AnimationSpec<Float> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 360f
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Stable
 private class HomeListBringIntoViewSpec(
     private val listState: LazyListState,
-    private val pivotPx: Float
+    private val pivotPx: Float,
+    private val reduceMotion: Boolean = false
 ) : BringIntoViewSpec {
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: AnimationSpec<Float>
+        get() = if (reduceMotion) snap() else TV_VERTICAL_SCROLL_SPRING
+
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         if (listState.firstVisibleItemIndex == 0) {
             val scrolled = listState.firstVisibleItemScrollOffset.toFloat()
@@ -1006,6 +1068,24 @@ private class HomeListBringIntoViewSpec(
         val target = if (size <= containerSize && containerSize - pivot < size) containerSize - size else pivot
         return offset - target
     }
+}
+
+/**
+ * Wraps the platform TV [BringIntoViewSpec] to preserve Android TV pivot positioning while
+ * replacing Compose's stiff default scroll curve with a critically-damped TV spring.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Stable
+private class TvHorizontalBringIntoViewSpec(
+    private val delegate: BringIntoViewSpec,
+    private val reduceMotion: Boolean = false
+) : BringIntoViewSpec {
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: AnimationSpec<Float>
+        get() = if (reduceMotion) snap() else TV_HORIZONTAL_SCROLL_SPRING
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        delegate.calculateScrollDistance(offset, size, containerSize)
 }
 
 /** Height of the info header that replaces the banner once you scroll into the rows. */
@@ -1091,8 +1171,12 @@ private fun HomeMainCanvas(
     var contentHasFocus by remember { mutableStateOf(false) }
     val onCardFocused = remember<(String) -> Unit> { { cardKey -> lastFocusedCardKey.value = cardKey } }
 
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     // Hoisted out of the list branch so it survives a visit to Collections / Live TV.
-    val listState = rememberLazyListState()
+    // Pre-compose upcoming rows ahead of vertical scroll so pressing D-pad Down doesn't stall.
+    val listState = rememberLazyListState(
+        prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 3) }
+    )
     val density = androidx.compose.ui.platform.LocalDensity.current
     val heroScrollThresholdPx = remember(density) { with(density) { HERO_SCROLLED_AWAY_THRESHOLD.roundToPx() } }
     val hasHero = state.featuredItem != null
@@ -1146,23 +1230,33 @@ private fun HomeMainCanvas(
         if (!focusTop() && state.errorMessage == null) onBackToNav()
     }
 
-    // --- Per-tab scroll memory ------------------------------------------------------------
+    // --- Per-tab scroll memory & silky GPU opacity glide on tab switch --------------------
     val tabScroll = remember { mutableMapOf<HomeTab, Pair<Int, Int>>() }
     var shownTab by remember { mutableStateOf(state.activeTab) }
     var pendingRestoreTab by remember { mutableStateOf<HomeTab?>(null) }
+    val tabFadeAlpha = remember { Animatable(1f) }
     LaunchedEffect(state.activeTab) {
         if (shownTab == state.activeTab) return@LaunchedEffect
         tabScroll[shownTab] = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
         shownTab = state.activeTab
-        runCatching { listState.scrollToItem(0) }
-        pendingRestoreTab = state.activeTab
+        val saved = tabScroll[state.activeTab]
+        if (rows.isNotEmpty() || saved == null) {
+            val (index, offset) = saved ?: (0 to 0)
+            runCatching { listState.scrollToItem(index, offset) }
+            pendingRestoreTab = null
+        } else {
+            pendingRestoreTab = state.activeTab
+        }
+        if (!reduceMotion) {
+            tabFadeAlpha.snapTo(0.88f)
+            tabFadeAlpha.animateTo(1f, tween(110, easing = FastOutSlowInEasing))
+        }
     }
     LaunchedEffect(pendingRestoreTab, rows.isNotEmpty()) {
         val tab = pendingRestoreTab ?: return@LaunchedEffect
         if (rows.isEmpty()) return@LaunchedEffect
         pendingRestoreTab = null
-        val (index, offset) = tabScroll[tab] ?: return@LaunchedEffect
-        withFrameNanos { }
+        val (index, offset) = tabScroll[tab] ?: (0 to 0)
         runCatching { listState.scrollToItem(index, offset) }
     }
 
@@ -1247,10 +1341,12 @@ private fun HomeMainCanvas(
     }
 
     Box(
-        modifier = modifier.onFocusChanged {
-            if (contentHasFocus && !it.hasFocus && currentShowsSpinner) refocusAfterLoad = true
-            contentHasFocus = it.hasFocus
-        }
+        modifier = modifier
+            .graphicsLayer { alpha = tabFadeAlpha.value }
+            .onFocusChanged {
+                if (contentHasFocus && !it.hasFocus && currentShowsSpinner) refocusAfterLoad = true
+                contentHasFocus = it.hasFocus
+            }
     ) {
         when {
             // Per-tab check: switching to Collections / Live TV used to flash their
@@ -1356,15 +1452,20 @@ private fun HomeMainCanvas(
                 // the top, so they push the first item down without affecting the compact header.
                 val navOverlayInset = if (spec.navStyle == NavLayoutStyle.TOP_TEXT_TABS) NETFLIX_TOP_TABS_HEIGHT else topInset
                 val listTopPadding = if (state.featuredItem == null) navOverlayInset + 22.dp else 0.dp
-                // Platform spec (pivot on Android TV) for the horizontal rows; the vertical list gets
-                // the Home-specific spec below. Captured before it is overridden for the LazyColumn.
-                val rowBringIntoViewSpec = LocalBringIntoViewSpec.current
+                // Platform spec (pivot on Android TV) wrapped with our critically-damped spring for
+                // horizontal rows; the vertical list gets the Home-specific spec below.
+                val platformRowBringIntoViewSpec = LocalBringIntoViewSpec.current
+                val rowBringIntoViewSpec = remember(platformRowBringIntoViewSpec, reduceMotion) {
+                    TvHorizontalBringIntoViewSpec(platformRowBringIntoViewSpec, reduceMotion)
+                }
                 // The pivot positions the focused CARD; leave room above it for the row's title.
                 val pivotPx = with(density) { (topInset + COMPACT_HEADER_HEIGHT + ROW_TITLE_ALLOWANCE).toPx() }
-                val homeBringIntoViewSpec = remember(listState, pivotPx) { HomeListBringIntoViewSpec(listState, pivotPx) }
+                val homeBringIntoViewSpec = remember(listState, pivotPx, reduceMotion) {
+                    HomeListBringIntoViewSpec(listState, pivotPx, reduceMotion)
+                }
                 val isMoviesOrShows = state.activeTab == HomeTab.SHOWS || state.activeTab == HomeTab.MOVIES
                 // Proactively warm Coil memory cache for the next 2 rows below the visible viewport
-                // so pressing D-pad Down brings in rows whose artwork is already decoded.
+                // after a short debounce so fast D-pad sweeps never contend with scroll frames.
                 val prefetchContext = androidx.compose.ui.platform.LocalContext.current
                 LaunchedEffect(listState, rows, spec.preset) {
                     if (rows.isEmpty()) return@LaunchedEffect
@@ -1375,13 +1476,16 @@ private fun HomeMainCanvas(
                             .maxOrNull() ?: -1
                     }
                         .distinctUntilChanged()
-                        .collect { lastVisibleRowIdx ->
+                        .collectLatest { lastVisibleRowIdx ->
+                            delay(80L)
                             val start = (lastVisibleRowIdx + 1).coerceAtLeast(0)
                             val end = (start + 2).coerceAtMost(rows.size)
-                            for (rIdx in start until end) {
-                                val row = rows[rIdx]
-                                row.items.take(ROW_NESTED_PREFETCH_COUNT).forEach { item ->
-                                    prefetchRowCardArtwork(prefetchContext, density.density, spec, row.style, item)
+                            withContext(Dispatchers.Default) {
+                                for (rIdx in start until end) {
+                                    val row = rows[rIdx]
+                                    row.items.take(ROW_NESTED_PREFETCH_COUNT).forEach { item ->
+                                        prefetchRowCardArtwork(prefetchContext, density.density, spec, row.style, item)
+                                    }
                                 }
                             }
                         }
@@ -1646,6 +1750,7 @@ private fun HomeCompactHeaderOverlay(
     topInset: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     val showCompactHeader by remember(listState, hasHero, heroScrollThresholdPx) {
         derivedStateOf {
             isHeroScrolledAway(
@@ -1656,12 +1761,35 @@ private fun HomeCompactHeaderOverlay(
             )
         }
     }
-    if (!showCompactHeader) return
-    val headerItem = featuredStateFlow?.collectAsState()?.value?.featuredItem ?: fallbackFeaturedItem ?: return
+    val liveItem = featuredStateFlow?.collectAsState()?.value?.featuredItem ?: fallbackFeaturedItem
+    // Only bind/update the compact header item while visible so browsing the hero at the top
+    // never triggers duplicate artwork decodes, and keep the subtree mounted once shown so
+    // crossing the 40dp scroll threshold never tears down/recomposes mid-scroll.
+    var lastShownItem by remember { mutableStateOf<UnifiedMediaItem?>(null) }
+    val activeItem = if (showCompactHeader && liveItem != null) {
+        liveItem
+    } else {
+        lastShownItem
+    }
+    SideEffect {
+        if (showCompactHeader && liveItem != null && lastShownItem !== liveItem) {
+            lastShownItem = liveItem
+        }
+    }
+    val headerItem = activeItem ?: return
+    val visible = showCompactHeader && liveItem != null
+    val headerAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(140, easing = FastOutSlowInEasing),
+        label = "compactHeaderAlpha"
+    )
     CompactInfoHeader(
         item = headerItem,
         topInset = topInset,
-        modifier = modifier
+        modifier = modifier.graphicsLayer {
+            alpha = headerAlpha
+            translationY = if (reduceMotion) 0f else (1f - headerAlpha) * -8f
+        }
     )
 }
 
@@ -1767,6 +1895,7 @@ private fun AppleTvTopGlassBar(
     onOpenProfileMenu: () -> Unit,
     modifier: Modifier = Modifier,
     activeTabFocusRequester: FocusRequester? = null,
+    onTabFocused: (HomeTab) -> Unit = {},
     onMoveDown: () -> Boolean = { false }
 ) {
     val colors = SeerflixTokens.colors
@@ -1821,6 +1950,7 @@ private fun AppleTvTopGlassBar(
                     selected = isActive,
                     isGlass = true,
                     onClick = { onSelectTab(tab) },
+                    onFocused = { onTabFocused(tab) },
                     modifier = activeTabModifier(isActive, activeTabFocusRequester)
                 )
             }
@@ -1852,7 +1982,8 @@ private fun DisneyTopHeaderBar(
     onOpenSearch: () -> Unit,
     onOpenRequests: () -> Unit,
     onOpenProfileMenu: () -> Unit,
-    activeTabFocusRequester: FocusRequester? = null
+    activeTabFocusRequester: FocusRequester? = null,
+    onTabFocused: (HomeTab) -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
     Row(
@@ -1890,6 +2021,7 @@ private fun DisneyTopHeaderBar(
                         selected = isActive,
                         isGlass = false,
                         onClick = { onSelectTab(tab) },
+                        onFocused = { onTabFocused(tab) },
                         modifier = activeTabModifier(isActive, activeTabFocusRequester)
                     )
                 }
@@ -1945,14 +2077,25 @@ private fun TopBarUtilities(
 @Composable
 private fun TopBarProfileButton(profileName: String, showDot: Boolean, onClick: () -> Unit) {
     val colors = SeerflixTokens.colors
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) colors.focusBorder else Color.Transparent,
+        animationSpec = if (reduceMotion) snap() else tween(120, easing = FastOutSlowInEasing),
+        label = "profileBorder"
+    )
     Box(contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
+                .tvFocusScale(focusedScale = 1.08f, reduceMotion = reduceMotion)
                 .clip(CircleShape)
-                .border(if (focused) 2.dp else 0.dp, if (focused) colors.focusBorder else Color.Transparent, CircleShape)
+                .border(2.dp, borderColor, CircleShape)
                 .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                .clickable(onClick = onClick)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
                 .padding(2.dp)
         ) {
             ProfileInitialAvatar(name = profileName, size = 30.dp, showDot = showDot)
@@ -2006,36 +2149,59 @@ private fun TopNavTabPill(
     selected: Boolean,
     isGlass: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     var focused by remember { mutableStateOf(false) }
     val corner = RoundedCornerShape(if (isGlass) 22.dp else 8.dp)
+    val colorAnimSpec = if (reduceMotion) snap<Color>() else tween(120, easing = FastOutSlowInEasing)
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            selected && isGlass -> colors.white
+            selected -> colors.accent
+            focused -> colors.secondaryButtonFocusedBg
+            else -> Color.Transparent
+        },
+        animationSpec = colorAnimSpec,
+        label = "tabPillBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) colors.focusBorder else Color.Transparent,
+        animationSpec = colorAnimSpec,
+        label = "tabPillBorder"
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (selected && isGlass) colors.deepBlack else colors.white,
+        animationSpec = colorAnimSpec,
+        label = "tabPillFg"
+    )
 
     Box(
         modifier = modifier
+            .tvFocusScale(focusedScale = 1.04f, reduceMotion = reduceMotion)
             .clip(corner)
-            .background(
-                when {
-                    selected && isGlass -> colors.white
-                    selected -> colors.accent
-                    focused -> colors.secondaryButtonFocusedBg
-                    else -> Color.Transparent
-                }
+            .background(bgColor)
+            .border(focusRing(2.dp), borderColor, corner)
+            .onFocusChanged {
+                val nowFocused = it.isFocused || it.hasFocus
+                if (nowFocused && !focused) onFocused()
+                focused = nowFocused
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
             )
-            .then(
-                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
-                else Modifier
-            )
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
+        // Constant FontWeight prevents text width from shifting sibling tabs on focus changes.
         Text(
             text = label,
-            color = if (selected && isGlass) colors.deepBlack else colors.white,
+            color = fgColor,
             fontSize = 13.sp,
-            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
     }
@@ -2050,7 +2216,36 @@ private fun TopBarUtilityIcon(
     onClick: () -> Unit
 ) {
     val colors = SeerflixTokens.colors
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     var focused by remember { mutableStateOf(false) }
+    val colorAnimSpec = if (reduceMotion) snap<Color>() else tween(120, easing = FastOutSlowInEasing)
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            focused -> colors.white
+            highlighted -> colors.accent.copy(alpha = 0.25f)
+            else -> colors.navBarBackground
+        },
+        animationSpec = colorAnimSpec,
+        label = "utilityBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            focused -> colors.focusBorder
+            highlighted -> colors.accent
+            else -> colors.navBarBorder
+        },
+        animationSpec = colorAnimSpec,
+        label = "utilityBorder"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = when {
+            focused -> colors.deepBlack
+            highlighted -> colors.white
+            else -> colors.textPrimary
+        },
+        animationSpec = colorAnimSpec,
+        label = "utilityTint"
+    )
 
     Box(contentAlignment = Alignment.Center) {
         // Keep the circular button clip separate from the count pill so the badge sits cleanly
@@ -2058,35 +2253,26 @@ private fun TopBarUtilityIcon(
         Box(
             modifier = Modifier
                 .size(36.dp)
+                .tvFocusScale(focusedScale = 1.08f, reduceMotion = reduceMotion)
                 .clip(CircleShape)
-                .background(
-                    when {
-                        focused -> colors.white
-                        highlighted -> colors.accent.copy(alpha = 0.25f)
-                        else -> colors.navBarBackground
-                    }
-                )
+                .background(bgColor)
                 .border(
                     width = if (focused) 2.dp else 1.dp,
-                    color = when {
-                        focused -> colors.focusBorder
-                        highlighted -> colors.accent
-                        else -> colors.navBarBorder
-                    },
+                    color = borderColor,
                     shape = CircleShape
                 )
                 .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                .clickable(onClick = onClick),
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = when {
-                    focused -> colors.deepBlack
-                    highlighted -> colors.white
-                    else -> colors.textPrimary
-                },
+                tint = iconTint,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -2173,18 +2359,29 @@ private fun FilterChip(
     modifier: Modifier = Modifier
 ) {
     val colors = SeerflixTokens.colors
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(20.dp)
-    val bg = when {
-        focused -> colors.white
-        selected -> colors.surfaceElevated
-        emphasized -> colors.accent
-        else -> colors.surface
-    }
-    val fg = if (focused) colors.deepBlack else colors.white
+    val colorAnimSpec = if (reduceMotion) snap<Color>() else tween(120, easing = FastOutSlowInEasing)
+    val bg by animateColorAsState(
+        targetValue = when {
+            focused -> colors.white
+            selected -> colors.surfaceElevated
+            emphasized -> colors.accent
+            else -> colors.surface
+        },
+        animationSpec = colorAnimSpec,
+        label = "chipBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (focused) colors.deepBlack else colors.white,
+        animationSpec = colorAnimSpec,
+        label = "chipFg"
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
+            .tvFocusScale(focusedScale = 1.04f, reduceMotion = reduceMotion)
             .clip(shape)
             .background(bg)
             .then(
@@ -2195,7 +2392,11 @@ private fun FilterChip(
                 }
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         if (icon != null) {
@@ -2205,11 +2406,12 @@ private fun FilterChip(
             Icon(imageVector = Icons.Filled.Check, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(5.dp))
         }
+        // Constant FontWeight avoids horizontal layout shift across sibling filter chips on focus.
         Text(
             text = label,
             color = fg,
             fontSize = 13.sp,
-            fontWeight = if (selected || focused || emphasized) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
         if (trailingIcon != null) {
@@ -2668,18 +2870,22 @@ private fun CatalogRowSection(
     // The same title can legitimately be returned twice for a row (e.g. merged Jellyfin + Seerr
     // results); duplicate LazyRow keys crash with "Key ... was already used".
     val rowItems = remember(row.items) { row.items.distinctBy { it.id } }
-    // Prefetch the next few off-screen cards in this row into Coil's memory cache as the user moves right.
+    // Prefetch the next few off-screen cards in this row into Coil's memory cache after a short
+    // debounce so fast D-pad Left/Right sweeps never contend with scroll frames on Main.
     val prefetchContext = androidx.compose.ui.platform.LocalContext.current
     val prefetchDensity = androidx.compose.ui.platform.LocalDensity.current.density
     LaunchedEffect(rowListState, rowItems, row.style, spec.preset) {
         if (rowItems.isEmpty()) return@LaunchedEffect
         snapshotFlow { rowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .distinctUntilChanged()
-            .collect { lastVisibleIdx ->
+            .collectLatest { lastVisibleIdx ->
+                delay(80L)
                 val start = (lastVisibleIdx + 1).coerceAtLeast(0)
                 val end = (start + HORIZONTAL_PREFETCH_LOOKAHEAD).coerceAtMost(rowItems.size)
-                for (i in start until end) {
-                    prefetchRowCardArtwork(prefetchContext, prefetchDensity, spec, row.style, rowItems[i])
+                withContext(Dispatchers.Default) {
+                    for (i in start until end) {
+                        prefetchRowCardArtwork(prefetchContext, prefetchDensity, spec, row.style, rowItems[i])
+                    }
                 }
             }
     }
@@ -2836,6 +3042,7 @@ private fun NetflixTopTabBar(
     onOpenProfileMenu: () -> Unit,
     modifier: Modifier = Modifier,
     activeTabFocusRequester: FocusRequester? = null,
+    onTabFocused: (HomeTab) -> Unit = {},
     onMoveDown: () -> Boolean = { false }
 ) {
     val colors = SeerflixTokens.colors
@@ -2876,6 +3083,7 @@ private fun NetflixTopTabBar(
                 label = tab.navLabel(strings),
                 selected = isActive,
                 onClick = { onSelectTab(tab) },
+                onFocused = { onTabFocused(tab) },
                 modifier = activeTabModifier(isActive, activeTabFocusRequester)
             )
         }
@@ -2899,8 +3107,9 @@ private fun NetflixTopTabBar(
 }
 
 /**
- * A Netflix top tab: grey text, white and bold for the page you are on, and a solid white pill
- * with black text while focused.
+ * A Netflix top tab: grey text, white for the page you are on, and a solid white pill
+ * with black text while focused. Uses a constant FontWeight so moving focus across tabs
+ * never shifts sibling tab widths horizontally.
  */
 @Composable
 private fun NetflixTopTab(
@@ -2908,25 +3117,51 @@ private fun NetflixTopTab(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    onFocused: () -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
+    val reduceMotion = com.seerflix.tv.ui.theme.LocalAccessibilityPrefs.current.reduceMotion
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(6.dp)
-    val fg = when {
-        focused -> colors.deepBlack
-        selected -> colors.white
-        else -> colors.textSecondary
-    }
+    val colorAnimSpec = if (reduceMotion) snap<Color>() else tween(120, easing = FastOutSlowInEasing)
+    val fg by animateColorAsState(
+        targetValue = when {
+            focused -> colors.deepBlack
+            selected -> colors.white
+            else -> colors.textSecondary
+        },
+        animationSpec = colorAnimSpec,
+        label = "netflixTabFg"
+    )
+    val bg by animateColorAsState(
+        targetValue = if (focused) colors.white else Color.Transparent,
+        animationSpec = colorAnimSpec,
+        label = "netflixTabBg"
+    )
+    val underlineColor by animateColorAsState(
+        targetValue = if (selected && !focused) colors.accent else Color.Transparent,
+        animationSpec = colorAnimSpec,
+        label = "netflixTabUnderline"
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         // Same height as the underline below, so labels stay level with the logo.
         Spacer(Modifier.height(5.dp))
         Box(
             modifier = modifier
+                .tvFocusScale(focusedScale = 1.05f, reduceMotion = reduceMotion)
                 .clip(shape)
-                .background(if (focused) colors.white else Color.Transparent)
-                .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                .clickable(onClick = onClick)
+                .background(bg)
+                .onFocusChanged {
+                    val nowFocused = it.isFocused || it.hasFocus
+                    if (nowFocused && !focused) onFocused()
+                    focused = nowFocused
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -2942,7 +3177,7 @@ private fun NetflixTopTab(
                     text = label,
                     color = fg,
                     fontSize = 15.sp,
-                    fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
             }
@@ -2953,7 +3188,7 @@ private fun NetflixTopTab(
                 .width(18.dp)
                 .height(2.dp)
                 .clip(RoundedCornerShape(1.dp))
-                .background(if (selected && !focused) colors.accent else Color.Transparent)
+                .background(underlineColor)
         )
     }
 }

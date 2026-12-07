@@ -224,6 +224,31 @@ class HomeViewModel @Inject constructor(
     private var collectionJob: Job? = null
     private var auxiliaryJob: Job? = null
     private var appUpdateJob: Job? = null
+    private var warmTabsJob: Job? = null
+
+    /** Cached latest [ServerConfig] so tab switches can build cache keys synchronously on Main. */
+    @Volatile
+    private var latestServerConfig: ServerConfig? = null
+
+    private data class TabViewKey(
+        val tab: HomeTab,
+        val genreId: String,
+        val availability: AvailabilityFilter
+    )
+
+    private data class TabSnapshot(
+        val bundle: CatalogLoadBundle,
+        val cacheKey: HomeContentCache.Key?,
+        val profileSignature: List<Any?>,
+        val networkLoadedAtMs: Long
+    )
+
+    /**
+     * In-memory per-tab snapshots (rows, collections, playlists, Live TV, featured item) so
+     * switching between tabs is a 0 ms same-frame swap with zero spinner flash and zero redundant
+     * network re-fetches while data is still fresh.
+     */
+    private val tabSnapshots = java.util.concurrent.ConcurrentHashMap<TabViewKey, TabSnapshot>()
 
     /**
      * Cache key of the row content currently in [HomeUiState.rows] plus the rows as they were
@@ -264,6 +289,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             catalogRepository.deletedItemIds.collect { deleted ->
                 if (deleted.isEmpty()) return@collect
+                tabSnapshots.clear()
                 val before = _featuredState.value.featuredItem ?: _uiState.value.featuredItem
                 val after = _uiState.updateAndGet { state ->
                     val rows = state.rows.withoutDeleted()
@@ -293,6 +319,7 @@ class HomeViewModel @Inject constructor(
                 .filterIsInstance<ServerEvent.LibraryChanged>()
                 .debounce(LIBRARY_CHANGE_DEBOUNCE_MS)
                 .collect {
+                    tabSnapshots.clear()
                     if (isScreenVisible) refreshInBackground() else pendingLibraryRefresh = true
                 }
         }
@@ -304,6 +331,7 @@ class HomeViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
+                    tabSnapshots.clear()
                     if (isScreenVisible) refreshInBackground() else pendingLibraryRefresh = true
                 }
         }
@@ -337,6 +365,7 @@ class HomeViewModel @Inject constructor(
                 // Settings): a new rating limit / Kids mode / row layout / language must not keep
                 // showing rows built under the old rules.
                 if (previous != null && previous.homeContentSignature() != active.homeContentSignature()) {
+                    tabSnapshots.clear()
                     val ratingChanged = previous.effectiveRatingLimit != active.effectiveRatingLimit ||
                         previous.kidsMode != active.kidsMode || previous.id != active.id
                     if (ratingChanged) {
@@ -352,6 +381,7 @@ class HomeViewModel @Inject constructor(
         }
         viewModelScope.launch {
             prefs.serverConfigFlow.collect { cfg ->
+                latestServerConfig = cfg
                 _uiState.update { it.copy(isSeerrConfigured = cfg.isSeerrConfigured) }
             }
         }
@@ -374,6 +404,8 @@ class HomeViewModel @Inject constructor(
         }
         viewModelScope.launch(Dispatchers.IO) {
             val initialProfile = authRepository.activeProfileFlow.first()
+            val initialConfig = prefs.serverConfigFlow.first()
+            latestServerConfig = initialConfig
             val startTab = initialProfile?.defaultStartupTab?.toHomeTab() ?: HomeTab.HOME
             val preloaded = initialProfile?.let { startupPreloader.consumePreloadedHome(it.id, startTab) }
             if (preloaded != null && preloaded.rows.isNotEmpty()) {
@@ -381,6 +413,21 @@ class HomeViewModel @Inject constructor(
                 val featured = preloaded.featured
                 lastLoadedTab = startTab
                 displayedContent = preloaded.cacheKey?.let { it to filteredRows }
+                tabSnapshots[TabViewKey(startTab, GenreFilterOption.ALL_GENRES.first().id, AvailabilityFilter.ALL)] =
+                    TabSnapshot(
+                        bundle = CatalogLoadBundle(
+                            rows = filteredRows,
+                            collections = emptyList(),
+                            playlists = emptyList(),
+                            liveChannels = emptyList(),
+                            liveRecordings = emptyList(),
+                            liveScheduled = emptyList(),
+                            featured = featured
+                        ),
+                        cacheKey = preloaded.cacheKey,
+                        profileSignature = initialProfile.homeContentSignature(),
+                        networkLoadedAtMs = if (preloaded.fromNetwork) android.os.SystemClock.elapsedRealtime() else 0L
+                    )
                 _featuredState.update { it.copy(featuredItem = featured, previewStream = null) }
                 _uiState.update {
                     it.copy(
@@ -394,6 +441,7 @@ class HomeViewModel @Inject constructor(
                 }
                 if (featured != null) onItemFocused(featured, force = true)
                 refreshAuxiliaryState(initialProfile)
+                scheduleWarmOtherTabs(initialProfile, initialConfig, excludeTab = startTab)
                 if (!preloaded.fromNetwork) {
                     // Cached rows are already painted; revalidate quietly in the background.
                     loadCatalog(
@@ -406,6 +454,9 @@ class HomeViewModel @Inject constructor(
                 }
             } else {
                 loadCatalog(startTab, GenreFilterOption.ALL_GENRES.first(), AvailabilityFilter.ALL)
+                if (initialProfile != null) {
+                    scheduleWarmOtherTabs(initialProfile, initialConfig, excludeTab = startTab)
+                }
             }
         }
         viewModelScope.launch {
@@ -1453,7 +1504,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    @Synchronized
     fun onItemFocused(item: UnifiedMediaItem, force: Boolean = false) {
         if (!force) {
             if (focusTargetId == item.id) return
@@ -1469,7 +1519,7 @@ class HomeViewModel @Inject constructor(
         focusPreviewJob?.cancel()
         focusPreviewJob = viewModelScope.launch(Dispatchers.IO) {
             if (!force) {
-                delay(250L)
+                delay(160L)
             }
             // Only update _featuredState so Home rows, nav bar, and LazyColumn never recompose on focus moves.
             _featuredState.update { it.copy(featuredItem = item, previewStream = null) }
@@ -1482,6 +1532,12 @@ class HomeViewModel @Inject constructor(
             val needsTrailerEnrichment = heroVisible && profile.autoplayPreviews && !profile.reduceMotion &&
                 item.youtubeTrailerKey == null &&
                 item.localTrailerItemId == null
+
+            // Extra dwell before firing network detail enrichment so rapid D-pad scanning never
+            // spams HTTP requests or GC allocations on titles the user only passed through.
+            if (!force && (needsMetadataEnrichment || needsTrailerEnrichment)) {
+                delay(320L)
+            }
 
             val mergedFeatured: UnifiedMediaItem? = if (needsMetadataEnrichment || needsTrailerEnrichment) {
                 val enriched = catalogRepository.loadFullDetails(
@@ -1530,6 +1586,49 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Called when D-pad focus highlights a tab in the top navigation bar (before OK is pressed).
+     * Quietly warms that tab's disk cache into RAM so pressing OK swaps instantaneously on Frame 0.
+     */
+    fun onTabFocused(tab: HomeTab) {
+        if (tab == _uiState.value.activeTab || tab == HomeTab.COLLECTIONS || tab == HomeTab.LIVE_TV) return
+        val profile = _uiState.value.profile ?: return
+        val config = latestServerConfig ?: return
+        val filter = if (tab.showsAvailabilityFilter) _uiState.value.availabilityFilter else AvailabilityFilter.ALL
+        val genre = GenreFilterOption.ALL_GENRES.first()
+        val viewKey = TabViewKey(tab, genre.id, filter)
+        if (tabSnapshots.containsKey(viewKey)) return
+        val cacheKey = homeCacheKeyFor(profile, tab, genre, filter, config) ?: return
+        if (homeContentCache.peekMemory(cacheKey, currentJellyfinBase()) != null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { homeContentCache.read(cacheKey, currentJellyfinBase()) }
+        }
+    }
+
+    /**
+     * After startup settles, warms disk-cached rows for the other top-level tabs into
+     * [HomeContentCache]'s RAM LRU (zero network calls) so first tab switches are 0 ms RAM hits.
+     */
+    private fun scheduleWarmOtherTabs(profile: UserProfile, config: ServerConfig, excludeTab: HomeTab) {
+        warmTabsJob?.cancel()
+        warmTabsJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(1_800L)
+            val defaultGenre = GenreFilterOption.ALL_GENRES.first()
+            val tabsToWarm = listOf(
+                HomeTab.HOME,
+                HomeTab.NEW_AND_POPULAR,
+                HomeTab.SHOWS,
+                HomeTab.MOVIES,
+                HomeTab.MY_LIST
+            ).filter { it != excludeTab }
+            val jfBase = currentJellyfinBase()
+            tabsToWarm.forEach { tab ->
+                val key = homeCacheKeyFor(profile, tab, defaultGenre, AvailabilityFilter.ALL, config) ?: return@forEach
+                runCatching { homeContentCache.read(key, jfBase) }
+            }
+        }
+    }
+
     private fun loadCatalog(
         tab: HomeTab,
         genre: GenreFilterOption,
@@ -1552,23 +1651,120 @@ class HomeViewModel @Inject constructor(
         // A Continue Watching refresh in flight belongs to the page being left.
         continueWatchingJob?.cancel()
         val generation = ++catalogGeneration
-        // Snapshot in-place edits (My List, watched, removed CW) of the page being left NOW: the
-        // job below clears the rows on a tab switch before it could read them.
+        val currentState = _uiState.value
+        val currentProfile = currentState.profile
+        val currentSignature = currentProfile?.homeContentSignature()
+
+        // Snapshot in-place edits (My List, watched, removed CW) of the page being left NOW so
+        // switching away and back preserves every edit instantaneously.
         val editedContent = displayedContent?.let { (key, original) ->
-            _uiState.value.rows.takeIf { it !== original && it.isNotEmpty() }?.let { key to it }
+            currentState.rows.takeIf { it !== original && it.isNotEmpty() }?.let { key to it }
         }
-        // Switching tabs: the previous tab's rows must not sit under the new tab while it loads
-        // (they'd be focusable, then swapped out from under the focused card).
-        val clearPreviousTab = !background && lastLoadedTab != null && lastLoadedTab != tab
-        if (clearPreviousTab) lastLoadedTab = null
-        catalogJob = viewModelScope.launch(Dispatchers.IO) {
-            if (clearPreviousTab || !background) {
-                _featuredState.update {
+        if (editedContent != null && lastLoadedTab != null && currentSignature != null) {
+            val prevKey = TabViewKey(currentState.activeTab, currentState.selectedGenre.id, currentState.availabilityFilter)
+            tabSnapshots[prevKey]?.let { prevSnap ->
+                tabSnapshots[prevKey] = prevSnap.copy(
+                    bundle = prevSnap.bundle.copy(rows = editedContent.second)
+                )
+            }
+        }
+
+        val viewKey = TabViewKey(tab, genre.id, availabilityFilter)
+        if (forceRefresh) {
+            tabSnapshots.remove(viewKey)
+        }
+
+        // Fast Path 1 (0 ms on Main): in-memory per-tab snapshot for the active profile.
+        var showingCachedOnEntry = false
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        if (!forceRefresh && !background && currentProfile != null && currentSignature != null) {
+            val snapshot = tabSnapshots[viewKey]?.takeIf { it.profileSignature == currentSignature }
+            if (snapshot != null && snapshot.bundle.hasContentFor(tab)) {
+                val filteredRows = snapshot.bundle.rows.withoutDeleted()
+                val featured = snapshot.bundle.featured?.takeUnless { it.isDeletedBy(catalogRepository.deletedItemIds.value) }
+                    ?: pickInitialFeatured(filteredRows)
+                lastLoadedTab = tab
+                displayedContent = snapshot.cacheKey?.let { it to filteredRows }
+                _featuredState.update { it.copy(featuredItem = featured, previewStream = null) }
+                _uiState.update {
                     it.copy(
-                        featuredItem = if (clearPreviousTab) null else it.featuredItem,
-                        previewStream = if (background) it.previewStream else null
+                        activeTab = tab,
+                        selectedGenre = genre,
+                        availabilityFilter = availabilityFilter,
+                        rows = filteredRows,
+                        collections = snapshot.bundle.collections,
+                        playlists = if (tab == HomeTab.MY_LIST) snapshot.bundle.playlists else it.playlists,
+                        liveTvChannels = snapshot.bundle.liveChannels,
+                        liveTvRecordings = snapshot.bundle.liveRecordings,
+                        liveTvScheduled = snapshot.bundle.liveScheduled,
+                        featuredItem = featured,
+                        isLoading = false,
+                        errorMessage = null,
+                        previewStream = null
                     )
                 }
+                if (featured != null) onItemFocused(featured, force = true)
+                showingCachedOnEntry = true
+
+                // Persist edits from the previous tab asynchronously.
+                if (editedContent != null) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        runCatching { homeContentCache.write(editedContent.first, editedContent.second, currentJellyfinBase()) }
+                    }
+                }
+
+                // If this tab was freshly loaded from the network recently, we're done!
+                // Zero network churn, zero post-switch row jump.
+                val freshTtlMs = if (tab == HomeTab.LIVE_TV) LIVE_TV_STALE_MS else TAB_FRESH_TTL_MS
+                if (snapshot.networkLoadedAtMs > 0L && (nowMs - snapshot.networkLoadedAtMs) in 0 until freshTtlMs) {
+                    lastNetworkLoadAtMs = snapshot.networkLoadedAtMs
+                    return
+                }
+            } else {
+                // Fast Path 2 (0 ms on Main): RAM-only lookup in HomeContentCache (e.g. warmed
+                // during startup or when focusing the tab in the top bar).
+                val cfg = latestServerConfig
+                val ramKey = if (cfg != null) homeCacheKeyFor(currentProfile, tab, genre, availabilityFilter, cfg) else null
+                val ramRows = ramKey?.let { homeContentCache.peekMemory(it, currentJellyfinBase()) }
+                    ?.withoutDeleted()
+                    ?.takeIf { it.isNotEmpty() }
+                if (ramRows != null) {
+                    val ramFeatured = pickInitialFeatured(ramRows)
+                    lastLoadedTab = tab
+                    displayedContent = ramKey to ramRows
+                    _featuredState.update { it.copy(featuredItem = ramFeatured, previewStream = null) }
+                    _uiState.update {
+                        it.copy(
+                            activeTab = tab,
+                            selectedGenre = genre,
+                            availabilityFilter = availabilityFilter,
+                            rows = ramRows,
+                            featuredItem = ramFeatured,
+                            isLoading = false,
+                            errorMessage = null,
+                            previewStream = null
+                        )
+                    }
+                    if (ramFeatured != null) onItemFocused(ramFeatured, force = true)
+                    showingCachedOnEntry = true
+                }
+            }
+        }
+
+        // Switching tabs without a RAM hit: update activeTab immediately so the top bar responds
+        // on Frame 0. For row-based tabs we check disk cache (~15 ms) BEFORE flashing a spinner;
+        // only Collections/Live TV or true cache misses clear the previous tab and show a spinner.
+        val isRowTab = tab != HomeTab.COLLECTIONS && tab != HomeTab.LIVE_TV
+        val deferClearForDiskCache = !showingCachedOnEntry && !background && !forceRefresh && isRowTab
+        val clearPreviousTab = !showingCachedOnEntry && !background && !deferClearForDiskCache &&
+            lastLoadedTab != null && lastLoadedTab != tab
+        if (clearPreviousTab) lastLoadedTab = null
+
+        if (!showingCachedOnEntry && !background) {
+            if (clearPreviousTab) {
+                _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
+            } else {
+                _featuredState.update { it.copy(previewStream = null) }
             }
             _uiState.update {
                 it.copy(
@@ -1577,18 +1773,23 @@ class HomeViewModel @Inject constructor(
                     availabilityFilter = availabilityFilter,
                     rows = if (clearPreviousTab) emptyList() else it.rows,
                     featuredItem = if (clearPreviousTab) null else it.featuredItem,
-                    isLoading = if (background) it.isLoading else true,
+                    isLoading = if (deferClearForDiskCache) it.isLoading else true,
                     errorMessage = null,
-                    previewStream = if (background) it.previewStream else null
+                    previewStream = null
                 )
             }
-            val profile = authRepository.activeProfileFlow.first()
+        }
+
+        catalogJob = viewModelScope.launch(Dispatchers.IO) {
+            val profile = currentProfile ?: authRepository.activeProfileFlow.first()
             if (profile == null) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = strings.commonNoActiveProfile) }
                 return@launch
             }
-            val serverConfig = prefs.serverConfigFlow.first()
-            _uiState.update { it.copy(profile = profile, isSeerrConfigured = prefs.isSeerrConfigured) }
+            val serverConfig = latestServerConfig ?: prefs.serverConfigFlow.first().also { latestServerConfig = it }
+            if (currentState.profile != profile || currentState.isSeerrConfigured != prefs.isSeerrConfigured) {
+                _uiState.update { it.copy(profile = profile, isSeerrConfigured = prefs.isSeerrConfigured) }
+            }
 
             // Download badge / 4K capability / library views: never block the rows on them.
             refreshAuxiliaryState(profile)
@@ -1600,8 +1801,8 @@ class HomeViewModel @Inject constructor(
                 if (displayedContent?.first == key) displayedContent = key to rows
                 runCatching { homeContentCache.write(key, rows, currentJellyfinBase()) }
             }
-            var showingCachedContent = false
-            if (cacheKey != null && !forceRefresh && !background) {
+            var showingCachedContent = showingCachedOnEntry
+            if (!showingCachedContent && cacheKey != null && !forceRefresh && !background) {
                 val cachedRows = try {
                     homeContentCache.read(cacheKey, currentJellyfinBase())
                 } catch (e: CancellationException) {
@@ -1621,6 +1822,20 @@ class HomeViewModel @Inject constructor(
                     }
                     showingCachedContent = true
                     if (cachedFeatured != null) onItemFocused(cachedFeatured, force = true)
+                } else if (deferClearForDiskCache && generation == catalogGeneration) {
+                    // Disk cache also missed: now clear the previous tab's content and show spinner.
+                    val switchingFromOther = lastLoadedTab != null && lastLoadedTab != tab
+                    if (switchingFromOther) lastLoadedTab = null
+                    if (switchingFromOther) {
+                        _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            rows = if (switchingFromOther) emptyList() else it.rows,
+                            featuredItem = if (switchingFromOther) null else it.featuredItem,
+                            isLoading = true
+                        )
+                    }
                 }
             }
 
@@ -1726,8 +1941,15 @@ class HomeViewModel @Inject constructor(
             if (generation != catalogGeneration) return@launch
 
             result.onSuccess { bundle ->
+                val completedAtMs = android.os.SystemClock.elapsedRealtime()
                 lastLoadedTab = tab
-                lastNetworkLoadAtMs = android.os.SystemClock.elapsedRealtime()
+                lastNetworkLoadAtMs = completedAtMs
+                tabSnapshots[viewKey] = TabSnapshot(
+                    bundle = bundle,
+                    cacheKey = cacheKey,
+                    profileSignature = profile.homeContentSignature(),
+                    networkLoadedAtMs = completedAtMs
+                )
                 // Background swap over cached content: keep the hero (and its enrichment / preview)
                 // when the title the user is looking at is still on the page, so nothing jumps.
                 val currentFeaturedId = _featuredState.value.featuredItem?.id ?: _uiState.value.featuredItem?.id
@@ -1736,17 +1958,32 @@ class HomeViewModel @Inject constructor(
                 if (!keepFeatured) {
                     _featuredState.update { it.copy(featuredItem = bundle.featured, previewStream = null) }
                 }
-                _uiState.update {
-                    it.copy(
-                        rows = bundle.rows,
-                        collections = bundle.collections,
-                        playlists = if (tab == HomeTab.MY_LIST) bundle.playlists else it.playlists,
-                        liveTvChannels = bundle.liveChannels,
-                        liveTvRecordings = bundle.liveRecordings,
-                        liveTvScheduled = bundle.liveScheduled,
-                        featuredItem = if (keepFeatured) it.featuredItem else bundle.featured,
-                        isLoading = false
-                    )
+                _uiState.update { state ->
+                    val nextPlaylists = if (tab == HomeTab.MY_LIST) bundle.playlists else state.playlists
+                    val nextFeatured = if (keepFeatured) state.featuredItem else bundle.featured
+                    // Avoid triggering a full UI recomposition when revalidation returned identical data.
+                    if (!state.isLoading &&
+                        state.rows == bundle.rows &&
+                        state.collections == bundle.collections &&
+                        state.playlists == nextPlaylists &&
+                        state.liveTvChannels == bundle.liveChannels &&
+                        state.liveTvRecordings == bundle.liveRecordings &&
+                        state.liveTvScheduled == bundle.liveScheduled &&
+                        state.featuredItem == nextFeatured
+                    ) {
+                        state
+                    } else {
+                        state.copy(
+                            rows = bundle.rows,
+                            collections = bundle.collections,
+                            playlists = nextPlaylists,
+                            liveTvChannels = bundle.liveChannels,
+                            liveTvRecordings = bundle.liveRecordings,
+                            liveTvScheduled = bundle.liveScheduled,
+                            featuredItem = nextFeatured,
+                            isLoading = false
+                        )
+                    }
                 }
                 displayedContent = cacheKey?.let { it to bundle.rows }
                 if (!keepFeatured && bundle.featured != null) {
@@ -1891,7 +2128,8 @@ class HomeViewModel @Inject constructor(
             jellyfinServer = serverConfig.jellyfinUrl.ifBlank { serverConfig.jellyfinLocalUrl } +
                 prefs.extraServers.filter { prefs.userIdFor(it.id) != null }.joinToString("") { "+${it.id}" },
             seerrServer = serverConfig.seerrUrl.ifBlank { serverConfig.seerrLocalUrl },
-            metadataLanguage = profile.metadataLanguage.ifBlank { "en" }
+            metadataLanguage = profile.metadataLanguage.ifBlank { "en" },
+            seasonKey = com.seerflix.tv.core.data.SeasonalCatalogEngine.activePlan(java.time.LocalDate.now()).seasonKey
         )
     }
 
@@ -1903,12 +2141,20 @@ class HomeViewModel @Inject constructor(
         val liveRecordings: List<UnifiedMediaItem>,
         val liveScheduled: List<com.seerflix.tv.core.model.ScheduledRecording> = emptyList(),
         val featured: UnifiedMediaItem?
-    )
+    ) {
+        fun hasContentFor(tab: HomeTab): Boolean = when (tab) {
+            HomeTab.COLLECTIONS -> collections.isNotEmpty()
+            HomeTab.LIVE_TV -> liveChannels.isNotEmpty() || liveRecordings.isNotEmpty()
+            HomeTab.MY_LIST -> rows.isNotEmpty() || playlists.isNotEmpty()
+            else -> rows.isNotEmpty()
+        }
+    }
 }
 
 private const val LIBRARY_CHANGE_DEBOUNCE_MS = 8_000L
 private const val USER_DATA_DEBOUNCE_MS = 3_000L
 private const val LIVE_TV_STALE_MS = 5 * 60_000L
+private const val TAB_FRESH_TTL_MS = 3 * 60_000L
 
 /** The profile fields that change what Home shows. */
 private fun UserProfile.homeContentSignature(): List<Any?> = listOf(
