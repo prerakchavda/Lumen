@@ -720,13 +720,16 @@ fun HomeContent(
                         onOpenRequests = onOpenRequests,
                         onOpenProfileMenu = { showProfileMenu = true },
                         onMoveDown = { contentEntry.focusContent() },
+                        // Do NOT use focusProperties { canFocus = ... } here: it applies to the bar's
+                        // focusGroup and makes the whole row a single focus target, so Up lands on
+                        // the empty container and Left/Right can never reach the tabs.
+                        enterable = showTopTabs,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .graphicsLayer {
                                 alpha = topTabsAlpha
                                 translationY = if (reduceMotion) 0f else (1f - topTabsAlpha) * -10f
                             }
-                            .focusProperties { canFocus = showTopTabs }
                             .onFocusChanged {
                                 // Only a real focus exit drops the forced show; the bar's first
                                 // (unfocused) callback must not hide it before Back hands it focus.
@@ -3043,7 +3046,8 @@ private fun NetflixTopTabBar(
     modifier: Modifier = Modifier,
     activeTabFocusRequester: FocusRequester? = null,
     onTabFocused: (HomeTab) -> Unit = {},
-    onMoveDown: () -> Boolean = { false }
+    onMoveDown: () -> Boolean = { false },
+    enterable: Boolean = true
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
@@ -3051,14 +3055,21 @@ private fun NetflixTopTabBar(
     val scrim = remember(colors.deepBlack) {
         Brush.verticalGradient(listOf(colors.deepBlack.copy(alpha = 0.8f), Color.Transparent))
     }
+    val currentEnterable by rememberUpdatedState(enterable)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(NETFLIX_TOP_TABS_HEIGHT)
             .background(scrim)
             .onNavDown(onMoveDown)
-            // Up from the banner lands on the tab you are on.
-            .focusProperties { enter = { activeTabFocusRequester ?: FocusRequester.Default } }
+            // Up from the banner lands on the tab you are on; while the tabs are faded out over
+            // the rows, directional entry is cancelled (Back still focuses them explicitly).
+            .focusProperties {
+                enter = {
+                    if (!currentEnterable) FocusRequester.Cancel
+                    else activeTabFocusRequester ?: FocusRequester.Default
+                }
+            }
             .focusGroup()
             .padding(start = spec.contentStartPaddingDp.dp - 12.dp, end = 36.dp),
         verticalAlignment = Alignment.CenterVertically
