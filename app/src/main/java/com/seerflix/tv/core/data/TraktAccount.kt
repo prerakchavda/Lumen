@@ -112,6 +112,54 @@ class TraktAccount internal constructor(
         return ids
     }
 
+    enum class ScrobbleAction { START, PAUSE, STOP }
+
+    /**
+     * Best-effort playback scrobble to Trakt for movies and TV episodes when this user has
+     * connected their Trakt account. Safe no-op when disconnected or missing TMDB metadata.
+     */
+    suspend fun scrobble(
+        userId: String,
+        action: ScrobbleAction,
+        tmdbId: Int,
+        isEpisode: Boolean,
+        seasonNumber: Int? = null,
+        episodeNumber: Int? = null,
+        progressPercent: Float
+    ): Boolean {
+        if (!isAvailable || userId.isBlank() || tmdbId <= 0) return false
+        val token = validToken(userId) ?: return false
+        val bearer = "Bearer ${token.accessToken}"
+        val clamped = progressPercent.coerceIn(0f, 100f)
+        val body = if (isEpisode) {
+            val s = seasonNumber ?: return false
+            val e = episodeNumber ?: return false
+            com.seerflix.tv.core.network.TraktScrobbleRequest(
+                show = com.seerflix.tv.core.network.TraktScrobbleShowDto(
+                    ids = com.seerflix.tv.core.network.TraktIdsDto(tmdb = tmdbId)
+                ),
+                episode = com.seerflix.tv.core.network.TraktScrobbleEpisodeDto(season = s, number = e),
+                progress = clamped
+            )
+        } else {
+            com.seerflix.tv.core.network.TraktScrobbleRequest(
+                movie = com.seerflix.tv.core.network.TraktScrobbleShowDto(
+                    ids = com.seerflix.tv.core.network.TraktIdsDto(tmdb = tmdbId)
+                ),
+                progress = clamped
+            )
+        }
+        return runCatchingCancellable {
+            when (action) {
+                ScrobbleAction.START -> api!!.scrobbleStart(bearer, body)
+                ScrobbleAction.PAUSE -> api!!.scrobblePause(bearer, body)
+                ScrobbleAction.STOP -> api!!.scrobbleStop(bearer, body)
+            }
+            true
+        }.onFailure { e -> runCatching { Log.w(TAG, "Trakt scrobble $action failed: ${e.message}") } }
+            .getOrDefault(false)
+    }
+
     private suspend fun validToken(userId: String): TraktTokenDto? = refreshLock.withLock {
         val token = prefs.getTraktToken(userId) ?: return@withLock null
         if (!token.isExpired(clock() / 1000)) return@withLock token

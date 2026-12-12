@@ -36,19 +36,23 @@ interface SeerrApi {
     ): SeerrUserListResponseDto
 
     @POST("api/v1/auth/jellyfin")
+    @retrofit2.http.Headers("$SEERR_SESSION_ONLY_HEADER: 1")
     suspend fun loginWithJellyfin(
         @Body body: SeerrJellyfinLoginRequest
     ): SeerrUserDto
 
     @POST("api/v1/auth/jellyfin/quickconnect/initiate")
+    @retrofit2.http.Headers("$SEERR_SESSION_ONLY_HEADER: 1")
     suspend fun initiateQuickConnect(): SeerrQuickConnectInitiateResponse
 
     @GET("api/v1/auth/jellyfin/quickconnect/check")
+    @retrofit2.http.Headers("$SEERR_SESSION_ONLY_HEADER: 1")
     suspend fun checkQuickConnect(
         @Query("secret") secret: String
     ): SeerrQuickConnectCheckResponse
 
     @POST("api/v1/auth/jellyfin/quickconnect/authenticate")
+    @retrofit2.http.Headers("$SEERR_SESSION_ONLY_HEADER: 1")
     suspend fun authenticateQuickConnect(
         @Body body: SeerrQuickConnectAuthRequest
     ): SeerrUserDto
@@ -217,6 +221,24 @@ interface SeerrApi {
     suspend fun createIssue(
         @Body body: SeerrCreateIssueBody
     )
+
+    @GET("api/v1/issue")
+    suspend fun getIssues(
+        @Query("take") take: Int = 50,
+        @Query("skip") skip: Int = 0,
+        @Query("filter") filter: String = "all",
+        @Query("sort") sort: String = "added"
+    ): SeerrIssuesPageDto
+
+    @POST("api/v1/issue/{issueId}/resolved")
+    suspend fun resolveIssue(
+        @Path("issueId") issueId: Int
+    ): SeerrIssueDto
+
+    @POST("api/v1/issue/{issueId}/open")
+    suspend fun reopenIssue(
+        @Path("issueId") issueId: Int
+    ): SeerrIssueDto
 
     // `/service/*` is available to every signed-in user and returns {server, profiles, rootFolders}
     // for a single instance. `/settings/*` is admin-only (and has no GET-by-id route).

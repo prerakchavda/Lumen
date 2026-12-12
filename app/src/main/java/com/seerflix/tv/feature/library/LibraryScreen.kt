@@ -37,7 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +53,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,7 +80,7 @@ fun LibraryScreen(
     onOpenDetails: (UnifiedMediaItem) -> Unit,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = AppStrings.current
     val colors = SeerflixTokens.colors
     val gridState = rememberLazyGridState()
@@ -148,23 +153,31 @@ fun LibraryScreen(
         runCatching { if (targetIndex > 0) restoreFocus.requestFocus() else firstItemFocus.requestFocus() }
     }
 
-    val sortLabels = listOf(
-        LibrarySort.NAME to strings.sortName,
-        LibrarySort.DATE_ADDED to strings.sortDateAdded,
-        LibrarySort.RELEASED to strings.sortReleased,
-        LibrarySort.RATING to strings.sortRating,
-        LibrarySort.RANDOM to strings.sortRandom
-    )
-    val filterLabels = listOf(
-        LibraryFilter.ALL to strings.libraryFilterAll,
-        LibraryFilter.UNWATCHED to strings.libraryFilterUnwatched,
-        LibraryFilter.WATCHED to strings.libraryFilterWatched,
-        LibraryFilter.FAVORITES to strings.libraryFilterFavorites
-    )
+    val sortLabels = remember(strings.languageCode) {
+        listOf(
+            LibrarySort.NAME to strings.sortName,
+            LibrarySort.DATE_ADDED to strings.sortDateAdded,
+            LibrarySort.RELEASED to strings.sortReleased,
+            LibrarySort.RATING to strings.sortRating,
+            LibrarySort.RANDOM to strings.sortRandom
+        )
+    }
+    val filterLabels = remember(strings.languageCode) {
+        listOf(
+            LibraryFilter.ALL to strings.libraryFilterAll,
+            LibraryFilter.UNWATCHED to strings.libraryFilterUnwatched,
+            LibraryFilter.WATCHED to strings.libraryFilterWatched,
+            LibraryFilter.FAVORITES to strings.libraryFilterFavorites
+        )
+    }
     // What the button says: the current sort, plus every filter that is narrowing the grid.
     val summary = listOfNotNull(
-        sortLabels.firstOrNull { it.first == state.sort }?.second,
+        sortLabels.firstOrNull { it.first == state.sort }?.second?.let { label ->
+            if (state.sort == LibrarySort.RANDOM) label
+            else "$label ${if (state.sortAscending) "↑" else "↓"}"
+        },
         filterLabels.firstOrNull { it.first == state.filter && it.first != LibraryFilter.ALL }?.second,
+        state.decade.takeIf { it != LibraryDecade.ALL }?.label,
         state.genre,
         state.letter
     ).joinToString(" · ")
@@ -369,10 +382,15 @@ fun LibraryScreen(
             genreHeader = strings.libraryGenre,
             sortOptions = sortLabels,
             selectedSort = state.sort,
+            sortAscending = state.sortAscending,
+            showSortOrder = state.sort != LibrarySort.RANDOM,
+            onToggleSortOrder = viewModel::toggleSortOrder,
             onSelectSort = viewModel::setSort,
             filterOptions = filterLabels,
             selectedFilter = state.filter,
             onSelectFilter = viewModel::setFilter,
+            selectedDecade = state.decade,
+            onSelectDecade = viewModel::setDecade,
             allGenresLabel = strings.libraryAllGenres,
             genres = state.genres,
             selectedGenre = state.genre,
@@ -524,10 +542,15 @@ private fun <S, F> SortFilterPanel(
     genreHeader: String,
     sortOptions: List<Pair<S, String>>,
     selectedSort: S,
+    sortAscending: Boolean = true,
+    showSortOrder: Boolean = true,
+    onToggleSortOrder: () -> Unit = {},
     onSelectSort: (S) -> Unit,
     filterOptions: List<Pair<F, String>>,
     selectedFilter: F,
     onSelectFilter: (F) -> Unit,
+    selectedDecade: LibraryDecade = LibraryDecade.ALL,
+    onSelectDecade: (LibraryDecade) -> Unit = {},
     allGenresLabel: String,
     genres: List<String>,
     selectedGenre: String?,
@@ -566,7 +589,9 @@ private fun <S, F> SortFilterPanel(
                     color = colors.white,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 24.dp)
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .semantics { heading() }
                 )
                 LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
@@ -582,9 +607,22 @@ private fun <S, F> SortFilterPanel(
                             modifier = if (sort == selectedSort) Modifier.focusRequester(firstFocus) else Modifier
                         )
                     }
+                    if (showSortOrder) {
+                        item(key = "sort_order") {
+                            PanelOption(
+                                label = if (sortAscending) "Order: Ascending ↑" else "Order: Descending ↓",
+                                selected = false,
+                                onClick = onToggleSortOrder
+                            )
+                        }
+                    }
                     item(key = "h_show") { PanelHeader(showHeader) }
                     items(filterOptions, key = { "f_${it.second}" }) { (filter, label) ->
                         PanelOption(label, filter == selectedFilter, { onSelectFilter(filter) })
+                    }
+                    item(key = "h_year") { PanelHeader("Year") }
+                    items(LibraryDecade.entries, key = { "y_${it.name}" }) { decade ->
+                        PanelOption(decade.label, decade == selectedDecade, { onSelectDecade(decade) })
                     }
                     if (genres.isNotEmpty()) {
                         item(key = "h_genre") { PanelHeader(genreHeader) }
@@ -610,7 +648,9 @@ private fun PanelHeader(text: String) {
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.5.sp,
-        modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp)
+        modifier = Modifier
+            .padding(start = 8.dp, top = 16.dp, bottom = 6.dp)
+            .semantics { heading() }
     )
 }
 
@@ -629,6 +669,10 @@ private fun PanelOption(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
+            .semantics {
+                role = Role.Tab
+                this.selected = selected
+            }
             .clip(shape)
             .background(if (focused) colors.white else androidx.compose.ui.graphics.Color.Transparent)
             .onFocusChanged { focused = it.isFocused }

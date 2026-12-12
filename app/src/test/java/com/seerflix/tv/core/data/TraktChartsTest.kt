@@ -44,6 +44,9 @@ class TraktChartsTest {
                 TraktWatchedMovieDto(movie = TraktTitleDto("No TMDB", 2026, TraktIdsDto(trakt = 9)))
         }
         override suspend fun watchedShows(period: String, limit: Int, status: String?) = emptyList<TraktWatchedShowDto>()
+        override suspend fun scrobbleStart(bearer: String, body: com.seerflix.tv.core.network.TraktScrobbleRequest) = Unit
+        override suspend fun scrobblePause(bearer: String, body: com.seerflix.tv.core.network.TraktScrobbleRequest) = Unit
+        override suspend fun scrobbleStop(bearer: String, body: com.seerflix.tv.core.network.TraktScrobbleRequest) = Unit
     }
 
     @Test

@@ -232,17 +232,38 @@ class SyncPlayManager @Inject constructor(
             .isSuccess
     }
 
+    /** Clears local SyncPlay state when switching profiles or signing out so another profile never inherits a room. */
+    fun resetForSessionChange() {
+        syncJob?.cancel()
+        syncJob = null
+        _activeGroup.value = null
+        _availableGroups.value = emptyList()
+        currentPlaylistItemId = null
+        localPlayingItemId = null
+        serverOffsetMs = 0L
+    }
+
+    /** Stops periodic clock-sync polling while Lumen sits in the background (socket is closed). */
+    fun onAppBackgrounded() {
+        syncJob?.cancel()
+        syncJob = null
+    }
+
     // ---- Clock ----
 
     private fun startClockSync() {
         syncJob?.cancel()
         syncJob = scope.launch {
-            while (isActive && _activeGroup.value != null) {
+            while (isActive && _activeGroup.value != null && socket.state.value != SocketState.DISCONNECTED) {
                 measureOffset()
                 delay(CLOCK_RESYNC_MS)
             }
         }
     }
+
+    /** Monotonic local clock (immune to NTP wall-clock jumps on TVs). */
+    private fun monotonicNowMs(): Long = runCatching { android.os.SystemClock.elapsedRealtime() }
+        .getOrElse { System.nanoTime() / 1_000_000L }
 
     /** Best of a few NTP-style samples (lowest round trip = least asymmetric delay). */
     private suspend fun measureOffset() {
@@ -280,10 +301,11 @@ class SyncPlayManager @Inject constructor(
             isPlaying = event.command == "Unpause",
             positionTicks = event.positionTicks
         )
+        val delayFromNowMs = (event.whenServerMs - serverOffsetMs) - System.currentTimeMillis()
         _actions.tryEmit(
             SyncPlayAction.Command(
                 command = event.command,
-                atLocalMs = event.whenServerMs - serverOffsetMs,
+                atLocalMs = monotonicNowMs() + delayFromNowMs,
                 positionTicks = event.positionTicks,
                 playlistItemId = event.playlistItemId
             )

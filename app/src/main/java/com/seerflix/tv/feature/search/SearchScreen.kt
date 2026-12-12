@@ -43,7 +43,7 @@ import com.seerflix.tv.ui.components.TvTextFieldContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,8 +60,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,14 +83,21 @@ import com.seerflix.tv.ui.components.SizedAsyncImage
 import com.seerflix.tv.ui.theme.CardPresentationStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
 
+private val BROWSE_GENRES: List<GenreFilterOption> = GenreFilterOption.ALL_GENRES.drop(1)
+
 @Composable
 fun SearchScreen(
     onBack: () -> Unit,
     onOpenDetails: (UnifiedMediaItem) -> Unit,
     viewModel: SearchViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = AppStrings.current
+    val context = LocalContext.current
+    val voiceAvailable = remember(context) {
+        val probe = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        runCatching { context.packageManager.queryIntentActivities(probe, 0).isNotEmpty() }.getOrDefault(false)
+    }
     val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -118,7 +130,10 @@ fun SearchScreen(
             onOpenDetails(item)
         },
         onRecentSearch = viewModel::runRecentSearch,
-        onClearRecentSearches = viewModel::clearRecentSearches
+        onClearRecentSearches = viewModel::clearRecentSearches,
+        voiceSearchAvailable = voiceAvailable,
+        onSelectMediaFilter = viewModel::setMediaFilter,
+        onSelectAvailabilityFilter = viewModel::setAvailabilityFilter
     )
 }
 
@@ -133,7 +148,10 @@ fun SearchContent(
     onClearFilter: () -> Unit,
     onOpenDetails: (UnifiedMediaItem) -> Unit,
     onRecentSearch: (String) -> Unit = {},
-    onClearRecentSearches: () -> Unit = {}
+    onClearRecentSearches: () -> Unit = {},
+    voiceSearchAvailable: Boolean = true,
+    onSelectMediaFilter: (SearchMediaFilter) -> Unit = {},
+    onSelectAvailabilityFilter: (SearchAvailabilityFilter) -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
@@ -245,11 +263,13 @@ fun SearchContent(
                 )
             }
 
-            SearchIconCircleButton(
-                icon = Icons.Filled.Mic,
-                contentDescription = strings.searchVoice,
-                onClick = onVoiceSearch
-            )
+            if (voiceSearchAvailable) {
+                SearchIconCircleButton(
+                    icon = Icons.Filled.Mic,
+                    contentDescription = strings.searchVoice,
+                    onClick = onVoiceSearch
+                )
+            }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -259,11 +279,15 @@ fun SearchContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(GenreFilterOption.ALL_GENRES.drop(1), key = { it.id }, contentType = { "genre_chip" }) { genre ->
+            items(BROWSE_GENRES, key = { it.id }, contentType = { "genre_chip" }) { genre ->
                 var focused by remember { mutableStateOf(false) }
                 val selected = state.selectedGenre?.id == genre.id
                 Box(
                     modifier = Modifier
+                        .semantics {
+                            role = Role.Tab
+                            this.selected = selected
+                        }
                         .clip(RoundedCornerShape(18.dp))
                         .background(
                             when {
@@ -519,6 +543,58 @@ fun SearchContent(
                         }
 
                         if (state.results.isNotEmpty()) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(bottom = 12.dp)
+                            ) {
+                                item(key = "mf_all", contentType = "filter_chip") {
+                                    SearchFilterPill(
+                                        label = strings.libraryFilterAll,
+                                        selected = state.mediaFilter == SearchMediaFilter.ALL,
+                                        onClick = { onSelectMediaFilter(SearchMediaFilter.ALL) }
+                                    )
+                                }
+                                item(key = "mf_movies", contentType = "filter_chip") {
+                                    SearchFilterPill(
+                                        label = strings.navMovies,
+                                        selected = state.mediaFilter == SearchMediaFilter.MOVIES,
+                                        onClick = { onSelectMediaFilter(SearchMediaFilter.MOVIES) }
+                                    )
+                                }
+                                item(key = "mf_shows", contentType = "filter_chip") {
+                                    SearchFilterPill(
+                                        label = strings.navShows,
+                                        selected = state.mediaFilter == SearchMediaFilter.TV_SHOWS,
+                                        onClick = { onSelectMediaFilter(SearchMediaFilter.TV_SHOWS) }
+                                    )
+                                }
+                                if (state.isSeerrConfigured) {
+                                    item(key = "af_in_lib", contentType = "filter_chip") {
+                                        SearchFilterPill(
+                                            label = strings.commonInLibrary,
+                                            selected = state.availabilityFilter == SearchAvailabilityFilter.IN_LIBRARY,
+                                            onClick = {
+                                                val next = if (state.availabilityFilter == SearchAvailabilityFilter.IN_LIBRARY) {
+                                                    SearchAvailabilityFilter.ALL
+                                                } else SearchAvailabilityFilter.IN_LIBRARY
+                                                onSelectAvailabilityFilter(next)
+                                            }
+                                        )
+                                    }
+                                    item(key = "af_req", contentType = "filter_chip") {
+                                        SearchFilterPill(
+                                            label = strings.homeFilterRequestable,
+                                            selected = state.availabilityFilter == SearchAvailabilityFilter.REQUESTABLE,
+                                            onClick = {
+                                                val next = if (state.availabilityFilter == SearchAvailabilityFilter.REQUESTABLE) {
+                                                    SearchAvailabilityFilter.ALL
+                                                } else SearchAvailabilityFilter.REQUESTABLE
+                                                onSelectAvailabilityFilter(next)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                             if (state.personResults.isNotEmpty()) {
                                 Text(
                                     text = strings.searchMoviesAndShows,
@@ -528,22 +604,36 @@ fun SearchContent(
                                     modifier = Modifier.padding(bottom = 10.dp)
                                 )
                             }
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = gridMinWidth),
-                                contentPadding = PaddingValues(bottom = 32.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(20.dp)
-                            ) {
-                                items(state.results, key = { it.id }, contentType = { "poster_card" }) { item ->
-                                    NetflixPosterCard(
-                                        item = item,
-                                        onFocus = {},
-                                        onClick = {
-                                            openedItemId = item.id
-                                            onOpenDetails(item)
-                                        },
-                                        modifier = returnFocusModifier(item)
+                            val displayed = state.filteredResults
+                            if (displayed.isEmpty()) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = strings.searchNoMatches,
+                                        color = colors.textSecondary,
+                                        fontSize = 15.sp
                                     )
+                                }
+                            } else {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(minSize = gridMinWidth),
+                                    contentPadding = PaddingValues(bottom = 32.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                                ) {
+                                    items(displayed, key = { it.id }, contentType = { "poster_card" }) { item ->
+                                        NetflixPosterCard(
+                                            item = item,
+                                            onFocus = {},
+                                            onClick = {
+                                                openedItemId = item.id
+                                                onOpenDetails(item)
+                                            },
+                                            modifier = returnFocusModifier(item)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -633,6 +723,45 @@ private fun SearchChip(
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SearchFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .semantics {
+                role = Role.Tab
+                this.selected = selected
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                when {
+                    selected -> colors.white
+                    focused -> colors.surfaceElevated
+                    else -> colors.surface
+                }
+            )
+            .then(
+                if (focused) Modifier.border(2.dp, colors.accent, RoundedCornerShape(16.dp))
+                else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) colors.deepBlack else colors.white,
+            fontSize = 12.sp,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium
         )
     }
 }

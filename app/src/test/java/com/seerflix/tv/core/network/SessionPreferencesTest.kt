@@ -66,19 +66,25 @@ class SessionPreferencesTest {
     }
 
     @Test
-    fun `hashPin is deterministic SHA-256 hex and verifyPin checks match`() {
+    fun `hashPin uses salted PBKDF2 and verifyPin checks both PBKDF2 and legacy SHA-256`() {
         val hash1 = SessionPreferences.hashPin("1234")
         val hash2 = SessionPreferences.hashPin("1234")
         val otherHash = SessionPreferences.hashPin("9999")
 
-        assertEquals(64, hash1.length)
-        assertEquals(hash1, hash2)
+        assertTrue(hash1.startsWith("pbkdf2$"))
+        assertNotEquals(hash1, hash2)
         assertNotEquals(hash1, otherHash)
 
         assertTrue(SessionPreferences.verifyPin(hash1, "1234"))
+        assertTrue(SessionPreferences.verifyPin(hash2, "1234"))
         assertFalse(SessionPreferences.verifyPin(hash1, "4321"))
         assertTrue(SessionPreferences.verifyPin(null, "anything"))
         assertTrue(SessionPreferences.verifyPin("", "0000"))
+
+        // Legacy unsalted SHA-256("1234") must still verify so existing profiles don't lock out.
+        val legacySha256 = "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"
+        assertTrue(SessionPreferences.verifyPin(legacySha256, "1234"))
+        assertFalse(SessionPreferences.verifyPin(legacySha256, "9999"))
     }
 
     @Test

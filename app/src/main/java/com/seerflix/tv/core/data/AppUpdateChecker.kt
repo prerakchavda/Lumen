@@ -75,13 +75,18 @@ class AppUpdateChecker @Inject constructor(
         val latest = dto.tagName.trim()
         if (latest.isBlank() || !isNewerVersion(currentVersion, latest)) return null
 
-        val apkUrl = dto.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-            ?.browserDownloadUrl
+        val apkAsset = dto.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+        val apkUrl = apkAsset?.browserDownloadUrl
+        val sha256Url = dto.assets.firstOrNull { asset ->
+            asset.name.equals("${apkAsset?.name}.sha256", ignoreCase = true) ||
+                asset.name.endsWith(".sha256", ignoreCase = true)
+        }?.browserDownloadUrl
         return AppUpdateInfo(
             latestVersion = latest,
             releaseNotes = dto.body?.trim().orEmpty(),
             downloadUrl = apkUrl,
-            htmlUrl = dto.htmlUrl.ifBlank { FALLBACK_RELEASES_URL }
+            htmlUrl = dto.htmlUrl.ifBlank { FALLBACK_RELEASES_URL },
+            sha256Url = sha256Url
         )
     }
 

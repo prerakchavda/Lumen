@@ -100,7 +100,7 @@ class JellyfinPlaybackManagerTest {
     }
 
     @Test
-    fun `buildStreamUrl falls back to static stream for direct-stream source without transcodingUrl`() {
+    fun `buildStreamUrl falls back to HLS master playlist when supportsDirectPlay is false and transcodingUrl is null`() {
         val source = JellyfinMediaSourceDto(
             id = "src1",
             supportsDirectPlay = false,
@@ -115,8 +115,10 @@ class JellyfinPlaybackManagerTest {
             maxBitrateBps = null
         )
 
-        assertFalse(isHls)
-        assertEquals("http://jf:8096/Videos/item1/stream?Static=true&MediaSourceId=src1&api_key=tok123", url)
+        assertTrue(isHls)
+        assertTrue(url.startsWith("http://jf:8096/Videos/item1/master.m3u8?"))
+        assertTrue(url.contains("MediaSourceId=src1"))
+        assertTrue(url.contains("PlaySessionId=sess1"))
     }
 
     @Test

@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,6 +100,11 @@ class MainActivity : ComponentActivity() {
     private var screensaverVisible by mutableStateOf(false)
     @Volatile
     private var splashBlockingInput: Boolean = true
+    /** True only once the user is past Setup and the Profile/PIN gate. */
+    @Volatile
+    private var sessionUnlocked: Boolean = false
+    /** Triggered by hardware remote KEYCODE_SEARCH / KEYCODE_ASSIST when signed in. */
+    private var globalSearchRequested by mutableStateOf(0)
     /** Key whose remaining events (repeats + key-up) belong to the press that woke the screensaver. */
     private var swallowedWakeKeyCode: Int = android.view.KeyEvent.KEYCODE_UNKNOWN
 
@@ -123,6 +128,15 @@ class MainActivity : ComponentActivity() {
         if (screensaverVisible && event.action == android.view.KeyEvent.ACTION_DOWN) {
             screensaverVisible = false
             swallowedWakeKeyCode = event.keyCode
+            return true
+        }
+        if (sessionUnlocked &&
+            event.action == android.view.KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            (event.keyCode == android.view.KeyEvent.KEYCODE_SEARCH ||
+                event.keyCode == android.view.KeyEvent.KEYCODE_ASSIST)
+        ) {
+            globalSearchRequested++
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -152,7 +166,7 @@ class MainActivity : ComponentActivity() {
         // already reflects it, and replaying it would open the link a second time.
         if (savedInstanceState == null) latestIntentState = intent
         setContent {
-            val activeProfile by authRepository.activeProfileFlow.collectAsState(initial = null)
+            val activeProfile by authRepository.activeProfileFlow.collectAsStateWithLifecycle(initialValue = null)
             val activePreset = activeProfile?.uiPreset ?: UiPreset.NETFLIX
             val activeLanguage = activeProfile?.uiLanguage ?: "en"
             SeerflixTheme(
@@ -164,16 +178,9 @@ class MainActivity : ComponentActivity() {
                     highContrastFocus = activeProfile?.highContrastFocus == true
                 )
             ) {
-                // (Re)connect the live server connection and sync user defaults whenever the signed-in profile changes.
-                LaunchedEffect(activeProfile?.jellyfinToken) {
-                    if (activeProfile?.jellyfinToken.isNullOrBlank()) {
-                        socketClient.stop()
-                    } else {
-                        socketClient.start()
-                        launch(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { authRepository.syncUserConfigurationFromServer() }
-                        }
-                    }
+                // Reset SyncPlay when profile changes so a previous user's room doesn't leak.
+                LaunchedEffect(activeProfile?.id) {
+                    syncPlayManager.resetForSessionChange()
                 }
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.seerflix.tv.ui.components.LocalScreensaverVisible provides screensaverVisible
@@ -195,6 +202,8 @@ class MainActivity : ComponentActivity() {
                         screensaverVisible = visible
                     },
                     onSplashVisibilityChanged = { visible -> splashBlockingInput = visible },
+                    onSessionUnlockedChanged = { unlocked -> sessionUnlocked = unlocked },
+                    globalSearchRequestCount = globalSearchRequested,
                     incomingIntent = latestIntentState,
                     onIntentHandled = { latestIntentState = null }
                 )
@@ -203,15 +212,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Connected only while Lumen is on screen: a TV app shouldn't hold a socket in the background.
+    // Connected only while Lumen is on screen and past the PIN/Profile gate.
     override fun onStart() {
         super.onStart()
-        if (::socketClient.isInitialized) socketClient.start()
+        if (::socketClient.isInitialized && sessionUnlocked) socketClient.start()
     }
 
     override fun onStop() {
         super.onStop()
-        socketClient.stop()
+        if (::socketClient.isInitialized) socketClient.stop()
+        if (::syncPlayManager.isInitialized) syncPlayManager.onAppBackgrounded()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -339,6 +349,8 @@ private fun SeerflixNavGraph(
     screensaverVisible: () -> Boolean,
     setScreensaverVisible: (Boolean) -> Unit,
     onSplashVisibilityChanged: (Boolean) -> Unit,
+    onSessionUnlockedChanged: (Boolean) -> Unit,
+    globalSearchRequestCount: Int,
     incomingIntent: Intent?,
     onIntentHandled: () -> Unit
 ) {
@@ -393,6 +405,27 @@ private fun SeerflixNavGraph(
     // arrive while the picker is showing aren't silently dropped.
     val currentEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentEntry?.destination?.route
+    val isSessionUnlocked = currentRoute != null && currentRoute != Routes.SETUP && currentRoute != Routes.PROFILES
+
+    LaunchedEffect(isSessionUnlocked, activeProfile?.jellyfinToken) {
+        val unlocked = isSessionUnlocked && !activeProfile?.jellyfinToken.isNullOrBlank()
+        onSessionUnlockedChanged(unlocked)
+        if (!unlocked) {
+            socketClient.stop()
+        } else {
+            socketClient.start()
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { authRepository.syncUserConfigurationFromServer() }
+            }
+        }
+    }
+
+    LaunchedEffect(globalSearchRequestCount) {
+        if (globalSearchRequestCount > 0 && isSessionUnlocked && currentRoute != Routes.SEARCH) {
+            runCatching { navController.navigate(Routes.search()) { launchSingleTop = true } }
+        }
+    }
+
     LaunchedEffect(currentRoute, incomingIntent) {
         if (incomingIntent == null || currentRoute == null) return@LaunchedEffect
         if (currentRoute == Routes.SETUP || currentRoute == Routes.PROFILES) return@LaunchedEffect
@@ -521,7 +554,7 @@ private fun SeerflixNavGraph(
             // that has no profile behind it; leave the app instead. (ProfilePickerScreen's own
             // BackHandler, e.g. for Manage mode, is registered later and still takes priority.)
             val activity = LocalContext.current as? ComponentActivity
-            val currentProfile by authRepository.activeProfileFlow.collectAsState(initial = null)
+            val currentProfile by authRepository.activeProfileFlow.collectAsStateWithLifecycle(initialValue = null)
             BackHandler(enabled = currentProfile == null) { activity?.finish() }
             ProfilePickerScreen(
                 onProfileSelected = {

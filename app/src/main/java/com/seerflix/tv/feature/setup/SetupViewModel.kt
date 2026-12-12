@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@androidx.compose.runtime.Immutable
 data class SetupUiState(
     val jellyfinUrl: String = "",
     val jellyfinLocalUrl: String = "",
@@ -134,7 +135,7 @@ class SetupViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        companionServer.stop()
+        companionServer.close()
         super.onCleared()
     }
 

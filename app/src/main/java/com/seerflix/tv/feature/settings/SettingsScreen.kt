@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,13 +40,22 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.JellyfinServer
 import com.seerflix.tv.core.model.ServerHealth
@@ -67,7 +75,7 @@ fun SettingsScreen(
     onSignInToServer: (serverId: String) -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = AppStrings.current
     val colors = SeerflixTokens.colors
     val profile = state.profile
@@ -265,53 +273,112 @@ fun SettingsScreen(
                 }
             }
 
-            // ---- Subtitles ----
-            item { SectionHeader(strings.settingsSubtitlesSection) }
-            item {
+            // ---- Subtitles & Languages ----
+            item(key = "section_subtitles") { SectionHeader(strings.settingsSubtitlesSection) }
+            item(key = "pref_audio_lang") {
+                val options = remember(strings.commonDefault) {
+                    AUDIO_LANGUAGE_CHOICES.map { (code, label) -> if (code == null) strings.commonDefault else label }
+                }
+                val idx = AUDIO_LANGUAGE_CHOICES.indexOfFirst { it.first == profile.preferredAudioLang }.coerceAtLeast(0)
+                ChoiceRow(
+                    title = strings.profilePreferredLanguage,
+                    options = options,
+                    selectedIndex = idx,
+                    onSelect = { viewModel.setPreferredAudioLanguage(AUDIO_LANGUAGE_CHOICES[it].first) }
+                )
+            }
+            item(key = "pref_sub_lang") {
+                val options = remember(strings.commonDefault, strings.optionOff) {
+                    SUBTITLE_LANGUAGE_CHOICES.map { (code, label) ->
+                        when (code) {
+                            null -> strings.commonDefault
+                            "off" -> strings.optionOff
+                            else -> label
+                        }
+                    }
+                }
+                val idx = SUBTITLE_LANGUAGE_CHOICES.indexOfFirst { it.first == profile.preferredSubtitleLang }.coerceAtLeast(0)
+                ChoiceRow(
+                    title = "${strings.settingsSubtitlesSection} (${strings.profilePreferredLanguage})",
+                    options = options,
+                    selectedIndex = idx,
+                    onSelect = { viewModel.setPreferredSubtitleLanguage(SUBTITLE_LANGUAGE_CHOICES[it].first) }
+                )
+            }
+            item(key = "subtitle_selection_mode") {
+                val options = remember(strings.languageCode) {
+                    com.seerflix.tv.core.model.SubtitleSelectionMode.entries.map { it.localized(strings) }
+                }
                 ChoiceRow(
                     title = strings.settingsSubtitleModeTitle,
-                    options = com.seerflix.tv.core.model.SubtitleSelectionMode.entries.map { it.localized(strings) },
+                    options = options,
                     selectedIndex = com.seerflix.tv.core.model.SubtitleSelectionMode.entries.indexOf(profile.subtitleSelectionMode),
                     onSelect = { viewModel.setSubtitleSelectionMode(com.seerflix.tv.core.model.SubtitleSelectionMode.entries[it]) }
                 )
             }
-            item { SubtitlePreview(profile.subtitleFontScale, profile.subtitleBackgroundAlpha, profile.subtitleTextColor, profile.subtitleEdgeStyle, strings) }
-            item {
+            item(key = "ass_subtitle_mode") {
+                val options = remember(strings.languageCode) {
+                    AssSubtitleMode.entries.map { it.localized(strings) }
+                }
+                ChoiceRow(
+                    title = "ASS / SSA",
+                    options = options,
+                    selectedIndex = AssSubtitleMode.entries.indexOf(profile.assSubtitleMode).coerceAtLeast(0),
+                    onSelect = { viewModel.setAssSubtitleMode(AssSubtitleMode.entries[it]) }
+                )
+            }
+            item(key = "subtitle_preview") { SubtitlePreview(profile.subtitleFontScale, profile.subtitleBackgroundAlpha, profile.subtitleTextColor, profile.subtitleEdgeStyle, strings) }
+            item(key = "subtitle_size") {
+                val options = remember(strings.languageCode) {
+                    listOf(strings.sizeSmall, strings.sizeMedium, strings.sizeLarge, strings.sizeExtraLarge)
+                }
                 ChoiceRow(
                     title = strings.settingsSubtitleSize,
-                    options = listOf(strings.sizeSmall, strings.sizeMedium, strings.sizeLarge, strings.sizeExtraLarge),
+                    options = options,
                     selectedIndex = SUBTITLE_SIZES.indexOfFirst { kotlin.math.abs(it - profile.subtitleFontScale) < 0.05f },
                     onSelect = { viewModel.setSubtitleSize(SUBTITLE_SIZES[it]) }
                 )
             }
-            item {
+            item(key = "subtitle_color") {
+                val options = remember(strings.languageCode) {
+                    SubtitleTextColor.entries.map { it.localized(strings) }
+                }
                 ChoiceRow(
                     title = strings.settingsSubtitleColor,
-                    options = SubtitleTextColor.entries.map { it.localized(strings) },
+                    options = options,
                     selectedIndex = SubtitleTextColor.entries.indexOf(profile.subtitleTextColor),
                     onSelect = { viewModel.setSubtitleColor(SubtitleTextColor.entries[it]) }
                 )
             }
-            item {
+            item(key = "subtitle_bg") {
+                val options = remember(strings.languageCode) {
+                    listOf(strings.backgroundNone, strings.backgroundLight, strings.backgroundMedium, strings.backgroundSolid)
+                }
                 ChoiceRow(
                     title = strings.settingsSubtitleBackground,
-                    options = listOf(strings.backgroundNone, strings.backgroundLight, strings.backgroundMedium, strings.backgroundSolid),
+                    options = options,
                     selectedIndex = SUBTITLE_BACKGROUNDS.indexOfFirst { kotlin.math.abs(it - profile.subtitleBackgroundAlpha) < 0.05f },
                     onSelect = { viewModel.setSubtitleBackground(SUBTITLE_BACKGROUNDS[it]) }
                 )
             }
-            item {
+            item(key = "subtitle_edge") {
+                val options = remember(strings.languageCode) {
+                    SubtitleEdgeStyle.entries.map { it.localized(strings) }
+                }
                 ChoiceRow(
                     title = strings.settingsSubtitleEdge,
-                    options = SubtitleEdgeStyle.entries.map { it.localized(strings) },
+                    options = options,
                     selectedIndex = SubtitleEdgeStyle.entries.indexOf(profile.subtitleEdgeStyle),
                     onSelect = { viewModel.setSubtitleEdge(SubtitleEdgeStyle.entries[it]) }
                 )
             }
-            item {
+            item(key = "subtitle_position") {
+                val options = remember(strings.languageCode) {
+                    SubtitlePosition.entries.map { it.localized(strings) }
+                }
                 ChoiceRow(
                     title = strings.settingsSubtitlePosition,
-                    options = SubtitlePosition.entries.map { it.localized(strings) },
+                    options = options,
                     selectedIndex = SubtitlePosition.entries.indexOf(profile.subtitlePosition),
                     onSelect = { viewModel.setSubtitlePosition(SubtitlePosition.entries[it]) }
                 )
@@ -376,7 +443,7 @@ fun SettingsScreen(
                     strings = strings
                 )
             }
-            item {
+            item(key = "theme_songs") {
                 ToggleRow(
                     title = strings.settingsThemeSongsTitle,
                     description = strings.settingsThemeSongsDesc,
@@ -385,11 +452,20 @@ fun SettingsScreen(
                     strings = strings
                 )
             }
+            item(key = "autoplay_previews") {
+                ToggleRow(
+                    title = strings.profileAutoplayPreviews,
+                    description = null,
+                    checked = profile.autoplayPreviews,
+                    onToggle = { viewModel.setAutoplayPreviews(!profile.autoplayPreviews) },
+                    strings = strings
+                )
+            }
         }
 
         // ---- Remote control ----
-        item { SectionHeader(strings.settingsRemoteSection) }
-        item {
+        item(key = "section_remote") { SectionHeader(strings.settingsRemoteSection) }
+        item(key = "allow_remote_control") {
             val status = when (state.socketState) {
                 SocketState.CONNECTED -> strings.settingsConnected
                 SocketState.CONNECTING -> strings.settingsConnecting
@@ -402,8 +478,8 @@ fun SettingsScreen(
         }
 
         // ---- Diagnostics ----
-        item { SectionHeader(strings.settingsDiagnosticsSection) }
-        item {
+        item(key = "section_diagnostics") { SectionHeader(strings.settingsDiagnosticsSection) }
+        item(key = "send_logs") {
             val result = state.logUploadMessage?.let { msg ->
                 when {
                     msg.startsWith("uploaded:") -> strings.settingsLogsSent.format(msg.removePrefix("uploaded:"))
@@ -423,8 +499,8 @@ fun SettingsScreen(
         // Kids / rating-limited profiles don't get server settings: they show the Seerr API key and
         // would let a child repoint or reconfigure the app.
         if (state.profile?.isRestricted != true) {
-            item { SectionHeader(strings.settingsServerSection) }
-            item {
+            item(key = "section_server") { SectionHeader(strings.settingsServerSection) }
+            item(key = "server_settings") {
                 ActionRow(
                     strings.settingsServerTitle,
                     strings.settingsServerDesc,
@@ -433,11 +509,14 @@ fun SettingsScreen(
             }
             state.homeServer?.let { home ->
                 item(key = "home_server_bitrate") {
+                    val options = remember(strings.languageCode) {
+                        JellyfinServer.BITRATE_CHOICES.map { bps ->
+                            if (bps == null) strings.serverBitrateNoLimit else JellyfinServer.bitrateLabel(bps)
+                        }
+                    }
                     ChoiceRow(
                         title = strings.settingsHomeBitrateTitle,
-                        options = JellyfinServer.BITRATE_CHOICES.map { bps ->
-                            if (bps == null) strings.serverBitrateNoLimit else JellyfinServer.bitrateLabel(bps)
-                        },
+                        options = options,
                         selectedIndex = JellyfinServer.BITRATE_CHOICES.indexOf(home.maxStreamingBitrateBps),
                         onSelect = { viewModel.setServerBitrateCap(com.seerflix.tv.core.model.ServerScopedId.HOME, JellyfinServer.BITRATE_CHOICES[it]) }
                     )
@@ -445,21 +524,24 @@ fun SettingsScreen(
             }
 
             // ---- Other servers (merged into the same library) ----
-            item { SectionHeader(strings.serversSection) }
+            item(key = "section_other_servers") { SectionHeader(strings.serversSection) }
             state.servers.forEach { status ->
                 val server = status.server
                 val needsSignIn = status.health == ServerHealth.AUTH_REQUIRED || status.health == ServerHealth.NOT_SIGNED_IN
                 item(key = "server_${server.id}") {
                     val statusText = when (status.health) {
-                        ServerHealth.ONLINE -> strings.serverStatusOnline.format(status.userName)
-                        ServerHealth.UNREACHABLE -> strings.serverStatusOffline
+                        ServerHealth.ONLINE -> "${strings.serverStatusOnline.format(status.userName)} • ${strings.commonRefresh}"
+                        ServerHealth.UNREACHABLE -> "${strings.serverStatusOffline} • ${strings.commonRetry}"
                         ServerHealth.AUTH_REQUIRED -> strings.serverStatusAuth
                         ServerHealth.NOT_SIGNED_IN -> strings.serverStatusNotSignedIn
                     }
                     ActionRow(
                         title = server.displayName,
                         description = "${server.remoteUrl.ifBlank { server.localUrl }}\n$statusText",
-                        onClick = { if (needsSignIn) onSignInToServer(server.id) }
+                        onClick = {
+                            if (needsSignIn) onSignInToServer(server.id)
+                            else viewModel.resyncSecondaryServers()
+                        }
                     )
                 }
                 item(key = "server_bitrate_${server.id}") {
@@ -530,6 +612,29 @@ private val SUBTITLE_SIZES = listOf(0.8f, 1.0f, 1.25f, 1.5f)
 private val SUBTITLE_BACKGROUNDS = listOf(0f, 0.3f, 0.6f, 0.9f)
 private val BINGE_LIMIT_CHOICES = listOf(0, 3, 5, 8)
 private val SCREENSAVER_TIMEOUT_CHOICES = listOf(0, 3, 5, 10)
+private val AUDIO_LANGUAGE_CHOICES: List<Pair<String?, String>> = listOf(
+    null to "Default",
+    "eng" to "Eng",
+    "spa" to "Spa",
+    "fra" to "Fra",
+    "deu" to "Deu",
+    "jpn" to "Jpn"
+)
+private val SUBTITLE_LANGUAGE_CHOICES: List<Pair<String?, String>> = listOf(
+    null to "Default",
+    "off" to "Off",
+    "eng" to "Eng",
+    "spa" to "Spa",
+    "fra" to "Fra",
+    "deu" to "Deu",
+    "jpn" to "Jpn"
+)
+
+private fun AssSubtitleMode.localized(s: UiStrings) = when (this) {
+    AssSubtitleMode.STYLED -> s.assStyled
+    AssSubtitleMode.PLAIN -> s.assPlain
+    AssSubtitleMode.BURN_IN -> s.assBurnIn
+}
 
 fun com.seerflix.tv.core.model.SubtitleSelectionMode.localized(s: UiStrings) = when (this) {
     com.seerflix.tv.core.model.SubtitleSelectionMode.DEFAULT -> s.subtitleModeDefault
@@ -568,7 +673,9 @@ private fun SectionHeader(text: String) {
         fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.5.sp,
-        modifier = Modifier.padding(top = 22.dp, bottom = 2.dp)
+        modifier = Modifier
+            .padding(top = 22.dp, bottom = 2.dp)
+            .semantics { heading() }
     )
 }
 
@@ -605,7 +712,13 @@ private fun ToggleRow(
     modifier: Modifier = Modifier
 ) {
     val colors = SeerflixTokens.colors
-    SettingsCard(onClick = onToggle, modifier = modifier) {
+    SettingsCard(
+        onClick = onToggle,
+        modifier = modifier.semantics {
+            role = Role.Switch
+            toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+        }
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -674,6 +787,10 @@ private fun OptionChip(label: String, selected: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
+            .semantics {
+                role = Role.Tab
+                this.selected = selected
+            }
             .background(
                 when {
                     selected -> colors.white

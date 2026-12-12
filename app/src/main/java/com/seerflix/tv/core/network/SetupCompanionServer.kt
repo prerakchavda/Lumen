@@ -38,6 +38,11 @@ class SetupCompanionServer {
     private val openClients = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Socket, Boolean>())
     private var idleJob: Job? = null
 
+    @Volatile
+    private var activeToken: String? = null
+    @Volatile
+    private var expectedHost: String? = null
+
     var companionUrl: String? = null
         private set
 
@@ -65,6 +70,8 @@ class SetupCompanionServer {
         // can neither read the pre-filled form (server URLs; the Seerr API key is never sent) nor push
         // server URLs to the TV.
         val token = generateAccessToken()
+        activeToken = token
+        expectedHost = "$lanIp:${socket.localPort}"
         val url = "http://$lanIp:${socket.localPort}/$token/"
         companionUrl = url
         val restartIdleTimer = {
@@ -112,12 +119,20 @@ class SetupCompanionServer {
         idleJob = null
         acceptJob?.cancel()
         acceptJob = null
+        activeToken = null
+        expectedHost = null
         runCatching { serverSocket?.close() }
         serverSocket = null
         // In-flight connections would otherwise outlive the setup screen.
         openClients.toList().forEach { runCatching { it.close() } }
         openClients.clear()
         companionUrl = null
+    }
+
+    /** Stops the server and cancels its background coroutine scope (call from ViewModel.onCleared). */
+    fun close() {
+        stop()
+        scope.coroutineContext[Job]?.cancel()
     }
 
     private fun handleClient(
@@ -130,23 +145,41 @@ class SetupCompanionServer {
         socket.use { client ->
             client.soTimeout = 3_000
             val input = BufferedInputStream(client.getInputStream())
-            val rawRequest = readHttpRequest(input) ?: return
-            val headerEnd = rawRequest.indexOf("\r\n\r\n")
-            val headersPart = if (headerEnd >= 0) rawRequest.substring(0, headerEnd) else rawRequest
-            val firstLine = headersPart.lineSequence().firstOrNull().orEmpty()
+            val req = readHttpRequest(input) ?: run {
+                writeHttpResponse(client, status = "400 Bad Request", html = "<!doctype html><title>Bad Request</title>")
+                return
+            }
+            if (req.tooLarge) {
+                writeHttpResponse(client, status = "413 Payload Too Large", html = "<!doctype html><title>Too Large</title>")
+                return
+            }
+            val firstLine = req.headers.lineSequence().firstOrNull().orEmpty()
             val parts = firstLine.split(" ")
             val method = parts.getOrNull(0)?.uppercase().orEmpty()
             val path = parts.getOrNull(1).orEmpty()
 
-            if (!isAuthorizedPath(path, token)) {
+            // DNS rebinding protection: only accept requests addressed to our bound LAN IP:port.
+            val hostHeader = extractHeader(req.headers, "Host")
+            val boundHost = expectedHost
+            if (boundHost != null && hostHeader != null && !hostHeader.equals(boundHost, ignoreCase = true)) {
+                writeHttpResponse(client, status = "403 Forbidden", html = "<!doctype html><title>Forbidden</title>")
+                return
+            }
+
+            if (activeToken != token || !isAuthorizedPath(path, token)) {
                 writeHttpResponse(client, status = "404 Not Found", html = "<!doctype html><title>Not found</title>")
                 return
             }
 
             val subPath = path.removePrefix("/$token").substringBefore('?')
             if (method == "POST" && subPath.startsWith("/save")) {
-                val body = if (headerEnd >= 0) rawRequest.substring(headerEnd + 4) else ""
-                val parsed = parseFormBody(body)
+                val parsed = runCatching { parseFormBody(req.body) }.getOrNull()
+                if (parsed == null) {
+                    writeHttpResponse(client, status = "400 Bad Request", html = "<!doctype html><title>Invalid form</title>")
+                    return
+                }
+                // Invalidate token after successful submission so a stale LAN tab can't replay.
+                activeToken = null
                 onSubmitted(parsed)
                 writeHttpResponse(
                     client,
@@ -163,10 +196,16 @@ class SetupCompanionServer {
         }
     }
 
-    private fun readHttpRequest(input: BufferedInputStream): String? {
+    private data class ParsedHttpRequest(
+        val headers: String,
+        val body: String,
+        val tooLarge: Boolean = false
+    )
+
+    private fun readHttpRequest(input: BufferedInputStream): ParsedHttpRequest? {
         val buf = ByteArrayOutputStream()
         val chunk = ByteArray(2048)
-        var headerEnd = -1
+        var headerEndByte = -1
         var expectedBodyBytes = 0
         // Whole-request deadline: the socket timeout only bounds each read, so a client dripping
         // a byte every few seconds could otherwise hold its slot indefinitely.
@@ -177,32 +216,66 @@ class SetupCompanionServer {
             val read = runCatching { input.read(chunk) }.getOrDefault(-1)
             if (read <= 0) break
             buf.write(chunk, 0, read)
-            val current = buf.toString(StandardCharsets.UTF_8.name())
-            if (headerEnd < 0) {
-                headerEnd = current.indexOf("\r\n\r\n")
-                if (headerEnd >= 0) {
-                    val headers = current.substring(0, headerEnd)
-                    expectedBodyBytes = extractContentLength(headers)
-                    if (expectedBodyBytes > MAX_REQUEST_BYTES) return null
+            if (buf.size() > MAX_REQUEST_BYTES) {
+                return ParsedHttpRequest(headers = "", body = "", tooLarge = true)
+            }
+            val rawBytes = buf.toByteArray()
+            if (headerEndByte < 0) {
+                headerEndByte = findHeaderEndIndex(rawBytes)
+                if (headerEndByte >= 0) {
+                    val headers = String(rawBytes, 0, headerEndByte, StandardCharsets.ISO_8859_1)
+                    val contentLength = extractContentLength(headers)
+                    if (contentLength < 0) return null
+                    if (contentLength > MAX_REQUEST_BYTES) {
+                        return ParsedHttpRequest(headers = headers, body = "", tooLarge = true)
+                    }
+                    expectedBodyBytes = contentLength
                 }
             }
-            if (headerEnd >= 0) {
-                val receivedBody = current.length - (headerEnd + 4)
-                if (receivedBody >= expectedBodyBytes) break
+            if (headerEndByte >= 0) {
+                val receivedBodyBytes = rawBytes.size - (headerEndByte + 4)
+                if (receivedBodyBytes >= expectedBodyBytes) break
             }
-            if (buf.size() > MAX_REQUEST_BYTES) break
         }
-        val text = buf.toString(StandardCharsets.UTF_8.name())
-        return text.takeIf { it.isNotBlank() }
+        val finalBytes = buf.toByteArray()
+        if (finalBytes.isEmpty()) return null
+        val endIdx = if (headerEndByte >= 0) headerEndByte else findHeaderEndIndex(finalBytes)
+        val headers = if (endIdx >= 0) {
+            String(finalBytes, 0, endIdx, StandardCharsets.ISO_8859_1)
+        } else {
+            String(finalBytes, StandardCharsets.ISO_8859_1)
+        }
+        val body = if (endIdx >= 0 && endIdx + 4 < finalBytes.size) {
+            val len = if (expectedBodyBytes > 0) {
+                expectedBodyBytes.coerceAtMost(finalBytes.size - (endIdx + 4))
+            } else {
+                finalBytes.size - (endIdx + 4)
+            }
+            String(finalBytes, endIdx + 4, len, StandardCharsets.UTF_8)
+        } else ""
+        return ParsedHttpRequest(headers = headers, body = body)
     }
 
-    private fun extractContentLength(headers: String): Int {
-        return headers.lineSequence()
-            .firstOrNull { it.startsWith("Content-Length:", ignoreCase = true) }
+    private fun findHeaderEndIndex(bytes: ByteArray): Int {
+        for (i in 0..bytes.size - 4) {
+            if (bytes[i] == 13.toByte() && bytes[i + 1] == 10.toByte() &&
+                bytes[i + 2] == 13.toByte() && bytes[i + 3] == 10.toByte()
+            ) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun extractHeader(headers: String, name: String): String? =
+        headers.lineSequence()
+            .firstOrNull { it.startsWith("$name:", ignoreCase = true) }
             ?.substringAfter(":")
             ?.trim()
-            ?.toIntOrNull()
-            ?: 0
+
+    private fun extractContentLength(headers: String): Int {
+        val raw = extractHeader(headers, "Content-Length") ?: return 0
+        return raw.toIntOrNull() ?: -1
     }
 
     private fun writeHttpResponse(socket: Socket, status: String, html: String) {
@@ -211,6 +284,10 @@ class SetupCompanionServer {
             append("HTTP/1.1 $status\r\n")
             append("Content-Type: text/html; charset=utf-8\r\n")
             append("Content-Length: ${bodyBytes.size}\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("X-Frame-Options: DENY\r\n")
+            append("Referrer-Policy: no-referrer\r\n")
+            append("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'\r\n")
             append("Connection: close\r\n\r\n")
         }.toByteArray(StandardCharsets.UTF_8)
 

@@ -53,6 +53,15 @@ annotation class GeneralClient
 @Retention(AnnotationRetention.BINARY)
 annotation class MediaClient
 
+/**
+ * Dedicated client for ExoPlayer video/HLS streaming: shares the Jellyfin/Media connection pool
+ * and TLS socket factory, but has its own [Dispatcher] so Coil artwork/trickplay bursts never
+ * starve media segment fetches.
+ */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class PlayerClient
+
 /** Which Jellyfin server a request is for; set by the routing interceptor for the ones after it. */
 internal data class JellyfinServerTag(val serverId: String)
 
@@ -73,6 +82,24 @@ private const val JELLYFIN_PLACEHOLDER_HOST = "jellyfin.local"
 /** Extra servers get tighter timeouts than the home server so a slow one can't hold up a screen. */
 private const val EXTRA_SERVER_CONNECT_TIMEOUT_S = 5
 private const val EXTRA_SERVER_READ_TIMEOUT_S = 20
+/** Private LAN IPs respond in milliseconds when reachable; cap failover stall when off-LAN. */
+private const val LAN_FAILOVER_CONNECT_TIMEOUT_S = 3
+
+internal fun isPrivateLanHost(host: String): Boolean {
+    val h = host.trim().lowercase()
+    if (h.endsWith(".local") || h.endsWith(".lan")) return true
+    val parts = h.split('.')
+    if (parts.size != 4) return false
+    val a = parts[0].toIntOrNull() ?: return false
+    val b = parts[1].toIntOrNull() ?: return false
+    val c = parts[2].toIntOrNull() ?: return false
+    val d = parts[3].toIntOrNull() ?: return false
+    if (a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255) return false
+    return a == 10 ||
+        (a == 172 && b in 16..31) ||
+        (a == 192 && b == 168) ||
+        (a == 169 && b == 254)
+}
 
 /**
  * Rewrites the placeholder base URL to the real one, trying each candidate in turn (LAN, then
@@ -111,7 +138,7 @@ internal class FailoverBaseUrlInterceptor(
             throw IOException("Server URL is not configured")
         }
         val isExtraServer = serverId != ServerScopedId.HOME
-        val effectiveChain = if (isExtraServer) {
+        val baseChain = if (isExtraServer) {
             chain.withConnectTimeout(EXTRA_SERVER_CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
                 .withReadTimeout(EXTRA_SERVER_READ_TIMEOUT_S, TimeUnit.SECONDS)
         } else chain
@@ -119,6 +146,10 @@ internal class FailoverBaseUrlInterceptor(
         var lastError: IOException? = null
         for ((idx, rawBase) in candidates.withIndex()) {
             val targetBase = rawBase.toHttpUrlOrNull() ?: continue
+            val hasFallback = idx < candidates.lastIndex
+            val effectiveChain = if (hasFallback && isPrivateLanHost(targetBase.host)) {
+                baseChain.withConnectTimeout(LAN_FAILOVER_CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
+            } else baseChain
             val updated = rewriteRequestUrl(original, targetBase).newBuilder()
                 .tag(JellyfinServerTag::class.java, JellyfinServerTag(serverId))
                 .build()
@@ -203,7 +234,13 @@ const val JELLYFIN_USER_TOKEN_HEADER = "X-Lumen-User-Token"
  * (`MediaBrowser Client="…", Device="…", DeviceId="…", Version="…", Token="…"`).
  */
 internal fun buildJellyfinAuthHeader(deviceId: String, token: String?): String = buildString {
-    append("""MediaBrowser Client="Lumen", Device="Google TV", DeviceId="$deviceId", Version="${BuildConfig.VERSION_NAME}"""")
+    val deviceName = runCatching { android.os.Build.MODEL }
+        .getOrNull()
+        ?.trim()
+        ?.replace(Regex("[^A-Za-z0-9 ._\\-]"), "")
+        ?.takeIf { it.isNotBlank() }
+        ?: "Google TV"
+    append("""MediaBrowser Client="Lumen", Device="$deviceName", DeviceId="$deviceId", Version="${BuildConfig.VERSION_NAME}"""")
     if (!token.isNullOrBlank()) {
         append(""", Token="$token"""")
     }
@@ -365,13 +402,12 @@ private fun OkHttpClient.Builder.applyDynamicSelfSignedTrust(prefs: SessionPrefe
     fun platformTm(): javax.net.ssl.X509TrustManager = systemDefaultTm
         ?: throw java.security.cert.CertificateException("System trust store unavailable")
 
-    // "Trust self-signed certificates" is per server, but a trust manager is not told which host
-    // it is validating. So while at least one server has the toggle on, the trust manager lets the
-    // handshake through and the hostname verifier (which does know the host) decides: a host with
-    // the toggle is accepted as-is, every other host gets the full platform chain check plus the
-    // normal hostname check there. With no toggle on anywhere, nothing changes: the platform trust
-    // manager validates every handshake as usual.
-    val deferredToVerifier = java.util.concurrent.atomic.AtomicBoolean(false)
+    // "Trust self-signed certificates" is per server, but X509TrustManager is not told the host.
+    // While at least one server has the toggle on, capture the handshake's real authType on the
+    // connection thread and defer chain validation to hostnameVerifier (which runs synchronously on
+    // the same thread right after handshake and knows the host). Using a ThreadLocal avoids sticky
+    // global state once all self-signed toggles are turned off and preserves the true TLS authType.
+    val deferredAuthType = ThreadLocal<String?>()
 
     val delegatingTm = object : javax.net.ssl.X509TrustManager {
         override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {
@@ -380,8 +416,9 @@ private fun OkHttpClient.Builder.applyDynamicSelfSignedTrust(prefs: SessionPrefe
 
         override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {
             if (prefs.anySelfSignedTrusted) {
-                deferredToVerifier.set(true)
+                deferredAuthType.set(authType.ifBlank { "RSA" })
             } else {
+                deferredAuthType.remove()
                 platformTm().checkServerTrusted(chain, authType)
             }
         }
@@ -396,16 +433,22 @@ private fun OkHttpClient.Builder.applyDynamicSelfSignedTrust(prefs: SessionPrefe
     sslSocketFactory(sslContext.socketFactory, delegatingTm)
     val defaultVerifier = javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier()
     hostnameVerifier { hostname, session ->
+        val deferred = deferredAuthType.get()
+        deferredAuthType.remove()
         when {
             prefs.trustsSelfSignedHost(hostname) -> true
-            // Once any handshake has been waved through, the chain is (re)checked here for every
-            // host without the toggle, so a concurrent toggle change can never skip validation.
-            deferredToVerifier.get() -> {
+            deferred != null || prefs.anySelfSignedTrusted -> {
+                val authType = deferred ?: "RSA"
                 val chainOk = runCatching {
                     val chain = session.peerCertificates
                         .filterIsInstance<java.security.cert.X509Certificate>()
                         .toTypedArray()
-                    platformTm().checkServerTrusted(chain, chain.firstOrNull()?.publicKey?.algorithm ?: "RSA")
+                    val tm = platformTm()
+                    runCatching {
+                        android.net.http.X509TrustManagerExtensions(tm).checkServerTrusted(chain, authType, hostname)
+                    }.getOrElse {
+                        tm.checkServerTrusted(chain, authType)
+                    }
                 }.isSuccess
                 chainOk && defaultVerifier.verify(hostname, session)
             }
@@ -510,6 +553,7 @@ object NetworkModule {
     @Singleton
     @GeneralClient
     fun provideGeneralOkHttp(): OkHttpClient = OkHttpClient.Builder()
+        .connectionSpecs(listOf(okhttp3.ConnectionSpec.MODERN_TLS))
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
@@ -529,6 +573,18 @@ object NetworkModule {
             networkInterceptors().clear()
         }
         // Own dispatcher: artwork / subtitle fetches don't compete with API calls for slots.
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 8 })
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    @Provides
+    @Singleton
+    @PlayerClient
+    fun providePlayerOkHttp(
+        @MediaClient media: OkHttpClient
+    ): OkHttpClient = media.newBuilder()
+        // Dedicated dispatcher so Coil artwork / trickplay bursts never starve ExoPlayer segments,
+        // while still sharing the ConnectionPool and SSLSocketFactory with Jellyfin/Media clients.
         .dispatcher(Dispatcher().apply { maxRequestsPerHost = 8 })
         .readTimeout(30, TimeUnit.SECONDS)
         .build()

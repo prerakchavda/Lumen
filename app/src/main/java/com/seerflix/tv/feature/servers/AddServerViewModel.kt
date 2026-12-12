@@ -35,6 +35,7 @@ enum class AddServerStep {
     DONE
 }
 
+@androidx.compose.runtime.Immutable
 data class AddServerUiState(
     val step: AddServerStep = AddServerStep.ADDRESS,
     /** True when signing in again to a server that is already configured. */
@@ -263,7 +264,7 @@ class AddServerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        companionServer.stop()
+        companionServer.close()
         // A draft that was never signed in to must not linger in the network layer.
         if (_uiState.value.step != AddServerStep.DONE && _uiState.value.step != AddServerStep.SYNCING) {
             accounts.cancelDraft()

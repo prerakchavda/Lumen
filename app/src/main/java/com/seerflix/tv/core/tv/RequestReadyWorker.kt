@@ -46,10 +46,11 @@ class RequestReadyWorker(
 
         // One cheap call first: most runs find nothing new, and then neither the library index
         // nor 50 per-title Seerr lookups are needed.
-        val statuses = repo.loadRequestStatuses().getOrNull() ?: return Result.success()
+        val statuses = repo.loadRequestStatuses().getOrNull()
+            ?: return if (runAttemptCount < MAX_RETRY_ATTEMPTS) Result.retry() else Result.success()
 
-        val previouslyTracked = prefs.getTrackedPendingRequestIds()
         val seenOwner = "${activeProfile.id}|${prefs.cachedSeerrLocalUrl}|${prefs.cachedSeerrUrl}"
+        val previouslyTracked = prefs.getTrackedPendingRequestIds(seenOwner)
         val previouslySeen = prefs.getSeenRequestIds(seenOwner)
         val currentlyPendingOrProcessing = statuses
             .filter { it.mediaStatus == AvailabilityTier.PENDING || it.mediaStatus == AvailabilityTier.PROCESSING }
@@ -71,7 +72,7 @@ class RequestReadyWorker(
             // With the profile: an index rebuilt without it carries no rating cap.
             repo.refreshLibraryIndex(activeProfile.jellyfinUserId, activeProfile = activeProfile)
             repo.loadRequestsHub(onlyRequestIds = newlyAvailableIds).getOrNull()
-                ?: return Result.success()
+                ?: return if (runAttemptCount < MAX_RETRY_ATTEMPTS) Result.retry() else Result.success()
         }
 
         if (newlyAvailable.isNotEmpty()) {
@@ -96,7 +97,7 @@ class RequestReadyWorker(
             }
         }
 
-        prefs.saveTrackedPendingRequestIds(currentlyPendingOrProcessing)
+        prefs.saveTrackedPendingRequestIds(currentlyPendingOrProcessing, seenOwner)
         // Remembered across runs (not just this page) so requests sliding into the 50-item window
         // from further back aren't mistaken for new ones.
         prefs.saveSeenRequestIds(seenOwner, ((previouslySeen ?: emptySet()) + statuses.map { it.requestId }).takeLastIds())
@@ -108,5 +109,6 @@ class RequestReadyWorker(
 
     companion object {
         const val WORK_NAME = "seerflix_request_ready_poll"
+        private const val MAX_RETRY_ATTEMPTS = 3
     }
 }

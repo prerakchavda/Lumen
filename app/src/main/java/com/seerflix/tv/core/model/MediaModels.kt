@@ -725,8 +725,28 @@ enum class SeerrIssueType(val code: Int, val label: String) {
     VIDEO(1, "Video Problem"),
     AUDIO(2, "Audio Sync / Missing"),
     SUBTITLE(3, "Subtitles"),
-    OTHER(4, "Other")
+    OTHER(4, "Other");
+
+    companion object {
+        fun fromCode(code: Int): SeerrIssueType = entries.firstOrNull { it.code == code } ?: OTHER
+    }
 }
+
+@Immutable
+data class SeerrIssueSummary(
+    val issueId: Int,
+    val tmdbId: Int,
+    val mediaType: MediaType,
+    val title: String,
+    val posterUrl: String?,
+    val backdropUrl: String?,
+    val issueType: SeerrIssueType,
+    val isResolved: Boolean,
+    val message: String,
+    val reportedBy: String,
+    val reportedByJellyfinUsername: String? = null,
+    val createdAt: String = ""
+)
 
 @Immutable
 @kotlinx.serialization.Serializable
@@ -745,7 +765,8 @@ data class AppUpdateInfo(
     val latestVersion: String,
     val releaseNotes: String,
     val downloadUrl: String?,
-    val htmlUrl: String
+    val htmlUrl: String,
+    val sha256Url: String? = null
 )
 
 @Immutable
@@ -805,6 +826,10 @@ data class PlaybackSessionData(
     val burnedInSubtitleIndex: Int? = null,
     val isCinemaIntro: Boolean = false,
     /** Synopsis shown on the pause screen. */
-    val overview: String? = null
+    val overview: String? = null,
+    val tmdbId: Int? = null,
+    val isEpisode: Boolean = false,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null
 )
 

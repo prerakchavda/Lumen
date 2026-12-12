@@ -74,13 +74,22 @@ class AppUpdateInstaller @Inject constructor(
         if (url.isBlank()) {
             throw IOException("Release does not include an APK asset.")
         }
-        downloadApkToFile(
+        val expectedSha256 = updateInfo.sha256Url?.trim()?.takeIf { it.isNotBlank() }?.let { shaUrl ->
+            fetchExpectedSha256(downloadClient, shaUrl)
+        }
+        val file = downloadApkToFile(
             client = downloadClient,
             rawUrl = url,
             targetDir = updatesDir,
             version = updateInfo.latestVersion,
+            expectedSha256 = expectedSha256,
             onProgress = onProgress
         )
+        if (!verifyApkMatchesInstalledApp(file)) {
+            runCatching { file.delete() }
+            throw IOException("Downloaded APK does not match Lumen's package or signing certificate.")
+        }
+        file
     }
 
     fun canRequestPackageInstalls(): Boolean {
@@ -106,7 +115,7 @@ class AppUpdateInstaller @Inject constructor(
     /** Launches the system package installer for [apkPath] via [FileProvider]. */
     fun launchInstaller(apkPath: String): Boolean {
         val apkFile = File(apkPath)
-        if (!hasZipApkMagic(apkFile)) return false
+        if (!hasZipApkMagic(apkFile) || !verifyApkMatchesInstalledApp(apkFile)) return false
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -123,6 +132,44 @@ class AppUpdateInstaller @Inject constructor(
         }.getOrDefault(false)
     }
 
+    /**
+     * Ensures [apkFile] is a valid archive for our own `applicationId` signed by the same
+     * certificate as the currently installed app (so a tampered/mismatched APK is rejected before
+     * handing off to Android's package installer).
+     */
+    private fun verifyApkMatchesInstalledApp(apkFile: File): Boolean {
+        return runCatching {
+            val pm = context.packageManager
+            val flags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                android.content.pm.PackageManager.GET_SIGNATURES
+            }
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+            if (archiveInfo.packageName != context.packageName) return false
+            val installedInfo = pm.getPackageInfo(context.packageName, flags)
+            val archiveDigests = signatureDigests(archiveInfo)
+            val installedDigests = signatureDigests(installedInfo)
+            archiveDigests.isNotEmpty() && archiveDigests == installedDigests
+        }.getOrDefault(false)
+    }
+
+    private fun signatureDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val sigs = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            info.signingInfo?.let { si ->
+                if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+            }.orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures.orEmpty()
+        }
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return sigs.map { sig ->
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
     /** Removes cached update APKs once the app is up to date (saves storage on 8 GB TV sticks). */
     fun cleanupCachedApks() {
         val dir = updatesDir
@@ -136,14 +183,50 @@ class AppUpdateInstaller @Inject constructor(
         private const val UPDATES_SUBDIR = "updates"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val PROGRESS_STEP_BYTES = 65_536L
+        private const val TRUSTED_REPO_RELEASE_PREFIX = "/prerakchavda/lumen/releases/"
 
         fun isTrustedReleaseUrl(rawUrl: String): Boolean {
             val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return false
             if (!parsed.isHttps) return false
             val host = parsed.host.lowercase()
-            return host == "github.com" ||
-                host == "githubusercontent.com" ||
-                host.endsWith(".githubusercontent.com")
+            return when {
+                host == "github.com" -> parsed.encodedPath.lowercase().startsWith(TRUSTED_REPO_RELEASE_PREFIX)
+                host == "objects.githubusercontent.com" ||
+                    host == "release-assets.githubusercontent.com" ||
+                    host == "github-releases.githubusercontent.com" -> true
+                else -> false
+            }
+        }
+
+        fun parseSha256Digest(raw: String): String? {
+            val token = raw.trim().lineSequence().firstOrNull()?.trim()?.split(Regex("\\s+"))?.firstOrNull().orEmpty()
+            return token.lowercase().takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+        }
+
+        fun computeFileSha256(file: File): String {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(16 * 1024)
+            file.inputStream().use { input ->
+                while (true) {
+                    val n = input.read(buf)
+                    if (n == -1) break
+                    md.update(buf, 0, n)
+                }
+            }
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        internal fun fetchExpectedSha256(client: OkHttpClient, shaUrl: String): String? {
+            if (!isTrustedReleaseUrl(shaUrl)) return null
+            val request = Request.Builder().url(shaUrl).build()
+            return runCatching {
+                client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    if (!isTrustedReleaseUrl(resp.request.url.toString())) return@use null
+                    val text = resp.body?.string().orEmpty()
+                    parseSha256Digest(text)
+                }
+            }.getOrNull()
         }
 
         fun apkFileNameForVersion(version: String): String {
@@ -168,11 +251,22 @@ class AppUpdateInstaller @Inject constructor(
                 header[3] == 0x04.toByte()
         }
 
+        /** Also checks ZIP central directory structure so truncated APKs aren't reused. */
+        internal fun isCompleteZipArchive(file: File): Boolean {
+            if (!hasZipApkMagic(file)) return false
+            return runCatching {
+                java.util.zip.ZipFile(file).use { zip ->
+                    zip.getEntry("AndroidManifest.xml") != null || zip.size() > 0
+                }
+            }.getOrDefault(false)
+        }
+
         internal suspend fun downloadApkToFile(
             client: OkHttpClient,
             rawUrl: String,
             targetDir: File,
             version: String,
+            expectedSha256: String? = null,
             onProgress: (bytesRead: Long, totalBytes: Long) -> Unit = { _, _ -> }
         ): File {
             if (!isTrustedReleaseUrl(rawUrl)) {
@@ -184,7 +278,9 @@ class AppUpdateInstaller @Inject constructor(
 
             val targetFile = File(targetDir, apkFileNameForVersion(version))
             // Reuse a complete, verified APK if the user already downloaded this exact version.
-            if (hasZipApkMagic(targetFile)) {
+            if (isCompleteZipArchive(targetFile) &&
+                (expectedSha256 == null || computeFileSha256(targetFile).equals(expectedSha256, ignoreCase = true))
+            ) {
                 val len = targetFile.length()
                 onProgress(len, len)
                 return targetFile
@@ -224,6 +320,7 @@ class AppUpdateInstaller @Inject constructor(
                     val buffer = ByteArray(16 * 1024)
                     var bytesRead = 0L
                     var lastReported = 0L
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
 
                     body.byteStream().use { input ->
                         FileOutputStream(partFile).use { output ->
@@ -232,6 +329,7 @@ class AppUpdateInstaller @Inject constructor(
                                 val count = input.read(buffer)
                                 if (count == -1) break
                                 output.write(buffer, 0, count)
+                                digest.update(buffer, 0, count)
                                 bytesRead += count
                                 if (bytesRead - lastReported >= PROGRESS_STEP_BYTES) {
                                     lastReported = bytesRead
@@ -247,6 +345,12 @@ class AppUpdateInstaller @Inject constructor(
                     }
                     if (!hasZipApkMagic(partFile)) {
                         throw IOException("Downloaded file is not a valid APK.")
+                    }
+                    if (expectedSha256 != null) {
+                        val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+                        if (!actualSha.equals(expectedSha256, ignoreCase = true)) {
+                            throw IOException("Downloaded APK failed SHA-256 integrity check.")
+                        }
                     }
 
                     if (targetFile.exists()) targetFile.delete()

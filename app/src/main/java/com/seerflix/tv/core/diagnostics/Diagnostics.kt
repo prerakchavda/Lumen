@@ -50,7 +50,9 @@ object CrashRecorder {
     }
 
     private fun write(context: Context, thread: Thread, error: Throwable) {
-        val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
+        val trace = DiagnosticsRepository.redact(
+            StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
+        )
         val file = crashFile(context)
         file.parentFile?.mkdirs()
         file.writeText(
@@ -137,22 +139,44 @@ class DiagnosticsRepository @Inject constructor(
         val proc = ProcessBuilder(
             "logcat", "-d", "-v", "threadtime", "-t", LOG_LINES.toString(), "--pid=${Process.myPid()}"
         ).redirectErrorStream(true).start()
-        val text = proc.inputStream.bufferedReader().use { it.readText() }
-        proc.waitFor(5, TimeUnit.SECONDS)
-        redact(text)
+        val output = StringBuilder()
+        val readerThread = Thread {
+            runCatching {
+                proc.inputStream.bufferedReader().use { reader ->
+                    val buf = CharArray(4096)
+                    var n = reader.read(buf)
+                    while (n != -1 && output.length < MAX_LOG_CHARS) {
+                        output.append(buf, 0, n.coerceAtMost(MAX_LOG_CHARS - output.length))
+                        n = reader.read(buf)
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        val finished = proc.waitFor(5, TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+        }
+        readerThread.join(1_000L)
+        redact(output.toString())
     }.getOrElse { "(log unavailable: ${it.message})" }
 
     companion object {
         private const val LOG_LINES = 1500
+        private const val MAX_LOG_CHARS = 512_000
 
         private val TOKEN_PATTERNS = listOf(
-            Regex("(api_key=)[^&\\s\"]+", RegexOption.IGNORE_CASE),
+            Regex("(api_key=|api_key%3D)[^&\\s\"%]+", RegexOption.IGNORE_CASE),
             Regex("(Token=\")[^\"]+", RegexOption.IGNORE_CASE),
-            Regex("(X-Api-Key:\\s*)\\S+", RegexOption.IGNORE_CASE),
-            Regex("(connect\\.sid=)[^;\\s]+", RegexOption.IGNORE_CASE)
+            Regex("(Bearer\\s+)\\S+", RegexOption.IGNORE_CASE),
+            Regex("((?:X-Api-Key|X-Lumen-User-Token|X-Emby-Token|X-MediaBrowser-Token):\\s*)\\S+", RegexOption.IGNORE_CASE),
+            Regex("(connect\\.sid=)[^;\\s\"]+", RegexOption.IGNORE_CASE),
+            Regex("(\"(?:AccessToken|access_token|refresh_token|password|Pw|seerrApiKey|jellyfinToken|seerrCookie)\"\\s*:\\s*\")[^\"]+", RegexOption.IGNORE_CASE)
         )
 
-        /** Strips access tokens / cookies from log text before it leaves the device. */
+        /** Strips access tokens / cookies / passwords from log text before it leaves the device. */
         fun redact(text: String): String =
             TOKEN_PATTERNS.fold(text) { acc, re -> re.replace(acc) { m -> m.groupValues[1] + "REDACTED" } }
     }

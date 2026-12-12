@@ -27,6 +27,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class SearchMediaFilter { ALL, MOVIES, TV_SHOWS }
+
+enum class SearchAvailabilityFilter { ALL, IN_LIBRARY, REQUESTABLE }
+
 @Immutable
 data class SearchUiState(
     val query: String = "",
@@ -35,12 +39,28 @@ data class SearchUiState(
     val trendingItems: List<UnifiedMediaItem> = emptyList(),
     val selectedGenre: GenreFilterOption? = null,
     val activePersonName: String? = null,
+    val mediaFilter: SearchMediaFilter = SearchMediaFilter.ALL,
+    val availabilityFilter: SearchAvailabilityFilter = SearchAvailabilityFilter.ALL,
     val isSeerrConfigured: Boolean = true,
     val isSearching: Boolean = false,
     val isLoadingSuggestions: Boolean = false,
     /** This profile's recent searches, newest first. */
     val recentSearches: List<String> = emptyList()
-)
+) {
+    val filteredResults: List<UnifiedMediaItem> = results.filter { item ->
+        val matchesType = when (mediaFilter) {
+            SearchMediaFilter.ALL -> true
+            SearchMediaFilter.MOVIES -> item.mediaType == com.seerflix.tv.core.model.MediaType.MOVIE
+            SearchMediaFilter.TV_SHOWS -> item.mediaType != com.seerflix.tv.core.model.MediaType.MOVIE
+        }
+        val matchesAvail = when (availabilityFilter) {
+            SearchAvailabilityFilter.ALL -> true
+            SearchAvailabilityFilter.IN_LIBRARY -> (item.hdStatus.isInLibrary || item.uhdStatus.isInLibrary)
+            SearchAvailabilityFilter.REQUESTABLE -> !(item.hdStatus.isInLibrary || item.uhdStatus.isInLibrary)
+        }
+        matchesType && matchesAvail
+    }
+}
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -62,6 +82,14 @@ class SearchViewModel @Inject constructor(
         )
     )
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    fun setMediaFilter(filter: SearchMediaFilter) {
+        _uiState.update { it.copy(mediaFilter = filter) }
+    }
+
+    fun setAvailabilityFilter(filter: SearchAvailabilityFilter) {
+        _uiState.update { it.copy(availabilityFilter = filter) }
+    }
 
     private var searchJob: Job? = null
 

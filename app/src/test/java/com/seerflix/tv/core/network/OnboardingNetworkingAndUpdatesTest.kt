@@ -143,14 +143,14 @@ class OnboardingNetworkingAndUpdatesTest {
     fun `AppUpdateInstaller downloads, verifies, caches, and cleans up stale APKs`() = runTest {
         val updatesDir = tempFolder.newFolder("updates")
         val staleFile = File(updatesDir, "lumen-update-v0.7.0.apk").apply { writeText("old") }
-        val payload = ByteArray(100_000) { i ->
-            when (i) {
-                0 -> 0x50
-                1 -> 0x4B
-                2 -> 0x03
-                3 -> 0x04
-                else -> (i % 251).toByte()
+        val payload = java.io.ByteArrayOutputStream().use { baos ->
+            java.util.zip.ZipOutputStream(baos).use { zos ->
+                zos.setLevel(java.util.zip.Deflater.NO_COMPRESSION)
+                zos.putNextEntry(java.util.zip.ZipEntry("AndroidManifest.xml"))
+                zos.write(ByteArray(100_000) { i -> (i % 251).toByte() })
+                zos.closeEntry()
             }
+            baos.toByteArray()
         }
 
         var networkCalls = 0

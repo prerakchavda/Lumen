@@ -9,10 +9,13 @@ import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.MediaRequestSummary
+import com.seerflix.tv.core.model.SeerrIssueSummary
 import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,36 +30,63 @@ enum class RequestFilter(val label: String) {
     ALL("All"),
     DOWNLOADING("Downloading"),
     PENDING("Requested"),
-    AVAILABLE("Available")
+    AVAILABLE("Available"),
+    ISSUES("Issues")
 }
 
 @Immutable
 data class RequestsUiState(
     val filter: RequestFilter = RequestFilter.ALL,
     val allRequests: List<MediaRequestSummary> = emptyList(),
+    val issues: List<SeerrIssueSummary> = emptyList(),
     val isAdmin: Boolean = false,
+    val currentProfileName: String = "",
     val isSeerrConfigured: Boolean = true,
     /** Kids profile that isn't allowed to request: hide the household's request list entirely. */
     val isKidsLocked: Boolean = false,
     val busyRequestId: Int? = null,
+    val busyIssueId: Int? = null,
+    val hasMoreRequests: Boolean = false,
+    val isLoadingMore: Boolean = false,
     val actionMessage: String? = null,
     val actionIsError: Boolean = false,
     val isLoading: Boolean = true,
     val errorMessage: String? = null
 ) {
-    fun requestsFor(target: RequestFilter): List<MediaRequestSummary> = when (target) {
+    // Memoized once per immutable state snapshot so Compose recompositions don't re-filter.
+    private val downloadingRequests: List<MediaRequestSummary> =
+        allRequests.filter { it.isActivelyDownloadingOrSearching }
+    private val pendingRequests: List<MediaRequestSummary> = allRequests.filter {
+        it.requestStatus == 1 || it.mediaStatus == AvailabilityTier.PENDING || it.isWaitingForRelease
+    }
+    private val availableRequests: List<MediaRequestSummary> =
+        allRequests.filter { it.mediaStatus.isInLibrary }
+
+    private val counts: Map<RequestFilter, Int> = mapOf(
+        RequestFilter.ALL to allRequests.size,
+        RequestFilter.DOWNLOADING to downloadingRequests.size,
+        RequestFilter.PENDING to pendingRequests.size,
+        RequestFilter.AVAILABLE to availableRequests.size,
+        RequestFilter.ISSUES to issues.count { !it.isResolved }
+    )
+
+    val visibleRequests: List<MediaRequestSummary> = when (filter) {
         RequestFilter.ALL -> allRequests
-        RequestFilter.DOWNLOADING -> allRequests.filter { it.isActivelyDownloadingOrSearching }
-        RequestFilter.PENDING -> allRequests.filter {
-            it.requestStatus == 1 || it.mediaStatus == AvailabilityTier.PENDING || it.isWaitingForRelease
-        }
-        RequestFilter.AVAILABLE -> allRequests.filter { it.mediaStatus.isInLibrary }
+        RequestFilter.DOWNLOADING -> downloadingRequests
+        RequestFilter.PENDING -> pendingRequests
+        RequestFilter.AVAILABLE -> availableRequests
+        RequestFilter.ISSUES -> emptyList()
     }
 
-    fun countFor(target: RequestFilter): Int = requestsFor(target).size
+    fun requestsFor(target: RequestFilter): List<MediaRequestSummary> = when (target) {
+        RequestFilter.ALL -> allRequests
+        RequestFilter.DOWNLOADING -> downloadingRequests
+        RequestFilter.PENDING -> pendingRequests
+        RequestFilter.AVAILABLE -> availableRequests
+        RequestFilter.ISSUES -> emptyList()
+    }
 
-    val visibleRequests: List<MediaRequestSummary>
-        get() = requestsFor(filter)
+    fun countFor(target: RequestFilter): Int = counts[target] ?: 0
 }
 
 @HiltViewModel
@@ -74,7 +104,9 @@ class RequestsViewModel @Inject constructor(
         get() = stringsForLanguage(sessionPreferences.cachedUiLanguage)
 
     private var refreshJob: Job? = null
+    private var loadMoreJob: Job? = null
     private var hasBeenVisible = false
+    private var loadedRawCount = 0
 
     init {
         refresh()
@@ -116,13 +148,17 @@ class RequestsViewModel @Inject constructor(
             val isAdmin = profile?.isAdmin == true && !kidsMode
             val kidsLocked = profile != null && !profile.canSubmitRequests
             val seerrConfigured = sessionPreferences.isSeerrConfigured
+            val profileName = profile?.name.orEmpty()
             if (!seerrConfigured || kidsLocked) {
                 _uiState.update {
                     it.copy(
                         isAdmin = isAdmin,
+                        currentProfileName = profileName,
                         isSeerrConfigured = seerrConfigured,
                         isKidsLocked = kidsLocked,
                         allRequests = emptyList(),
+                        issues = emptyList(),
+                        hasMoreRequests = false,
                         isLoading = false,
                         errorMessage = null
                     )
@@ -135,28 +171,41 @@ class RequestsViewModel @Inject constructor(
                         isLoading = true,
                         errorMessage = null,
                         isAdmin = isAdmin,
+                        currentProfileName = profileName,
                         isSeerrConfigured = true,
                         isKidsLocked = false
                     )
                 }
             }
-            val result = catalogRepository.loadRequestsHub()
+            val pageTake = loadedRawCount.coerceAtLeast(PAGE_SIZE)
+            val (requestsResult, issuesResult) = coroutineScope {
+                val reqDef = async { catalogRepository.loadRequestsHub(take = pageTake, skip = 0) }
+                val issDef = async { catalogRepository.loadSeerrIssues(take = PAGE_SIZE, skip = 0) }
+                reqDef.await() to issDef.await()
+            }
             // loadRequestsHub() wraps everything (CancellationException included) in a Result, so
             // bail out here rather than writing a superseded or cancelled result into the state.
             ensureActive()
-            result
+            requestsResult
                 .onSuccess { list ->
-                    // Requests carry no rating: a Kids / rating-limited profile only sees its own,
-                    // never the posters and titles the rest of the household asked for.
+                    loadedRawCount = list.size
                     val visible = if (profile?.isRestricted == true) {
                         list.filter { req -> req.requestedByJellyfinUsername.equals(profile.name, ignoreCase = true) }
                     } else list
+                    val issues = issuesResult.getOrElse { _uiState.value.issues }.let { raw ->
+                        if (profile?.isRestricted == true) {
+                            raw.filter { it.reportedByJellyfinUsername.equals(profile.name, ignoreCase = true) }
+                        } else raw
+                    }
                     _uiState.update {
                         it.copy(
                             allRequests = visible.distinctBy { req -> req.requestId },
+                            issues = issues.distinctBy { iss -> iss.issueId },
                             isAdmin = isAdmin,
+                            currentProfileName = profileName,
                             isSeerrConfigured = true,
                             isKidsLocked = false,
+                            hasMoreRequests = list.size >= pageTake,
                             isLoading = false,
                             errorMessage = null
                         )
@@ -172,6 +221,71 @@ class RequestsViewModel @Inject constructor(
                                 errorMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsLoadFailed)
                             )
                         }
+                    }
+                }
+        }
+    }
+
+    fun loadMoreRequests() {
+        val state = _uiState.value
+        if (state.isLoading || state.isLoadingMore || !state.hasMoreRequests) return
+        if (loadMoreJob?.isActive == true) return
+        _uiState.update { it.copy(isLoadingMore = true) }
+        loadMoreJob = viewModelScope.launch(Dispatchers.IO) {
+            val profile = authRepository.activeProfileFlow.first()
+            val skip = loadedRawCount
+            val result = catalogRepository.loadRequestsHub(take = PAGE_SIZE, skip = skip)
+            ensureActive()
+            result
+                .onSuccess { more ->
+                    loadedRawCount = skip + more.size
+                    val visibleMore = if (profile?.isRestricted == true) {
+                        more.filter { req -> req.requestedByJellyfinUsername.equals(profile.name, ignoreCase = true) }
+                    } else more
+                    _uiState.update { cur ->
+                        cur.copy(
+                            allRequests = (cur.allRequests + visibleMore).distinctBy { it.requestId },
+                            hasMoreRequests = more.size >= PAGE_SIZE,
+                            isLoadingMore = false
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingMore = false,
+                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsLoadFailed),
+                            actionIsError = true
+                        )
+                    }
+                }
+        }
+    }
+
+    fun cancelRequest(requestId: Int) {
+        if (_uiState.value.busyRequestId != null) return
+        val title = _uiState.value.allRequests.firstOrNull { it.requestId == requestId }?.title ?: "#$requestId"
+        _uiState.update { it.copy(busyRequestId = requestId, actionMessage = null, actionIsError = false) }
+        viewModelScope.launch(Dispatchers.IO) {
+            catalogRepository.cancelRequest(requestId)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            busyRequestId = null,
+                            actionMessage = "${strings.detailsCancelRequest}: $title",
+                            actionIsError = false,
+                            allRequests = it.allRequests.filterNot { r -> r.requestId == requestId }
+                        )
+                    }
+                    refresh(silent = true, force = true)
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            busyRequestId = null,
+                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsDeclineFailed),
+                            actionIsError = true
+                        )
                     }
                 }
         }
@@ -242,7 +356,68 @@ class RequestsViewModel @Inject constructor(
         }
     }
 
+    fun resolveIssue(issueId: Int) {
+        if (_uiState.value.busyIssueId != null) return
+        _uiState.update { it.copy(busyIssueId = issueId, actionMessage = null, actionIsError = false) }
+        viewModelScope.launch(Dispatchers.IO) {
+            catalogRepository.resolveSeerrIssue(issueId)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            busyIssueId = null,
+                            issues = it.issues.map { iss ->
+                                if (iss.issueId == issueId) iss.copy(isResolved = true) else iss
+                            },
+                            actionMessage = "Issue #$issueId resolved",
+                            actionIsError = false
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            busyIssueId = null,
+                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, "Failed to resolve issue"),
+                            actionIsError = true
+                        )
+                    }
+                }
+        }
+    }
+
+    fun reopenIssue(issueId: Int) {
+        if (_uiState.value.busyIssueId != null) return
+        _uiState.update { it.copy(busyIssueId = issueId, actionMessage = null, actionIsError = false) }
+        viewModelScope.launch(Dispatchers.IO) {
+            catalogRepository.reopenSeerrIssue(issueId)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            busyIssueId = null,
+                            issues = it.issues.map { iss ->
+                                if (iss.issueId == issueId) iss.copy(isResolved = false) else iss
+                            },
+                            actionMessage = "Issue #$issueId reopened",
+                            actionIsError = false
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            busyIssueId = null,
+                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, "Failed to reopen issue"),
+                            actionIsError = true
+                        )
+                    }
+                }
+        }
+    }
+
     private fun List<MediaRequestSummary>.withRequestStatus(requestId: Int, status: Int) =
         map { if (it.requestId == requestId) it.copy(requestStatus = status) else it }
-}
 
+    companion object {
+        const val PAGE_SIZE = 50
+    }
+}

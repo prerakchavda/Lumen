@@ -60,6 +60,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import javax.inject.Inject
 
+@androidx.compose.runtime.Immutable
 data class LiveStreamStats(
     val playMethod: PlayMethod,
     val transcodeReasons: List<String> = emptyList(),
@@ -95,6 +96,7 @@ object PlayerTrackSelection {
     const val SUBTITLE_OFF = -2
 }
 
+@androidx.compose.runtime.Immutable
 data class PlayerUiState(
     val session: PlaybackSessionData? = null,
     val selectedSpeed: Float = 1.0f,
@@ -169,6 +171,7 @@ data class PlayerUiState(
     val feedbackMessage: String? = null,
     /** Source frame rate from Jellyfin metadata, so the display mode can be switched before the first frame. */
     val videoFrameRateHint: Float? = null,
+    val canOpenTrailerExternally: Boolean = false,
     val isLoading: Boolean = true,
     val errorMessage: String? = null
 )
@@ -184,9 +187,9 @@ class PlayerViewModel @Inject constructor(
     private val playbackQueueManager: PlaybackQueueManager,
     private val prefs: SessionPreferences,
     socketClient: JellyfinSocketClient,
-    // Honours the per-server self-signed certificate toggle; also handed to ExoPlayer so
-    // streams and side-loaded subtitles work against homelab HTTPS servers.
-    @MediaClient val mediaHttpClient: OkHttpClient
+    // Dedicated player dispatcher sharing Jellyfin/Media's connection pool & TLS config.
+    @com.seerflix.tv.core.network.PlayerClient val mediaHttpClient: OkHttpClient,
+    private val traktAccount: com.seerflix.tv.core.data.TraktAccount
 ) : ViewModel() {
 
     val softwareAudioDecodingEnabled: Boolean
@@ -345,6 +348,7 @@ class PlayerViewModel @Inject constructor(
                 it.copy(
                     isLoading = true,
                     errorMessage = null,
+                    canOpenTrailerExternally = false,
                     subtitleOffsetMs = 0L,
                     activeAssCues = emptyList(),
                     videoFrameRateHint = null
@@ -357,7 +361,11 @@ class PlayerViewModel @Inject constructor(
             )
             if (resolved == null) {
                 _uiState.update {
-                    it.copy(isLoading = false, errorMessage = strings.playerTrailerResolveFailed)
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = strings.playerTrailerResolveFailed,
+                        canOpenTrailerExternally = !youtubeKey.isNullOrBlank()
+                    )
                 }
                 return@launch
             }
@@ -376,10 +384,21 @@ class PlayerViewModel @Inject constructor(
                         isTrailer = true,
                         trailerAudioUrl = resolved.audioUrl
                     ),
+                    canOpenTrailerExternally = false,
                     isLoading = false
                 )
             }
         }
+    }
+
+    fun openTrailerExternally(context: Context): Boolean {
+        val key = trailerYoutubeKey?.takeIf { it.isNotBlank() } ?: return false
+        val uri = android.net.Uri.parse("https://www.youtube.com/watch?v=${android.net.Uri.encode(key)}")
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     fun loadItem(
@@ -904,7 +923,7 @@ class PlayerViewModel @Inject constructor(
      */
     fun fallbackToServerAudioTranscode(currentPosMs: Long): Boolean {
         val session = _uiState.value.session ?: return false
-        if (session.isTrailer || session.isCinemaIntro || session.isHls) return false
+        if (session.isTrailer || session.isCinemaIntro) return false
         val key = "${session.itemId}|${session.mediaSourceId}"
         if (audioTranscodeFallbackKey == key) return false
         audioTranscodeFallbackKey = key
@@ -975,8 +994,23 @@ class PlayerViewModel @Inject constructor(
                 runCatching {
                     val req = Request.Builder().url(extFile.url).build()
                     mediaHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) emptyList()
-                        else AssSubtitleParser.parse(resp.body?.string().orEmpty())
+                        if (!resp.isSuccessful) return@use emptyList<AssCue>()
+                        val body = resp.body ?: return@use emptyList<AssCue>()
+                        val contentLen = body.contentLength()
+                        if (contentLen > MAX_ASS_SUBTITLE_BYTES) return@use emptyList<AssCue>()
+                        val buffer = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        var total = 0L
+                        body.byteStream().use { input ->
+                            while (true) {
+                                val read = input.read(chunk)
+                                if (read <= 0) break
+                                total += read
+                                if (total > MAX_ASS_SUBTITLE_BYTES) return@use emptyList<AssCue>()
+                                buffer.write(chunk, 0, read)
+                            }
+                        }
+                        AssSubtitleParser.parse(buffer.toString(Charsets.UTF_8.name()))
                     }
                 }.getOrDefault(emptyList())
             }
@@ -1799,6 +1833,55 @@ class PlayerViewModel @Inject constructor(
         )
     }
 
+    fun tuneChannelByNumber(
+        number: String,
+        currentPosMs: Long,
+        reportState: PlaybackReportState? = null
+    ): Boolean {
+        val cleaned = number.trim()
+        if (cleaned.isEmpty()) return false
+        val channels = _uiState.value.liveTvChannels
+        val match = channels.firstOrNull { it.number.equals(cleaned, ignoreCase = true) }
+            ?: channels.firstOrNull { ch ->
+                ch.number?.trimStart('0')?.equals(cleaned.trimStart('0'), ignoreCase = true) == true
+            }
+            ?: return false
+        tuneChannel(match, currentPosMs, reportState)
+        return true
+    }
+
+    private var lastTraktSessionId: String? = null
+    private var lastTraktPaused: Boolean? = null
+
+    private fun dispatchTraktScrobble(
+        session: PlaybackSessionData,
+        action: com.seerflix.tv.core.data.TraktAccount.ScrobbleAction,
+        positionMs: Long
+    ) {
+        if (session.isTrailer || session.isCinemaIntro || session.isLiveTv) return
+        if (!traktAccount.isAvailable) return
+        val userId = activeUserId.takeIf { it.isNotBlank() } ?: return
+        val tmdbId = (if (session.isEpisode) activeSeriesTmdbId else session.tmdbId)
+            ?: session.tmdbId
+            ?: return
+        val runtimeMs = (session.runtimeTicks / 10_000L).coerceAtLeast(0L)
+        if (runtimeMs <= 0L) return
+        val progress = ((positionMs.coerceAtLeast(0L).toDouble() / runtimeMs.toDouble()) * 100.0)
+            .toFloat()
+            .coerceIn(0f, 100f)
+        traktScrobbleScope.launch {
+            traktAccount.scrobble(
+                userId = userId,
+                action = action,
+                tmdbId = tmdbId,
+                isEpisode = session.isEpisode,
+                seasonNumber = session.seasonNumber,
+                episodeNumber = session.episodeNumber,
+                progressPercent = progress
+            )
+        }
+    }
+
     private fun buildDefaultReportState(override: PlaybackReportState?): PlaybackReportState {
         val state = _uiState.value
         val session = state.session
@@ -1821,6 +1904,9 @@ class PlayerViewModel @Inject constructor(
         if (session.playSessionId == stoppedPlaySessionId) return
         val full = buildDefaultReportState(reportState)
         playbackManager.enqueueStart(session, positionMs * 10_000L, full)
+        lastTraktSessionId = session.playSessionId
+        lastTraktPaused = false
+        dispatchTraktScrobble(session, com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.START, positionMs)
     }
 
     fun reportProgress(positionMs: Long, isPaused: Boolean, reportState: PlaybackReportState? = null) {
@@ -1844,17 +1930,27 @@ class PlayerViewModel @Inject constructor(
         }
         val full = buildDefaultReportState(reportState)
         playbackManager.enqueueProgress(session, positionMs * 10_000L, isPaused, full)
+        if (lastTraktSessionId == session.playSessionId && lastTraktPaused != isPaused) {
+            lastTraktPaused = isPaused
+            val action = if (isPaused) {
+                com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.PAUSE
+            } else {
+                com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.START
+            }
+            dispatchTraktScrobble(session, action, positionMs)
+        }
     }
 
     /**
      * Called when the player moves to the background (TV turned off, Home pressed, input switch):
      * flushes the current position with a stop report so other devices immediately see the latest
-     * watch point and closes the active server session, while allowing reporting to restart if the
-     * user later returns to this screen and explicitly unpauses.
+     * watch point and closes the active server session (including Live TV tuners/transcodes),
+     * while allowing reporting to restart if the user later returns to this screen and explicitly
+     * unpauses.
      */
     fun reportBackgroundStopped(positionMs: Long, reportState: PlaybackReportState? = null) {
         val session = _uiState.value.session ?: return
-        if (session.isTrailer || session.isCinemaIntro || session.isLiveTv) return
+        if (session.isTrailer || session.isCinemaIntro) return
         if (session.playSessionId == stoppedPlaySessionId) return
         backgroundStoppedPlaySessionId = session.playSessionId
         reportStopped(positionMs, reportState)
@@ -1870,10 +1966,16 @@ class PlayerViewModel @Inject constructor(
         // Not viewModelScope: this is called from the screen's onDispose right before the
         // ViewModel is cleared, which would cancel the request before it is sent.
         playbackManager.reportStoppedDetached(session, positionMs.coerceAtLeast(0L) * 10_000L, full)
+        dispatchTraktScrobble(session, com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.STOP, positionMs)
+        lastTraktPaused = null
         catalogRepository.invalidateDetailsCache()
     }
 
     private companion object {
+        val traktScrobbleScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+        )
+        const val MAX_ASS_SUBTITLE_BYTES = 8L * 1024L * 1024L
         const val TRAILER_RESOLVE_TIMEOUT_MS = 15_000L
         const val DRAWER_PRELOAD_DELAY_MS = 6_000L
         /** Sentinel: keep the current version (same item only). Compared by identity. */

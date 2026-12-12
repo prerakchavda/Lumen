@@ -15,6 +15,9 @@ data class DisplayModeCandidate(
 )
 
 object FrameRateMatcher {
+    /** Tight tolerance for treating the current mode as already matching a fractional NTSC rate. */
+    private const val EXACT_TOLERANCE_HZ = 0.03f
+    /** Looser tolerance when searching fallback modes if no exact fractional rate exists. */
     private const val MULTIPLE_TOLERANCE_HZ = 0.25f
 
     /**
@@ -36,11 +39,13 @@ object FrameRateMatcher {
         }
         if (sameResolution.isEmpty()) return null
 
-        // Already showing a clean multiple (24fps at 48/120Hz, 30fps at 60Hz): judder-free, so a
-        // switch would only cost an HDMI resync blackout.
-        if ((2..5).any { abs(currentMode.refreshRate - videoFrameRate * it) <= MULTIPLE_TOLERANCE_HZ }) return null
+        // Already showing a true integer multiple (e.g. 24fps at 48/120Hz, 23.976fps at 119.88Hz,
+        // 29.97fps at 59.94Hz): judder-free, so skip the HDMI resync blackout.
+        // Uses a tight tolerance (0.03 Hz) so 23.976 fps on 120.00 Hz (diff 0.12 Hz) or 29.97 fps
+        // on 60.00 Hz (diff 0.06 Hz) still switches to native 23.976 / 119.88 / 59.94 Hz when available.
+        if ((2..5).any { abs(currentMode.refreshRate - videoFrameRate * it) <= EXACT_TOLERANCE_HZ }) return null
 
-        // Check exact/near-exact 1x match first (e.g. 23.976 -> 23.976 or 24.000)
+        // Check exact/near-exact 1x match first (e.g. 23.976 -> 23.976 over 24.000)
         val exactMatch = sameResolution
             .filter { abs(it.refreshRate - videoFrameRate) <= 0.12f }
             .minByOrNull { abs(it.refreshRate - videoFrameRate) }

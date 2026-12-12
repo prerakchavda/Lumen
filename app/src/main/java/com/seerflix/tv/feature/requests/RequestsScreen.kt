@@ -29,8 +29,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
@@ -43,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,8 +56,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,12 +68,14 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.MediaRequestSummary
 import com.seerflix.tv.core.model.MediaType
+import com.seerflix.tv.core.model.SeerrIssueSummary
 import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.components.SizedAsyncImage
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -80,7 +86,7 @@ fun RequestsScreen(
     onOpenRequestDetails: (tmdbId: Int, mediaType: MediaType) -> Unit,
     viewModel: RequestsViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, viewModel) {
         // 15s live polling only while this destination is actually on screen.
@@ -95,7 +101,11 @@ fun RequestsScreen(
         onSelectFilter = viewModel::selectFilter,
         onOpenRequestDetails = onOpenRequestDetails,
         onApproveRequest = viewModel::approveRequest,
-        onDeclineRequest = viewModel::declineRequest
+        onDeclineRequest = viewModel::declineRequest,
+        onCancelRequest = viewModel::cancelRequest,
+        onLoadMore = viewModel::loadMoreRequests,
+        onResolveIssue = viewModel::resolveIssue,
+        onReopenIssue = viewModel::reopenIssue
     )
 }
 
@@ -107,7 +117,11 @@ fun RequestsContent(
     onSelectFilter: (RequestFilter) -> Unit,
     onOpenRequestDetails: (tmdbId: Int, mediaType: MediaType) -> Unit,
     onApproveRequest: (Int) -> Unit = {},
-    onDeclineRequest: (Int) -> Unit = {}
+    onDeclineRequest: (Int) -> Unit = {},
+    onCancelRequest: (Int) -> Unit = {},
+    onLoadMore: () -> Unit = {},
+    onResolveIssue: (Int) -> Unit = {},
+    onReopenIssue: (Int) -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
     val strings = AppStrings.current
@@ -136,7 +150,8 @@ fun RequestsContent(
                         text = strings.requestsTitle,
                         color = colors.white,
                         fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
                         text = if (state.isSeerrConfigured) {
@@ -177,7 +192,7 @@ fun RequestsContent(
 
         Spacer(Modifier.height(18.dp))
 
-        // Plain Row (only 4 chips): every chip stays composed, so the focus requester is always attached.
+        // Plain Row (only 5 chips): every chip stays composed, so the focus requester is always attached.
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             RequestFilter.entries.forEach { filter ->
                 val count = if (state.isLoading) 0 else state.countFor(filter)
@@ -240,12 +255,54 @@ fun RequestsContent(
                         )
                     }
                 }
+                state.filter == RequestFilter.ISSUES -> {
+                    if (state.issues.isEmpty()) {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Flag,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Text(
+                                text = "No reported issues.",
+                                color = colors.textSecondary,
+                                fontSize = 15.sp
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 32.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(state.issues, key = { "issue_${it.issueId}" }, contentType = { "issue" }) { issue ->
+                                IssueItemCard(
+                                    issue = issue,
+                                    isAdmin = state.isAdmin,
+                                    isBusy = state.busyIssueId == issue.issueId,
+                                    onResolve = { onResolveIssue(issue.issueId) },
+                                    onReopen = { onReopenIssue(issue.issueId) },
+                                    onClick = {
+                                        if (issue.tmdbId > 0) {
+                                            onOpenRequestDetails(issue.tmdbId, issue.mediaType)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 state.visibleRequests.isEmpty() -> {
                     val emptyText = when (state.filter) {
                         RequestFilter.ALL -> strings.requestsEmpty
                         RequestFilter.DOWNLOADING -> strings.requestsEmptyDownloading
                         RequestFilter.PENDING -> strings.requestsEmptyPending
                         RequestFilter.AVAILABLE -> strings.requestsEmptyAvailable
+                        RequestFilter.ISSUES -> strings.requestsEmpty
                     }
                     Column(
                         modifier = Modifier.align(Alignment.Center),
@@ -279,12 +336,22 @@ fun RequestsContent(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(state.visibleRequests, key = { it.requestId }, contentType = { "request" }) { req ->
+                            val isOwnRequest = state.currentProfileName.isNotBlank() && (
+                                req.requestedByJellyfinUsername.equals(state.currentProfileName, ignoreCase = true) ||
+                                    req.requestedBy.equals(state.currentProfileName, ignoreCase = true)
+                                )
+                            val canCancel = !req.mediaStatus.isInLibrary && (
+                                (isOwnRequest && req.requestStatus in 1..2) ||
+                                    (state.isAdmin && req.requestStatus != 1)
+                                )
                             RequestItemCard(
                                 req = req,
                                 isAdmin = state.isAdmin,
+                                canCancel = canCancel,
                                 isBusy = state.busyRequestId == req.requestId,
                                 onApprove = { onApproveRequest(req.requestId) },
                                 onDecline = { onDeclineRequest(req.requestId) },
+                                onCancel = { onCancelRequest(req.requestId) },
                                 onRemovedAfterAction = { focusRescueTick++ },
                                 onClick = {
                                     if (req.tmdbId > 0) {
@@ -292,6 +359,23 @@ fun RequestsContent(
                                     }
                                 }
                             )
+                        }
+                        if (state.hasMoreRequests) {
+                            item(key = "load_more_requests", contentType = { "load_more" }) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    HeroPillButton(
+                                        text = if (state.isLoadingMore) "…" else "Load More",
+                                        icon = Icons.Filled.Refresh,
+                                        isPrimary = false,
+                                        onClick = { if (!state.isLoadingMore) onLoadMore() }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -304,9 +388,11 @@ fun RequestsContent(
 private fun RequestItemCard(
     req: MediaRequestSummary,
     isAdmin: Boolean,
+    canCancel: Boolean,
     isBusy: Boolean,
     onApprove: () -> Unit,
     onDecline: () -> Unit,
+    onCancel: () -> Unit,
     onClick: () -> Unit,
     onRemovedAfterAction: () -> Unit = {}
 ) {
@@ -429,8 +515,8 @@ private fun RequestItemCard(
                 req.downloadProgress != null -> Icons.Filled.CloudDownload to colors.downloadingBlue
                 req.mediaStatus.isInLibrary -> Icons.Filled.CheckCircle to colors.matchGreen
                 req.requestStatus == 3 -> Icons.Filled.Block to colors.accent
-                req.isUnreleased -> Icons.Filled.Event to Color(0xFFB39DDB)
-                req.isTheatricalOnly -> Icons.Filled.Theaters to Color(0xFFB39DDB)
+                req.isUnreleased -> Icons.Filled.Event to colors.pendingAmber
+                req.isTheatricalOnly -> Icons.Filled.Theaters to colors.pendingAmber
                 req.mediaStatus == AvailabilityTier.PROCESSING -> Icons.Filled.HourglassTop to colors.downloadingBlue
                 else -> Icons.Filled.HourglassTop to colors.pendingAmber
             }
@@ -462,7 +548,7 @@ private fun RequestItemCard(
                         .fillMaxWidth(0.85f)
                         .height(5.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(Color(0x44FFFFFF))
+                        .background(colors.white.copy(alpha = 0.27f))
                 ) {
                     val frac = if (dl.sizeBytes > 0L) (dl.percentage / 100f).coerceIn(0.03f, 1f) else 0.3f
                     Box(
@@ -501,6 +587,19 @@ private fun RequestItemCard(
                     }
                 )
             }
+        } else if (canCancel) {
+            Spacer(Modifier.width(12.dp))
+            HeroPillButton(
+                text = if (isBusy) "..." else strings.detailsCancelRequest,
+                icon = Icons.Filled.DeleteOutline,
+                isPrimary = false,
+                onClick = {
+                    if (!isBusy) {
+                        actionClicked = true
+                        onCancel()
+                    }
+                }
+            )
         } else if (focused && req.tmdbId > 0) {
             Spacer(Modifier.width(12.dp))
             Row(
@@ -537,6 +636,124 @@ private fun RequestItemCard(
 }
 
 @Composable
+private fun IssueItemCard(
+    issue: SeerrIssueSummary,
+    isAdmin: Boolean,
+    isBusy: Boolean,
+    onResolve: () -> Unit,
+    onReopen: () -> Unit,
+    onClick: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    val spec = SeerflixTokens.spec
+    val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
+    var focused by remember { mutableStateOf(false) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(corner)
+            .background(if (focused) colors.surfaceElevated else colors.surface)
+            .then(
+                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
+                else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(14.dp)
+    ) {
+        val posterUrl = issue.posterUrl ?: issue.backdropUrl
+        Box(
+            modifier = Modifier
+                .width(56.dp)
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(4.dp))
+                .background(colors.surfaceElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            if (posterUrl.isNullOrBlank()) {
+                Icon(
+                    imageVector = Icons.Filled.Flag,
+                    contentDescription = issue.title,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(22.dp)
+                )
+            } else {
+                SizedAsyncImage(
+                    url = posterUrl,
+                    contentDescription = issue.title,
+                    width = 56.dp,
+                    height = 84.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        Spacer(Modifier.width(16.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = issue.title,
+                    color = colors.white,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                val badgeColor = if (issue.isResolved) colors.matchGreen else colors.pendingAmber
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(badgeColor.copy(alpha = 0.2f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (issue.isResolved) "Resolved" else issue.issueType.label,
+                        color = badgeColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = issue.message,
+                color = colors.textPrimary,
+                fontSize = 13.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = issue.reportedBy,
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+        }
+
+        if (isAdmin) {
+            Spacer(Modifier.width(12.dp))
+            HeroPillButton(
+                text = if (isBusy) "..." else if (issue.isResolved) "Reopen" else "Resolve",
+                icon = if (issue.isResolved) Icons.Filled.Refresh else Icons.Filled.Check,
+                isPrimary = !issue.isResolved,
+                onClick = {
+                    if (!isBusy) {
+                        if (issue.isResolved) onReopen() else onResolve()
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
 private fun FilterChip(
     label: String,
     selected: Boolean,
@@ -547,6 +764,10 @@ private fun FilterChip(
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
+            .semantics {
+                role = Role.Tab
+                this.selected = selected
+            }
             .clip(RoundedCornerShape(20.dp))
             .background(
                 when {
@@ -596,4 +817,5 @@ private fun RequestFilter.localized(s: UiStrings): String = when (this) {
     RequestFilter.DOWNLOADING -> s.commonDownloading
     RequestFilter.PENDING -> s.commonRequested
     RequestFilter.AVAILABLE -> s.requestsFilterAvailable
+    RequestFilter.ISSUES -> s.actionReportIssue
 }

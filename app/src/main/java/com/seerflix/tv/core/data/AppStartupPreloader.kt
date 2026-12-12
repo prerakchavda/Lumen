@@ -138,6 +138,11 @@ class AppStartupPreloader @Inject constructor(
         }
     }
 
+    /** Background scope for fire-and-forget cache writes and index warmups that may outlive splash. */
+    private val backgroundScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+
     private suspend fun preloadHome(
         profile: UserProfile,
         config: ServerConfig,
@@ -145,12 +150,18 @@ class AppStartupPreloader @Inject constructor(
         screenWidthDp: Int,
         density: Float
     ): PreloadedHomeData? = coroutineScope {
-        // Warm the library index from disk concurrently so Details/Search/Home lookups are instant.
-        val indexWarmup = launch {
-            catalogRepository.warmLibraryIndexFromDisk(profile.jellyfinUserId)
+        // Warm the library index from disk concurrently on backgroundScope (not this coroutineScope)
+        // so slow disk I/O can never block splash dismissal past the bounded join timeout below.
+        val indexWarmup = backgroundScope.launch {
+            runCatching { catalogRepository.warmLibraryIndexFromDisk(profile.jellyfinUserId) }
         }
 
-        val startTab = profile.defaultStartupTab.toHomeTab()
+        val rawStartTab = profile.defaultStartupTab.toHomeTab()
+        val startTab = if (profile.isRestricted && (rawStartTab == HomeTab.LIVE_TV || rawStartTab == HomeTab.COLLECTIONS)) {
+            HomeTab.HOME
+        } else {
+            rawStartTab
+        }
         val cacheKey = if (startTab == HomeTab.COLLECTIONS || startTab == HomeTab.LIVE_TV) {
             null
         } else {
@@ -168,10 +179,11 @@ class AppStartupPreloader @Inject constructor(
             )
         }
         val jfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
+        val extraBases = prefs.extraServers.associate { it.id to prefs.resolvedUrlFor(it.id) }
 
         // 1. Instant path: read cached Home rows from disk (~15-30 ms).
         var rows: List<CatalogRow>? = cacheKey?.let { key ->
-            runCatching { homeContentCache.read(key, jfBase) }.getOrNull()
+            runCatching { homeContentCache.read(key, jfBase, extraBases) }.getOrNull()
         }?.takeIf { it.isNotEmpty() }
         var fromNetwork = false
 
@@ -206,7 +218,7 @@ class AppStartupPreloader @Inject constructor(
                 rows = fetched
                 fromNetwork = true
                 if (cacheKey != null) {
-                    launch { runCatching { homeContentCache.write(cacheKey, fetched, jfBase) } }
+                    backgroundScope.launch { runCatching { homeContentCache.write(cacheKey, fetched, jfBase, extraBases) } }
                 }
             }
         }

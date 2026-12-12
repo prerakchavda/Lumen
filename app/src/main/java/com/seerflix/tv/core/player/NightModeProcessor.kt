@@ -61,7 +61,8 @@ class NightModeCompressor {
     fun process(samples: FloatArray, frames: Int) {
         if (isBypassed) return
         val ch = channels
-        val surround = ch >= 6
+        val hasCenter = ch >= 3 && ch != 4
+        val hasLfe = ch >= 6
         val target = if (enabled) 1f else 0f
         for (f in 0 until frames) {
             val base = f * ch
@@ -72,7 +73,7 @@ class NightModeCompressor {
             // Detector: peak across channels after the dialogue / LFE balance.
             var peak = 0f
             for (c in 0 until ch) {
-                val weight = if (surround) channelWeight(c) else 1f
+                val weight = channelWeight(c, hasCenter = hasCenter, hasLfe = hasLfe)
                 val v = abs(samples[base + c] * weight)
                 if (v > peak) peak = v
             }
@@ -84,7 +85,7 @@ class NightModeCompressor {
             val gain = compressorGain(envelope)
             for (c in 0 until ch) {
                 val dry = samples[base + c]
-                val weight = if (surround) channelWeight(c) else 1f
+                val weight = channelWeight(c, hasCenter = hasCenter, hasLfe = hasLfe)
                 val wet = softClip(dry * weight * gain)
                 samples[base + c] = dry + (wet - dry) * mix
             }
@@ -106,10 +107,10 @@ class NightModeCompressor {
 
         fun dbToLinear(db: Float): Float = 10f.pow(db / 20f)
 
-        /** Android / Media3 channel order: FL, FR, FC, LFE, BL, BR, (SL, SR). */
-        internal fun channelWeight(channel: Int): Float = when (channel) {
-            2 -> CENTER_GAIN
-            3 -> LFE_GAIN
+        /** Android / Media3 channel order: FL, FR, FC (3ch/5ch/5.1/7.1), LFE (5.1/7.1), surrounds. */
+        internal fun channelWeight(channel: Int, hasCenter: Boolean = true, hasLfe: Boolean = true): Float = when {
+            channel == 2 && hasCenter -> CENTER_GAIN
+            channel == 3 && hasLfe -> LFE_GAIN
             else -> 1f
         }
 
@@ -198,5 +199,6 @@ class NightModeProcessor : BaseAudioProcessor() {
 
     override fun onReset() {
         compressor.reset()
+        scratch = FloatArray(0)
     }
 }

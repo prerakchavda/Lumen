@@ -27,9 +27,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +55,9 @@ import com.seerflix.tv.core.model.DiscoveredServer
 import com.seerflix.tv.core.network.QrCodeGenerator
 import com.seerflix.tv.ui.components.TvTextFieldContainer
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Adds another Jellyfin server (or signs in again to one whose token was rejected). Everything is
@@ -66,7 +69,7 @@ fun AddServerScreen(
     onBack: () -> Unit,
     viewModel: AddServerViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         viewModel.onScreenStopped()
     }
@@ -104,9 +107,29 @@ fun AddServerScreen(
             )
             Spacer(Modifier.height(18.dp))
             when (state.step) {
-                AddServerStep.ADDRESS -> AddressStep(state, viewModel, strings)
-                AddServerStep.SIGN_IN -> SignInStep(state, viewModel, strings)
-                AddServerStep.QUICK_CONNECT -> QuickConnectStep(state, viewModel, strings)
+                AddServerStep.ADDRESS -> AddressStep(
+                    state = state,
+                    strings = strings,
+                    onRemoteUrlChange = viewModel::updateRemoteUrl,
+                    onLocalUrlChange = viewModel::updateLocalUrl,
+                    onToggleTrustSelfSigned = viewModel::toggleTrustSelfSigned,
+                    onTestAddress = viewModel::testAddress,
+                    onScanNetwork = viewModel::scanNetwork,
+                    onSelectDiscoveredServer = viewModel::selectDiscoveredServer
+                )
+                AddServerStep.SIGN_IN -> SignInStep(
+                    state = state,
+                    strings = strings,
+                    onUsernameChange = viewModel::updateUsername,
+                    onPasswordChange = viewModel::updatePassword,
+                    onSignIn = viewModel::signIn,
+                    onStartQuickConnect = viewModel::startQuickConnect
+                )
+                AddServerStep.QUICK_CONNECT -> QuickConnectStep(
+                    state = state,
+                    strings = strings,
+                    onCancelQuickConnect = viewModel::cancelQuickConnect
+                )
                 AddServerStep.SYNCING, AddServerStep.DONE -> SyncingStep(state, strings)
             }
         }
@@ -114,12 +137,23 @@ fun AddServerScreen(
 }
 
 @Composable
-private fun AddressStep(state: AddServerUiState, viewModel: AddServerViewModel, strings: UiStrings) {
+private fun AddressStep(
+    state: AddServerUiState,
+    strings: UiStrings,
+    onRemoteUrlChange: (String) -> Unit,
+    onLocalUrlChange: (String) -> Unit,
+    onToggleTrustSelfSigned: () -> Unit,
+    onTestAddress: () -> Unit,
+    onScanNetwork: () -> Unit,
+    onSelectDiscoveredServer: (DiscoveredServer) -> Unit
+) {
     val colors = SeerflixTokens.colors
     val firstField = remember { FocusRequester() }
     val continueButton = remember { FocusRequester() }
-    val qrBitmap = remember(state.companionUrl) {
-        state.companionUrl?.let { QrCodeGenerator.generate(it, 200) }
+    val qrBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, state.companionUrl) {
+        value = state.companionUrl?.let { url ->
+            withContext(Dispatchers.Default) { QrCodeGenerator.generate(url, 200) }
+        }
     }
     LaunchedEffect(Unit) {
         delay(80L)
@@ -140,7 +174,7 @@ private fun AddressStep(state: AddServerUiState, viewModel: AddServerViewModel, 
             Text(strings.addServerIntro, color = colors.textSecondary, fontSize = 15.sp, lineHeight = 21.sp)
             ServerTextField(
                 value = state.remoteUrl,
-                onValueChange = viewModel::updateRemoteUrl,
+                onValueChange = onRemoteUrlChange,
                 label = strings.addServerAddress,
                 placeholder = "https://jellyfin.example.com",
                 keyboardType = KeyboardType.Uri,
@@ -148,7 +182,7 @@ private fun AddressStep(state: AddServerUiState, viewModel: AddServerViewModel, 
             )
             ServerTextField(
                 value = state.localUrl,
-                onValueChange = viewModel::updateLocalUrl,
+                onValueChange = onLocalUrlChange,
                 label = strings.addServerLocalAddress,
                 placeholder = "http://192.168.1.100:8096",
                 keyboardType = KeyboardType.Uri
@@ -157,14 +191,14 @@ private fun AddressStep(state: AddServerUiState, viewModel: AddServerViewModel, 
                 title = strings.addServerTrustSelfSigned,
                 checked = state.trustSelfSignedCerts,
                 strings = strings,
-                onToggle = viewModel::toggleTrustSelfSigned
+                onToggle = onToggleTrustSelfSigned
             )
             StatusLine(state, strings)
             ServerButton(
                 label = if (state.isBusy) strings.addServerChecking else strings.addServerContinue,
                 primary = true,
                 modifier = Modifier.focusRequester(continueButton),
-                onClick = viewModel::testAddress
+                onClick = onTestAddress
             )
         }
 
@@ -188,7 +222,7 @@ private fun AddressStep(state: AddServerUiState, viewModel: AddServerViewModel, 
                     label = if (state.isScanning) strings.setupScanning else strings.setupScan,
                     primary = false,
                     compact = true,
-                    onClick = viewModel::scanNetwork
+                    onClick = onScanNetwork
                 )
             }
             if (state.discoveredServers.isEmpty()) {
@@ -202,7 +236,7 @@ private fun AddressStep(state: AddServerUiState, viewModel: AddServerViewModel, 
                     DiscoveredChip(
                         server = server,
                         selected = state.remoteUrl == server.address,
-                        onClick = { viewModel.selectDiscoveredServer(server) }
+                        onClick = { onSelectDiscoveredServer(server) }
                     )
                 }
             }
@@ -222,7 +256,7 @@ private fun AddressStep(state: AddServerUiState, viewModel: AddServerViewModel, 
                             .padding(8.dp)
                     ) {
                         Image(
-                            bitmap = qrBitmap.asImageBitmap(),
+                            bitmap = qrBitmap!!.asImageBitmap(),
                             contentDescription = strings.setupCompanionQr,
                             modifier = Modifier.size(132.dp)
                         )
@@ -243,12 +277,22 @@ private fun AddressStep(state: AddServerUiState, viewModel: AddServerViewModel, 
 }
 
 @Composable
-private fun SignInStep(state: AddServerUiState, viewModel: AddServerViewModel, strings: UiStrings) {
+private fun SignInStep(
+    state: AddServerUiState,
+    strings: UiStrings,
+    onUsernameChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onSignIn: () -> Unit,
+    onStartQuickConnect: () -> Unit
+) {
     val colors = SeerflixTokens.colors
+    val usernameField = remember { FocusRequester() }
     val passwordField = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(80L)
-        runCatching { passwordField.requestFocus() }
+        runCatching {
+            if (state.username.isBlank()) usernameField.requestFocus() else passwordField.requestFocus()
+        }
     }
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -265,13 +309,14 @@ private fun SignInStep(state: AddServerUiState, viewModel: AddServerViewModel, s
         Text(strings.addServerSignInHint, color = colors.textSecondary, fontSize = 15.sp, lineHeight = 21.sp)
         ServerTextField(
             value = state.username,
-            onValueChange = viewModel::updateUsername,
+            onValueChange = onUsernameChange,
             label = strings.addServerUsername,
-            placeholder = ""
+            placeholder = "",
+            containerFocusRequester = usernameField
         )
         ServerTextField(
             value = state.password,
-            onValueChange = viewModel::updatePassword,
+            onValueChange = onPasswordChange,
             label = strings.addServerPassword,
             placeholder = "",
             keyboardType = KeyboardType.Password,
@@ -284,18 +329,22 @@ private fun SignInStep(state: AddServerUiState, viewModel: AddServerViewModel, s
         ServerButton(
             label = if (state.isBusy) strings.addServerSigningIn else strings.serverSignIn,
             primary = true,
-            onClick = viewModel::signIn
+            onClick = onSignIn
         )
         ServerButton(
             label = strings.addServerUseQuickConnect,
             primary = false,
-            onClick = viewModel::startQuickConnect
+            onClick = onStartQuickConnect
         )
     }
 }
 
 @Composable
-private fun QuickConnectStep(state: AddServerUiState, viewModel: AddServerViewModel, strings: UiStrings) {
+private fun QuickConnectStep(
+    state: AddServerUiState,
+    strings: UiStrings,
+    onCancelQuickConnect: () -> Unit
+) {
     val colors = SeerflixTokens.colors
     val backButton = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -325,7 +374,7 @@ private fun QuickConnectStep(state: AddServerUiState, viewModel: AddServerViewMo
             label = strings.addServerUsePassword,
             primary = false,
             modifier = Modifier.focusRequester(backButton),
-            onClick = viewModel::cancelQuickConnect
+            onClick = onCancelQuickConnect
         )
     }
 }

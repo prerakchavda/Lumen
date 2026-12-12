@@ -473,6 +473,12 @@ class UnifiedCatalogRepositoryFeaturesTest {
         override suspend fun createIssue(body: SeerrCreateIssueBody) {
             createdIssues += body
         }
+        override suspend fun getIssues(take: Int, skip: Int, filter: String, sort: String) =
+            com.seerflix.tv.core.network.SeerrIssuesPageDto()
+        override suspend fun resolveIssue(issueId: Int) =
+            com.seerflix.tv.core.network.SeerrIssueDto(id = issueId, status = 2)
+        override suspend fun reopenIssue(issueId: Int) =
+            com.seerflix.tv.core.network.SeerrIssueDto(id = issueId, status = 1)
         override suspend fun getRadarrServers(): List<SeerrArrServerDto> {
             seerrCallCount++
             return radarrServers

@@ -447,6 +447,9 @@ class UnifiedCatalogRepositoryDiscoveryTest {
             lastShowStatus = status
             return shows
         }
+        override suspend fun scrobbleStart(bearer: String, body: com.seerflix.tv.core.network.TraktScrobbleRequest) = Unit
+        override suspend fun scrobblePause(bearer: String, body: com.seerflix.tv.core.network.TraktScrobbleRequest) = Unit
+        override suspend fun scrobbleStop(bearer: String, body: com.seerflix.tv.core.network.TraktScrobbleRequest) = Unit
     }
 
     @Test
@@ -1562,6 +1565,12 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         override suspend fun getRequests(take: Int, skip: Int, filter: String, sort: String) = SeerrRequestsPageDto()
         override suspend fun deleteRequest(requestId: Int) = Unit
         override suspend fun createIssue(body: com.seerflix.tv.core.network.SeerrCreateIssueBody) = Unit
+        override suspend fun getIssues(take: Int, skip: Int, filter: String, sort: String) =
+            com.seerflix.tv.core.network.SeerrIssuesPageDto()
+        override suspend fun resolveIssue(issueId: Int) =
+            com.seerflix.tv.core.network.SeerrIssueDto(id = issueId, status = 2)
+        override suspend fun reopenIssue(issueId: Int) =
+            com.seerflix.tv.core.network.SeerrIssueDto(id = issueId, status = 1)
         override suspend fun getRadarrServers(): List<SeerrArrServerDto> = emptyList()
         override suspend fun getRadarrServerDetails(serverId: Int) = com.seerflix.tv.core.network.SeerrArrServerDetailsResponseDto()
         override suspend fun getSonarrServers(): List<SeerrArrServerDto> = emptyList()

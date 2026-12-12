@@ -69,7 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -192,7 +192,7 @@ fun PlayerScreen(
 ) {
     val colors = SeerflixTokens.colors
     val strings = AppStrings.current
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = remember(context) { FrameRateMatcher.findActivity(context) }
 
@@ -272,6 +272,9 @@ fun PlayerScreen(
     var audioOffsetHudText by remember { mutableStateOf<String?>(null) }
     var sleepTimerHudText by remember { mutableStateOf<String?>(null) }
     var syncPlayNotice by remember { mutableStateOf<String?>(null) }
+    var channelNumberBuffer by remember { mutableStateOf("") }
+    var behindLiveWindowRetries by remember { mutableIntStateOf(0) }
+    var transientIoRetries by remember { mutableIntStateOf(0) }
     var hasInitializedOffsetEffect by remember { mutableStateOf(false) }
     var hasInitializedAudioOffsetEffect by remember { mutableStateOf(false) }
     var hasInitializedSleepTimerEffect by remember { mutableStateOf(false) }
@@ -582,9 +585,21 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW &&
+                    behindLiveWindowRetries < 3
+                ) {
                     // Live TV fell out of the DVR window: jump back to the live edge instead of failing.
+                    behindLiveWindowRetries++
                     player.seekToDefaultPosition()
+                    player.prepare()
+                    return
+                }
+                val isTransientIo = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE
+                if (isTransientIo && transientIoRetries < 2) {
+                    transientIoRetries++
                     player.prepare()
                     return
                 }
@@ -614,18 +629,14 @@ fun PlayerScreen(
                 eventTime: AnalyticsListener.EventTime,
                 audioSinkError: Exception
             ) {
-                if (state.session?.isHls == false) {
-                    viewModel.fallbackToServerAudioTranscode(player.currentPosition.coerceAtLeast(0L))
-                }
+                viewModel.fallbackToServerAudioTranscode(player.currentPosition.coerceAtLeast(0L))
             }
 
             override fun onAudioCodecError(
                 eventTime: AnalyticsListener.EventTime,
                 audioCodecError: Exception
             ) {
-                if (state.session?.isHls == false) {
-                    viewModel.fallbackToServerAudioTranscode(player.currentPosition.coerceAtLeast(0L))
-                }
+                viewModel.fallbackToServerAudioTranscode(player.currentPosition.coerceAtLeast(0L))
             }
         }
         player.addListener(listener)
@@ -729,7 +740,7 @@ fun PlayerScreen(
     }
 
     // Apply live subtitle sync offset & re-parse buffered cues when user adjusts offset
-    LaunchedEffect(state.subtitleOffsetMs) {
+    LaunchedEffect(player, state.subtitleOffsetMs) {
         subtitleOffsetUsRef.set(state.subtitleOffsetMs * 1000L)
         if (!hasInitializedOffsetEffect) {
             hasInitializedOffsetEffect = true
@@ -824,7 +835,7 @@ fun PlayerScreen(
     }
 
     // Real "Stats for Nerds" sampler — only runs when the overlay is toggled on.
-    LaunchedEffect(state.showStreamInfo, state.session?.playSessionId) {
+    LaunchedEffect(player, state.showStreamInfo, state.session?.playSessionId) {
         if (!state.showStreamInfo) {
             liveStreamStats = null
             return@LaunchedEffect
@@ -870,23 +881,28 @@ fun PlayerScreen(
         val isTrailer = state.session?.isTrailer == true
         val mode = state.frameRateMatchMode
         val videoFrameRate = detectedVideoFrameRate.takeIf { it > 1f } ?: state.videoFrameRateHint ?: 0f
-        player.videoChangeFrameRateStrategy = if (isTrailer || mode == FrameRateMatchMode.OFF) {
-            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
-        } else {
-            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
-        }
 
-        val win = activity?.window ?: return@LaunchedEffect
+        val win = activity?.window
         if (isTrailer || mode != FrameRateMatchMode.ALWAYS) {
-            val params = win.attributes
-            if (params.preferredDisplayModeId != originalDisplayModeId) {
-                params.preferredDisplayModeId = originalDisplayModeId
-                win.attributes = params
+            player.videoChangeFrameRateStrategy = if (isTrailer || mode == FrameRateMatchMode.OFF) {
+                C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+            } else {
+                C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+            }
+            if (win != null) {
+                val params = win.attributes
+                if (params.preferredDisplayModeId != originalDisplayModeId) {
+                    params.preferredDisplayModeId = originalDisplayModeId
+                    win.attributes = params
+                }
             }
             return@LaunchedEffect
         }
 
-        if (videoFrameRate > 1f) {
+        // In ALWAYS mode we drive the display mode directly via preferredDisplayModeId; disable
+        // Media3's Surface.setFrameRate strategy when a display mode is matched so they don't fight.
+        var matchedExplicitMode = false
+        if (win != null && videoFrameRate > 1f) {
             @Suppress("DEPRECATION")
             val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 activity.display
@@ -895,19 +911,27 @@ fun PlayerScreen(
             }
             if (display != null) {
                 val bestMode = FrameRateMatcher.findBestAndroidDisplayMode(display, videoFrameRate, mode)
-                if (bestMode != null && win.attributes.preferredDisplayModeId != bestMode.modeId) {
-                    val params = win.attributes
-                    params.preferredDisplayModeId = bestMode.modeId
-                    win.attributes = params
+                if (bestMode != null) {
+                    matchedExplicitMode = true
+                    if (win.attributes.preferredDisplayModeId != bestMode.modeId) {
+                        val params = win.attributes
+                        params.preferredDisplayModeId = bestMode.modeId
+                        win.attributes = params
+                    }
                 }
             }
+        }
+        player.videoChangeFrameRateStrategy = if (matchedExplicitMode) {
+            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+        } else {
+            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
         }
     }
 
     // Keyed on playSessionId too: retry, audio/downmix toggles and subtitle downloads reload the
     // same item with an identical direct-play URL, and must still re-prepare the player (otherwise
     // a player left in the error state stays black).
-    LaunchedEffect(state.session?.itemId, state.session?.playSessionId, state.session?.streamUrl) {
+    LaunchedEffect(player, state.session?.itemId, state.session?.playSessionId, state.session?.streamUrl) {
         val session = state.session ?: return@LaunchedEffect
         // Back on screen after the player was released: a new play session is being loaded.
         if (viewModel.reloadAfterScreenReturn()) return@LaunchedEffect
@@ -915,6 +939,8 @@ fun PlayerScreen(
         // surfed faster than they load): it is reported stopped, so opening its stream now would
         // only start a server stream / tuner that nothing stops. The newer session runs this again.
         if (state.isLoading) return@LaunchedEffect
+        behindLiveWindowRetries = 0
+        transientIoRetries = 0
         detectedVideoFrameRate = 0f
         activeVideoDecoderName = null
         activeAudioDecoderName = null
@@ -1058,17 +1084,26 @@ fun PlayerScreen(
     // Stop the previous stream while the next one is resolved (next episode, version / quality /
     // audio switch, retry) so it doesn't keep downloading and decoding in the background,
     // competing with the new PlaybackInfo request and start-up buffering.
-    LaunchedEffect(state.isLoading) {
+    LaunchedEffect(player, state.isLoading) {
         if (state.isLoading && player.playbackState != Player.STATE_IDLE) {
             player.stop()
         }
     }
 
     // Pause playback if the "Are you still watching?" binge prompt opens.
-    LaunchedEffect(state.showStillWatchingPrompt) {
+    LaunchedEffect(player, state.showStillWatchingPrompt) {
         if (state.showStillWatchingPrompt && player.playWhenReady) {
             player.pause()
         }
+    }
+
+    // Live TV numeric remote entry (0-9): commit buffered channel number after 1.5 s.
+    LaunchedEffect(player, channelNumberBuffer) {
+        if (channelNumberBuffer.isEmpty()) return@LaunchedEffect
+        delay(1500L)
+        val number = channelNumberBuffer
+        channelNumberBuffer = ""
+        viewModel.tuneChannelByNumber(number, player.currentPosition.coerceAtLeast(0L), buildLiveReportState())
     }
 
     val useAssOverlay = state.assSubtitleMode == AssSubtitleMode.STYLED && state.activeAssCues.isNotEmpty()
@@ -1357,7 +1392,7 @@ fun PlayerScreen(
         }
         seekBy(-10_000L)
     }
-    LaunchedEffect(replayCaptionsUntilMs) {
+    LaunchedEffect(player, replayCaptionsUntilMs) {
         val until = replayCaptionsUntilMs ?: return@LaunchedEffect
         snapshotFlow { currentPosMs }.first { it >= until + REPLAY_CAPTIONS_GRACE_MS }
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -1374,7 +1409,7 @@ fun PlayerScreen(
         replayCaptionsUntilMs = null
     }
 
-    // SyncPlay: the server's timed commands, applied at the same wall-clock moment on every TV.
+    // SyncPlay: the server's timed commands, applied at the same monotonic instant on every TV.
     LaunchedEffect(player) {
         // Only the latest timed command may run: a stale "Unpause" must not fire after a newer
         // "Seek"/"Pause" (this TV would play while the group waits for everyone to be ready).
@@ -1397,12 +1432,12 @@ fun PlayerScreen(
                 }
                 is SyncPlayAction.Command -> pendingCommand = launch {
                     val positionMs = action.positionTicks / 10_000L
-                    val waitMs = action.atLocalMs - System.currentTimeMillis()
+                    val waitMs = action.atLocalMs - android.os.SystemClock.elapsedRealtime()
                     when (action.command) {
                         "Unpause" -> {
                             if (waitMs > 0) delay(waitMs)
                             // Late (network delay): start where the group already is.
-                            val lateMs = (System.currentTimeMillis() - action.atLocalMs).coerceAtLeast(0L)
+                            val lateMs = (android.os.SystemClock.elapsedRealtime() - action.atLocalMs).coerceAtLeast(0L)
                             val target = positionMs + lateMs
                             if (kotlin.math.abs(player.currentPosition - target) > SYNCPLAY_DRIFT_TOLERANCE_MS) {
                                 seekExact(target)
@@ -1648,6 +1683,44 @@ fun PlayerScreen(
                                 true
                             } else false
                         }
+                        KeyEvent.KEYCODE_SPACE -> {
+                            if (activeSheet != null || showEpisodesDrawer) false
+                            else {
+                                togglePlayPause()
+                                osdVisible = true
+                                true
+                            }
+                        }
+                        KeyEvent.KEYCODE_CAPTIONS -> {
+                            activeSheet = if (activeSheet == PlayerSheet.CAPTIONS) null else PlayerSheet.CAPTIONS
+                            osdVisible = true
+                            true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
+                            activeSheet = if (activeSheet == PlayerSheet.AUDIO) null else PlayerSheet.AUDIO
+                            osdVisible = true
+                            true
+                        }
+                        KeyEvent.KEYCODE_INFO -> {
+                            viewModel.toggleStreamInfo()
+                            true
+                        }
+                        KeyEvent.KEYCODE_GUIDE -> {
+                            if (session?.isLiveTv == true && state.liveTvChannels.isNotEmpty()) {
+                                activeSheet = if (activeSheet == PlayerSheet.CHANNELS) null else PlayerSheet.CHANNELS
+                                osdVisible = true
+                                true
+                            } else false
+                        }
+                        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {
+                            if (session?.isLiveTv == true && activeSheet == null && !showEpisodesDrawer) {
+                                val digit = keyEvent.nativeKeyEvent.keyCode - KeyEvent.KEYCODE_0
+                                if (channelNumberBuffer.length < 5) {
+                                    channelNumberBuffer += digit.toString()
+                                }
+                                true
+                            } else false
+                        }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
                             if (activeSheet != null || showEpisodesDrawer) false
                             else if (!osdVisible && session?.isLiveTv != true) {
@@ -1745,7 +1818,14 @@ fun PlayerScreen(
                             onClick = { viewModel.retryPlayback(currentPosMs) },
                             modifier = Modifier.focusRequester(errorRetryFocusRequester)
                         )
-                        if (session != null && !session.isTrailer) {
+                        if (state.canOpenTrailerExternally) {
+                            HeroPillButton(
+                                text = "YouTube",
+                                icon = Icons.AutoMirrored.Filled.OpenInNew,
+                                isPrimary = false,
+                                onClick = { viewModel.openTrailerExternally(context) }
+                            )
+                        } else if (session != null && !session.isTrailer) {
                             HeroPillButton(
                                 text = AppStrings.current.actionExternalPlayer,
                                 icon = Icons.AutoMirrored.Filled.OpenInNew,
@@ -1771,7 +1851,10 @@ fun PlayerScreen(
                         // Same sign as the ExoPlayer path: a positive offset delays subtitles.
                         offsetMs = state.subtitleOffsetMs,
                         fontScale = state.subtitleFontScale,
-                        backgroundAlpha = state.subtitleBackgroundAlpha
+                        backgroundAlpha = state.subtitleBackgroundAlpha,
+                        textColor = state.subtitleTextColor,
+                        edgeStyle = state.subtitleEdgeStyle,
+                        position = state.subtitlePosition
                     )
                 }
 
@@ -1788,8 +1871,9 @@ fun PlayerScreen(
                     )
                 }
 
-                // Subtitle/Audio Offset, Sleep Timer, SyncPlay, or Feedback Quick HUD Badge (top-center)
-                (subtitleOffsetHudText ?: audioOffsetHudText ?: sleepTimerHudText ?: syncPlayNotice ?: state.feedbackMessage)?.let { hudText ->
+                // Subtitle/Audio Offset, Sleep Timer, SyncPlay, Channel Number, or Feedback Quick HUD Badge (top-center)
+                val channelHud = channelNumberBuffer.takeIf { it.isNotEmpty() }?.let { "CH $it" }
+                (channelHud ?: subtitleOffsetHudText ?: audioOffsetHudText ?: sleepTimerHudText ?: syncPlayNotice ?: state.feedbackMessage)?.let { hudText ->
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -2409,361 +2493,6 @@ fun PlayerScreen(
 private fun Modifier.wrapAlignEnd(): Modifier = this
 
 
-/** "More Like This" after a movie: a row of titles to play next, plus Watch Credits / Close. */
-@Composable
-internal fun PostPlayOverlay(
-    items: List<com.seerflix.tv.core.model.UnifiedMediaItem>,
-    ended: Boolean,
-    onPlay: (com.seerflix.tv.core.model.UnifiedMediaItem) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colors = SeerflixTokens.colors
-    val strings = AppStrings.current
-    val firstCardFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(80L)
-        runCatching { firstCardFocus.requestFocus() }
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.35f to Color.Black.copy(alpha = 0.35f),
-                    1f to Color.Black.copy(alpha = 0.92f)
-                )
-            )
-    ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(start = 48.dp, bottom = 36.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 48.dp)) {
-                Text(
-                    text = strings.playerMoreLikeThis,
-                    color = colors.white,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                HeroPillButton(
-                    text = if (ended) strings.commonClose else strings.playerWatchCredits,
-                    icon = if (ended) Icons.Filled.Close else Icons.Filled.PlayArrow,
-                    isPrimary = false,
-                    onClick = onDismiss
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            androidx.compose.foundation.lazy.LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(end = 48.dp)
-            ) {
-                items(items.size, key = { items[it].id }) { idx ->
-                    val item = items[idx]
-                    com.seerflix.tv.ui.components.NetflixPosterCard(
-                        item = item,
-                        onFocus = {},
-                        onClick = { onPlay(item) },
-                        modifier = if (idx == 0) Modifier.focusRequester(firstCardFocus) else Modifier
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** "You're watching" pause screen: title, episode line and synopsis over a dimmed frame. */
-@Composable
-internal fun PauseInfoOverlay(session: PlaybackSessionData) {
-    val colors = SeerflixTokens.colors
-    val strings = AppStrings.current
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.horizontalGradient(
-                    0f to Color.Black.copy(alpha = 0.85f),
-                    0.55f to Color.Black.copy(alpha = 0.55f),
-                    1f to Color.Black.copy(alpha = 0.25f)
-                )
-            )
-    ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 72.dp, end = 72.dp)
-                .fillMaxWidth(0.55f)
-        ) {
-            Text(
-                text = strings.playerYoureWatching,
-                color = colors.textSecondary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = session.title,
-                color = colors.white,
-                fontSize = 40.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 44.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            session.subtitle?.takeIf { it.isNotBlank() }?.let { line ->
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = line,
-                    color = colors.white,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            session.overview?.let { overview ->
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = overview,
-                    color = colors.textPrimary,
-                    fontSize = 16.sp,
-                    lineHeight = 23.sp,
-                    maxLines = 5,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Text(
-            text = strings.playerPausedLabel,
-            color = colors.textSecondary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 72.dp, bottom = 56.dp)
-        )
-    }
-}
-
-@Composable
-fun StreamInfoOverlay(
-    session: PlaybackSessionData,
-    selectedQuality: QualityPreset,
-    playbackSpeed: Float,
-    modifier: Modifier = Modifier,
-    // Lambda: the once-a-second stats refresh recomposes only this overlay, not the screen.
-    liveStatsProvider: () -> LiveStreamStats? = { null }
-) {
-    val liveStats = liveStatsProvider()
-    val colors = SeerflixTokens.colors
-    val strings = AppStrings.current
-    val spec = SeerflixTokens.spec
-    val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
-    Column(
-        modifier = modifier
-            .clip(corner)
-            .background(colors.dialogSurface.copy(alpha = 0.92f))
-            .border(1.dp, colors.badgeBorder, corner)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        val playMethod = liveStats?.playMethod ?: session.playMethod
-        val methodLabel = when (playMethod) {
-            PlayMethod.DIRECT_PLAY -> strings.statsPlayMethodDirectPlay
-            PlayMethod.DIRECT_STREAM -> strings.statsPlayMethodDirectStream
-            PlayMethod.TRANSCODE -> strings.statsPlayMethodTranscode
-        }
-        Text(
-            text = strings.statsPlayMethod.format(methodLabel),
-            color = if (playMethod == PlayMethod.DIRECT_PLAY) colors.matchGreen else Color(0xFFFFB74D),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
-        )
-        val reasons = (liveStats?.transcodeReasons ?: session.transcodeReasons).takeIf { it.isNotEmpty() }
-        if (reasons != null && playMethod != PlayMethod.DIRECT_PLAY) {
-            Text(
-                text = strings.statsTranscodeReasons.format(reasons.joinToString(", ")),
-                color = Color(0xFFFFB74D),
-                fontSize = 11.sp
-            )
-        }
-        val fpsLabel = (liveStats?.videoFps ?: session.videoFps)?.let { String.format(Locale.US, "%.2f fps", it) }
-        val vBitrateLabel = (liveStats?.videoBitrateBps ?: session.videoBitrate)?.takeIf { it > 0L }?.let {
-            String.format(Locale.US, "%.1f Mbps", it / 1_000_000.0)
-        }
-        val videoParts = listOfNotNull(
-            liveStats?.videoResolution ?: session.resolutionLabel,
-            fpsLabel,
-            liveStats?.hdrFormat ?: session.hdrFormat,
-            liveStats?.videoCodec ?: session.videoCodec,
-            vBitrateLabel
-        )
-        Text(
-            text = strings.statsVideoLine.format(videoParts.joinToString(" • ").ifBlank { strings.playerVideoStream }),
-            color = colors.white,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        val aBitrateLabel = (liveStats?.audioBitrateBps ?: session.audioBitrate)?.takeIf { it > 0L }?.let {
-            "${it / 1_000L} kbps"
-        }
-        val audioParts = listOfNotNull(liveStats?.audioCodec ?: session.audioCodec, aBitrateLabel)
-        if (audioParts.isNotEmpty()) {
-            Text(
-                text = strings.statsAudioLine.format(audioParts.joinToString(" • ")),
-                color = colors.textSecondary,
-                fontSize = 11.sp
-            )
-        }
-        val decoders = listOfNotNull(liveStats?.videoDecoderName, liveStats?.audioDecoderName)
-        if (decoders.isNotEmpty()) {
-            Text(
-                text = strings.statsDecoderLine.format(decoders.joinToString(" / ")),
-                color = colors.textSecondary,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (liveStats != null) {
-            Text(
-                text = strings.statsBufferDroppedLine.format(liveStats.bufferedDurationMs / 1000.0, liveStats.droppedFrames),
-                color = colors.textSecondary,
-                fontSize = 11.sp
-            )
-        }
-        Text(
-            text = strings.playerQualityInfo.format(selectedQuality.localized(strings), "${playbackSpeed}x"),
-            color = colors.textSecondary,
-            fontSize = 11.sp
-        )
-    }
-}
-
-@Composable
-private fun StillWatchingOverlay(
-    nextTitle: String?,
-    onContinue: () -> Unit,
-    onExit: () -> Unit
-) {
-    val colors = SeerflixTokens.colors
-    val strings = AppStrings.current
-    val spec = SeerflixTokens.spec
-    val corner = RoundedCornerShape(spec.dialogCornerRadiusDp.dp)
-    val continueFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(60L)
-        runCatching { continueFocus.requestFocus() }
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xCC000000)),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .width(460.dp)
-                .clip(corner)
-                .background(colors.dialogSurface)
-                .border(1.dp, colors.badgeBorder, corner)
-                .padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(
-                text = strings.playerStillWatchingTitle,
-                color = colors.white,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
-            )
-            if (!nextTitle.isNullOrBlank()) {
-                Text(
-                    text = strings.playerStillWatchingBody.format(nextTitle),
-                    color = colors.textSecondary,
-                    fontSize = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HeroPillButton(
-                    text = strings.playerStillWatchingContinue,
-                    icon = Icons.Filled.PlayArrow,
-                    isPrimary = true,
-                    onClick = onContinue,
-                    modifier = Modifier.focusRequester(continueFocus)
-                )
-                HeroPillButton(
-                    text = strings.playerStillWatchingExit,
-                    icon = Icons.Filled.Close,
-                    isPrimary = false,
-                    onClick = onExit
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun NextEpisodeOverlayCard(
-    nextEpisodeTitle: String,
-    autoplayEnabled: Boolean = false,
-    // Lambda: the per-second countdown recomposes only this card, not the screen.
-    countdownSeconds: () -> Int = { 0 },
-    onPlayNow: () -> Unit,
-    onWatchCredits: () -> Unit = {},
-    modifier: Modifier = Modifier
-) {
-    val colors = SeerflixTokens.colors
-    val strings = AppStrings.current
-    val spec = SeerflixTokens.spec
-    val corner = RoundedCornerShape(spec.dialogCornerRadiusDp.dp)
-    Column(
-        modifier = modifier
-            .width(400.dp)
-            .clip(corner)
-            .background(colors.dialogSurface)
-            .border(1.dp, colors.badgeBorder, corner)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = if (autoplayEnabled) strings.playerNextIn.format(countdownSeconds()) else strings.playerUpNext,
-            color = if (autoplayEnabled) colors.accent else colors.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = nextEpisodeTitle,
-            color = colors.white,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HeroPillButton(
-                text = strings.playerPlayNow,
-                icon = Icons.Filled.SkipNext,
-                isPrimary = true,
-                onClick = onPlayNow
-            )
-            if (autoplayEnabled) {
-                HeroPillButton(
-                    text = strings.playerWatchCredits,
-                    icon = Icons.Filled.Close,
-                    isPrimary = false,
-                    onClick = onWatchCredits
-                )
-            }
-        }
-    }
-}
 
 /**
  * Seek bar + trickplay preview. Reads the playback position through lambdas so only this
@@ -2921,279 +2650,6 @@ private fun OsdTimeText(
     )
 }
 
-/**
- * Styled ASS/SSA overlay with its own ~10 Hz position ticker. It only recomposes when the set of
- * visible cues changes (instead of the whole player screen 10x per second).
- */
-@Composable
-private fun AssOverlayHost(
-    player: Player,
-    cues: List<AssCue>,
-    offsetMs: Long,
-    fontScale: Float,
-    backgroundAlpha: Float
-) {
-    val index = remember(cues) { AssCueIndex(cues) }
-    var activeCues by remember(index) { mutableStateOf(emptyList<AssCue>()) }
-    LaunchedEffect(index, offsetMs, player) {
-        while (true) {
-            // Structural equality: assigning an equal list doesn't invalidate anything.
-            activeCues = index.activeAt(player.currentPosition.coerceAtLeast(0L) - offsetMs)
-            delay(ASS_TICK_MS)
-        }
-    }
-    AssActiveCuesOverlay(
-        activeCues = activeCues,
-        fontScale = fontScale,
-        backgroundAlpha = backgroundAlpha
-    )
-}
-
-@Composable
-private fun TrickplayPreviewCard(
-    positionMs: Long,
-    crop: TrickplayCrop?,
-    loader: TrickplayThumbnailLoader,
-    modifier: Modifier = Modifier
-) {
-    val colors = SeerflixTokens.colors
-    // Keeps the last thumbnail while the next one decodes (no blank flicker while scrubbing).
-    var thumbnail by remember { mutableStateOf<ImageBitmap?>(null) }
-
-    LaunchedEffect(crop) {
-        if (crop == null) {
-            thumbnail = null
-            return@LaunchedEffect
-        }
-        loader.peek(crop)?.let {
-            thumbnail = it
-            return@LaunchedEffect
-        }
-        // Region-decoded off the main thread; only a 320x180-ish RGB_565 bitmap is allocated.
-        loader.load(crop)?.let { thumbnail = it }
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-    ) {
-        thumbnail?.let { bitmap ->
-            Box(
-                modifier = Modifier
-                    .width(176.dp)
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(6.dp))
-                    .border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp))
-                    .background(Color.Black)
-            ) {
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = AppStrings.current.playerSeekPreview,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-        }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(colors.dialogSurface)
-                .padding(horizontal = 8.dp, vertical = 3.dp)
-        ) {
-            Text(
-                text = formatMs(positionMs),
-                color = colors.white,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-@Composable
-fun EpisodesDrawerOverlay(
-    seriesTitle: String,
-    seasons: List<SeasonSummary>,
-    selectedSeason: Int,
-    episodes: List<EpisodeSummary>,
-    isLoading: Boolean,
-    currentEpisodeId: String?,
-    onSelectSeason: (Int) -> Unit,
-    onSelectEpisode: (EpisodeSummary) -> Unit,
-    onClose: () -> Unit
-) {
-    val colors = SeerflixTokens.colors
-    val spec = SeerflixTokens.spec
-    val strings = AppStrings.current
-    val cardCorner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xAA000000))
-    ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .width(520.dp)
-                .fillMaxHeight()
-                .background(colors.dialogSurface)
-                .border(1.dp, colors.badgeBorder)
-                .padding(24.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = seriesTitle.ifBlank { strings.playerEpisodes },
-                        color = colors.white,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(strings.playerSelectEpisode, color = colors.textSecondary, fontSize = 12.sp)
-                }
-                PlayerControlIcon(Icons.Filled.Close, strings.commonClose, onClick = onClose)
-            }
-
-            if (seasons.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(seasons, key = { it.seasonNumber }) { season ->
-                        var focused by remember { mutableStateOf(false) }
-                        val selected = season.seasonNumber == selectedSeason
-                        val tabCorner = RoundedCornerShape(spec.buttonCornerRadiusDp.dp)
-                        Box(
-                            modifier = Modifier
-                                .clip(tabCorner)
-                                .background(
-                                    when {
-                                        selected -> colors.white
-                                        focused -> colors.surfaceElevated
-                                        else -> colors.surface
-                                    }
-                                )
-                                .then(
-                                    if (focused) Modifier.border(2.dp, colors.accent, tabCorner)
-                                    else Modifier
-                                )
-                                .onFocusChanged { focused = it.isFocused }
-                                .clickable { onSelectSeason(season.seasonNumber) }
-                                .padding(horizontal = 14.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = season.name,
-                                color = if (selected) colors.deepBlack else colors.white,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = colors.accent)
-                }
-            } else {
-                val activeEpisodeFocusRequester = remember { FocusRequester() }
-                val targetFocusEpisodeId = remember(episodes, currentEpisodeId) {
-                    episodes.firstOrNull { it.id == currentEpisodeId }?.id ?: episodes.firstOrNull()?.id
-                }
-                val episodeListState = rememberLazyListState()
-                LaunchedEffect(targetFocusEpisodeId) {
-                    if (targetFocusEpisodeId != null) {
-                        // Bring the row into composition first: episode 15 of 24 isn't laid out
-                        // yet, and focusing an unattached requester silently does nothing.
-                        val idx = episodes.indexOfFirst { it.id == targetFocusEpisodeId }
-                        if (idx >= 0) runCatching { episodeListState.scrollToItem(idx) }
-                        delay(60L)
-                        runCatching { activeEpisodeFocusRequester.requestFocus() }
-                    }
-                }
-                LazyColumn(
-                    state = episodeListState,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
-                ) {
-                    items(episodes, key = { it.id }) { ep ->
-                        var focused by remember { mutableStateOf(false) }
-                        val isCurrent = ep.id == currentEpisodeId
-                        val isFocusTarget = ep.id == targetFocusEpisodeId
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (isFocusTarget) Modifier.focusRequester(activeEpisodeFocusRequester) else Modifier)
-                                .clip(cardCorner)
-                                .background(
-                                    when {
-                                        focused -> colors.surfaceElevated
-                                        isCurrent -> colors.surfaceElevated.copy(alpha = 0.7f)
-                                        else -> colors.surface
-                                    }
-                                )
-                                .then(
-                                    if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, cardCorner)
-                                    else if (isCurrent) Modifier.border(1.dp, colors.accent, cardCorner)
-                                    else Modifier
-                                )
-                                .onFocusChanged { focused = it.isFocused }
-                                .clickable { onSelectEpisode(ep) }
-                                .padding(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(120.dp)
-                                    .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(colors.surfaceElevated)
-                            ) {
-                                com.seerflix.tv.ui.components.SizedAsyncImage(
-                                    url = ep.stillUrl,
-                                    contentDescription = ep.name,
-                                    width = 120.dp,
-                                    height = 68.dp,
-                                    maxRequestWidthPx = 340,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${ep.episodeNumber}. ${ep.name}",
-                                    color = colors.white,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    text = if (!ep.isAvailableInJellyfin) strings.playerNotOnJellyfin
-                                    else if (isCurrent) strings.playerNowPlaying
-                                    else ep.overview.ifBlank { strings.commonMinutesShort.format(ep.runtimeMinutes) },
-                                    color = if (isCurrent) colors.accent else colors.textSecondary,
-                                    fontSize = 12.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 private enum class PlayerSheet {
     CAPTIONS,
@@ -3270,7 +2726,7 @@ private fun ChannelsSideSheet(
 }
 
 @Composable
-private fun PlayerControlIcon(
+internal fun PlayerControlIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
@@ -3878,7 +3334,11 @@ private fun AudioSideSheet(
             val audioOffsetLabel = String.format(Locale.US, "%+dms", audioOffsetMs)
             SheetSectionHeader(strings.playerAudioSync.format(audioOffsetLabel))
             Text(
-                text = strings.playerAudioSyncHint,
+                text = if (audioPassthroughEnabled) {
+                    "${strings.playerAudioSyncHint} (PCM only — disabled during HDMI bitstream passthrough)"
+                } else {
+                    strings.playerAudioSyncHint
+                },
                 color = colors.textSecondary,
                 fontSize = 11.sp
             )
@@ -3898,17 +3358,21 @@ private fun AudioSideSheet(
                 onClick = onToggleAudioPassthrough
             )
             TrackChoiceRow(
-                label = strings.playerDownmix,
+                label = if (audioPassthroughEnabled) "${strings.playerDownmix} (PCM)" else strings.playerDownmix,
                 selected = stereoDownmixEnabled,
                 onClick = onToggleStereoDownmix
             )
             TrackChoiceRow(
-                label = strings.playerNightMode,
+                label = if (audioPassthroughEnabled) "${strings.playerNightMode} (PCM)" else strings.playerNightMode,
                 selected = nightModeEnabled,
                 onClick = onToggleNightMode
             )
             Text(
-                text = strings.playerNightModeHint,
+                text = if (audioPassthroughEnabled) {
+                    "${strings.playerNightModeHint} (PCM only — turn off passthrough for bitstream tracks)"
+                } else {
+                    strings.playerNightModeHint
+                },
                 color = colors.textSecondary,
                 fontSize = 11.sp
             )
@@ -4481,7 +3945,7 @@ private const val SCRUB_SEEK_DEBOUNCE_MS = 300L
 /** How long the end of a movie waits for its "More Like This" titles before leaving the player. */
 private const val POST_PLAY_WAIT_MS = 4_000L
 /** Keys the post-play row handles itself instead of the player's hidden-controls shortcuts. */
-private val POST_PLAY_NAV_KEYS = setOf(
+internal val POST_PLAY_NAV_KEYS = setOf(
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
     KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER
 )
@@ -4493,13 +3957,13 @@ private const val PAUSE_INFO_DELAY_MS = 8_000L
 private const val PREVIOUS_RESTARTS_AFTER_MS = 5_000L
 /** SyncPlay: skip a corrective seek when already this close to the group position. */
 private const val SYNCPLAY_DRIFT_TOLERANCE_MS = 300L
-private const val ASS_TICK_MS = 100L
+internal const val ASS_TICK_MS = 100L
 private const val PROGRESS_REPORT_INTERVAL_MS = 10_000L
 
 private val OSD_TOP_SCRIM = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent))
 private val OSD_BOTTOM_SCRIM = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))
 
-private fun QualityPreset.localized(s: UiStrings): String = when (this) {
+internal fun QualityPreset.localized(s: UiStrings): String = when (this) {
     QualityPreset.AUTO -> s.qualityAuto
     else -> label
 }
@@ -4531,7 +3995,7 @@ private fun SleepTimerOption.localized(s: UiStrings): String = when (this) {
     SleepTimerOption.END_OF_VIDEO -> s.sleepTimerEndOfVideo
 }
 
-private fun formatMs(ms: Long): String {
+internal fun formatMs(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val h = totalSec / 3600L
     val m = (totalSec % 3600L) / 60L

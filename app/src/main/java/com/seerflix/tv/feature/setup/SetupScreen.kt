@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,9 +36,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,13 +60,15 @@ import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.DiscoveredServer
 import com.seerflix.tv.core.network.QrCodeGenerator
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SetupScreen(
     onSetupComplete: () -> Unit,
     viewModel: SetupViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         viewModel.onScreenStopped()
     }
@@ -105,8 +109,10 @@ fun SetupContent(
     val strings = AppStrings.current
     val dialogCorner = RoundedCornerShape(spec.dialogCornerRadiusDp.dp)
     val buttonCorner = RoundedCornerShape(spec.buttonCornerRadiusDp.dp)
-    val qrBitmap = remember(state.companionUrl) {
-        state.companionUrl?.let { QrCodeGenerator.generate(it, 200) }
+    val qrBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, state.companionUrl) {
+        value = state.companionUrl?.let { url ->
+            withContext(Dispatchers.Default) { QrCodeGenerator.generate(url, 200) }
+        }
     }
     val connectButtonFocusRequester = remember { FocusRequester() }
     // Initial focus, plus a jump to Connect when the phone companion pushes new values. Keyed on a
@@ -128,7 +134,8 @@ fun SetupContent(
     ) {
         Row(
             modifier = Modifier
-                .width(980.dp)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 980.dp)
                 .clip(dialogCorner)
                 .background(colors.dialogSurface)
                 .border(1.dp, colors.badgeBorder, dialogCorner)
@@ -378,7 +385,8 @@ fun SetupContent(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (qrBitmap != null) {
+                    val bmp = qrBitmap
+                    if (bmp != null) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
                                 modifier = Modifier
@@ -387,7 +395,7 @@ fun SetupContent(
                                     .padding(8.dp)
                             ) {
                                 Image(
-                                    bitmap = qrBitmap.asImageBitmap(),
+                                    bitmap = bmp.asImageBitmap(),
                                     contentDescription = strings.setupCompanionQr,
                                     modifier = Modifier.size(144.dp)
                                 )

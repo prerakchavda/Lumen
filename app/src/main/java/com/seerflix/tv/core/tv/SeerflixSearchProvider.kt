@@ -42,6 +42,7 @@ class SeerflixSearchProvider : ContentProvider() {
             ?: return cursor
 
         val ctx = context ?: return cursor
+        var uiLang = "en"
         val results = runCatching {
             val entryPoint = EntryPointAccessors.fromApplication(
                 ctx.applicationContext,
@@ -54,6 +55,7 @@ class SeerflixSearchProvider : ContentProvider() {
                     authRepository.warmup()
                     val profile = authRepository.activeProfileFlow.first()
                         ?: return@withTimeoutOrNull emptyList()
+                    uiLang = profile.uiLanguage
                     // A PIN-locked profile's titles must not show up in the system search without
                     // the PIN (the app itself opens on the profile picker for it).
                     if (profile.hasPin) return@withTimeoutOrNull emptyList()
@@ -67,11 +69,12 @@ class SeerflixSearchProvider : ContentProvider() {
             }
         }.getOrDefault(emptyList())
 
+        val strings = com.seerflix.tv.core.i18n.stringsForLanguage(uiLang)
         results.take(15).forEachIndexed { idx, item ->
             val subtitle = buildString {
-                append(if (item.mediaType.name == "MOVIE") "Movie" else "TV Series")
+                append(if (item.mediaType.name == "MOVIE") strings.commonMovie else strings.commonTvSeries)
                 item.releaseYear?.let { append(" • $it") }
-                if (item.isPlayable) append(" • Available")
+                if (item.isPlayable) append(" • ${strings.commonInLibrary}")
             }
             val deepLink = TvChannelSyncManager.buildDetailsDeepLink(item).toString()
             cursor.addRow(

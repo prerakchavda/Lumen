@@ -64,8 +64,11 @@ class AudioDelayProcessor : BaseAudioProcessor() {
             val silenceFrames = deltaFrames.coerceAtMost(MAX_SILENCE_CHUNK_FRAMES)
             val silenceBytes = (silenceFrames * bytesPerFrame).toInt()
             val out = replaceOutputBuffer(silenceBytes + remainingBytes)
-            for (i in 0 until silenceBytes) {
-                out.put(0)
+            var left = silenceBytes
+            while (left > 0) {
+                val chunk = left.coerceAtMost(ZERO_CHUNK.size)
+                out.put(ZERO_CHUNK, 0, chunk)
+                left -= chunk
             }
             if (remainingBytes > 0) {
                 out.put(inputBuffer)
@@ -102,5 +105,6 @@ class AudioDelayProcessor : BaseAudioProcessor() {
         const val MAX_OFFSET_MS = 1_000L
         const val STEP_MS = 50L
         private const val MAX_SILENCE_CHUNK_FRAMES = 48_000L
+        private val ZERO_CHUNK = ByteArray(8192)
     }
 }

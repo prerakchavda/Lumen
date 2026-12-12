@@ -108,6 +108,7 @@ class JellyfinSocketClient @Inject constructor(
     @Volatile private var connectedToken: String? = null
     private var reconnectJob: Job? = null
     private var keepAliveJob: Job? = null
+    private var capabilitiesJob: Job? = null
     @Volatile private var attempt = 0
 
     /** Called when the app comes to the foreground or the signed-in profile changes. */
@@ -139,7 +140,14 @@ class JellyfinSocketClient @Inject constructor(
 
     private fun closeSocket() {
         keepAliveJob?.cancel()
-        socket?.close(1000, null)
+        keepAliveJob = null
+        capabilitiesJob?.cancel()
+        capabilitiesJob = null
+        val active = socket
+        if (active != null) {
+            // During CONNECTING, close() waits for the handshake; cancel() aborts immediately.
+            if (_state.value == SocketState.CONNECTING) active.cancel() else active.close(1000, null)
+        }
         socket = null
         connectedToken = null
         _state.value = SocketState.DISCONNECTED
@@ -170,11 +178,14 @@ class JellyfinSocketClient @Inject constructor(
 
     private inner class Listener(private val token: String) : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            if (webSocket !== socket) return
-            attempt = 0
-            _state.value = SocketState.CONNECTED
-            Log.i(TAG, "Connected")
-            scope.launch { reportCapabilities() }
+            synchronized(this@JellyfinSocketClient) {
+                if (webSocket !== socket) return
+                attempt = 0
+                _state.value = SocketState.CONNECTED
+                Log.i(TAG, "Connected")
+                capabilitiesJob?.cancel()
+                capabilitiesJob = scope.launch { reportCapabilities() }
+            }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -182,18 +193,27 @@ class JellyfinSocketClient @Inject constructor(
             runCatching { handleMessage(text) }.onFailure { Log.w(TAG, "Bad message", it) }
         }
 
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = onGone(webSocket, null)
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = onGone(webSocket, null, null)
 
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = onGone(webSocket, t)
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+            onGone(webSocket, t, response?.code)
 
-        private fun onGone(webSocket: WebSocket, error: Throwable?) {
+        private fun onGone(webSocket: WebSocket, error: Throwable?, httpCode: Int?) {
             synchronized(this@JellyfinSocketClient) {
                 if (webSocket !== socket) return
-                Log.i(TAG, "Disconnected: ${error?.message ?: "closed"}")
+                Log.i(TAG, "Disconnected: ${error?.message ?: "closed"}${httpCode?.let { " (HTTP $it)" }.orEmpty()}")
                 keepAliveJob?.cancel()
+                keepAliveJob = null
+                capabilitiesJob?.cancel()
+                capabilitiesJob = null
                 socket = null
                 connectedToken = null
                 _state.value = SocketState.DISCONNECTED
+                // Revoked/expired token: stop hammering the server until the user re-authenticates.
+                if (httpCode == 401 || httpCode == 403) {
+                    wanted = false
+                    return
+                }
                 scheduleReconnect(token)
             }
         }
@@ -318,12 +338,15 @@ class JellyfinSocketClient @Inject constructor(
             "PlayState"
         )
 
-        /** Jellyfin sends ISO-8601 UTC times with 7 fractional digits ("2026-11-15T10:00:00.1234567Z"). */
+        /** Jellyfin sends ISO-8601 UTC times with up to 7 fractional digits (`Z` or `+00:00`). */
         fun parseServerTime(raw: String?): Long? {
             if (raw.isNullOrBlank()) return null
+            val trimmed = raw.trim()
             return runCatching {
-                val trimmed = raw.trim().removeSuffix("Z")
-                val (main, fraction) = trimmed.split('.').let { it[0] to it.getOrNull(1).orEmpty() }
+                java.time.OffsetDateTime.parse(trimmed).toInstant().toEpochMilli()
+            }.recoverCatching {
+                val noZ = trimmed.removeSuffix("Z")
+                val (main, fraction) = noZ.split('.').let { it[0] to it.getOrNull(1).orEmpty() }
                 val millis = (fraction + "000").take(3).toLong()
                 java.time.LocalDateTime.parse(main).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() + millis
             }.getOrNull()

@@ -395,3 +395,30 @@ data class SeerrCreateIssueBody(
     val message: String,
     val mediaId: Int
 )
+
+@Serializable
+data class SeerrIssueCommentDto(
+    val id: Int = 0,
+    val message: String = "",
+    val createdAt: String? = null,
+    val user: SeerrUserDto? = null
+)
+
+@Serializable
+data class SeerrIssueDto(
+    val id: Int,
+    val issueType: Int = 4,
+    /** Seerr: 1 = Open, 2 = Resolved. */
+    val status: Int = 1,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val createdBy: SeerrUserDto? = null,
+    val media: SeerrMediaInfoDto? = null,
+    val comments: List<SeerrIssueCommentDto> = emptyList()
+)
+
+@Serializable
+data class SeerrIssuesPageDto(
+    val pageInfo: SeerrPageInfoDto? = null,
+    val results: List<SeerrIssueDto> = emptyList()
+)

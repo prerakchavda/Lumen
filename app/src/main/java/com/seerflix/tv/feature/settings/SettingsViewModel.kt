@@ -298,6 +298,26 @@ class SettingsViewModel @Inject constructor(
         authRepository.updatePlaybackPreferences(themeSongsEnabled = enabled)
     }
 
+    fun setPreferredAudioLanguage(lang: String?) = updateActiveProfile {
+        it.copy(preferredAudioLang = lang)
+    }
+
+    fun setPreferredSubtitleLanguage(lang: String?) = updateActiveProfile {
+        it.copy(preferredSubtitleLang = lang)
+    }
+
+    fun setAssSubtitleMode(mode: com.seerflix.tv.core.model.AssSubtitleMode) = viewModelScope.launch {
+        authRepository.updatePlaybackPreferences(assSubtitleMode = mode)
+    }
+
+    fun setAutoplayPreviews(enabled: Boolean) = updateActiveProfile {
+        it.copy(autoplayPreviews = enabled)
+    }
+
+    fun resyncSecondaryServers() = viewModelScope.launch(Dispatchers.IO) {
+        serverAccounts.syncLibrary()
+    }
+
     private var traktSignInJob: kotlinx.coroutines.Job? = null
 
     private fun refreshTraktState() {

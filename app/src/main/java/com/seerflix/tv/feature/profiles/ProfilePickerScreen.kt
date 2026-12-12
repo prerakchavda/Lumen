@@ -41,7 +41,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,7 +89,7 @@ fun ProfilePickerScreen(
     onOpenSettings: () -> Unit,
     viewModel: ProfilePickerViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     // Back leaves "Manage Profiles" mode first instead of popping (or exiting) the whole screen.
     BackHandler(enabled = state.isManageMode && state.editingProfile == null && state.pinChallengeProfile == null) {
         viewModel.toggleManageMode()
@@ -342,7 +345,7 @@ fun ProfilePickerContent(
                             focusedTextColor = colors.white,
                             unfocusedTextColor = colors.textPrimary,
                             focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = Color(0x55FFFFFF)
+                            unfocusedBorderColor = colors.badgeBorder
                         ),
                         modifier = fieldModifier.fillMaxWidth()
                     )
@@ -364,7 +367,7 @@ fun ProfilePickerContent(
                             focusedTextColor = colors.white,
                             unfocusedTextColor = colors.textPrimary,
                             focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = Color(0x55FFFFFF)
+                            unfocusedBorderColor = colors.badgeBorder
                         ),
                         modifier = fieldModifier.fillMaxWidth()
                     )
@@ -795,7 +798,7 @@ private fun ProfileSettingsDialog(
 
                     Text(strings.profilePreferredLanguage, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(null to strings.commonDefault, "eng" to "Eng", "spa" to "Spa", "jpn" to "Jpn").forEach { (code, label) ->
+                        listOf(null to strings.commonDefault, "eng" to "Eng", "spa" to "Spa", "fra" to "Fra", "deu" to "Deu", "jpn" to "Jpn").forEach { (code, label) ->
                             PrefChip(
                                 label = strings.profileAudioChip.format(label),
                                 selected = audioLang == code,
@@ -805,7 +808,7 @@ private fun ProfileSettingsDialog(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(null to strings.commonDefault, "off" to strings.optionOff, "eng" to "Eng", "spa" to "Spa").forEach { (code, label) ->
+                        listOf(null to strings.commonDefault, "off" to strings.optionOff, "eng" to "Eng", "spa" to "Spa", "fra" to "Fra", "deu" to "Deu", "jpn" to "Jpn").forEach { (code, label) ->
                             PrefChip(
                                 label = strings.profileSubtitleChip.format(label),
                                 selected = subLang == code,
@@ -889,7 +892,7 @@ private fun ProfileSettingsDialog(
                                 focusedTextColor = colors.white,
                                 unfocusedTextColor = colors.textPrimary,
                                 focusedBorderColor = colors.accent,
-                                unfocusedBorderColor = Color(0x55FFFFFF)
+                                unfocusedBorderColor = colors.badgeBorder
                             ),
                             modifier = fieldModifier.fillMaxWidth()
                         )
@@ -990,6 +993,10 @@ private fun PreferenceSwitchRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
+            .semantics {
+                role = androidx.compose.ui.semantics.Role.Switch
+                toggleableState = if (checked) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off
+            }
             .clip(RoundedCornerShape(6.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
             .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
@@ -1095,7 +1102,7 @@ private fun NetflixAvatarTile(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x99000000)),
+                        .background(colors.deepBlack.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(

@@ -173,18 +173,16 @@ fun HeroBillboard(
         // Every preset's nav now sits over the top of the banner, so its top band is always darkened.
         val topScrim = colors.deepBlack.copy(alpha = 0.72f)
         val heroBg = colors.background
+        val horizontalScrim = com.seerflix.tv.ui.theme.startToEndHorizontalGradient(
+            0.0f to heroBg.copy(alpha = 0.96f),
+            0.38f to heroBg.copy(alpha = 0.78f),
+            0.72f to heroBg.copy(alpha = 0.25f),
+            1.0f to Color.Transparent
+        )
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
-                    val horizontal = Brush.horizontalGradient(
-                        colorStops = arrayOf(
-                            0.0f to heroBg.copy(alpha = 0.96f),
-                            0.38f to heroBg.copy(alpha = 0.78f),
-                            0.72f to heroBg.copy(alpha = 0.25f),
-                            1.0f to Color.Transparent
-                        )
-                    )
                     val topBandEnd = size.height * 0.32f
                     val bottomBandStart = size.height * 0.60f
                     val top = Brush.verticalGradient(
@@ -198,7 +196,7 @@ fun HeroBillboard(
                         endY = size.height
                     )
                     onDrawBehind {
-                        drawRect(horizontal)
+                        drawRect(horizontalScrim)
                         drawRect(top, size = Size(size.width, topBandEnd))
                         drawRect(
                             bottom,
@@ -242,7 +240,7 @@ fun HeroBillboard(
                     )
                 } else {
                     val tagText = when (spec.preset) {
-                        UiPreset.APPLE_TV -> "APPLE TV+ • " + if (item.mediaType.name == "MOVIE") strings.heroFilm else strings.heroSeries
+                        UiPreset.APPLE_TV -> "LUMEN • " + if (item.mediaType.name == "MOVIE") strings.heroFilm else strings.heroSeries
                         UiPreset.DISNEY_PLUS -> if (item.mediaType.name == "MOVIE") strings.heroFeaturedFilm else strings.heroFeaturedSeries
                         UiPreset.NETFLIX -> if (item.mediaType.name == "MOVIE") strings.heroFilm else strings.heroSeries
                     }
@@ -614,11 +612,22 @@ private fun HeroPreviewVideoLayer(
         }
     }
 
-    // Home stays composed while the activity is stopped (remote Home button / screensaver), so
-    // without this the trailer kept playing — with audio if unmuted — in the background.
-    // Declared after the release effect so it is disposed (paused) before the player is released.
-    // The in-app screensaver is an overlay (the activity stays resumed): pause under it too.
+    // Home stays composed while another destination (Details, Player) or the launcher is on top.
+    // Pausing alone keeps hardware MediaCodec decoders allocated on budget Android TV sticks,
+    // which can starve PlayerScreen of a 4K/HDR decoder. Stop + clearMediaItems on ON_STOP so
+    // decoders are released immediately, and re-prepare cleanly when returning to STARTED.
     val screensaverVisible = LocalScreensaverVisible.current
+    var lifecycleGeneration by remember { mutableStateOf(0) }
+    var isStarted by remember { mutableStateOf(true) }
+    androidx.lifecycle.compose.LifecycleStartEffect(previewPlayer) {
+        isStarted = true
+        lifecycleGeneration++
+        onStopOrDispose {
+            isStarted = false
+            previewPlayer.stop()
+            previewPlayer.clearMediaItems()
+        }
+    }
     LifecycleResumeEffect(previewPlayer, screensaverVisible) {
         previewPlayer.playWhenReady = !screensaverVisible
         onPauseOrDispose { previewPlayer.playWhenReady = false }
@@ -628,9 +637,9 @@ private fun HeroPreviewVideoLayer(
         previewPlayer.volume = if (isMuted) 0f else 0.7f
     }
 
-    LaunchedEffect(previewPlayer, previewStream?.videoUrl) {
-        if (previewStream == null) {
-            // Between featured items: drop the old stream but keep the player for the next one.
+    LaunchedEffect(previewPlayer, previewStream?.videoUrl, lifecycleGeneration) {
+        if (!isStarted || previewStream == null) {
+            // Between featured items or stopped: drop the stream and free hardware decoders.
             previewPlayer.stop()
             previewPlayer.clearMediaItems()
             return@LaunchedEffect

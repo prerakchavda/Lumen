@@ -18,8 +18,8 @@ android {
         applicationId = "com.seerflix.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.9.18"
+        versionCode = 26
+        versionName = "0.9.19"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -73,7 +73,27 @@ android {
             // Compose apps are dramatically smoother with it, especially on low-end TV sticks.
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Without the release key a release APK would be signed with this machine's throwaway
+            // debug key and could never update over a real release. Refuse unless explicitly allowed
+            // (CI checks / local smoke builds pass -PallowDebugReleaseSigning=true).
+            val releaseSigning = signingConfigs.findByName("release")
+            val allowDebugReleaseSigning = (project.findProperty("allowDebugReleaseSigning") as String?)
+                ?.toBoolean() == true
+            signingConfig = when {
+                releaseSigning != null -> releaseSigning
+                allowDebugReleaseSigning -> signingConfigs.getByName("debug")
+                else -> null
+            }
+            if (releaseSigning == null && !allowDebugReleaseSigning) {
+                gradle.taskGraph.whenReady {
+                    if (allTasks.any { it.project == project && (it.name.startsWith("assembleRelease") || it.name.startsWith("bundleRelease")) }) {
+                        throw GradleException(
+                            "No release keystore configured. Provide keystore.properties / SEERFLIX_* env vars, " +
+                                "or pass -PallowDebugReleaseSigning=true for a debug-signed smoke build."
+                        )
+                    }
+                }
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -100,6 +120,19 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+    }
+}
+
+// Opt-in Compose compiler stability reports: ./gradlew assembleRelease -PcomposeCompilerReports=true
+if ((project.findProperty("composeCompilerReports") as String?)?.toBoolean() == true) {
+    composeCompiler {
+        reportsDestination = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination = layout.buildDirectory.dir("compose_compiler")
     }
 }
 
@@ -153,5 +186,9 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

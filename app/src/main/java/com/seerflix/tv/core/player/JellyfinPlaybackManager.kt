@@ -229,13 +229,21 @@ class JellyfinPlaybackManager @Inject constructor(
     /**
      * Start / progress / stop reports go out one at a time, in the order they were made. Sent
      * concurrently, a progress report could reach the server after the stop and bring the
-     * session back as "now playing" (and rewrite the watched position).
+     * session back as "now playing" (and rewrite the watched position). Bounded so server stalls
+     * cannot grow memory unboundedly.
      */
-    private val reportQueue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private val reportQueue = Channel<suspend () -> Unit>(
+        capacity = 128,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
 
-    /** Play sessions already reported stopped: later progress for them is dropped. */
-    private val stoppedPlaySessionIds = java.util.Collections.newSetFromMap(
-        java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    /** Play sessions already reported stopped: later progress for them is dropped (bounded LRU). */
+    private val stoppedPlaySessionIds = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(
+            object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 256
+            }
+        )
     )
 
     /**
@@ -986,7 +994,13 @@ class JellyfinPlaybackManager @Inject constructor(
             fileSizeBytes = source.size,
             filePath = source.path ?: item.path,
             activeAudioStreamIndex = activeAudioIdx,
-            burnedInSubtitleIndex = burnInSubtitleIndex
+            burnedInSubtitleIndex = burnInSubtitleIndex,
+            tmdbId = item.providerIds?.entries
+                ?.firstOrNull { it.key.equals("Tmdb", ignoreCase = true) }
+                ?.value?.toIntOrNull(),
+            isEpisode = item.type.equals("Episode", ignoreCase = true),
+            seasonNumber = item.parentIndexNumber,
+            episodeNumber = item.indexNumber
         )
         // Reported with start / progress and closed by this session's stop (see [OpenLiveStream]).
         registerLiveStream(session, source.liveStreamId)
@@ -1410,6 +1424,11 @@ class JellyfinPlaybackManager @Inject constructor(
                 "External"
             }
             val bitmapSubMethod = if (burnInSubtitleIndex != null) "Encode" else "Embed"
+            val fmp4Video = listOfNotNull(
+                "hevc".takeIf { capabilities.hevc },
+                "av1".takeIf { capabilities.av1 },
+                "h264"
+            ).joinToString(",")
             return JellyfinDeviceProfileDto(
                 maxStreamingBitrate = maxBitrateBps ?: 120_000_000L,
                 directPlayProfiles = listOf(
@@ -1425,6 +1444,15 @@ class JellyfinPlaybackManager @Inject constructor(
                         container = "ts",
                         type = "Video",
                         videoCodec = transcodeVideo,
+                        audioCodec = transcodeAudioCodecs,
+                        protocol = "hls",
+                        maxAudioChannels = maxAudioChannels?.toString()
+                    ),
+                    // fMP4 HLS enables Jellyfin 10.9+ to DirectStream/transcode HEVC HDR10/DV and AV1.
+                    JellyfinTranscodingProfileDto(
+                        container = "mp4",
+                        type = "Video",
+                        videoCodec = fmp4Video,
                         audioCodec = transcodeAudioCodecs,
                         protocol = "hls",
                         maxAudioChannels = maxAudioChannels?.toString()
@@ -1558,6 +1586,18 @@ class JellyfinPlaybackManager @Inject constructor(
             return "$url$sep$name=$value"
         }
 
+        /** Replaces an existing query parameter value (case-insensitive) or appends it when missing. */
+        private fun upsertQueryParam(url: String, name: String, value: String): String {
+            if (value.isBlank()) return url
+            val regex = Regex("([?&])${Regex.escape(name)}=[^&]*", RegexOption.IGNORE_CASE)
+            return if (regex.containsMatchIn(url)) {
+                regex.replaceFirst(url, "$1$name=$value")
+            } else {
+                val sep = if ('?' in url) "&" else "?"
+                "$url$sep$name=$value"
+            }
+        }
+
         fun buildStreamUrl(
             base: String,
             token: String,
@@ -1590,21 +1630,21 @@ class JellyfinPlaybackManager @Inject constructor(
                 var url = resolveRelativeJellyfinUrl(cleanBase, source.transcodingUrl!!, token)
                 url = appendQueryParamIfMissing(url, "DeviceId", deviceId)
                 if (audioStreamIndex != null) {
-                    url = appendQueryParamIfMissing(url, "AudioStreamIndex", audioStreamIndex.toString())
+                    url = upsertQueryParam(url, "AudioStreamIndex", audioStreamIndex.toString())
                 }
                 if (liveStreamId != null) {
                     url = appendQueryParamIfMissing(url, "LiveStreamId", liveStreamId)
                 }
                 if (burnInSubtitleIndex != null) {
-                    url = appendQueryParamIfMissing(url, "SubtitleStreamIndex", burnInSubtitleIndex.toString())
-                    url = appendQueryParamIfMissing(url, "SubtitleMethod", "Encode")
+                    url = upsertQueryParam(url, "SubtitleStreamIndex", burnInSubtitleIndex.toString())
+                    url = upsertQueryParam(url, "SubtitleMethod", "Encode")
                 }
                 if (maxBitrateBps != null) {
-                    url = appendQueryParamIfMissing(url, "MaxStreamingBitrate", maxBitrateBps.toString())
+                    url = upsertQueryParam(url, "MaxStreamingBitrate", maxBitrateBps.toString())
                 }
                 if (stereoDownmix) {
-                    url = appendQueryParamIfMissing(url, "MaxAudioChannels", "2")
-                    url = appendQueryParamIfMissing(url, "TranscodingMaxAudioChannels", "2")
+                    url = upsertQueryParam(url, "MaxAudioChannels", "2")
+                    url = upsertQueryParam(url, "TranscodingMaxAudioChannels", "2")
                 }
                 return url
             }
@@ -1666,14 +1706,12 @@ class JellyfinPlaybackManager @Inject constructor(
             }
             // DirectStream-only sources need the server's remux/transcode URL: serving the raw file
             // (Static=true) for a container/codec the device profile rejected fails in ExoPlayer.
-            return if (source.supportsDirectPlay ||
-                (source.supportsDirectStream && !hasTranscodingUrl)
-            ) {
+            return if (source.supportsDirectPlay) {
                 buildStaticDirectPlayUrl() to false
             } else if (hasTranscodingUrl) {
                 resolveServerTranscodingUrl() to true
             } else {
-                buildFallbackHlsUrl(includeBitrateDefault = false, includeCodecs = false) to true
+                buildFallbackHlsUrl(includeBitrateDefault = false, includeCodecs = true) to true
             }
         }
 

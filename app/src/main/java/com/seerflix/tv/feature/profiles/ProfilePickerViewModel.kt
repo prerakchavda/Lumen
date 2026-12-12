@@ -75,20 +75,24 @@ class ProfilePickerViewModel @Inject constructor(
     private fun guardians(): List<UserProfile> =
         _uiState.value.profiles.filter { it.hasPin && !it.isRestricted }
 
-    /** Run after a parent PIN unlocks the "Servers" button. */
-    private var pendingServersAction: (() -> Unit)? = null
+    /** Run after a parent PIN unlocks a guardian-protected action ("Servers", "Add Profile"). */
+    private var pendingGuardianAction: (() -> Unit)? = null
 
     /**
      * "Servers" shows the Seerr API key and can repoint the whole app, so it needs a parent's PIN
      * whenever an unrestricted profile has one.
      */
     fun openServers(onOpen: () -> Unit) {
+        requireGuardianPin(onOpen)
+    }
+
+    private fun requireGuardianPin(action: () -> Unit) {
         val guardian = guardians().firstOrNull()
         if (guardian == null) {
-            onOpen()
+            action()
             return
         }
-        pendingServersAction = onOpen
+        pendingGuardianAction = action
         _uiState.update {
             it.copy(
                 pinChallengeProfile = guardian,
@@ -193,13 +197,13 @@ class ProfilePickerViewModel @Inject constructor(
             pinThrottle.recordSuccess(matched.id)
             // The challenge may have been dismissed while the throttle was consulted.
             if (_uiState.value.pinChallengeProfile?.id != target.id) return@launch
-            val serversAction = pendingServersAction
-            if (serversAction != null) {
-                pendingServersAction = null
+            val guardianAction = pendingGuardianAction
+            if (guardianAction != null) {
+                pendingGuardianAction = null
                 _uiState.update {
                     it.copy(pinChallengeProfile = null, pinChallengeGuardian = false, pinEntryInput = "", pinError = null)
                 }
-                serversAction()
+                guardianAction()
                 return@launch
             }
             val forEdit = _uiState.value.pinChallengeForEdit
@@ -228,7 +232,7 @@ class ProfilePickerViewModel @Inject constructor(
     }
 
     fun dismissPinChallenge() {
-        pendingServersAction = null
+        pendingGuardianAction = null
         _uiState.update {
             it.copy(
                 pinChallengeProfile = null,
@@ -269,6 +273,12 @@ class ProfilePickerViewModel @Inject constructor(
     }
 
     fun openAddProfile(onSignedIn: () -> Unit) {
+        // On LAN servers with passwordless/other Jellyfin accounts, adding a profile must require a
+        // guardian PIN whenever a parent profile has one.
+        requireGuardianPin { openAddProfileUnlocked(onSignedIn) }
+    }
+
+    private fun openAddProfileUnlocked(onSignedIn: () -> Unit) {
         _uiState.update {
             it.copy(
                 showAuthDialog = true,

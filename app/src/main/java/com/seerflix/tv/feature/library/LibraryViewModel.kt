@@ -36,13 +36,25 @@ enum class LibraryFilter(val jellyfinFilter: String?) {
     FAVORITES("IsFavorite")
 }
 
+enum class LibraryDecade(val label: String, val jellyfinYears: String?) {
+    ALL("All Years", null),
+    D2020S("2020s", (2020..2029).joinToString(",")),
+    D2010S("2010s", (2010..2019).joinToString(",")),
+    D2000S("2000s", (2000..2009).joinToString(",")),
+    D1990S("1990s", (1990..1999).joinToString(",")),
+    D1980S("1980s", (1980..1989).joinToString(",")),
+    CLASSIC("Pre-1980", (1920..1979).joinToString(","))
+}
+
 @androidx.compose.runtime.Immutable
 data class LibraryUiState(
     val title: String = "",
     val items: List<UnifiedMediaItem> = emptyList(),
     val totalCount: Int = 0,
     val sort: LibrarySort = LibrarySort.NAME,
+    val sortAscending: Boolean = true,
     val filter: LibraryFilter = LibraryFilter.ALL,
+    val decade: LibraryDecade = LibraryDecade.ALL,
     val genres: List<String> = emptyList(),
     val genre: String? = null,
     /** "A".."Z", "#" for titles starting with a digit or symbol, null for everything. */
@@ -67,6 +79,8 @@ data class LibraryUiState(
     val canLoadMore: Boolean get() = nextServerIndex < totalCount
     val displayTitle: String
         get() = if (folderBreadcrumbs.isEmpty()) title else (listOf(title) + folderBreadcrumbs).joinToString(" › ")
+    val effectiveSortOrder: String
+        get() = if (sortAscending) "Ascending" else "Descending"
 }
 
 /**
@@ -159,7 +173,8 @@ class LibraryViewModel @Inject constructor(
                 folderMode = next,
                 folderBreadcrumbs = emptyList(),
                 genre = if (next) null else it.genre,
-                letter = if (next) null else it.letter
+                letter = if (next) null else it.letter,
+                decade = if (next) LibraryDecade.ALL else it.decade
             )
         }
         reload()
@@ -189,13 +204,26 @@ class LibraryViewModel @Inject constructor(
 
     fun setSort(sort: LibrarySort) {
         if (sort == _uiState.value.sort && sort != LibrarySort.RANDOM) return
-        _uiState.update { it.copy(sort = sort) }
+        val defaultAsc = sort.defaultOrder.equals("Ascending", ignoreCase = true)
+        _uiState.update { it.copy(sort = sort, sortAscending = defaultAsc) }
+        reload()
+    }
+
+    fun toggleSortOrder() {
+        if (_uiState.value.sort == LibrarySort.RANDOM) return
+        _uiState.update { it.copy(sortAscending = !it.sortAscending) }
         reload()
     }
 
     fun setFilter(filter: LibraryFilter) {
         if (filter == _uiState.value.filter) return
         _uiState.update { it.copy(filter = filter) }
+        reload()
+    }
+
+    fun setDecade(decade: LibraryDecade) {
+        if (decade == _uiState.value.decade) return
+        _uiState.update { it.copy(decade = decade) }
         reload()
     }
 
@@ -258,7 +286,7 @@ class LibraryViewModel @Inject constructor(
                 parentId = currentParentId(),
                 includeItemTypes = currentIncludeTypes(),
                 sortBy = state.sort.sortBy,
-                sortOrder = state.sort.defaultOrder,
+                sortOrder = state.effectiveSortOrder,
                 filters = state.filter.jellyfinFilter,
                 genre = state.genre,
                 nameStartsWith = startsWith,
@@ -266,7 +294,8 @@ class LibraryViewModel @Inject constructor(
                 maxOfficialRating = profile.effectiveRatingLimit.jellyfinMaxOfficialRating,
                 startIndex = startIndex,
                 limit = PAGE_SIZE,
-                recursive = !state.folderMode
+                recursive = !state.folderMode,
+                years = state.decade.jellyfinYears
             )
             // The server's MaxOfficialRating lets unrated titles through and knows nothing about
             // the Kids-Mode genre exclusions, so apply the same profile filter as every other row.

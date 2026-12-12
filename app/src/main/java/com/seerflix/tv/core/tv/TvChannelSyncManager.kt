@@ -70,9 +70,13 @@ class TvChannelSyncManager @Inject constructor(
             }
         }
 
-    suspend fun promoteNewReleaseToWatchNext(alert: com.seerflix.tv.core.model.ReadyRequestAlert) =
+    suspend fun promoteNewReleaseToWatchNext(
+        alert: com.seerflix.tv.core.model.ReadyRequestAlert,
+        uiLanguage: String = "en"
+    ) =
         withContext(Dispatchers.IO) {
             val jfId = alert.jellyfinId ?: return@withContext
+            val readyDesc = com.seerflix.tv.core.i18n.stringsForLanguage(uiLanguage).homeJustArrivedBody
             syncMutex.withLock { runCatching {
                 val type = when (alert.mediaType) {
                     MediaType.MOVIE -> TvContractCompat.WatchNextPrograms.TYPE_MOVIE
@@ -84,7 +88,7 @@ class TvChannelSyncManager @Inject constructor(
                     .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEW)
                     .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
                     .setTitle(alert.title)
-                    .setDescription("Requested title is now ready to watch")
+                    .setDescription(readyDesc)
                     .setIntentUri(buildPlayerDeepLink(jfId))
                     .setInternalProviderId("$READY_PREFIX$jfId")
 
@@ -112,32 +116,34 @@ class TvChannelSyncManager @Inject constructor(
      * rating-limited profile), leaving Continue Watching entries alone.
      */
     suspend fun removeReadyPromotions(keep: (jellyfinId: String) -> Boolean) = withContext(Dispatchers.IO) {
-        runCatching {
-            val resolver = context.contentResolver
-            val doomed = mutableListOf<Long>()
-            resolver.query(
-                TvContractCompat.WatchNextPrograms.CONTENT_URI,
-                arrayOf(
-                    TvContractCompat.WatchNextPrograms._ID,
-                    TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
-                ),
-                null,
-                null,
-                null
-            )?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
-                val provIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
-                if (idIdx >= 0 && provIdx >= 0) {
-                    while (cursor.moveToNext()) {
-                        val provId = cursor.getString(provIdx) ?: continue
-                        if (provId.startsWith(READY_PREFIX) && !keep(provId.removePrefix(READY_PREFIX))) {
-                            doomed += cursor.getLong(idIdx)
+        syncMutex.withLock {
+            runCatching {
+                val resolver = context.contentResolver
+                val doomed = mutableListOf<Long>()
+                resolver.query(
+                    TvContractCompat.WatchNextPrograms.CONTENT_URI,
+                    arrayOf(
+                        TvContractCompat.WatchNextPrograms._ID,
+                        TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
+                    ),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
+                    val provIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
+                    if (idIdx >= 0 && provIdx >= 0) {
+                        while (cursor.moveToNext()) {
+                            val provId = cursor.getString(provIdx) ?: continue
+                            if (provId.startsWith(READY_PREFIX) && !keep(provId.removePrefix(READY_PREFIX))) {
+                                doomed += cursor.getLong(idIdx)
+                            }
                         }
                     }
                 }
-            }
-            doomed.forEach { rowId ->
-                resolver.delete(TvContractCompat.buildWatchNextProgramUri(rowId), null, null)
+                doomed.forEach { rowId ->
+                    resolver.delete(TvContractCompat.buildWatchNextProgramUri(rowId), null, null)
+                }
             }
         }
     }
@@ -294,7 +300,9 @@ class TvChannelSyncManager @Inject constructor(
         val resolver = context.contentResolver
         val channelId = getOrCreateSeerflixChannelId() ?: return
         val shown = items.take(15)
-        val signature = "$channelId:" + shown.joinToString(",") { it.id }
+        val signature = "$channelId:" + shown.joinToString(",") {
+            "${it.id}|${it.posterUrl.orEmpty()}|${it.backdropUrl.orEmpty()}"
+        }
         if (signature == lastChannelSignature) return
 
         // Replace channel preview programs cleanly

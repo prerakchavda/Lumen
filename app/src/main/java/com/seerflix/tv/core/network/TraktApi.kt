@@ -62,7 +62,44 @@ interface TraktApi {
         @Query("ignore_collected") ignoreCollected: Boolean = false,
         @Query("ignore_watchlisted") ignoreWatchlisted: Boolean = false
     ): List<TraktTitleDto>
+
+    @POST("scrobble/start")
+    suspend fun scrobbleStart(
+        @Header("Authorization") bearer: String,
+        @Body body: TraktScrobbleRequest
+    ): Unit
+
+    @POST("scrobble/pause")
+    suspend fun scrobblePause(
+        @Header("Authorization") bearer: String,
+        @Body body: TraktScrobbleRequest
+    ): Unit
+
+    @POST("scrobble/stop")
+    suspend fun scrobbleStop(
+        @Header("Authorization") bearer: String,
+        @Body body: TraktScrobbleRequest
+    ): Unit
 }
+
+@Serializable
+data class TraktScrobbleShowDto(
+    val ids: TraktIdsDto
+)
+
+@Serializable
+data class TraktScrobbleEpisodeDto(
+    val season: Int,
+    val number: Int
+)
+
+@Serializable
+data class TraktScrobbleRequest(
+    val movie: TraktScrobbleShowDto? = null,
+    val show: TraktScrobbleShowDto? = null,
+    val episode: TraktScrobbleEpisodeDto? = null,
+    val progress: Float
+)
 
 @Serializable
 data class TraktDeviceCodeRequest(@SerialName("client_id") val clientId: String)

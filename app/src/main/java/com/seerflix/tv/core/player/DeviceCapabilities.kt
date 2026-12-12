@@ -229,17 +229,15 @@ class AndroidDeviceCapabilityProvider @Inject constructor(
 
     @OptIn(UnstableApi::class)
     private fun detectPassthrough(): Passthrough {
-        @Suppress("DEPRECATION")
-        val caps = AudioCapabilities.getCapabilities(context)
-        @Suppress("DEPRECATION")
+        val caps = AudioCapabilities.getCapabilities(
+            context,
+            androidx.media3.common.AudioAttributes.DEFAULT,
+            null
+        )
         val ac3 = caps.supportsEncoding(C.ENCODING_AC3)
-        @Suppress("DEPRECATION")
         val eac3 = caps.supportsEncoding(C.ENCODING_E_AC3) || caps.supportsEncoding(C.ENCODING_E_AC3_JOC)
-        @Suppress("DEPRECATION")
         val dtsHd = caps.supportsEncoding(C.ENCODING_DTS_HD)
-        @Suppress("DEPRECATION")
         val dts = caps.supportsEncoding(C.ENCODING_DTS) || dtsHd
-        @Suppress("DEPRECATION")
         val trueHd = caps.supportsEncoding(C.ENCODING_DOLBY_TRUEHD)
         val hasSurroundPassthrough = ac3 || eac3 || dts || trueHd
         val maxPcm = detectMaxPcmChannels(caps, hasSurroundPassthrough)

@@ -32,6 +32,7 @@ import com.seerflix.tv.core.model.PlaylistSummary
 import com.seerflix.tv.core.model.RelatedVideoItem
 import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.SeasonSummary
+import com.seerflix.tv.core.model.SeerrIssueSummary
 import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.UnifiedMediaItem
@@ -109,6 +110,9 @@ class UnifiedCatalogRepository @Inject constructor(
         // formatHttpError() is static; let it follow the active profile's language.
         uiLanguageSource = { prefs.cachedUiLanguage.ifBlank { "en" } }
     }
+
+    private val strings: UiStrings
+        get() = stringsForLanguage(uiLanguageSource())
 
     /**
      * Snapshot of one Jellyfin user's owned Movies/Series plus the lookup maps derived from it.
@@ -756,13 +760,15 @@ class UnifiedCatalogRepository @Inject constructor(
      * Parental gate for playback: whatever opened the player (Watch Next, a held deep link, a
      * collection dialog, "Play on" from a phone), a restricted profile may only play titles within
      * its rating limit. Episodes are judged by their series' rating, which is where Jellyfin keeps
-     * it. Live TV channels have no rating and stay governed by the Live TV tab. Unrestricted
-     * profiles skip the lookup entirely.
+     * it. Live TV channels/programs are blocked for restricted / Kids profiles since broadcast
+     * streams lack guaranteed rating metadata. Unrestricted profiles skip the lookup entirely.
      */
     suspend fun isPlayableForProfile(itemId: String, profile: UserProfile?): Boolean {
         if (profile == null || profile.effectiveRatingLimit == ContentRatingLimit.ALL && !profile.kidsMode) return true
         val item = runCatchingCancellable { fetchItem(profile.jellyfinUserId, itemId) }.getOrNull() ?: return false
-        if (item.type.equals("TvChannel", ignoreCase = true) || item.type.equals("Program", ignoreCase = true)) return true
+        if (item.type.equals("TvChannel", ignoreCase = true) || item.type.equals("Program", ignoreCase = true)) {
+            return false
+        }
         val series = item.seriesId?.takeIf { item.officialRating.isNullOrBlank() || item.genres.isEmpty() }?.let { sid ->
             runCatchingCancellable { fetchItem(profile.jellyfinUserId, sid) }.getOrNull()
         }
@@ -2732,6 +2738,9 @@ class UnifiedCatalogRepository @Inject constructor(
             results.firstOrNull { it.name.trim().equals(normalized, ignoreCase = true) }?.id
                 ?: results.firstOrNull()?.id
         }.getOrNull() ?: SeasonalCatalogEngine.KNOWN_TMDB_KEYWORD_IDS[normalized]
+        if (tmdbKeywordIdCache.size >= 500) {
+            tmdbKeywordIdCache.keys.firstOrNull()?.let { tmdbKeywordIdCache.remove(it) }
+        }
         tmdbKeywordIdCache[normalized] = resolved ?: -1
         return resolved
     }
@@ -4020,6 +4029,18 @@ class UnifiedCatalogRepository @Inject constructor(
      */
     private val requestTitleCache = java.util.concurrent.ConcurrentHashMap<String, RequestTitleInfo>()
 
+    private fun putRequestTitleCache(key: String, value: RequestTitleInfo) {
+        if (requestTitleCache.size >= 500) {
+            val now = System.currentTimeMillis()
+            requestTitleCache.entries.removeIf { now - it.value.atMs >= REQUEST_TITLE_TTL_MS }
+            if (requestTitleCache.size >= 500) {
+                val oldestKey = requestTitleCache.entries.minByOrNull { it.value.atMs }?.key
+                if (oldestKey != null) requestTitleCache.remove(oldestKey)
+            }
+        }
+        requestTitleCache[key] = value
+    }
+
     /** A request's media status only, from the single requests page (no per-title lookups). */
     data class RequestStatus(val requestId: Int, val mediaStatus: AvailabilityTier)
 
@@ -4039,11 +4060,16 @@ class UnifiedCatalogRepository @Inject constructor(
     }
 
     /** [onlyRequestIds]: look up titles / posters for just these requests (null = all). */
-    suspend fun loadRequestsHub(onlyRequestIds: Set<Int>? = null): Result<List<MediaRequestSummary>> = runCatchingCancellable {
+    suspend fun loadRequestsHub(
+        onlyRequestIds: Set<Int>? = null,
+        take: Int = 50,
+        skip: Int = 0
+    ): Result<List<MediaRequestSummary>> = runCatchingCancellable {
         if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
-        val page = seerrApi.getRequests(take = 50, skip = 0, filter = "all", sort = "added")
+        val page = seerrApi.getRequests(take = take, skip = skip, filter = "all", sort = "added")
         val wanted = if (onlyRequestIds == null) page.results else page.results.filter { it.id in onlyRequestIds }
         val today = LocalDate.now()
+        val detailPermits = kotlinx.coroutines.sync.Semaphore(8)
         coroutineScope {
             wanted.map { req ->
                 async {
@@ -4054,7 +4080,7 @@ class UnifiedCatalogRepository @Inject constructor(
                         else -> req.seasons.isEmpty() && (req.media?.tvdbId == null)
                     }
                     val type = if (isMovie) MediaType.MOVIE else MediaType.SERIES
-                    var title = "Request #${req.id}"
+                    var title = "#${req.id}"
                     var posterPath: String? = null
                     var backdropPath: String? = null
                     var releaseDate: String? = null
@@ -4083,48 +4109,54 @@ class UnifiedCatalogRepository @Inject constructor(
                         isTheatricalOnly = cached.isTheatricalOnly
                     }
                     // Details are still fetched for a download in progress whose request carries no
-                    // download status (they hold it in mediaInfo).
+                    // download status (they hold it in mediaInfo). Bounded to 8 concurrent lookups
+                    // so a 50-item cold page does not flood Seerr.
                     if (tmdbId > 0 && (cached == null || (processing && downloadProgress == null))) {
-                        if (type == MediaType.MOVIE) {
-                            runCatchingCancellable { seerrApi.getMovieDetails(tmdbId, language = metaLang) }.getOrNull()?.let { m ->
-                                title = m.title
-                                posterPath = m.posterPath
-                                backdropPath = m.backdropPath
-                                releaseDate = m.releaseDate?.takeIf { it.isNotBlank() }
-                                val homeRelease = MovieReleaseClassifier.homeReleaseDate(m)
-                                homeReleaseDate = homeRelease?.date?.toString()
-                                isUnreleased = UpcomingDateFormatter.isFutureDate(m.releaseDate, today)
-                                isTheatricalOnly = !isUnreleased && !MovieReleaseClassifier.isAvailableAtHome(m, today)
-                                if (downloadProgress == null) {
-                                    val list = if (req.is4k) m.mediaInfo?.downloadStatus4k else m.mediaInfo?.downloadStatus
-                                    downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
+                        detailPermits.withPermit {
+                            if (type == MediaType.MOVIE) {
+                                runCatchingCancellable { seerrApi.getMovieDetails(tmdbId, language = metaLang) }.getOrNull()?.let { m ->
+                                    title = m.title
+                                    posterPath = m.posterPath
+                                    backdropPath = m.backdropPath
+                                    releaseDate = m.releaseDate?.takeIf { it.isNotBlank() }
+                                    val homeRelease = MovieReleaseClassifier.homeReleaseDate(m)
+                                    homeReleaseDate = homeRelease?.date?.toString()
+                                    isUnreleased = UpcomingDateFormatter.isFutureDate(m.releaseDate, today)
+                                    isTheatricalOnly = !isUnreleased && !MovieReleaseClassifier.isAvailableAtHome(m, today)
+                                    if (downloadProgress == null) {
+                                        val list = if (req.is4k) m.mediaInfo?.downloadStatus4k else m.mediaInfo?.downloadStatus
+                                        downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
+                                    }
+                                }
+                            } else {
+                                runCatchingCancellable { seerrApi.getTvDetails(tmdbId, language = metaLang) }.getOrNull()?.let { tv ->
+                                    title = tv.name
+                                    posterPath = tv.posterPath
+                                    backdropPath = tv.backdropPath
+                                    releaseDate = tv.firstAirDate?.takeIf { it.isNotBlank() }
+                                    isUnreleased = UpcomingDateFormatter.isFutureDate(tv.firstAirDate, today)
+                                    isTheatricalOnly = false
+                                    if (downloadProgress == null) {
+                                        val list = if (req.is4k) tv.mediaInfo?.downloadStatus4k else tv.mediaInfo?.downloadStatus
+                                        downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
+                                    }
                                 }
                             }
-                        } else {
-                            runCatchingCancellable { seerrApi.getTvDetails(tmdbId, language = metaLang) }.getOrNull()?.let { tv ->
-                                title = tv.name
-                                posterPath = tv.posterPath
-                                backdropPath = tv.backdropPath
-                                releaseDate = tv.firstAirDate?.takeIf { it.isNotBlank() }
-                                isUnreleased = UpcomingDateFormatter.isFutureDate(tv.firstAirDate, today)
-                                isTheatricalOnly = false
-                                if (downloadProgress == null) {
-                                    val list = if (req.is4k) tv.mediaInfo?.downloadStatus4k else tv.mediaInfo?.downloadStatus
-                                    downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
-                                }
+                            if (title != "#${req.id}") {
+                                putRequestTitleCache(
+                                    cacheKey,
+                                    RequestTitleInfo(
+                                        title = title,
+                                        posterPath = posterPath,
+                                        backdropPath = backdropPath,
+                                        releaseDate = releaseDate,
+                                        homeReleaseDate = homeReleaseDate,
+                                        isUnreleased = isUnreleased,
+                                        isTheatricalOnly = isTheatricalOnly,
+                                        atMs = System.currentTimeMillis()
+                                    )
+                                )
                             }
-                        }
-                        if (title != "Request #${req.id}") {
-                            requestTitleCache[cacheKey] = RequestTitleInfo(
-                                title = title,
-                                posterPath = posterPath,
-                                backdropPath = backdropPath,
-                                releaseDate = releaseDate,
-                                homeReleaseDate = homeReleaseDate,
-                                isUnreleased = isUnreleased,
-                                isTheatricalOnly = isTheatricalOnly,
-                                atMs = System.currentTimeMillis()
-                            )
                         }
                     }
 
@@ -4145,7 +4177,7 @@ class UnifiedCatalogRepository @Inject constructor(
                         requestedBy = req.requestedBy?.displayName
                             ?: req.requestedBy?.jellyfinUsername
                             ?: req.requestedBy?.username
-                            ?: "User",
+                            ?: strings.homeProfileFallback,
                         createdAt = req.createdAt.orEmpty(),
                         downloadProgress = downloadProgress,
                         requestedByJellyfinUsername = req.requestedBy?.jellyfinUsername,
@@ -4157,7 +4189,83 @@ class UnifiedCatalogRepository @Inject constructor(
                 }
             }.map { it.await() }
         }
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Failed to load requests"), it) }
+    }.recoverCatching { throw IllegalStateException(formatHttpError(it, strings.requestsLoadFailed), it) }
+
+    suspend fun loadSeerrIssues(take: Int = 50, skip: Int = 0): Result<List<SeerrIssueSummary>> = runCatchingCancellable {
+        if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
+        val page = seerrApi.getIssues(take = take, skip = skip, filter = "all", sort = "added")
+        val detailPermits = kotlinx.coroutines.sync.Semaphore(8)
+        coroutineScope {
+            page.results.map { issue ->
+                async {
+                    val tmdbId = issue.media?.tmdbId ?: 0
+                    val isMovie = when (issue.media?.mediaType?.lowercase()) {
+                        "movie" -> true
+                        "tv" -> false
+                        else -> issue.media?.tvdbId == null
+                    }
+                    val type = if (isMovie) MediaType.MOVIE else MediaType.SERIES
+                    var title = "#${issue.id}"
+                    var posterPath: String? = null
+                    var backdropPath: String? = null
+                    val cacheKey = "${type.name}_${tmdbId}_$metaLang"
+                    val cached = requestTitleCache[cacheKey]
+                        ?.takeIf { System.currentTimeMillis() - it.atMs < REQUEST_TITLE_TTL_MS }
+                    if (cached != null) {
+                        title = cached.title
+                        posterPath = cached.posterPath
+                        backdropPath = cached.backdropPath
+                    } else if (tmdbId > 0) {
+                        detailPermits.withPermit {
+                            if (type == MediaType.MOVIE) {
+                                runCatchingCancellable { seerrApi.getMovieDetails(tmdbId, language = metaLang) }.getOrNull()?.let { m ->
+                                    title = m.title
+                                    posterPath = m.posterPath
+                                    backdropPath = m.backdropPath
+                                }
+                            } else {
+                                runCatchingCancellable { seerrApi.getTvDetails(tmdbId, language = metaLang) }.getOrNull()?.let { tv ->
+                                    title = tv.name
+                                    posterPath = tv.posterPath
+                                    backdropPath = tv.backdropPath
+                                }
+                            }
+                        }
+                    }
+                    SeerrIssueSummary(
+                        issueId = issue.id,
+                        tmdbId = tmdbId,
+                        mediaType = type,
+                        title = title,
+                        posterUrl = MediaImageUrls.tmdbPoster(posterPath),
+                        backdropUrl = MediaImageUrls.tmdbBackdrop(backdropPath),
+                        issueType = SeerrIssueType.fromCode(issue.issueType),
+                        isResolved = issue.status == 2,
+                        message = issue.comments.firstOrNull()?.message?.takeIf { it.isNotBlank() }
+                            ?: SeerrIssueType.fromCode(issue.issueType).label,
+                        reportedBy = issue.createdBy?.displayName
+                            ?: issue.createdBy?.jellyfinUsername
+                            ?: issue.createdBy?.username
+                            ?: strings.homeProfileFallback,
+                        reportedByJellyfinUsername = issue.createdBy?.jellyfinUsername,
+                        createdAt = issue.createdAt.orEmpty()
+                    )
+                }
+            }.map { it.await() }
+        }
+    }.recoverCatching { throw IllegalStateException(formatHttpError(it, strings.requestsLoadFailed), it) }
+
+    suspend fun resolveSeerrIssue(issueId: Int): Result<Unit> = runCatchingCancellable {
+        check(isSeerrEnabled) { "Seerr is not configured" }
+        seerrApi.resolveIssue(issueId)
+        Unit
+    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Resolve issue failed"), it) }
+
+    suspend fun reopenSeerrIssue(issueId: Int): Result<Unit> = runCatchingCancellable {
+        check(isSeerrEnabled) { "Seerr is not configured" }
+        seerrApi.reopenIssue(issueId)
+        Unit
+    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Reopen issue failed"), it) }
 
     suspend fun loadLiveTvChannelsAndPrograms(userId: String): List<LiveTvChannel> = coroutineScope {
         val nowInstant = Instant.now()
@@ -4419,7 +4527,8 @@ class UnifiedCatalogRepository @Inject constructor(
         maxOfficialRating: String?,
         startIndex: Int,
         limit: Int,
-        recursive: Boolean = true
+        recursive: Boolean = true,
+        years: String? = null
     ): LibraryPage {
         // An individual library (parentId) routes directly to the server that owns it (home or extra);
         // the global All Movies / All Shows grids interleave every connected server's titles.
@@ -4427,7 +4536,7 @@ class UnifiedCatalogRepository @Inject constructor(
         if (extras.isNotEmpty()) {
             return browseMerged(
                 userId, extras, includeItemTypes, sortBy, sortOrder, filters, genre,
-                nameStartsWith, nameLessThan, maxOfficialRating, startIndex, limit
+                nameStartsWith, nameLessThan, maxOfficialRating, startIndex, limit, years
             )
         }
         val session = if (parentId != null) requireSession(parentId, userId) else homeSession(userId)
@@ -4440,6 +4549,7 @@ class UnifiedCatalogRepository @Inject constructor(
             sortOrder = sortOrder,
             filters = filters,
             genres = genre,
+            years = years,
             nameStartsWith = nameStartsWith,
             nameLessThan = nameLessThan,
             maxOfficialRating = maxOfficialRating,
@@ -4510,10 +4620,11 @@ class UnifiedCatalogRepository @Inject constructor(
         nameLessThan: String?,
         maxOfficialRating: String?,
         startIndex: Int,
-        limit: Int
+        limit: Int,
+        years: String? = null
     ): LibraryPage = browseMutex.withLock {
         val signature = listOf(
-            userId, includeItemTypes, sortBy, sortOrder, filters, genre, nameStartsWith, nameLessThan,
+            userId, includeItemTypes, sortBy, sortOrder, filters, genre, years, nameStartsWith, nameLessThan,
             maxOfficialRating, extras.joinToString(",") { "${it.id}:${it.userId}" }
         ).joinToString("|")
         var state = mergedBrowse
@@ -4533,6 +4644,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 sortOrder = sortOrder,
                 filters = filters,
                 genres = genre,
+                years = years,
                 nameStartsWith = nameStartsWith,
                 nameLessThan = nameLessThan,
                 maxOfficialRating = maxOfficialRating,

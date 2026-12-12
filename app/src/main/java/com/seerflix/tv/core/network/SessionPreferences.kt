@@ -74,21 +74,33 @@ data class PinThrottleEntry(
 @Singleton
 class SessionPreferences private constructor(
     private val dataStore: DataStore<Preferences>,
-    private val json: Json
+    private val json: Json,
+    private val appCacheDir: File?
 ) {
     @Inject
     constructor(
         @ApplicationContext context: Context,
         json: Json
-    ) : this(context.dataStore, json)
+    ) : this(context.dataStore, json, context.cacheDir)
 
     internal constructor(
         testFile: File,
         json: Json
     ) : this(
         PreferenceDataStoreFactory.create(produceFile = { testFile }),
-        json
+        json,
+        null
     )
+
+    private fun decodeProfiles(raw: String?): List<UserProfile> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val plain = SecretCipher.decrypt(raw)
+        if (plain.isBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<UserProfile>>(plain) }.getOrDefault(emptyList())
+    }
+
+    private fun encodeProfiles(profiles: List<UserProfile>): String =
+        SecretCipher.encrypt(json.encodeToString(profiles))
 
     private object Keys {
         val JELLYFIN_URL = stringPreferencesKey("jellyfin_url")
@@ -101,6 +113,7 @@ class SessionPreferences private constructor(
         val PROFILES_JSON = stringPreferencesKey("profiles_json")
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
         val TRACKED_REQUESTS_JSON = stringPreferencesKey("tracked_requests_json")
+        val TRACKED_REQUESTS_OWNER = stringPreferencesKey("tracked_requests_owner")
         val SEEN_REQUESTS_JSON = stringPreferencesKey("seen_requests_json")
         val SEEN_REQUESTS_OWNER = stringPreferencesKey("seen_requests_owner")
         val READY_ALERTS_JSON = stringPreferencesKey("ready_alerts_json")
@@ -196,21 +209,17 @@ class SessionPreferences private constructor(
     suspend fun clearSeerrUserIds() {
         cachedSeerrUserId = null
         dataStore.edit { prefs ->
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: return@edit
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
             if (current.none { it.seerrUserId != null }) return@edit
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(current.map { it.copy(seerrUserId = null) })
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(current.map { it.copy(seerrUserId = null) })
         }
     }
 
     suspend fun updateProfileSeerrUserId(profileId: String, seerrUserId: Int) {
         dataStore.edit { prefs ->
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: return@edit
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
             if (current.none { it.id == profileId }) return@edit
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(
                 current.map { if (it.id == profileId) it.copy(seerrUserId = seerrUserId) else it }
             )
             if (prefs[Keys.ACTIVE_PROFILE_ID] == profileId) cachedSeerrUserId = seerrUserId
@@ -397,12 +406,10 @@ class SessionPreferences private constructor(
         if (serverId == ServerScopedId.HOME) return
         dataStore.edit { prefs ->
             prefs[Keys.JELLYFIN_SERVERS_JSON] = json.encodeToString(readServers(prefs).filterNot { it.id == serverId })
-            val profiles = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrNull()
-            }
-            if (profiles != null && profiles.any { serverId in it.serverCredentials }) {
+            val profiles = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            if (profiles.any { serverId in it.serverCredentials }) {
                 val updated = profiles.map { it.copy(serverCredentials = it.serverCredentials - serverId) }
-                prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+                prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
                 installActiveProfile(updated.firstOrNull { it.id == prefs[Keys.ACTIVE_PROFILE_ID] })
             }
             installServers(readServers(prefs))
@@ -414,9 +421,8 @@ class SessionPreferences private constructor(
     suspend fun setServerCredentials(profileId: String, serverId: String, credentials: ServerCredentials?) {
         if (serverId == ServerScopedId.HOME) return
         dataStore.edit { prefs ->
-            val profiles = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrNull()
-            } ?: return@edit
+            val profiles = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            if (profiles.isEmpty()) return@edit
             val updated = profiles.map { profile ->
                 if (profile.id != profileId) profile
                 else profile.copy(
@@ -424,7 +430,7 @@ class SessionPreferences private constructor(
                     else profile.serverCredentials + (serverId to credentials)
                 )
             }
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
             if (prefs[Keys.ACTIVE_PROFILE_ID] == profileId) {
                 installActiveProfile(updated.firstOrNull { it.id == profileId })
             }
@@ -548,7 +554,7 @@ class SessionPreferences private constructor(
             jellyfinLocalUrl = prefs[Keys.JELLYFIN_LOCAL_URL].orEmpty(),
             seerrLocalUrl = prefs[Keys.SEERR_LOCAL_URL].orEmpty(),
             trustSelfSignedCerts = trust,
-            seerrApiKey = prefs[Keys.SEERR_API_KEY].orEmpty()
+            seerrApiKey = SecretCipher.decrypt(prefs[Keys.SEERR_API_KEY])
         )
         cachedJellyfinUrl = config.jellyfinUrl
         cachedJellyfinLocalUrl = config.jellyfinLocalUrl
@@ -572,18 +578,14 @@ class SessionPreferences private constructor(
     val profilesFlow: Flow<List<UserProfile>> = dataStore.data
         .map { it[Keys.PROFILES_JSON] }
         .distinctUntilChanged()
-        .map { raw ->
-            if (raw == null) return@map emptyList()
-            runCatching { json.decodeFromString<List<UserProfile>>(raw) }.getOrDefault(emptyList())
-        }
+        .map { raw -> decodeProfiles(raw) }
 
     val activeProfileFlow: Flow<UserProfile?> = dataStore.data
         .map { it[Keys.ACTIVE_PROFILE_ID] to it[Keys.PROFILES_JSON] }
         .distinctUntilChanged()
         .map { (activeIdOrNull, rawOrNull) ->
             val activeId = activeIdOrNull ?: return@map null
-            val raw = rawOrNull ?: return@map null
-            val list = runCatching { json.decodeFromString<List<UserProfile>>(raw) }.getOrDefault(emptyList())
+            val list = decodeProfiles(rawOrNull)
             val found = list.firstOrNull { it.id == activeId }
             cachedToken = found?.jellyfinToken
             installActiveProfile(found)
@@ -645,7 +647,7 @@ class SessionPreferences private constructor(
             prefs[Keys.JELLYFIN_LOCAL_URL] = cleanJfLocal
             prefs[Keys.SEERR_URL] = cleanSeerr
             prefs[Keys.SEERR_LOCAL_URL] = cleanSeerrLocal
-            prefs[Keys.SEERR_API_KEY] = cleanApiKey
+            prefs[Keys.SEERR_API_KEY] = SecretCipher.encrypt(cleanApiKey)
             prefs[Keys.TRUST_SELF_SIGNED] = trustSelfSignedCerts.toString()
             if (prefs[Keys.DEVICE_ID].isNullOrBlank()) {
                 prefs[Keys.DEVICE_ID] = cachedDeviceId
@@ -664,9 +666,7 @@ class SessionPreferences private constructor(
         var resolvedProfile = profile
         var activate = true
         dataStore.edit { prefs ->
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
             val existing = current.firstOrNull { it.id == profile.id }
             val effectiveCookie = profile.seerrCookie ?: cachedSeerrCookie ?: existing?.seerrCookie
             val merged = if (existing != null) {
@@ -725,7 +725,7 @@ class SessionPreferences private constructor(
             resolvedProfile = merged
             activate = existing?.pinHash == null || prefs[Keys.ACTIVE_PROFILE_ID] == profile.id
             val updated = current.filterNot { it.id == profile.id } + merged
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
             if (activate) prefs[Keys.ACTIVE_PROFILE_ID] = profile.id
         }
         if (!activate) return resolvedProfile
@@ -744,13 +744,12 @@ class SessionPreferences private constructor(
      */
     suspend fun updateProfile(profileId: String, transform: (UserProfile) -> UserProfile) {
         dataStore.edit { prefs ->
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: return@edit
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            if (current.isEmpty()) return@edit
             var changed: UserProfile? = null
             val updated = current.map { if (it.id == profileId) transform(it).also { p -> changed = p } else it }
             val result = changed ?: return@edit
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
             if (prefs[Keys.ACTIVE_PROFILE_ID] == profileId) {
                 cachedMetadataLanguage = result.metadataLanguage.ifBlank { "en" }
                 cachedUiLanguage = result.uiLanguage.ifBlank { "en" }
@@ -760,9 +759,7 @@ class SessionPreferences private constructor(
 
     suspend fun updateProfilePreferences(updatedProfile: UserProfile) {
         dataStore.edit { prefs ->
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
             // Callers edit preferences on a snapshot of the profile. Keep the sign-in state from
             // the stored copy, so a token / Seerr cookie / server account written since that
             // snapshot was taken isn't rolled back by a settings change.
@@ -776,7 +773,7 @@ class SessionPreferences private constructor(
                     )
                 } else stored
             }
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
             if (prefs[Keys.ACTIVE_PROFILE_ID] == updatedProfile.id) {
                 cachedMetadataLanguage = updatedProfile.metadataLanguage.ifBlank { "en" }
                 cachedUiLanguage = updatedProfile.uiLanguage.ifBlank { "en" }
@@ -798,9 +795,8 @@ class SessionPreferences private constructor(
         playDefaultAudioTrack: Boolean
     ) {
         dataStore.edit { prefs ->
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrNull()
-            } ?: return@edit
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            if (current.isEmpty()) return@edit
             var changed = false
             val updated = current.map {
                 if (it.id != profileId || it.hasLocalTrackPreferenceOverride) return@map it
@@ -813,16 +809,14 @@ class SessionPreferences private constructor(
                 if (synced != it) changed = true
                 synced
             }
-            if (changed) prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            if (changed) prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
         }
     }
 
     suspend fun updateSubtitleAppearance(fontScale: Float, backgroundAlpha: Float) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) {
                     it.copy(
@@ -831,7 +825,7 @@ class SessionPreferences private constructor(
                     )
                 } else it
             }
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
         }
     }
 
@@ -842,9 +836,7 @@ class SessionPreferences private constructor(
     ) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) {
                     it.copy(
@@ -854,7 +846,7 @@ class SessionPreferences private constructor(
                     )
                 } else it
             }
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
         }
     }
 
@@ -876,9 +868,7 @@ class SessionPreferences private constructor(
     ) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) {
                     it.copy(
@@ -900,25 +890,25 @@ class SessionPreferences private constructor(
                     )
                 } else it
             }
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
         }
     }
 
     suspend fun updateActiveUiPreset(preset: UiPreset) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) it.copy(uiPreset = preset) else it
             }
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
         }
     }
 
-    suspend fun getTrackedPendingRequestIds(): Set<Int> {
-        val raw = dataStore.data.first()[Keys.TRACKED_REQUESTS_JSON] ?: return emptySet()
+    suspend fun getTrackedPendingRequestIds(owner: String? = null): Set<Int> {
+        val data = dataStore.data.first()
+        if (owner != null && data[Keys.TRACKED_REQUESTS_OWNER] != owner) return emptySet()
+        val raw = data[Keys.TRACKED_REQUESTS_JSON] ?: return emptySet()
         return runCatching { json.decodeFromString<Set<Int>>(raw) }.getOrDefault(emptySet())
     }
 
@@ -941,8 +931,9 @@ class SessionPreferences private constructor(
         }
     }
 
-    suspend fun saveTrackedPendingRequestIds(ids: Set<Int>) {
+    suspend fun saveTrackedPendingRequestIds(ids: Set<Int>, owner: String? = null) {
         dataStore.edit { prefs ->
+            if (owner != null) prefs[Keys.TRACKED_REQUESTS_OWNER] = owner
             prefs[Keys.TRACKED_REQUESTS_JSON] = json.encodeToString(ids)
         }
     }
@@ -978,9 +969,7 @@ class SessionPreferences private constructor(
                 cachedUiLanguage = "en"
             } else {
                 prefs[Keys.ACTIVE_PROFILE_ID] = profileId
-                val current = prefs[Keys.PROFILES_JSON]?.let {
-                    runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-                } ?: emptyList()
+                val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
                 val found = current.firstOrNull { it.id == profileId }
                 cachedToken = found?.jellyfinToken
                 installActiveProfile(found)
@@ -995,30 +984,49 @@ class SessionPreferences private constructor(
         cachedSeerrCookie = cookie
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) it.copy(seerrCookie = cookie) else it
             }
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
         }
     }
 
     suspend fun removeProfile(profileId: String) {
+        var removedUserId: String? = null
         dataStore.edit { prefs ->
-            val current = prefs[Keys.PROFILES_JSON]?.let {
-                runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            removedUserId = current.firstOrNull { it.id == profileId }?.jellyfinUserId
             val updated = current.filterNot { it.id == profileId }
-            prefs[Keys.PROFILES_JSON] = json.encodeToString(updated)
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
             prefs.remove(Keys.localMyList(profileId))
             prefs.remove(Keys.reminders(profileId))
+            removedUserId?.takeIf { it.isNotBlank() }?.let { uid ->
+                prefs.remove(Keys.taste(uid))
+                prefs.remove(Keys.traktToken(uid))
+                tasteCache.remove(uid)
+            }
             if (prefs[Keys.ACTIVE_PROFILE_ID] == profileId) {
                 prefs.remove(Keys.ACTIVE_PROFILE_ID)
                 cachedToken = null
                 installActiveProfile(null)
                 cachedSeerrCookie = null
+            }
+        }
+        // Evict cached Home rows and library index files belonging to the removed profile.
+        appCacheDir?.let { dir ->
+            runCatching {
+                File(dir, "home_cache").listFiles()?.forEach { file ->
+                    if (file.isFile && file.name.endsWith(".json")) {
+                        val prefix = runCatching { file.bufferedReader().use { r -> r.readText().take(512) } }.getOrDefault("")
+                        if (prefix.contains("p=$profileId|")) file.delete()
+                    }
+                }
+                removedUserId?.takeIf { it.isNotBlank() }?.let { uid ->
+                    File(dir, "library_index").listFiles()?.forEach { file ->
+                        if (file.isFile && file.name.contains(uid)) file.delete()
+                    }
+                }
             }
         }
     }
@@ -1061,14 +1069,16 @@ class SessionPreferences private constructor(
     suspend fun getTraktToken(userId: String): TraktTokenDto? {
         if (userId.isBlank()) return null
         val raw = dataStore.data.first()[Keys.traktToken(userId)] ?: return null
-        return runCatching { json.decodeFromString<TraktTokenDto>(raw) }.getOrNull()?.takeIf { it.accessToken.isNotBlank() }
+        val plain = SecretCipher.decrypt(raw)
+        if (plain.isBlank()) return null
+        return runCatching { json.decodeFromString<TraktTokenDto>(plain) }.getOrNull()?.takeIf { it.accessToken.isNotBlank() }
     }
 
     suspend fun saveTraktToken(userId: String, token: TraktTokenDto?) {
         if (userId.isBlank()) return
         dataStore.edit { prefs ->
             if (token == null) prefs.remove(Keys.traktToken(userId))
-            else prefs[Keys.traktToken(userId)] = json.encodeToString(token)
+            else prefs[Keys.traktToken(userId)] = SecretCipher.encrypt(json.encodeToString(token))
         }
     }
 
@@ -1154,6 +1164,11 @@ class SessionPreferences private constructor(
 
     companion object {
         private const val SCHEMA_MULTI_SERVER = "2"
+        private const val PBKDF2_PREFIX = "pbkdf2$"
+        private const val PBKDF2_ITERATIONS = 100_000
+        private const val PBKDF2_SALT_BYTES = 16
+        private const val PBKDF2_KEY_BITS = 256
+        private val pinRandom = java.security.SecureRandom()
 
         /** Lower-cased host of a server URL, or null when it doesn't parse. */
         fun hostOf(url: String): String? {
@@ -1165,13 +1180,50 @@ class SessionPreferences private constructor(
         fun reminderKey(tmdbId: Int, mediaType: MediaType): String = "${mediaType.name}_$tmdbId"
 
         fun hashPin(pin: String): String {
-            val bytes = MessageDigest.getInstance("SHA-256").digest(pin.toByteArray(Charsets.UTF_8))
-            return bytes.joinToString("") { "%02x".format(it) }
+            val salt = ByteArray(PBKDF2_SALT_BYTES).also { pinRandom.nextBytes(it) }
+            val derived = derivePbkdf2(pin, salt, PBKDF2_ITERATIONS)
+            return "$PBKDF2_PREFIX$PBKDF2_ITERATIONS$${salt.toHex()}$${derived.toHex()}"
         }
 
         fun verifyPin(pinHash: String?, enteredPin: String): Boolean {
             if (pinHash.isNullOrBlank()) return true
-            return pinHash == hashPin(enteredPin)
+            if (pinHash.startsWith(PBKDF2_PREFIX)) {
+                val parts = pinHash.split('$')
+                if (parts.size != 4) return false
+                val iterations = parts[1].toIntOrNull()?.takeIf { it in 1_000..1_000_000 } ?: return false
+                val salt = parts[2].fromHexOrNull() ?: return false
+                val expected = parts[3].fromHexOrNull() ?: return false
+                val actual = derivePbkdf2(enteredPin, salt, iterations)
+                return MessageDigest.isEqual(expected, actual)
+            }
+            // Legacy unsalted SHA-256 hex support for profiles created before 0.9.18.
+            val expectedLegacy = pinHash.fromHexOrNull() ?: return false
+            val actualLegacy = MessageDigest.getInstance("SHA-256").digest(enteredPin.toByteArray(Charsets.UTF_8))
+            return MessageDigest.isEqual(expectedLegacy, actualLegacy)
+        }
+
+        private fun derivePbkdf2(pin: String, salt: ByteArray, iterations: Int): ByteArray {
+            val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt, iterations, PBKDF2_KEY_BITS)
+            return try {
+                javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(spec).encoded
+            } finally {
+                spec.clearPassword()
+            }
+        }
+
+        private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+        private fun String.fromHexOrNull(): ByteArray? {
+            if (length % 2 != 0 || isEmpty()) return null
+            val out = ByteArray(length / 2)
+            for (i in out.indices) {
+                val hi = Character.digit(this[i * 2], 16)
+                val lo = Character.digit(this[i * 2 + 1], 16)
+                if (hi < 0 || lo < 0) return null
+                out[i] = ((hi shl 4) or lo).toByte()
+            }
+            return out
         }
 
         fun normalizeUrl(raw: String): String {

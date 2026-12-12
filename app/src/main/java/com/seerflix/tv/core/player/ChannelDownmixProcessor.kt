@@ -31,10 +31,10 @@ object ChannelDownmixer {
     // Normalization factors prevent harsh clipping on loud multi-channel peaks while keeping
     // dialogue (FC) clear and balanced relative to stereo sources.
     private const val NORM_3_TO_2 = 0.58578646f // 1 / (1 + 0.7071)
-    private const val NORM_4_TO_2 = 0.58578646f
-    private const val NORM_6_TO_2 = 0.58578646f
-    private const val NORM_7_TO_2 = 0.50f
-    private const val NORM_8_TO_2 = 0.50f
+    private const val NORM_4_TO_2 = 0.58578646f // 1 / (1 + 0.7071)
+    private const val NORM_6_TO_2 = 0.41421357f // 1 / (1 + 0.7071 + 0.7071) for FL + FC + BL
+    private const val NORM_7_TO_2 = 0.36939806f // 1 / (1 + 0.7071 + 0.5 + 0.5)
+    private const val NORM_8_TO_2 = 0.36939806f // 1 / (1 + 0.7071 + 0.5 + 0.5)
 
     /**
      * Resolves the output channel count for [inputChannels] given [maxOutputChannels].
@@ -218,5 +218,10 @@ class ChannelDownmixProcessor(initialMaxOutputChannels: Int = 8) : BaseAudioProc
             for (i in 0 until outSamples) out.putFloat(outScratch[i])
         }
         out.flip()
+    }
+
+    override fun onReset() {
+        inScratch = FloatArray(0)
+        outScratch = FloatArray(0)
     }
 }

@@ -1,6 +1,37 @@
-# Baseline profile for Lumen.
-# Ask ART to precompile all of the app's own code at install time (it is small relative to its
-# libraries), so the first launch, first scroll and first playback are not run interpreted on
-# low-end Google TV sticks. Library profiles (Compose, Media3, etc.) are merged in automatically.
-HSPLcom/seerflix/tv/**;->**(**)**
-Lcom/seerflix/tv/**;
+# Targeted ART Baseline Profile for Lumen (Android TV)
+# Focused on cold startup, profile/session hydration, Home browse, Details, and ExoPlayer startup
+# rather than a blanket wildcard that bloats the compiled .odex/.art footprint on low-storage TV sticks.
+
+# Application & Activity entry
+HSPLcom/seerflix/tv/SeerflixApplication;->**(**)**
+HSPLcom/seerflix/tv/MainActivity;->**(**)**
+HSPLcom/seerflix/tv/MainActivity$**;->**(**)**
+
+# Core session, encryption, and startup preloading
+HSPLcom/seerflix/tv/core/network/SessionPreferences;->**(**)**
+HSPLcom/seerflix/tv/core/network/SecretCipher;->**(**)**
+HSPLcom/seerflix/tv/core/network/NetworkModule;->**(**)**
+HSPLcom/seerflix/tv/core/network/JellyfinAuthInterceptor;->**(**)**
+HSPLcom/seerflix/tv/core/network/SeerrAuthInterceptor;->**(**)**
+HSPLcom/seerflix/tv/core/data/AppStartupPreloader;->**(**)**
+HSPLcom/seerflix/tv/core/data/HomeContentCache;->**(**)**
+HSPLcom/seerflix/tv/core/data/AuthRepository;->**(**)**
+HSPLcom/seerflix/tv/core/data/UnifiedCatalogRepository;->**(**)**
+HSPLcom/seerflix/tv/core/i18n/UiStringsKt;->**(**)**
+
+# Theme & core reusable TV components
+HSPLcom/seerflix/tv/ui/theme/**;->**(**)**
+HSPLcom/seerflix/tv/ui/components/HeroBillboardKt;->**(**)**
+HSPLcom/seerflix/tv/ui/components/PosterCardKt;->**(**)**
+HSPLcom/seerflix/tv/ui/components/SizedAsyncImageKt;->**(**)**
+HSPLcom/seerflix/tv/ui/components/StartupSplashScreenKt;->**(**)**
+
+# Hot feature screens (Home, Details, Player)
+HSPLcom/seerflix/tv/feature/home/HomeViewModel;->**(**)**
+HSPLcom/seerflix/tv/feature/home/HomeScreenKt;->**(**)**
+HSPLcom/seerflix/tv/feature/details/DetailsViewModel;->**(**)**
+HSPLcom/seerflix/tv/feature/player/PlayerViewModel;->**(**)**
+HSPLcom/seerflix/tv/core/player/JellyfinPlaybackManager;->**(**)**
+HSPLcom/seerflix/tv/core/player/PlayerTuning;->**(**)**
+HSPLcom/seerflix/tv/core/player/AssSubtitleParser;->**(**)**
+HSPLcom/seerflix/tv/core/player/AssCueIndex;->**(**)**

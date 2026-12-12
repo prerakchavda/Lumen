@@ -1,6 +1,8 @@
 package com.seerflix.tv.core.player
 
 import android.util.LruCache
+import androidx.compose.runtime.Immutable
+import com.seerflix.tv.core.network.GeneralClient
 import com.seerflix.tv.core.network.SessionPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +22,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@Immutable
 data class ResolvedPreviewStream(
     val videoUrl: String,
     val audioUrl: String? = null,
@@ -27,16 +30,26 @@ data class ResolvedPreviewStream(
 )
 
 @Singleton
-class YouTubeTrailerResolver @Inject constructor(
-    private val prefs: SessionPreferences
+class YouTubeTrailerResolver internal constructor(
+    private val prefs: SessionPreferences,
+    private val generalClient: OkHttpClient?,
+    private val clock: () -> Long = System::currentTimeMillis
 ) {
-    private val cache = LruCache<String, ResolvedPreviewStream>(40)
+    @Inject
+    constructor(
+        prefs: SessionPreferences,
+        @GeneralClient generalClient: OkHttpClient
+    ) : this(prefs = prefs, generalClient = generalClient, clock = System::currentTimeMillis)
+
+    private data class CachedStream(val stream: ResolvedPreviewStream, val cachedAtMs: Long)
+
+    private val cache = LruCache<String, CachedStream>(40)
 
     @Volatile
     private var initialized = false
 
     private val npOkHttp by lazy {
-        OkHttpClient.Builder()
+        (generalClient?.newBuilder() ?: OkHttpClient.Builder())
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
@@ -81,7 +94,11 @@ class YouTubeTrailerResolver @Inject constructor(
         }
         if (youtubeKey.isNullOrBlank()) return null
 
-        cache.get(youtubeKey)?.let { return it }
+        val now = clock()
+        cache.get(youtubeKey)?.let { cached ->
+            if (now - cached.cachedAtMs in 0L until CACHE_TTL_MS) return cached.stream
+            cache.remove(youtubeKey)
+        }
 
         // NewPipe extraction is blocking network I/O: run it interruptibly so the timeout (and caller
         // cancellation) actually stops it, and don't let runCatching swallow the CancellationException.
@@ -92,32 +109,35 @@ class YouTubeTrailerResolver @Inject constructor(
                     val watchUrl = "https://www.youtube.com/watch?v=$youtubeKey"
                     val info = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
 
-                    // Prefer 720p/1080p muxed MP4 stream for low-latency hero previews
-                    val muxed = info.videoStreams
+                    // Prefer 480p-1080p muxed MP4 stream for low-latency hero previews; if YouTube
+                    // only offers 360p muxed, fall through to 1080p adaptive video+audio instead.
+                    val muxedHd = info.videoStreams
                         .filter { it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
                         .sortedByDescending { it.height }
-                        .firstOrNull { it.height in 480..1080 }
-                        ?: info.videoStreams.firstOrNull()
+                        .firstOrNull { it.height in 480..1080 && !it.content.isNullOrBlank() }
 
-                    if (muxed != null && !muxed.content.isNullOrBlank()) {
-                        ResolvedPreviewStream(
-                            videoUrl = muxed.content,
-                            isYouTube = true
-                        ).also { cache.put(youtubeKey, it) }
+                    val resolved = if (muxedHd != null) {
+                        ResolvedPreviewStream(videoUrl = muxedHd.content, isYouTube = true)
                     } else {
-                        // Adaptive video-only + audio fallback
                         val videoOnly = info.videoOnlyStreams
-                            .filter { it.height in 480..1080 }
+                            .filter { it.height in 480..1080 && !it.content.isNullOrBlank() }
                             .maxByOrNull { it.height }
-                        val audioOnly = info.audioStreams.maxByOrNull { it.averageBitrate }
-                        if (videoOnly != null && !videoOnly.content.isNullOrBlank()) {
+                        val audioOnly = info.audioStreams
+                            .filter { !it.content.isNullOrBlank() }
+                            .maxByOrNull { it.averageBitrate }
+                        if (videoOnly != null) {
                             ResolvedPreviewStream(
                                 videoUrl = videoOnly.content,
                                 audioUrl = audioOnly?.content,
                                 isYouTube = true
-                            ).also { cache.put(youtubeKey, it) }
-                        } else null
+                            )
+                        } else {
+                            // Last resort: lower-res muxed stream if adaptive streams aren't present.
+                            val fallbackMuxed = info.videoStreams.firstOrNull { !it.content.isNullOrBlank() }
+                            fallbackMuxed?.let { ResolvedPreviewStream(videoUrl = it.content, isYouTube = true) }
+                        }
                     }
+                    resolved?.also { cache.put(youtubeKey, CachedStream(it, clock())) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -125,6 +145,11 @@ class YouTubeTrailerResolver @Inject constructor(
                 null
             }
         }
+    }
+
+    companion object {
+        /** YouTube signed stream URLs expire after ~6 hours; refresh after 2 hours to avoid 403s. */
+        internal const val CACHE_TTL_MS = 2L * 60 * 60 * 1000L
     }
 }
 
@@ -140,6 +165,7 @@ private class OkHttpNewPipeDownloader(
             )
 
         request.headers().forEach { (key, values) ->
+            builder.removeHeader(key)
             values.forEach { value -> builder.addHeader(key, value) }
         }
 
@@ -150,10 +176,11 @@ private class OkHttpNewPipeDownloader(
             else -> builder.get()
         }
 
-        val resp = client.newCall(builder.build()).execute()
-        val bodyStr = resp.body?.string().orEmpty()
-        val latestUrl = resp.request.url.toString()
-        val headersMap = resp.headers.toMultimap()
-        return NpResponse(resp.code, resp.message, headersMap, bodyStr, latestUrl)
+        return client.newCall(builder.build()).execute().use { resp ->
+            val bodyStr = resp.body?.string().orEmpty()
+            val latestUrl = resp.request.url.toString()
+            val headersMap = resp.headers.toMultimap()
+            NpResponse(resp.code, resp.message, headersMap, bodyStr, latestUrl)
+        }
     }
 }

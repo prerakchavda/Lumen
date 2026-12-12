@@ -406,7 +406,10 @@ class HomeViewModel @Inject constructor(
             val initialProfile = authRepository.activeProfileFlow.first()
             val initialConfig = prefs.serverConfigFlow.first()
             latestServerConfig = initialConfig
-            val startTab = initialProfile?.defaultStartupTab?.toHomeTab() ?: HomeTab.HOME
+            val rawStartTab = initialProfile?.defaultStartupTab?.toHomeTab() ?: HomeTab.HOME
+            val startTab = if (initialProfile?.isRestricted == true &&
+                (rawStartTab == HomeTab.LIVE_TV || rawStartTab == HomeTab.COLLECTIONS)
+            ) HomeTab.HOME else rawStartTab
             val preloaded = initialProfile?.let { startupPreloader.consumePreloadedHome(it.id, startTab) }
             if (preloaded != null && preloaded.rows.isNotEmpty()) {
                 val filteredRows = preloaded.rows.withoutDeleted()
@@ -812,10 +815,13 @@ class HomeViewModel @Inject constructor(
 
     fun selectTab(tab: HomeTab) {
         val state = _uiState.value
-        if (state.activeTab == tab) {
+        val effectiveTab = if (state.profile?.isRestricted == true &&
+            (tab == HomeTab.LIVE_TV || tab == HomeTab.COLLECTIONS)
+        ) HomeTab.HOME else tab
+        if (state.activeTab == effectiveTab) {
             // Re-selecting the tab that is already loading: don't restart the same request.
             if (state.isLoading && catalogJob?.isActive == true) return
-            val alreadyLoaded = lastLoadedTab == tab && when (tab) {
+            val alreadyLoaded = lastLoadedTab == effectiveTab && when (effectiveTab) {
                 HomeTab.COLLECTIONS -> state.collections.isNotEmpty()
                 HomeTab.LIVE_TV -> state.liveTvChannels.isNotEmpty() || state.liveTvRecordings.isNotEmpty()
                 else -> state.rows.isNotEmpty()
@@ -824,8 +830,23 @@ class HomeViewModel @Inject constructor(
         }
         // Home / My List have no filter bar any more, so they always show everything; otherwise a
         // "Requestable" picked on Movies would silently keep filtering Home with no visible control.
-        val filter = if (tab.showsAvailabilityFilter) state.availabilityFilter else AvailabilityFilter.ALL
-        loadCatalog(tab, GenreFilterOption.ALL_GENRES.first(), filter)
+        val filter = if (effectiveTab.showsAvailabilityFilter) state.availabilityFilter else AvailabilityFilter.ALL
+        loadCatalog(effectiveTab, GenreFilterOption.ALL_GENRES.first(), filter)
+    }
+
+    fun deleteLiveTvRecording(itemId: String) {
+        val userId = _uiState.value.profile?.jellyfinUserId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = catalogRepository.deleteItem(userId, itemId)
+            if (result.isSuccess) {
+                _uiState.update { state ->
+                    state.copy(liveTvRecordings = state.liveTvRecordings.filterNot { it.jellyfinId == itemId })
+                }
+                showActionFeedback(strings.deleteSuccessFeedback)
+            } else {
+                showActionFeedback(result.exceptionOrNull()?.message ?: strings.deleteFailed)
+            }
+        }
     }
 
     fun selectGenre(genre: GenreFilterOption) {
@@ -1849,15 +1870,15 @@ class HomeViewModel @Inject constructor(
                         } else emptyList()
                     }
                     val liveTvChannelsDeferred = async {
-                        if (tab == HomeTab.LIVE_TV) {
+                        if (tab == HomeTab.LIVE_TV && !profile.isRestricted) {
                             catalogRepository.loadLiveTvChannelsAndPrograms(profile.jellyfinUserId)
                         } else emptyList()
                     }
                     val liveTvScheduledDeferred = async {
-                        if (tab == HomeTab.LIVE_TV) catalogRepository.loadScheduledRecordings() else emptyList()
+                        if (tab == HomeTab.LIVE_TV && !profile.isRestricted) catalogRepository.loadScheduledRecordings() else emptyList()
                     }
                     val liveTvRecordingsDeferred = async {
-                        if (tab == HomeTab.LIVE_TV) {
+                        if (tab == HomeTab.LIVE_TV && !profile.isRestricted) {
                             // Recordings are library items like any other: same rating rules.
                             com.seerflix.tv.core.model.ContentRatingHelper.filterForProfile(
                                 catalogRepository.loadLiveTvRecordings(profile.jellyfinUserId),
