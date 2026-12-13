@@ -11,6 +11,104 @@ object LiveTvEpgHelper {
     const val HALF_HOUR_MS: Long = 30L * 60_000L
     const val GRID_SLOTS: Int = 6 // 3 hours visible per page (6 × 30 min)
     const val GRID_WINDOW_MS: Long = HALF_HOUR_MS * GRID_SLOTS
+    /** How far the grid moves when focus runs off its left / right edge (half the window). */
+    const val SCROLL_SLOTS: Int = GRID_SLOTS / 2
+    /** The guide loads 36 hours; the last window still has to start inside it. */
+    const val MAX_WINDOW_OFFSET_SLOTS: Int = 66
+
+    /** Colour family of a programme in the guide (TiviMate / YouTube TV style category tint). */
+    enum class ProgramCategory { MOVIE, SPORTS, NEWS, KIDS, OTHER }
+
+    fun categoryOf(program: LiveTvProgram?): ProgramCategory = when {
+        program == null -> ProgramCategory.OTHER
+        program.isSports -> ProgramCategory.SPORTS
+        program.isKids -> ProgramCategory.KIDS
+        program.isNews -> ProgramCategory.NEWS
+        program.isMovie -> ProgramCategory.MOVIE
+        else -> ProgramCategory.OTHER
+    }
+
+    /**
+     * The channel the number typed so far points at: an exact number first ("7" = channel 7,
+     * "007" = channel 7), else the first channel whose number starts with the digits, so the
+     * overlay can preview "CH 20_ → 201 ESPN" while the user is still typing.
+     */
+    fun channelForNumber(channels: List<LiveTvChannel>, digits: String, allowPrefix: Boolean = false): LiveTvChannel? {
+        val typed = digits.trim()
+        if (typed.isEmpty()) return null
+        val exact = channels.firstOrNull { it.number.equals(typed, ignoreCase = true) }
+            ?: channels.firstOrNull { ch ->
+                val n = ch.number?.trim()?.trimStart('0') ?: return@firstOrNull false
+                n.isNotEmpty() && n.equals(typed.trimStart('0'), ignoreCase = true)
+            }
+        if (exact != null || !allowPrefix) return exact
+        return channels.firstOrNull { it.number?.startsWith(typed) == true }
+    }
+
+    /** Fraction (0..1) of the grid window where [nowMs] falls, or null when it is outside it. */
+    fun nowLineFraction(windowStartMs: Long, nowMs: Long): Float? {
+        if (nowMs < windowStartMs || nowMs >= windowStartMs + GRID_WINDOW_MS) return null
+        return ((nowMs - windowStartMs).toFloat() / GRID_WINDOW_MS.toFloat()).coerceIn(0f, 1f)
+    }
+
+    /** Half-hour slots from [baseWindowStartMs] to the slot holding [targetMs], within the loaded guide. */
+    fun slotOffsetFor(baseWindowStartMs: Long, targetMs: Long): Int =
+        (Math.floorDiv(targetMs - baseWindowStartMs, HALF_HOUR_MS)).toInt().coerceIn(0, MAX_WINDOW_OFFSET_SLOTS)
+
+    /** Next local [hour]:00 at or after [nowMs] (today if it is still ahead, else tomorrow). */
+    fun nextLocalHour(nowMs: Long, hour: Int, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long {
+        val now = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
+        var target = now.toLocalDate().atTime(hour, 0).atZone(zone)
+        if (!target.isAfter(now)) target = target.plusDays(1)
+        return target.toInstant().toEpochMilli()
+    }
+
+    /** Local [hour]:00 tomorrow. */
+    fun tomorrowAt(nowMs: Long, hour: Int, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long {
+        val now = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
+        return now.toLocalDate().plusDays(1).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    /** [channels] the profile watched lately, most recent first (ids that left the lineup are skipped). */
+    fun recentChannels(channels: List<LiveTvChannel>, recentIds: List<String>): List<LiveTvChannel> {
+        if (recentIds.isEmpty()) return emptyList()
+        val byId = channels.associateBy { it.id }
+        return recentIds.mapNotNull { byId[it] }
+    }
+
+    /** Provider groups across the lineup, in lineup order; empty when there are fewer than two. */
+    fun channelGroups(channels: List<LiveTvChannel>): List<String> {
+        val groups = LinkedHashSet<String>()
+        channels.forEach { groups.addAll(it.groups) }
+        return if (groups.size >= 2) groups.toList() else emptyList()
+    }
+
+    enum class OnNowSection { RECENT, FAVORITES, SPORTS, MOVIES, NEWS, KIDS, ALL }
+
+    /**
+     * "What's on" hub rows (Plex / Channels DVR style): recently watched, favourites, then what
+     * is airing right now by category, then every channel. Empty rows are left out.
+     */
+    fun onNowSections(
+        channels: List<LiveTvChannel>,
+        nowMs: Long,
+        recentIds: List<String> = emptyList()
+    ): List<Pair<OnNowSection, List<LiveTvChannel>>> {
+        val live = channels.map { ch ->
+            val (cur, nxt) = nowAndNext(ch, nowMs)
+            if (cur == ch.currentProgram && nxt == ch.nextProgram) ch else ch.copy(currentProgram = cur, nextProgram = nxt)
+        }
+        fun airing(category: ProgramCategory) = live.filter { categoryOf(it.currentProgram) == category }
+        return listOf(
+            OnNowSection.RECENT to recentChannels(live, recentIds),
+            OnNowSection.FAVORITES to live.filter { it.isFavorite },
+            OnNowSection.SPORTS to airing(ProgramCategory.SPORTS),
+            OnNowSection.MOVIES to airing(ProgramCategory.MOVIE),
+            OnNowSection.NEWS to airing(ProgramCategory.NEWS),
+            OnNowSection.KIDS to airing(ProgramCategory.KIDS),
+            OnNowSection.ALL to live
+        ).filter { it.second.isNotEmpty() }
+    }
 
     data class EpgCell(
         val program: LiveTvProgram?,

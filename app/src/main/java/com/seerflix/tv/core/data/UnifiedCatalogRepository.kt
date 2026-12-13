@@ -4338,6 +4338,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 val range = if (startMs > 0L && endMs > 0L) {
                     "${timeFmt.format(Instant.ofEpochMilli(startMs))} - ${timeFmt.format(Instant.ofEpochMilli(endMs))}"
                 } else ""
+                val (imageUrl, landscape) = liveTvProgramImage(base, p.id, p.imageTags)
                 LiveTvProgram(
                     id = p.id,
                     title = p.name,
@@ -4351,16 +4352,31 @@ class UnifiedCatalogRepository @Inject constructor(
                     isMovie = p.isMovie,
                     isSports = p.isSports,
                     isNews = p.isNews,
-                    isKids = p.isKids
+                    isKids = p.isKids,
+                    imageUrl = imageUrl,
+                    imageIsLandscape = landscape,
+                    episodeTitle = p.episodeTitle?.takeIf { it.isNotBlank() && !it.equals(p.name, ignoreCase = true) },
+                    seasonNumber = p.parentIndexNumber,
+                    episodeNumber = p.indexNumber,
+                    genres = p.genres,
+                    officialRating = p.officialRating?.takeIf { it.isNotBlank() },
+                    productionYear = p.productionYear,
+                    isLive = p.isLive,
+                    isPremiere = p.isPremiere,
+                    isRepeat = p.isRepeat
                 )
             }.sortedBy { it.startMs }
 
             val embeddedCurrent = ch.currentProgram?.let { cp ->
+                // The paged guide has the same programme with richer data (genres, art).
+                progList.firstOrNull { it.id == cp.id }
+            } ?: ch.currentProgram?.let { cp ->
                 val sMs = parseIsoMillis(cp.startDate)
                 val eMs = parseIsoMillis(cp.endDate)
                 val range = if (sMs > 0L && eMs > 0L) {
                     "${timeFmt.format(Instant.ofEpochMilli(sMs))} - ${timeFmt.format(Instant.ofEpochMilli(eMs))}"
                 } else ""
+                val (imageUrl, landscape) = liveTvProgramImage(base, cp.id, cp.imageTags)
                 LiveTvProgram(
                     id = cp.id,
                     title = cp.name ?: "Live Broadcast",
@@ -4374,7 +4390,17 @@ class UnifiedCatalogRepository @Inject constructor(
                     isMovie = cp.isMovie,
                     isSports = cp.isSports,
                     isNews = cp.isNews,
-                    isKids = cp.isKids
+                    isKids = cp.isKids,
+                    imageUrl = imageUrl,
+                    imageIsLandscape = landscape,
+                    episodeTitle = cp.episodeTitle?.takeIf { it.isNotBlank() && !it.equals(cp.name, ignoreCase = true) },
+                    seasonNumber = cp.parentIndexNumber,
+                    episodeNumber = cp.indexNumber,
+                    genres = cp.genres,
+                    officialRating = cp.officialRating?.takeIf { it.isNotBlank() },
+                    isLive = cp.isLive,
+                    isPremiere = cp.isPremiere,
+                    isRepeat = cp.isRepeat
                 )
             }
             val current = embeddedCurrent
@@ -4394,8 +4420,24 @@ class UnifiedCatalogRepository @Inject constructor(
                 currentProgram = current,
                 nextProgram = next,
                 programs = mergedPrograms,
-                isFavorite = ch.userData?.isFavorite == true
+                isFavorite = ch.userData?.isFavorite == true,
+                groups = ch.tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             )
+        }
+    }
+
+    /** Guide artwork for a programme: its landscape Thumb when there is one, else its Primary. */
+    private fun liveTvProgramImage(homeBase: String, programId: String, imageTags: Map<String, String>): Pair<String?, Boolean> {
+        if (programId.isBlank()) return null to false
+        val base = imageBase(programId, homeBase).trim().trimEnd('/')
+        if (base.isBlank()) return null to false
+        val raw = ServerScopedId.rawOf(programId)
+        return when {
+            imageTags.containsKey("Thumb") ->
+                "$base/Items/$raw/Images/Thumb?maxWidth=640&quality=80&tag=${imageTags["Thumb"]}" to true
+            imageTags.containsKey("Primary") ->
+                "$base/Items/$raw/Images/Primary?maxWidth=640&quality=80&tag=${imageTags["Primary"]}" to false
+            else -> null to false
         }
     }
 

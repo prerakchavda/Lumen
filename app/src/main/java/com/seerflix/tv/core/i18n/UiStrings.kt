@@ -1562,6 +1562,56 @@ class UiStrings(
         internal set
     var playerChannelsTitle: String = "Live Channels"
         internal set
+    var liveTabGuide: String = "Guide"
+        internal set
+    var liveTabOnNow: String = "On Now"
+        internal set
+    var liveTabRecordings: String = "Recordings"
+        internal set
+    var liveFilterRecent: String = "Recent"
+        internal set
+    var liveJumpPrimeTime: String = "Tonight"
+        internal set
+    var liveJumpTomorrow: String = "Tomorrow"
+        internal set
+    var liveBadgeLive: String = "LIVE"
+        internal set
+    var liveBadgeNew: String = "NEW"
+        internal set
+    var liveMinutesLeft: String = "%d min left"
+        internal set
+    var liveStartsIn: String = "Starts in %d min"
+        internal set
+    var liveStartsAt: String = "Starts %s"
+        internal set
+    var liveHintGuide: String = "OK: Watch  •  Hold OK: Record & options"
+        internal set
+    var liveSectionRecent: String = "Recently Watched"
+        internal set
+    var liveSectionFavorites: String = "Favorite Channels"
+        internal set
+    var liveSectionSports: String = "Sports On Now"
+        internal set
+    var liveSectionMovies: String = "Movies On Now"
+        internal set
+    var liveSectionNews: String = "News On Now"
+        internal set
+    var liveSectionKids: String = "Kids On Now"
+        internal set
+    var liveSectionAll: String = "All Channels"
+        internal set
+    var liveNextAt: String = "Next: %1\$s · %2\$s"
+        internal set
+    var liveChannelsShort: String = "%d channels"
+        internal set
+    var liveNoChannelNumber: String = "No channel %s"
+        internal set
+    var liveRecordingsEmpty: String = "No recordings yet"
+        internal set
+    var playerPreviousChannel: String = "Previous Channel"
+        internal set
+    var playerRecordProgram: String = "Record This Program"
+        internal set
     var playerCinemaIntroBadge: String = "Cinema Intro"
         internal set
     var playerSkipCinemaIntro: String = "Skip Intro"

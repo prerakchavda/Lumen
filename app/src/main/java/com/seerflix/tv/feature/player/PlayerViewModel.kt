@@ -164,6 +164,12 @@ data class PlayerUiState(
     val queuePositionLabel: String? = null,
     val queueNextTitle: String? = null,
     val liveTvChannels: List<com.seerflix.tv.core.model.LiveTvChannel> = emptyList(),
+    /** Channel the info banner (logo, now / next, progress) is showing for, while it is up. */
+    val channelBannerChannelId: String? = null,
+    /** The channel watched before this one, for "Previous Channel" / the remote's Last key. */
+    val previousLiveChannelId: String? = null,
+    /** This profile's recently watched channels, newest first (the channel list's "Recent"). */
+    val recentLiveChannelIds: List<String> = emptyList(),
     val screensaverTimeoutMinutes: Int = 0,
     val screensaverSlides: List<com.seerflix.tv.core.model.ScreensaverSlide> = emptyList(),
     val cinemaIntroIndex: Int = 0,
@@ -295,8 +301,8 @@ class PlayerViewModel @Inject constructor(
     /** Whether the last loadItem() asked to skip Cinema Intros / was an intro clip (for Retry). */
     private var requestedSkipCinemaIntros = false
     private var requestedIsCinemaIntroClip = false
-    /** "CH n · Name" banner shown once the tuned channel has loaded. */
-    private var pendingChannelBanner: Pair<String, String>? = null
+    /** Timed hide of the channel info banner. */
+    private var channelBannerJob: Job? = null
     /** Whether the current play session's subtitle pick has been applied to its tracks. */
     private var subtitlePickApplied = false
     /** The "now playing" entry this ViewModel published (a newer player may have replaced it). */
@@ -566,7 +572,9 @@ class PlayerViewModel @Inject constructor(
                     // subtitle's language); a different item starts from the profile again.
                     preferredAudioLang = if (isSameItem) it.preferredAudioLang else profile.preferredAudioLang,
                     preferredSubtitleLang = if (isSameItem) it.preferredSubtitleLang else profile.preferredSubtitleLang,
-                    screensaverTimeoutMinutes = profile.screensaverTimeoutMinutes
+                    screensaverTimeoutMinutes = profile.screensaverTimeoutMinutes,
+                    // This session's own list is newer than a profile read that may race its save.
+                    recentLiveChannelIds = it.recentLiveChannelIds.ifEmpty { profile.recentLiveChannelIds }
                 )
             }
             if (profile.screensaverTimeoutMinutes > 0 && _uiState.value.screensaverSlides.isEmpty()) {
@@ -755,9 +763,10 @@ class PlayerViewModel @Inject constructor(
                         ownNowPlaying = entry
                         playbackQueueManager.nowPlaying = entry
                     }
-                    pendingChannelBanner?.let { (channelId, banner) ->
-                        pendingChannelBanner = null
-                        if (channelId == adjustedSession.itemId) showFeedback(banner, CHANNEL_BANNER_MS)
+                    if (adjustedSession.isLiveTv && !isSameItem) {
+                        // TiviMate-style info banner whenever a channel starts, and remember it.
+                        showChannelBanner(adjustedSession.itemId)
+                        rememberRecentChannel(profile.id, adjustedSession.itemId)
                     }
                     if (adjustedSession.isLiveTv && _uiState.value.liveTvChannels.isEmpty()) {
                         launch(Dispatchers.IO) {
@@ -1818,9 +1827,15 @@ class PlayerViewModel @Inject constructor(
         currentPosMs: Long,
         reportState: PlaybackReportState? = null
     ) {
-        val label = if (!channel.number.isNullOrBlank()) strings.playerChannelBanner.format(channel.number, channel.name) else channel.name
-        // Shown once the channel has loaded (loading a different item clears the HUD message).
-        pendingChannelBanner = channel.id to label
+        val current = _uiState.value.session
+        if (current?.isLiveTv == true && current.itemId == channel.id) {
+            // Already on it: just show what's on.
+            showChannelBanner(channel.id)
+            return
+        }
+        if (current?.isLiveTv == true) {
+            _uiState.update { it.copy(previousLiveChannelId = current.itemId) }
+        }
         // Ends the old channel's session so the server frees its tuner / live transcode.
         reportStopped(currentPosMs, reportState)
         loadItem(
@@ -1840,14 +1855,91 @@ class PlayerViewModel @Inject constructor(
     ): Boolean {
         val cleaned = number.trim()
         if (cleaned.isEmpty()) return false
-        val channels = _uiState.value.liveTvChannels
-        val match = channels.firstOrNull { it.number.equals(cleaned, ignoreCase = true) }
-            ?: channels.firstOrNull { ch ->
-                ch.number?.trimStart('0')?.equals(cleaned.trimStart('0'), ignoreCase = true) == true
-            }
-            ?: return false
+        val match = com.seerflix.tv.core.data.LiveTvEpgHelper.channelForNumber(_uiState.value.liveTvChannels, cleaned)
+        if (match == null) {
+            showFeedback(strings.liveNoChannelNumber.format(cleaned))
+            return false
+        }
         tuneChannel(match, currentPosMs, reportState)
         return true
+    }
+
+    /** Back to the channel watched before this one (the remote's Last / "Previous Channel"). */
+    fun tunePreviousChannel(currentPosMs: Long, reportState: PlaybackReportState? = null): Boolean {
+        val state = _uiState.value
+        if (state.session?.isLiveTv != true) return false
+        val previousId = state.previousLiveChannelId ?: return false
+        val channel = state.liveTvChannels.firstOrNull { it.id == previousId }
+            ?: com.seerflix.tv.core.model.LiveTvChannel(id = previousId, number = null, name = "", logoUrl = null)
+        tuneChannel(channel, currentPosMs, reportState)
+        return true
+    }
+
+    /** Shows the channel info banner for [channelId] for a few seconds. */
+    fun showChannelBanner(channelId: String? = _uiState.value.session?.takeIf { it.isLiveTv }?.itemId) {
+        if (channelId == null) return
+        channelBannerJob?.cancel()
+        _uiState.update { it.copy(channelBannerChannelId = channelId) }
+        channelBannerJob = viewModelScope.launch {
+            delay(CHANNEL_BANNER_MS)
+            _uiState.update { if (it.channelBannerChannelId == channelId) it.copy(channelBannerChannelId = null) else it }
+        }
+    }
+
+    fun hideChannelBanner() {
+        channelBannerJob?.cancel()
+        if (_uiState.value.channelBannerChannelId != null) _uiState.update { it.copy(channelBannerChannelId = null) }
+    }
+
+    private fun rememberRecentChannel(profileId: String, channelId: String) {
+        _uiState.update {
+            it.copy(recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(it.recentLiveChannelIds, channelId))
+        }
+        viewModelScope.launch {
+            com.seerflix.tv.core.player.runCatchingCancellable {
+                authRepository.updateProfile(profileId) { p ->
+                    p.copy(recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(p.recentLiveChannelIds, channelId))
+                }
+            }
+        }
+    }
+
+    /** Records what's on the current channel now, or cancels that recording if one is set. */
+    fun toggleRecordCurrentProgram() {
+        val state = _uiState.value
+        val session = state.session ?: return
+        if (!session.isLiveTv) return
+        val channel = state.liveTvChannels.firstOrNull { it.id == session.itemId } ?: return
+        val program = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(channel, System.currentTimeMillis()).first
+        if (program == null) {
+            showFeedback(strings.liveNoProgramData)
+            return
+        }
+        viewModelScope.launch {
+            val timerId = program.timerId
+            val result = com.seerflix.tv.core.player.runCatchingCancellable {
+                if (!timerId.isNullOrBlank()) catalogRepository.cancelRecording(timerId)
+                else catalogRepository.scheduleRecording(program.id, series = false)
+            }
+            showFeedback(
+                when {
+                    result.isFailure -> strings.dvrFailed.format(result.exceptionOrNull()?.message.orEmpty())
+                    !timerId.isNullOrBlank() -> strings.dvrCancelled
+                    else -> strings.dvrRecordingSet
+                }
+            )
+            if (result.isSuccess) refreshLiveTvChannels()
+        }
+    }
+
+    /** Reloads the lineup (REC marks, a guide that moved on while watching). */
+    fun refreshLiveTvChannels() {
+        if (_uiState.value.session?.isLiveTv != true || activeUserId.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val channels = com.seerflix.tv.core.player.runCatchingCancellable { catalogRepository.loadLiveTvChannelsAndPrograms(activeUserId) }
+                .getOrDefault(emptyList())
+            if (channels.isNotEmpty()) _uiState.update { it.copy(liveTvChannels = channels) }
+        }
     }
 
     private var lastTraktSessionId: String? = null
@@ -1985,7 +2077,7 @@ class PlayerViewModel @Inject constructor(
         /** Sentinel: carry the current subtitle selection over (same item) / initial pick. */
         const val KEEP_SUBTITLE = Int.MIN_VALUE
         const val FEEDBACK_MS = 4_000L
-        const val CHANNEL_BANNER_MS = 3_000L
+        const val CHANNEL_BANNER_MS = 5_000L
     }
 }
 

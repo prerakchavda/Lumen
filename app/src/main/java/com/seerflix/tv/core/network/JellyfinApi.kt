@@ -280,7 +280,7 @@ interface JellyfinApi {
     @GET("LiveTv/Channels")
     suspend fun getLiveTvChannels(
         @Query("UserId") userId: String,
-        @Query("Fields") fields: String = "PrimaryImageAspectRatio,ChannelInfo,UserData",
+        @Query("Fields") fields: String = "PrimaryImageAspectRatio,ChannelInfo,UserData,Tags",
         @Query("AddCurrentProgram") addCurrentProgram: Boolean = true,
         @Query("EnableFavoriteSorting") enableFavoriteSorting: Boolean? = true
     ): JellyfinItemsResponse
@@ -291,7 +291,7 @@ interface JellyfinApi {
         @Query("HasAired") hasAired: Boolean = false,
         @Query("Limit") limit: Int = 500,
         @Query("StartIndex") startIndex: Int? = null,
-        @Query("Fields") fields: String = "Overview,ChannelInfo",
+        @Query("Fields") fields: String = "Overview,ChannelInfo,Genres",
         @Query("MinEndDate") minEndDate: String? = null,
         @Query("MaxStartDate") maxStartDate: String? = null,
         @Query("SortBy") sortBy: String? = "StartDate",

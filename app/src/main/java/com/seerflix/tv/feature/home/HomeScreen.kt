@@ -1430,7 +1430,8 @@ private fun HomeMainCanvas(
                         if (rec.isSeriesRule) extraActions.onCancelSeriesRecording(rec.id)
                         else extraActions.onCancelRecording(rec.id)
                     },
-                    onDeleteRecording = extraActions.onDeleteLiveTvRecording
+                    onDeleteRecording = extraActions.onDeleteLiveTvRecording,
+                    recentChannelIds = state.profile?.recentLiveChannelIds.orEmpty()
                 )
             }
             state.activeTab == HomeTab.MY_LIST && state.rows.isEmpty() && state.playlists.isEmpty() -> {

@@ -157,7 +157,13 @@ data class JellyfinItemDto(
     @SerialName("IsSports") val isSports: Boolean = false,
     @SerialName("IsNews") val isNews: Boolean = false,
     @SerialName("IsKids") val isKids: Boolean = false,
-    @SerialName("PlaylistItemId") val playlistItemId: String? = null
+    @SerialName("PlaylistItemId") val playlistItemId: String? = null,
+    // Live TV guide programmes / channels.
+    @SerialName("EpisodeTitle") val episodeTitle: String? = null,
+    @SerialName("IsLive") val isLive: Boolean = false,
+    @SerialName("IsPremiere") val isPremiere: Boolean = false,
+    @SerialName("IsRepeat") val isRepeat: Boolean = false,
+    @SerialName("Tags") val tags: List<String> = emptyList()
 )
 
 @Serializable
@@ -182,7 +188,16 @@ data class JellyfinLiveTvProgramDto(
     @SerialName("IsMovie") val isMovie: Boolean = false,
     @SerialName("IsSports") val isSports: Boolean = false,
     @SerialName("IsNews") val isNews: Boolean = false,
-    @SerialName("IsKids") val isKids: Boolean = false
+    @SerialName("IsKids") val isKids: Boolean = false,
+    @SerialName("EpisodeTitle") val episodeTitle: String? = null,
+    @SerialName("IsLive") val isLive: Boolean = false,
+    @SerialName("IsPremiere") val isPremiere: Boolean = false,
+    @SerialName("IsRepeat") val isRepeat: Boolean = false,
+    @SerialName("ImageTags") val imageTags: Map<String, String> = emptyMap(),
+    @SerialName("Genres") val genres: List<String> = emptyList(),
+    @SerialName("OfficialRating") val officialRating: String? = null,
+    @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,
+    @SerialName("IndexNumber") val indexNumber: Int? = null
 )
 
 @Serializable
