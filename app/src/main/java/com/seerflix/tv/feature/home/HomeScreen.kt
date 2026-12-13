@@ -168,6 +168,7 @@ import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.JellyfinLibraryView
 import com.seerflix.tv.core.model.LiveTvChannel
+import com.seerflix.tv.core.model.ScheduledRecording
 import androidx.compose.material.icons.filled.GridView
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.ReadyRequestAlert
@@ -417,6 +418,8 @@ fun HomeScreen(
     onOpenLibraryView: (JellyfinLibraryView) -> Unit = {},
     onPlayQueue: (List<com.seerflix.tv.core.player.QueueEntry>, Boolean) -> Unit = { _, _ -> },
     onOpenMultiview: () -> Unit = {},
+    /** Plays a past programme (catch-up): channel id, start, end, title. */
+    onPlayCatchup: (String, Long, Long, String) -> Unit = { _, _, _, _ -> },
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -425,7 +428,7 @@ fun HomeScreen(
         viewModel.onScreenResumed()
         onPauseOrDispose { viewModel.onScreenPaused() }
     }
-    val extraActions = remember(viewModel, onOpenLibrary, onOpenLibraryView, onPlayQueue, onOpenMultiview) {
+    val extraActions = remember(viewModel, onOpenLibrary, onOpenLibraryView, onPlayQueue, onOpenMultiview, onPlayCatchup) {
         HomeExtraActions(
             onHeroVisibilityChanged = viewModel::setHeroVisible,
             onBrowseAll = onOpenLibrary,
@@ -442,6 +445,17 @@ fun HomeScreen(
             onToggleLiveTvHidden = viewModel::toggleLiveTvChannelHidden,
             onToggleLiveTvReminder = viewModel::toggleLiveTvReminder,
             onOpenMultiview = onOpenMultiview,
+            onRecordProgram = viewModel::recordProgram,
+            onCancelRecording = viewModel::cancelRecording,
+            onCancelSeriesRecording = viewModel::cancelSeriesRecording,
+            onDeleteLiveTvRecording = viewModel::deleteLiveTvRecording,
+            onUpdateLiveTvLayout = viewModel::updateLiveTvLayout,
+            onStartMoveLiveTvChannel = viewModel::startMovingLiveTvChannel,
+            onFinishMoveLiveTvChannel = viewModel::finishMovingLiveTvChannel,
+            onPlayCatchup = { channel, program ->
+                viewModel.dismissLiveTvMenu()
+                onPlayCatchup(channel.id, program.startMs, program.endMs, program.title)
+            },
             onStartAppUpdate = viewModel::startAppUpdate,
             onCancelAppUpdate = viewModel::cancelAppUpdate,
             onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
@@ -519,7 +533,7 @@ fun HomeScreen(
     )
 }
 
-/** Library grid, playlists, queue, Live TV, and in-app updater callbacks, bundled so they don't have to be threaded one by one. */
+/** Library grid, playlists, queue, DVR, and in-app updater callbacks, bundled so they don't have to be threaded one by one. */
 @androidx.compose.runtime.Immutable
 data class HomeExtraActions(
     val onBrowseAll: (MediaType) -> Unit = {},
@@ -537,6 +551,14 @@ data class HomeExtraActions(
     val onToggleLiveTvReminder: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram) -> Unit = { _, _ -> },
     /** Opens Live TV Multiview (2–4 channels at once). */
     val onOpenMultiview: () -> Unit = {},
+    val onRecordProgram: (programId: String, series: Boolean, options: com.seerflix.tv.core.model.DvrTimerOptions) -> Unit = { _, _, _ -> },
+    val onCancelRecording: (timerId: String) -> Unit = {},
+    val onCancelSeriesRecording: (seriesTimerId: String) -> Unit = {},
+    val onDeleteLiveTvRecording: (itemId: String) -> Unit = {},
+    val onUpdateLiveTvLayout: ((com.seerflix.tv.core.model.LiveTvLayout) -> com.seerflix.tv.core.model.LiveTvLayout) -> Unit = {},
+    val onStartMoveLiveTvChannel: (LiveTvChannel) -> Unit = {},
+    val onFinishMoveLiveTvChannel: () -> Unit = {},
+    val onPlayCatchup: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram) -> Unit = { _, _ -> },
     val onStartAppUpdate: () -> Unit = {},
     val onCancelAppUpdate: () -> Unit = {},
     val onResumeAppUpdateDialog: () -> Unit = {},
@@ -974,6 +996,15 @@ fun HomeContent(
             reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },
             onToggleReminder = { program -> extraActions.onToggleLiveTvReminder(channel, program) },
             liveScores = state.liveScores,
+            onRecord = extraActions.onRecordProgram.takeIf { state.profile?.isRestricted != true },
+            onCancel = extraActions.onCancelRecording,
+            onCancelSeries = extraActions.onCancelSeriesRecording,
+            onPlayFromStart = if (state.liveTvSettings.catchupMode != com.seerflix.tv.core.model.CatchupMode.OFF) {
+                { program -> extraActions.onPlayCatchup(channel, program) }
+            } else null,
+            layout = state.profile?.liveTvLayout,
+            onUpdateLayout = extraActions.onUpdateLiveTvLayout,
+            onMoveChannel = { extraActions.onStartMoveLiveTvChannel(channel) },
             onDismiss = extraActions.onDismissLiveTvMenu
         )
     }
@@ -1291,7 +1322,7 @@ private fun HomeMainCanvas(
 
     val hasContentForTab = when (state.activeTab) {
         HomeTab.COLLECTIONS -> state.collections.isNotEmpty()
-        HomeTab.LIVE_TV -> state.liveTvChannels.isNotEmpty()
+        HomeTab.LIVE_TV -> state.liveTvChannels.isNotEmpty() || state.liveTvRecordings.isNotEmpty()
         else -> state.rows.isNotEmpty()
     }
 
@@ -1420,14 +1451,30 @@ private fun HomeMainCanvas(
                 LiveTvGuideContent(
                     entryFocusRequester = liveTvFocusRequester,
                     channels = state.liveTvChannels,
+                    recordings = state.liveTvRecordings,
+                    scheduled = state.liveTvScheduled,
+                    dvrFeedback = state.dvrFeedback,
                     onTuneChannel = onPlayDirect,
+                    onOpenRecording = onOpenDetails,
                     onOpenChannelMenu = extraActions.onOpenLiveTvMenu,
                     onToggleChannelFavorite = extraActions.onToggleLiveTvFavorite,
                     recentChannelIds = state.profile?.recentLiveChannelIds.orEmpty(),
                     hiddenChannelIds = state.profile?.hiddenLiveChannelIds.orEmpty(),
                     reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },
                     onOpenMultiview = extraActions.onOpenMultiview,
-                    liveScores = state.liveScores
+                    liveScores = state.liveScores,
+                    onCancelScheduled = { rec ->
+                        if (rec.isSeriesRule) extraActions.onCancelSeriesRecording(rec.id)
+                        else extraActions.onCancelRecording(rec.id)
+                    },
+                    onDeleteRecording = extraActions.onDeleteLiveTvRecording,
+                    showRecordings = state.profile?.isRestricted != true,
+                    layout = state.profile?.liveTvLayout ?: com.seerflix.tv.core.model.LiveTvLayout(),
+                    onUpdateLayout = extraActions.onUpdateLiveTvLayout,
+                    movingChannelId = state.liveTvMovingChannelId,
+                    onFinishMove = extraActions.onFinishMoveLiveTvChannel,
+                    catchupDays = if (state.liveTvSettings.catchupMode == com.seerflix.tv.core.model.CatchupMode.OFF) 0 else state.liveTvSettings.catchupDays,
+                    onPlayCatchup = extraActions.onPlayCatchup
                 )
             }
             state.activeTab == HomeTab.MY_LIST && state.rows.isEmpty() && state.playlists.isEmpty() -> {

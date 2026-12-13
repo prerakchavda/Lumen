@@ -201,6 +201,8 @@ internal fun MultiviewContent(
                                             focusedForPreview = slot.slotId == initialFocusedSlotId,
                                             mediaHttpClient = mediaHttpClient,
                                             softwareAudioDecoding = softwareAudioDecoding,
+                                            stabilize = state.stabilizeLiveStreams,
+                                            tileCount = tileCount,
                                             onStarted = { onStarted(slot.slotId) },
                                             onFailed = { started -> onFailed(slot.slotId, started) },
                                             onFocused = { focusedSlotId = slot.slotId },
@@ -274,6 +276,8 @@ private fun MultiviewTile(
     focusedForPreview: Boolean = false,
     mediaHttpClient: OkHttpClient?,
     softwareAudioDecoding: Boolean,
+    stabilize: Boolean = true,
+    tileCount: Int = 4,
     onStarted: () -> Unit,
     onFailed: (everStarted: Boolean) -> Unit,
     onFocused: () -> Unit,
@@ -311,9 +315,9 @@ private fun MultiviewTile(
                 audioPassthroughEnabled = false
             )
         )
-            // Four players share the heap: each gets a quarter of the usual buffer budget.
+            // Up to nine players share the heap: each gets a ninth of the usual buffer budget.
             .setLoadControl(PlayerTuning.buildLoadControl(Runtime.getRuntime().maxMemory() / LiveTvEpgHelper.MULTIVIEW_MAX_TILES))
-            // Four players can't all hold audio focus; the screen decides who is heard.
+            // The players can't all hold audio focus; the screen decides who is heard.
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
                 /* handleAudioFocus = */ false
@@ -323,6 +327,13 @@ private fun MultiviewTile(
     }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(hasAudio) { player.volume = if (hasAudio) 1f else 0f }
+    // Smaller tiles pick a smaller HLS variant: less to decode with many channels on screen.
+    LaunchedEffect(tileCount) {
+        val (w, h) = LiveTvEpgHelper.multiviewTileVideoSize(tileCount)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(w, h)
+            .build()
+    }
 
     val currentOnStarted by rememberUpdatedState(onStarted)
     val currentOnFailed by rememberUpdatedState(onFailed)
@@ -387,7 +398,7 @@ private fun MultiviewTile(
             player.clearMediaItems()
             return@LaunchedEffect
         }
-        setLiveSource(player, session, context, mediaHttpClient)
+        setLiveSource(player, session, context, mediaHttpClient, stabilize)
         player.prepare()
         player.play()
     }
@@ -529,7 +540,8 @@ private fun setLiveSource(
     player: ExoPlayer,
     session: PlaybackSessionData,
     context: android.content.Context,
-    mediaHttpClient: OkHttpClient
+    mediaHttpClient: OkHttpClient,
+    stabilizeLiveStreams: Boolean
 ) {
     val item = MediaItem.Builder()
         .setUri(Uri.parse(session.streamUrl))
@@ -538,9 +550,12 @@ private fun setLiveSource(
     // Provider streams get the provider's headers, never the Jellyfin client's token.
     val http = OkHttpDataSource.Factory(mediaHttpClient)
     if (session.isDirectLive) http.setDefaultRequestProperties(session.directLiveHeaders)
-    player.setMediaSource(
-        DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).createMediaSource(item)
-    )
+    val stabilize = stabilizeLiveStreams
+    val upstream: androidx.media3.datasource.DataSource.Factory =
+        if (stabilize) com.seerflix.tv.core.player.LiveStreamStabilizer.dataSourceFactory(http) else http
+    val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, upstream))
+    if (stabilize) factory.setLoadErrorHandlingPolicy(com.seerflix.tv.core.player.LiveStreamStabilizer.loadErrorPolicy())
+    player.setMediaSource(factory.createMediaSource(item))
     // Subtitles stay off in the small tiles.
     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)

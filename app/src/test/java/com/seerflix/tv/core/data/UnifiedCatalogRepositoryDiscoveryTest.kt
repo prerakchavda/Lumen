@@ -1373,7 +1373,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         override suspend fun getLiveTvChannels(userId: String, fields: String, addCurrentProgram: Boolean, enableFavoriteSorting: Boolean?) = JellyfinItemsResponse()
         override suspend fun getLiveTvPrograms(
             userId: String,
-            hasAired: Boolean,
+            hasAired: Boolean?,
             limit: Int,
             startIndex: Int?,
             fields: String,
@@ -1382,6 +1382,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
             sortBy: String?,
             enableTotalRecordCount: Boolean?
         ) = JellyfinItemsResponse()
+        override suspend fun getLiveTvRecordings(userId: String, limit: Int, fields: String) = JellyfinItemsResponse()
         override suspend fun getSyncPlayGroups(): List<com.seerflix.tv.core.network.JellyfinSyncPlayGroupDto> = emptyList()
         override suspend fun createSyncPlayGroup(body: com.seerflix.tv.core.network.JellyfinCreateSyncPlayRequest) = Unit
         override suspend fun joinSyncPlayGroup(body: com.seerflix.tv.core.network.JellyfinJoinSyncPlayRequest) = Unit
@@ -1395,6 +1396,21 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         override suspend fun syncPlayPing(body: com.seerflix.tv.core.network.JellyfinSyncPlayPingRequest) = Unit
         override suspend fun syncPlayStop() = Unit
         override suspend fun uploadClientLog(body: okhttp3.RequestBody) = com.seerflix.tv.core.network.JellyfinClientLogResponse("test.log")
+        override suspend fun getLiveTvTimers(isActive: Boolean?, isScheduled: Boolean?) = com.seerflix.tv.core.network.JellyfinTimersResponse()
+        override suspend fun getDisplayPreferences(id: String, userId: String, client: String) =
+            kotlinx.serialization.json.JsonObject(emptyMap())
+        override suspend fun updateDisplayPreferences(
+            id: String,
+            userId: String,
+            client: String,
+            body: kotlinx.serialization.json.JsonObject
+        ) = Unit
+        override suspend fun getLiveTvTimerDefaults(programId: String) = kotlinx.serialization.json.JsonObject(emptyMap())
+        override suspend fun createLiveTvTimer(body: kotlinx.serialization.json.JsonObject) = Unit
+        override suspend fun cancelLiveTvTimer(timerId: String) = Unit
+        override suspend fun getLiveTvSeriesTimers() = com.seerflix.tv.core.network.JellyfinTimersResponse()
+        override suspend fun createLiveTvSeriesTimer(body: kotlinx.serialization.json.JsonObject) = Unit
+        override suspend fun cancelLiveTvSeriesTimer(timerId: String) = Unit
         override suspend fun browseItems(
             userId: String, parentId: String?, includeItemTypes: String, recursive: Boolean, sortBy: String,
             sortOrder: String, filters: String?, genres: String?, years: String?, nameStartsWith: String?,

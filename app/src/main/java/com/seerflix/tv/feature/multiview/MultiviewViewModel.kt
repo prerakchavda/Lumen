@@ -48,13 +48,17 @@ data class MultiviewUiState(
     val pickerOpen: Boolean = false,
     val pickerSlotId: Long? = null,
     /** Scores of games on the tiles' channels, by programme id. */
-    val liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap()
+    val liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
+    /** Tiles this TV's decoders can play at once (up to 9). */
+    val maxTiles: Int = 4,
+    /** Reconnect dropped provider streams inside each tile (Live TV settings). */
+    val stabilizeLiveStreams: Boolean = true
 ) {
-    val canAdd: Boolean get() = slots.size < LiveTvEpgHelper.MULTIVIEW_MAX_TILES
+    val canAdd: Boolean get() = slots.size < maxTiles
 }
 
 /**
- * Live TV Multiview: up to four channels playing at once. Each tile has its own play session on
+ * Live TV Multiview: up to nine channels playing at once (as many as the TV's decoders allow). Each tile has its own play session on
  * the server; every one is reported started / stopped like a normal channel so the server frees
  * its tuner or live transcode when the tile goes away.
  */
@@ -72,7 +76,15 @@ class MultiviewViewModel @Inject constructor(
     val softwareAudioDecodingEnabled: Boolean
         get() = prefs.cachedSoftwareAudioDecoding
 
-    private val _uiState = MutableStateFlow(MultiviewUiState())
+    /** Tiles this TV can decode side by side (from its H.264 decoder's instance limit). */
+    private val multiviewCapacity: Int = LiveTvEpgHelper.multiviewCapacity(maxAvcDecoderInstances())
+
+    private val _uiState = MutableStateFlow(
+        MultiviewUiState(
+            maxTiles = multiviewCapacity,
+            stabilizeLiveStreams = prefs.cachedLiveTvSettings.streamStabilizer
+        )
+    )
     val uiState: StateFlow<MultiviewUiState> = _uiState.asStateFlow()
 
     private var nextSlotId = 1L
@@ -91,7 +103,7 @@ class MultiviewViewModel @Inject constructor(
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-            .take(LiveTvEpgHelper.MULTIVIEW_MAX_TILES)
+            .take(multiviewCapacity)
         initial.forEach { addSlot(it) }
         if (initial.isEmpty()) _uiState.update { it.copy(pickerOpen = true, pickerSlotId = null) }
 
@@ -105,6 +117,7 @@ class MultiviewViewModel @Inject constructor(
             }
             val channels = runCatchingCancellable { catalogRepository.loadLiveTvChannelsAndPrograms(id) }
                 .getOrDefault(emptyList())
+                .let { com.seerflix.tv.core.data.LiveTvLineup.arrange(it, profile?.liveTvLayout ?: com.seerflix.tv.core.model.LiveTvLayout()) }
             val visible = LiveTvEpgHelper.visibleChannels(channels, profile?.hiddenLiveChannelIds.orEmpty())
             _uiState.update { it.copy(channels = visible, channelsLoaded = true) }
             if (profile?.showLiveScores == false) return@launch
@@ -270,3 +283,14 @@ class MultiviewViewModel @Inject constructor(
         const val RETRY_DELAY_MS = 2_000L
     }
 }
+
+/** Concurrent instances the best hardware H.264 decoder supports, or null when unknown. */
+private fun maxAvcDecoderInstances(): Int? = runCatching {
+    android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+        .filter { !it.isEncoder && it.supportedTypes.any { t -> t.equals("video/avc", ignoreCase = true) } }
+        .filter { info ->
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) info.isHardwareAccelerated
+            else !info.name.startsWith("OMX.google.") && !info.name.startsWith("c2.android.")
+        }
+        .maxOfOrNull { it.getCapabilitiesForType("video/avc").maxSupportedInstances }
+}.getOrNull()

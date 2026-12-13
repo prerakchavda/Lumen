@@ -15,6 +15,8 @@ import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +47,9 @@ data class SearchUiState(
     val isSearching: Boolean = false,
     val isLoadingSuggestions: Boolean = false,
     /** This profile's recent searches, newest first. */
-    val recentSearches: List<String> = emptyList()
+    val recentSearches: List<String> = emptyList(),
+    /** Live TV channels and on-now / upcoming programmes matching the query. */
+    val liveHits: List<com.seerflix.tv.core.data.LiveTvEpgHelper.GuideSearchHit> = emptyList()
 ) {
     val filteredResults: List<UnifiedMediaItem> = results.filter { item ->
         val matchesType = when (mediaFilter) {
@@ -61,6 +65,8 @@ data class SearchUiState(
         matchesType && matchesAvail
     }
 }
+
+private const val LIVE_LINEUP_TTL_MS = 5 * 60_000L
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -139,7 +145,7 @@ class SearchViewModel @Inject constructor(
         }
         searchJob?.cancel()
         if (newQuery.trim().length < 2) {
-            _uiState.update { it.copy(results = emptyList(), personResults = emptyList(), isSearching = false) }
+            _uiState.update { it.copy(results = emptyList(), personResults = emptyList(), liveHits = emptyList(), isSearching = false) }
             return
         }
         searchJob = viewModelScope.launch(Dispatchers.IO) {
@@ -147,11 +153,13 @@ class SearchViewModel @Inject constructor(
             _uiState.update { it.copy(isSearching = true) }
             val profile = authRepository.activeProfileFlow.first()
             val userId = profile?.jellyfinUserId.orEmpty()
+            val liveDeferred = async { searchLiveTv(profile, newQuery.trim()) }
             val (mediaResults, people) = catalogRepository.searchUnifiedWithPeople(
                 userId = userId,
                 query = newQuery.trim(),
                 activeProfile = profile
             )
+            val liveHits = liveDeferred.await()
             // A newer keystroke may have superseded this search while it was in flight; never let
             // stale results land on top of the current query.
             ensureActive()
@@ -162,11 +170,45 @@ class SearchViewModel @Inject constructor(
                     it.copy(
                         results = mediaResults.distinctBy { r -> r.id },
                         personResults = people.distinctBy { p -> p.id },
+                        liveHits = liveHits,
                         isSearching = false
                     )
                 }
             }
         }
+    }
+
+    private var liveLineup: List<com.seerflix.tv.core.model.LiveTvChannel>? = null
+    private var liveLineupAtMs = 0L
+    private var liveLineupProfileId: String? = null
+    private val liveLineupLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Live TV part of the search: the profile's arranged lineup (hidden channels left out), loaded
+     * once and kept for a few minutes so each keystroke only filters it. Restricted profiles get no
+     * Live TV, as on Home.
+     */
+    private suspend fun searchLiveTv(
+        profile: UserProfile?,
+        query: String
+    ): List<com.seerflix.tv.core.data.LiveTvEpgHelper.GuideSearchHit> {
+        if (profile == null || profile.isRestricted) return emptyList()
+        val channels = liveLineupLock.withLock {
+            val now = System.currentTimeMillis()
+            liveLineup?.takeIf { liveLineupProfileId == profile.id && now - liveLineupAtMs < LIVE_LINEUP_TTL_MS }
+                ?: com.seerflix.tv.core.player.runCatchingCancellable {
+                    val loaded = catalogRepository.loadLiveTvChannelsAndPrograms(profile.jellyfinUserId)
+                    val hidden = profile.hiddenLiveChannelIds.toSet()
+                    com.seerflix.tv.core.data.LiveTvLineup.arrange(loaded, profile.liveTvLayout)
+                        .filterNot { ch -> ch.allIds.any { it in hidden } }
+                }.getOrDefault(emptyList()).also {
+                    liveLineup = it
+                    liveLineupAtMs = now
+                    liveLineupProfileId = profile.id
+                }
+        }
+        if (channels.isEmpty()) return emptyList()
+        return com.seerflix.tv.core.data.LiveTvEpgHelper.searchGuide(channels, query, System.currentTimeMillis(), limit = 30)
     }
 
     /** Runs a recent search again. */

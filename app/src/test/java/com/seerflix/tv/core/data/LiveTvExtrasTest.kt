@@ -106,4 +106,16 @@ class LiveTvExtrasTest {
         assertEquals(2 to 2, LiveTvEpgHelper.multiviewGrid(3))
         assertEquals(2 to 2, LiveTvEpgHelper.multiviewGrid(4))
     }
+
+    @Test
+    fun `multiview grid grows to 3x3 and capacity follows the decoders`() {
+        assertEquals(3 to 2, LiveTvEpgHelper.multiviewGrid(5))
+        assertEquals(3 to 2, LiveTvEpgHelper.multiviewGrid(6))
+        assertEquals(3 to 3, LiveTvEpgHelper.multiviewGrid(7))
+        assertEquals(3 to 3, LiveTvEpgHelper.multiviewGrid(9))
+        assertEquals(4, LiveTvEpgHelper.multiviewCapacity(null))
+        assertEquals(2, LiveTvEpgHelper.multiviewCapacity(2))
+        assertEquals(7, LiveTvEpgHelper.multiviewCapacity(8))
+        assertEquals(LiveTvEpgHelper.MULTIVIEW_MAX_TILES, LiveTvEpgHelper.multiviewCapacity(32))
+    }
 }

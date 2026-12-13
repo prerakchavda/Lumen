@@ -37,7 +37,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 ![Live TV Programme Details](screenshots/live-tv-program-details.png)
 ![Live TV Channel Banner](screenshots/live-tv-player-banner.png)
 
-### Live TV Multiview (Up to 4 Channels, Sound Follows Focus)
+### Live TV Multiview (Up to 9 Channels, Sound Follows Focus)
 ![Live TV Multiview](screenshots/live-tv-multiview.png)
 
 ### Live Sports Scores in the Guide (Plus Reminder Bells)
@@ -80,8 +80,18 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
+- **Live TV, IPTV-player features (new in 0.9.22)**:
+  - **DVR is back**: **Record** / **Record series** (new episodes only, any channel, padding) from a programme's menu and from the player's controls, REC badges in the guide, and a **Recordings** page with scheduled recordings and series rules. Recordings are made and stored by your Jellyfin server (Live TV → DVR settings there decide where).
+  - **Catch-up**: the guide reaches back up to 7 days. OK on a programme that has ended plays it; **Watch from start** restarts one on now. Lumen plays Jellyfin's own recording when there is one, otherwise the provider's archive: automatic for Xtream Codes (in the panel's time zone) and Flussonic, or your own URL template (Settings → Live TV → Catch-up). Only works where the provider keeps an archive for the channel.
+  - **Your own channel order and groups**: sort by provider order, number, A–Z or **My order** (hold OK on a channel → **Move channel**, then ▲▼). Create, rename, reorder, hide and delete **custom groups**, and add channels to them from the channel menu; provider groups can be reordered and hidden too. Per profile.
+  - **Merge duplicate channels**: the same channel from several playlists or tuners ("ESPN", "ESPN HD", "ESPN (FHD)") becomes one entry; if its stream fails the next copy is tried.
+  - **Guide time correction** per channel (±15 min steps, up to ±12 h) for providers whose EPG is off.
+  - **Search covers Live TV**: the main Search shows a Live TV row with matching channels and programmes on now or later, next to films, series and people.
+  - **Multiview up to 9 channels** (3×2 and 3×3 grids). How many tiles you can add follows the TV's video decoder count; tiles are scaled down to save decoding.
+  - **Stream stabilizer** (Settings → Live TV): a dropped provider connection is reopened inside the player, and failed HLS segment downloads are retried with backoff, before the reconnect logic has to restart the channel. Works in the player and Multiview; there is no separate proxy.
+  - **Backup & restore** (Settings): saves this TV's settings and every profile's preferences, groups, order, reminders and local My List to your Jellyfin account or to a file in Downloads, and restores them on another TV. Passwords, sign-ins and PINs are never included; restore matches profiles by Jellyfin user.
 - **Live TV extras (new)**:
-  - **Multiview**: watch up to four channels at once in a 2×2 grid. The sound follows the highlighted tile; OK on a tile goes full screen, changes its channel or removes it; the last tile adds a channel. Start it from the guide's **Multiview** button or the player's Multiview control on a channel (that channel becomes the first tile). Each tile is its own stream on the server, closed when the tile goes, so tuners are freed. How many play smoothly depends on the TV's video decoders.
+  - **Multiview**: watch up to nine channels at once (2×2, 3×2 or 3×3). The sound follows the highlighted tile; OK on a tile goes full screen, changes its channel or removes it; the last tile adds a channel. Start it from the guide's **Multiview** button or the player's Multiview control on a channel (that channel becomes the first tile). Each tile is its own stream on the server, closed when the tile goes, so tuners are freed. How many play smoothly depends on the TV's video decoders.
   - **Guide search**: the guide's **Search** button finds shows, films, teams or channels across the whole 36-hour guide (accents and case ignored). Something on now tunes straight to it; something later opens its details.
   - **Reminders**: **Remind Me** on any upcoming programme (press OK on a later programme in the guide, or pick it from search). About a minute before it starts a small card appears in the corner, over whatever is on, with **Watch live** / **Dismiss**. A bell marks reminded programmes in the guide and search. Reminders are per profile and only pop up while Lumen is open.
   - **Live sports scores**: games on now show their score and clock ("● BOS 85 – LAL 88 · 5:12 - 3rd", or Final) in the guide, its details panel, On Now, the channel banner and Multiview tiles. Lumen matches the guide's title ("NBA: Celtics at Lakers", "College Football: Michigan at Ohio State", "BOS @ LAL") to games from free public feeds: NHL and MLB scores come from the leagues' own feeds (the ones NHL.com and MLB.com use), falling back to ESPN's scoreboard; everything else comes from ESPN (NFL, college football, NBA, WNBA, men's college basketball, Premier League, MLS, Champions League). Only the leagues of sports on now are checked, every 45 s while a game is on. No account or key; none of these feeds are documented, so a change on their side can stop scores until Lumen is updated. Turn off per profile in Settings → **Live sports scores**.
@@ -89,8 +99,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 - **Live TV, rebuilt**, modelled on dedicated IPTV players (TiviMate, YouTube TV, Channels DVR, Plex Live TV):
   - **Direct streaming**: channels play straight from your IPTV provider or tuner (the URL Jellyfin has for the channel, with the provider's required headers) instead of through Jellyfin's relay or a transcode. Faster channel changes, fewer drops, and no extra provider connection held by the server. If a channel's direct stream won't play, Lumen switches that channel to Jellyfin's stream automatically.
   - **Stays on air like an IPTV player**: a stream that drops or stalls is reopened at the live edge quietly (up to 5 times in a row) instead of showing an error.
-  - **DVR removed**: recording, the Recordings page and REC badges are gone. Use Jellyfin's own web UI if you still need recordings.
-  - **Guide / On Now** pages instead of one long list.
+  - **Guide / On Now / Recordings** pages instead of one long list.
   - **Programme details above the guide** follow focus: artwork, LIVE / NEW / category badges, season & episode, rating, genres, time left with progress, and the synopsis.
   - **Better time grid**: a red **now-line**, category colour stripes (sports, movies, news, kids), "‹" on programmes that started earlier, a progress line on what's on now, ended shows dimmed, smooth 90-minute scrolling at the edges, and **Now / Tonight / Tomorrow** jumps. OK on what's on now watches it; OK on a later show opens its details.
   - **Filters in one place**: All, Favorites, **Recent**, Movies, Sports, News, Kids, plus your **provider's channel groups** (e.g. M3U `group-title`) when the server exposes them.
@@ -204,7 +213,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - **Subtitle Styling**: text size, color (white / yellow / cyan / green / grey), background opacity, edge style (outline, drop shadow, raised, none) and position, with a live preview.
   - **Crash Reports & Log Upload**: after a crash Lumen offers to store a report on *your own* Jellyfin server (Dashboard → Logs); **Send logs** in Settings uploads device info, detected playback support and the recent app log with sign-in tokens removed. Nothing is sent anywhere else.
 - **Live TV, Collections, Coming Soon & Extras**:
-  - Dedicated **Live TV** tab with EPG Now/Next timeline bars and live channel tuning. (DVR scheduling from 0.7 was removed in 0.9.20.)
+  - Dedicated **Live TV** tab with EPG Now/Next timeline bars and live channel tuning. (DVR scheduling from 0.7 was removed in 0.9.20 and restored in 0.9.22.)
   - **Collections & Saga Completion** (`Part of Saga` + 1-click `Request Missing`), **Coming Soon** countdown reminders, **Extras & Special Features** row on Details, **On-Device YouTube Trailers** (`NewPipeExtractor`), **In-App GitHub Release Updater**, and localized UI (`English`, `Español`, `Français`, `Deutsch`, `日本語`) + metadata language support.
 
 > Lumen is video-focused: music, photo and audiobook libraries are not shown.

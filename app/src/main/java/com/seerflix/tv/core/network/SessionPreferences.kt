@@ -63,6 +63,30 @@ data class LocalMyListEntry(
     )
 }
 
+/** A settings backup (see [SessionPreferences.exportBackup]). */
+@Serializable
+data class AppBackup(
+    val format: String,
+    val version: Int = 1,
+    val createdAtMs: Long = 0L,
+    /** Device-wide switches, by preference key name. */
+    val device: Map<String, String> = emptyMap(),
+    val liveTvSettings: com.seerflix.tv.core.model.LiveTvSettings = com.seerflix.tv.core.model.LiveTvSettings(),
+    val profiles: List<AppBackupProfile> = emptyList()
+) {
+    companion object {
+        const val FORMAT = "lumen-backup"
+    }
+}
+
+@Serializable
+data class AppBackupProfile(
+    val profile: UserProfile,
+    /** Stored JSON of the profile's local My List and reminders, copied as is. */
+    val localMyList: String? = null,
+    val reminders: String? = null
+)
+
 /** Wrong-PIN state of one profile; [lockedUntilMs] is wall-clock time. */
 @Serializable
 data class PinThrottleEntry(
@@ -126,6 +150,7 @@ class SessionPreferences private constructor(
         val SCHEMA_VERSION = stringPreferencesKey("schema_version")
         val PIN_THROTTLE_JSON = stringPreferencesKey("pin_throttle_json")
         val DIRECT_LIVE_FAILURES_JSON = stringPreferencesKey("direct_live_failures_json")
+        val LIVE_TV_SETTINGS_JSON = stringPreferencesKey("live_tv_settings_json")
 
         fun localMyList(profileId: String) = stringPreferencesKey("local_my_list_$profileId")
         fun reminders(profileId: String) = stringPreferencesKey("reminders_$profileId")
@@ -485,6 +510,116 @@ class SessionPreferences private constructor(
         (prefs[Keys.AUTO_UPDATE_ENABLED] == "true").also { cachedAutoUpdateEnabled = it }
     }
 
+    /** Device-wide Live TV settings: catch-up and the stream stabilizer. */
+    @Volatile
+    var cachedLiveTvSettings: com.seerflix.tv.core.model.LiveTvSettings = com.seerflix.tv.core.model.LiveTvSettings()
+        private set
+
+    val liveTvSettingsFlow: Flow<com.seerflix.tv.core.model.LiveTvSettings> = dataStore.data.map { prefs ->
+        decodeLiveTvSettings(prefs[Keys.LIVE_TV_SETTINGS_JSON]).also { cachedLiveTvSettings = it }
+    }
+
+    private fun decodeLiveTvSettings(raw: String?): com.seerflix.tv.core.model.LiveTvSettings =
+        raw?.let { runCatching { json.decodeFromString<com.seerflix.tv.core.model.LiveTvSettings>(it) }.getOrNull() }
+            ?: com.seerflix.tv.core.model.LiveTvSettings()
+
+    suspend fun liveTvSettings(): com.seerflix.tv.core.model.LiveTvSettings = liveTvSettingsFlow.first()
+
+    suspend fun updateLiveTvSettings(
+        transform: (com.seerflix.tv.core.model.LiveTvSettings) -> com.seerflix.tv.core.model.LiveTvSettings
+    ) {
+        dataStore.edit { prefs ->
+            val next = transform(decodeLiveTvSettings(prefs[Keys.LIVE_TV_SETTINGS_JSON]))
+            cachedLiveTvSettings = next
+            prefs[Keys.LIVE_TV_SETTINGS_JSON] = json.encodeToString(next)
+        }
+    }
+
+    // ---- Backup & restore ----
+
+    /**
+     * Everything worth keeping across a reinstall or a new TV, as JSON: device settings, Live TV
+     * settings, and each profile's preferences with its local My List and reminders. Sign-ins are
+     * left out (Jellyfin tokens, Seerr cookies, extra-server accounts, PINs): a backup may sit on
+     * the server or in Downloads, and restore keeps the ones this TV already has.
+     */
+    suspend fun exportBackup(): String {
+        val prefs = dataStore.data.first()
+        val profiles = decodeProfiles(prefs[Keys.PROFILES_JSON]).map { p ->
+            AppBackupProfile(
+                profile = p.copy(
+                    jellyfinToken = "",
+                    seerrCookie = null,
+                    pinHash = null,
+                    serverCredentials = emptyMap()
+                ),
+                localMyList = prefs[Keys.localMyList(p.id)],
+                reminders = prefs[Keys.reminders(p.id)]
+            )
+        }
+        val device = listOf(Keys.MATCH_DEVICE_CAPS, Keys.SOFTWARE_AUDIO_DECODING, Keys.ALLOW_REMOTE_CONTROL, Keys.AUTO_UPDATE_ENABLED)
+            .mapNotNull { key -> prefs[key]?.let { key.name to it } }
+            .toMap()
+        val backup = AppBackup(
+            format = AppBackup.FORMAT,
+            createdAtMs = System.currentTimeMillis(),
+            device = device,
+            liveTvSettings = decodeLiveTvSettings(prefs[Keys.LIVE_TV_SETTINGS_JSON]),
+            profiles = profiles
+        )
+        return json.encodeToString(backup)
+    }
+
+    /**
+     * Applies a backup from [exportBackup]. Each backed-up profile is matched to a profile on this
+     * TV by Jellyfin user, then by name; profiles with no match are skipped, since they cannot be
+     * signed in without a password. Matched profiles keep this TV's ids, sign-ins and PINs.
+     * Returns the number of profiles restored; throws on a file that is not a backup.
+     */
+    suspend fun importBackup(raw: String): Int {
+        val backup = json.decodeFromString<AppBackup>(raw)
+        require(backup.format == AppBackup.FORMAT) { "not a Lumen backup" }
+        var restored = 0
+        dataStore.edit { prefs ->
+            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val used = mutableSetOf<String>()
+            val updated = current.toMutableList()
+            for (entry in backup.profiles) {
+                val saved = entry.profile
+                val index = updated.indexOfFirst {
+                    it.id !in used && saved.jellyfinUserId.isNotBlank() && it.jellyfinUserId == saved.jellyfinUserId
+                }.takeIf { it >= 0 } ?: updated.indexOfFirst {
+                    it.id !in used && it.name.equals(saved.name, ignoreCase = true)
+                }.takeIf { it >= 0 } ?: continue
+                val existing = updated[index]
+                used += existing.id
+                updated[index] = saved.copy(
+                    id = existing.id,
+                    jellyfinUserId = existing.jellyfinUserId,
+                    jellyfinToken = existing.jellyfinToken,
+                    seerrCookie = existing.seerrCookie,
+                    seerrUserId = existing.seerrUserId,
+                    isAdmin = existing.isAdmin,
+                    pinHash = existing.pinHash,
+                    serverCredentials = existing.serverCredentials
+                )
+                entry.localMyList?.let { prefs[Keys.localMyList(existing.id)] = it }
+                entry.reminders?.let { prefs[Keys.reminders(existing.id)] = it }
+                restored++
+            }
+            prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
+            val deviceKeys = listOf(Keys.MATCH_DEVICE_CAPS, Keys.SOFTWARE_AUDIO_DECODING, Keys.ALLOW_REMOTE_CONTROL, Keys.AUTO_UPDATE_ENABLED)
+            for (key in deviceKeys) backup.device[key.name]?.let { prefs[key] = it }
+            cachedLiveTvSettings = backup.liveTvSettings
+            prefs[Keys.LIVE_TV_SETTINGS_JSON] = json.encodeToString(backup.liveTvSettings)
+            updated.firstOrNull { it.id == prefs[Keys.ACTIVE_PROFILE_ID] }?.let { active ->
+                cachedMetadataLanguage = active.metadataLanguage.ifBlank { "en" }
+                cachedUiLanguage = active.uiLanguage.ifBlank { "en" }
+            }
+        }
+        return restored
+    }
+
     /** Wrong-PIN counters per profile id, kept on disk so killing the app does not reset a lockout. */
     suspend fun pinThrottleState(): Map<String, PinThrottleEntry> {
         val raw = dataStore.data.first()[Keys.PIN_THROTTLE_JSON] ?: return emptyMap()
@@ -727,6 +862,7 @@ class SessionPreferences private constructor(
                     hiddenLiveChannelIds = existing.hiddenLiveChannelIds,
                     liveTvReminders = existing.liveTvReminders,
                     showLiveScores = existing.showLiveScores,
+                    liveTvLayout = existing.liveTvLayout,
                     defaultStartupTab = existing.defaultStartupTab,
                     pinnedLibraryIds = existing.pinnedLibraryIds,
                     hiddenHomeRowIds = existing.hiddenHomeRowIds,

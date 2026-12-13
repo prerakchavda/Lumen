@@ -129,7 +129,19 @@ class UiStrings(
     val libraryJumpHint: String = "Jump to letter",
 
     // ---- DVR (0.7) ----
+    val dvrRecord: String = "Record",
+    val dvrRecordSeries: String = "Record series",
+    val dvrCancelRecording: String = "Cancel recording",
+    val dvrCancelSeries: String = "Cancel series recording",
+    val dvrScheduled: String = "Scheduled recordings",
+    val dvrNoneScheduled: String = "No recordings scheduled",
+    val dvrRecordingSet: String = "Recording scheduled",
+    val dvrSeriesSet: String = "Series recording scheduled",
+    val dvrCancelled: String = "Recording cancelled",
+    val dvrFailed: String = "Couldn't change the recording: %s",
+    val dvrRecordingBadge: String = "REC",
     val dvrWatchLive: String = "Watch live",
+    val dvrProgramOptions: String = "Program options"
 ) {
     // The fields below are body properties, not constructor parameters: the JVM caps a
     // constructor at 255 parameters. stringsForLanguage() sets their translations in apply {}.
@@ -496,6 +508,8 @@ class UiStrings(
     var liveUpNext: String = "UP NEXT"
         internal set
     var liveTuneIn: String = "Tune In"
+        internal set
+    var liveDvrRecordings: String = "DVR Recordings"
         internal set
 
     // ---- Customize Home dialog (0.7) ----
@@ -1536,6 +1550,16 @@ class UiStrings(
         internal set
     var liveNoProgramData: String = "No guide data"
         internal set
+    var dvrPrePadding: String = "Start early"
+        internal set
+    var dvrPostPadding: String = "End late"
+        internal set
+    var dvrPaddingMinutes: String = "%dm"
+        internal set
+    var dvrRecordNewOnly: String = "New episodes only"
+        internal set
+    var dvrRecordAnyChannel: String = "Record on any channel"
+        internal set
     var playerChannels: String = "Channels"
         internal set
     var playerChannelsTitle: String = "Live Channels"
@@ -1543,6 +1567,8 @@ class UiStrings(
     var liveTabGuide: String = "Guide"
         internal set
     var liveTabOnNow: String = "On Now"
+        internal set
+    var liveTabRecordings: String = "Recordings"
         internal set
     var liveFilterRecent: String = "Recent"
         internal set
@@ -1560,7 +1586,7 @@ class UiStrings(
         internal set
     var liveStartsAt: String = "Starts %s"
         internal set
-    var liveHintGuide: String = "OK: Watch  •  Hold OK: Details & favorite"
+    var liveHintGuide: String = "OK: Watch  •  Hold OK: Record & options"
         internal set
     var liveSectionRecent: String = "Recently Watched"
         internal set
@@ -1582,7 +1608,11 @@ class UiStrings(
         internal set
     var liveNoChannelNumber: String = "No channel %s"
         internal set
+    var liveRecordingsEmpty: String = "No recordings yet"
+        internal set
     var playerPreviousChannel: String = "Previous Channel"
+        internal set
+    var playerRecordProgram: String = "Record This Program"
         internal set
     var playerCinemaIntroBadge: String = "Cinema Intro"
         internal set
@@ -1881,6 +1911,124 @@ class UiStrings(
     var settingsLiveScoresTitle: String = "Live sports scores"
         internal set
     var settingsLiveScoresDesc: String = "Show the score of games on Live TV in the guide, the channel banner and Multiview. Scores come from ESPN's public scoreboard."
+        internal set
+
+    // ---- Live TV lineup, catch-up, backup (0.9.22) ----
+    var commonDone: String = "Done"
+        internal set
+    var commonReset: String = "Reset"
+        internal set
+    var liveAddToGroup: String = "My groups"
+        internal set
+    var liveArrangeChannel: String = "Groups, guide time & position"
+        internal set
+    var liveCatchupUnavailable: String = "This programme can't be played: the provider has no archive for it and it wasn't recorded."
+        internal set
+    var liveDeleteGroup: String = "Delete"
+        internal set
+    var liveGroupCustomTag: String = "my group"
+        internal set
+    var liveGroupHiddenTag: String = "hidden"
+        internal set
+    var liveGroupName: String = "Group name"
+        internal set
+    var liveGroupsEmpty: String = "No groups yet. Make one here, then add channels from a channel's menu (hold OK)."
+        internal set
+    var liveGroupsTitle: String = "Groups"
+        internal set
+    var liveGuideOffset: String = "Guide time"
+        internal set
+    var liveGuideOffsetNone: String = "±0"
+        internal set
+    var liveGuideOffsetValue: String = "%s min"
+        internal set
+    var liveHideGroup: String = "Hide"
+        internal set
+    var liveJumpEarlier: String = "Earlier"
+        internal set
+    var liveManageGroups: String = "Groups & order"
+        internal set
+    var liveMergeDuplicates: String = "Merge duplicate channels"
+        internal set
+    var liveMergeDuplicatesHint: String = "The same channel from several playlists or tuners becomes one entry; if one source fails, the next is tried."
+        internal set
+    var liveMergedSources: String = "%d sources merged"
+        internal set
+    var liveTrySource: String = "%s: trying another source"
+        internal set
+    var liveMoveChannel: String = "Move channel"
+        internal set
+    var liveMovingHint: String = "Moving %s  ·  ▲▼ move  ·  OK done"
+        internal set
+    var liveNewGroup: String = "New group"
+        internal set
+    var liveRenameGroup: String = "Rename"
+        internal set
+    var liveShowGroup: String = "Show"
+        internal set
+    var liveSortCustom: String = "My order"
+        internal set
+    var liveSortCustomHint: String = "Move a channel from its menu (hold OK → Move channel)."
+        internal set
+    var liveSortLabel: String = "Channel order"
+        internal set
+    var liveSortName: String = "A–Z"
+        internal set
+    var liveSortNumber: String = "Number"
+        internal set
+    var liveSortProvider: String = "Provider"
+        internal set
+    var liveWatchFromStart: String = "Watch from start"
+        internal set
+    var settingsLiveTvSection: String = "Live TV"
+        internal set
+    var settingsCatchupTitle: String = "Catch-up"
+        internal set
+    var settingsCatchupDesc: String = "Play earlier programmes from the guide. Automatic works with Xtream Codes and Flussonic providers; programmes Jellyfin recorded play too."
+        internal set
+    var settingsCatchupAuto: String = "Automatic"
+        internal set
+    var settingsCatchupCustom: String = "Custom URL"
+        internal set
+    var settingsCatchupDaysTitle: String = "Guide reaches back"
+        internal set
+    var settingsCatchupDaysValue: String = "%d day(s)"
+        internal set
+    var settingsCatchupTemplateTitle: String = "Catch-up URL"
+        internal set
+    var settingsCatchupTemplateDesc: String = "Placeholders: {url} {utc} {utcend} {duration} {Y} {m} {d} {H} {M}. Start with ? or & to add it to the channel's own URL."
+        internal set
+    var settingsStreamStabilizerTitle: String = "Stream stabilizer"
+        internal set
+    var settingsStreamStabilizerDesc: String = "Keeps live channels going through provider hiccups: a dropped connection is reopened and failed HLS downloads are retried inside the player instead of stopping."
+        internal set
+    var settingsBackupSection: String = "Backup & restore"
+        internal set
+    var backupDesc: String = "Saves this TV's settings and every profile's preferences, groups and reminders. Passwords and sign-ins are not included."
+        internal set
+    var backupToServer: String = "Back up to Jellyfin"
+        internal set
+    var backupRestoreFromServer: String = "Restore from Jellyfin"
+        internal set
+    var backupExportFile: String = "Save to file"
+        internal set
+    var backupImportFile: String = "Load from file"
+        internal set
+    var backupSaved: String = "Backup saved"
+        internal set
+    var backupSavedFile: String = "Saved to %s"
+        internal set
+    var backupRestored: String = "Restored %d profile(s) and this TV's settings"
+        internal set
+    var backupNotFound: String = "No backup found"
+        internal set
+    var backupFailed: String = "Couldn't finish: %s"
+        internal set
+    var backupNoFilePicker: String = "This TV has no file picker. The backup file is in Downloads; use Restore from Jellyfin instead."
+        internal set
+    var searchLiveTvRow: String = "Live TV"
+        internal set
+    var searchLiveChannel: String = "Channel"
         internal set
 
     override fun equals(other: Any?): Boolean =

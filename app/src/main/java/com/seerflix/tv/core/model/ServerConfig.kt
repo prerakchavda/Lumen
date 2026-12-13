@@ -133,6 +133,74 @@ data class LiveTvReminder(
     val endMs: Long = 0L
 )
 
+/** How past programmes in the guide are played from the provider's archive. */
+@Serializable
+enum class CatchupMode {
+    OFF,
+    /** Xtream Codes and Flussonic URLs are recognised and their archive URL built. */
+    AUTO,
+    /** [LiveTvSettings.catchupTemplate] builds the archive URL. */
+    CUSTOM
+}
+
+/** Device-wide Live TV settings (they describe the provider, not a person). */
+@Immutable
+@Serializable
+data class LiveTvSettings(
+    val catchupMode: CatchupMode = CatchupMode.AUTO,
+    /**
+     * Archive URL for [CatchupMode.CUSTOM]: a full URL, or a query appended to the channel's URL
+     * when it starts with "?" or "&". Placeholders: {url}, {utc} {utcend} {lutc} (Unix seconds),
+     * {duration} (s), {duration_min}, {offset} (s ago), {Y} {m} {d} {H} {M} {S} (local start time),
+     * ${start} ${end} ${timestamp} ${duration} (same as the brace forms).
+     */
+    val catchupTemplate: String = "",
+    /** How many days back the guide reaches (provider archives usually keep 1–7). */
+    val catchupDays: Int = 1,
+    /**
+     * Keep a dropping live stream going inside the player: reconnect the provider's connection
+     * and retry failed HLS downloads instead of stopping (what an IPTV app's HLS proxy does).
+     */
+    val streamStabilizer: Boolean = true
+)
+
+/** How the Live TV lineup is ordered. */
+@Serializable
+enum class LiveChannelSort { PROVIDER, NUMBER, NAME, CUSTOM }
+
+/** A channel group the profile made itself (TiviMate-style "custom groups"). */
+@Immutable
+@Serializable
+data class LiveChannelGroup(
+    val id: String,
+    val name: String,
+    /** Channels in the group, in the order the profile arranged them. */
+    val channelIds: List<String> = emptyList()
+)
+
+/**
+ * The profile's own arrangement of the Live TV lineup: order, groups, merged duplicates and
+ * per-channel guide time fixes. Applied on the TV only; nothing on the server changes.
+ */
+@Immutable
+@Serializable
+data class LiveTvLayout(
+    val sort: LiveChannelSort = LiveChannelSort.PROVIDER,
+    /** Channel ids in the profile's own order ([LiveChannelSort.CUSTOM]); others follow by number. */
+    val customOrder: List<String> = emptyList(),
+    val customGroups: List<LiveChannelGroup> = emptyList(),
+    /** Group keys ("c:<id>" custom, "p:<name>" provider) in the order the filter list shows them. */
+    val groupOrder: List<String> = emptyList(),
+    /** Group keys left out of the filter list. */
+    val hiddenGroups: List<String> = emptyList(),
+    /** Display names for provider groups, by group key. */
+    val groupNames: Map<String, String> = emptyMap(),
+    /** Collapse the same channel from several tuners / playlists into one entry. */
+    val mergeDuplicates: Boolean = false,
+    /** Guide time correction per channel id, in minutes (+ = programmes later). */
+    val epgOffsetMinutes: Map<String, Int> = emptyMap()
+)
+
 @Immutable
 @Serializable
 data class UserProfile(
@@ -196,6 +264,8 @@ data class UserProfile(
     val liveTvReminders: List<LiveTvReminder> = emptyList(),
     /** Show scores of games on Live TV (guide, channel banner, Multiview). */
     val showLiveScores: Boolean = true,
+    /** Channel order, custom groups, merged duplicates and guide offsets (see [LiveTvLayout]). */
+    val liveTvLayout: LiveTvLayout = LiveTvLayout(),
     val defaultStartupTab: HomeTabId = HomeTabId.HOME,
     val pinnedLibraryIds: List<String> = emptyList(),
     val hiddenHomeRowIds: List<String> = emptyList(),

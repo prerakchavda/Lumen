@@ -241,7 +241,7 @@ private object Routes {
     const val SEARCH = "search?query={query}&personId={personId}&jfPersonId={jfPersonId}&personName={personName}"
     const val REQUESTS = "requests"
     const val DETAILS = "details/{tmdbId}/{jellyfinId}/{mediaType}"
-    const val PLAYER = "player/{itemId}?mediaSourceId={mediaSourceId}&startMs={startMs}&fromStart={fromStart}&audioIndex={audioIndex}&subtitleIndex={subtitleIndex}&syncplay={syncplay}"
+    const val PLAYER = "player/{itemId}?mediaSourceId={mediaSourceId}&startMs={startMs}&fromStart={fromStart}&audioIndex={audioIndex}&subtitleIndex={subtitleIndex}&syncplay={syncplay}&catchupStart={catchupStart}&catchupEnd={catchupEnd}&catchupTitle={catchupTitle}"
     const val SETTINGS = "settings"
     /** Add another Jellyfin server; with a server id, sign in again to that one. */
     const val ADD_SERVER = "servers/add?serverId={serverId}"
@@ -292,6 +292,10 @@ private object Routes {
         val sIdx = subtitleIndex?.toString() ?: "-1"
         return "player/$encItem?mediaSourceId=$encSrc&startMs=${startMs ?: 0L}&fromStart=$fromStart&audioIndex=$aIdx&subtitleIndex=$sIdx&syncplay=$fromSyncPlay"
     }
+
+    /** A past programme on [channelId] from the provider's archive or a server recording. */
+    fun catchup(channelId: String, startMs: Long, endMs: Long, title: String): String =
+        player(channelId) + "&catchupStart=$startMs&catchupEnd=$endMs&catchupTitle=${Uri.encode(title)}"
 
     fun library(
         parentId: String?,
@@ -610,7 +614,11 @@ private fun SeerflixNavGraph(
                 onOpenRequests = { navController.navigate(Routes.REQUESTS) { launchSingleTop = true } },
                 onSwitchProfile = { navController.navigate(Routes.PROFILES) { launchSingleTop = true } },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
-                onOpenMultiview = { navController.navigate(Routes.multiview()) { launchSingleTop = true } }
+                onOpenMultiview = { navController.navigate(Routes.multiview()) { launchSingleTop = true } },
+                onPlayCatchup = { channelId, startMs, endMs, title ->
+                    playbackQueueManager.clear()
+                    navController.navigate(Routes.catchup(channelId, startMs, endMs, title))
+                }
             )
             // Drawn over Home, outside its focus handling: offline note / sign-in-again prompt
             // for the extra servers.
@@ -665,7 +673,11 @@ private fun SeerflixNavGraph(
         ) {
             SearchScreen(
                 onBack = { navController.popBackStack() },
-                onOpenDetails = { item -> navController.navigate(Routes.details(item)) }
+                onOpenDetails = { item -> navController.navigate(Routes.details(item)) },
+                onPlayLiveChannel = { channelId ->
+                    playbackQueueManager.clear()
+                    navController.navigate(Routes.player(channelId))
+                }
             )
         }
 
@@ -741,7 +753,10 @@ private fun SeerflixNavGraph(
                 navArgument("fromStart") { type = NavType.StringType; defaultValue = "false" },
                 navArgument("audioIndex") { type = NavType.StringType; defaultValue = "-1" },
                 navArgument("subtitleIndex") { type = NavType.StringType; defaultValue = "-1" },
-                navArgument("syncplay") { type = NavType.StringType; defaultValue = "false" }
+                navArgument("syncplay") { type = NavType.StringType; defaultValue = "false" },
+                navArgument("catchupStart") { type = NavType.StringType; defaultValue = "0" },
+                navArgument("catchupEnd") { type = NavType.StringType; defaultValue = "0" },
+                navArgument("catchupTitle") { type = NavType.StringType; defaultValue = "" }
             )
         ) {
             PlayerScreen(

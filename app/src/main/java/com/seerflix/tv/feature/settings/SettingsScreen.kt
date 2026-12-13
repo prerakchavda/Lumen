@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.AssSubtitleMode
+import com.seerflix.tv.core.model.CatchupMode
 import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.JellyfinServer
 import com.seerflix.tv.core.model.ServerHealth
@@ -110,6 +111,24 @@ fun SettingsScreen(
         delay(80L)
         runCatching { firstFocus.requestFocus() }
     }
+    var editingCatchupTemplate by remember { mutableStateOf(false) }
+    if (editingCatchupTemplate) {
+        com.seerflix.tv.feature.home.LiveTvNameDialog(
+            title = strings.settingsCatchupTemplateTitle,
+            initial = state.liveTvSettings.catchupTemplate,
+            allowBlank = true,
+            maxLength = 600,
+            placeholder = "?utc={utc}&lutc={lutc}",
+            onSave = {
+                viewModel.setCatchupTemplate(it)
+                editingCatchupTemplate = false
+            },
+            onDismiss = { editingCatchupTemplate = false }
+        )
+    }
+    val openBackupFile = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) viewModel.importBackupFile(uri) }
 
     LazyColumn(
         modifier = Modifier
@@ -579,6 +598,83 @@ fun SettingsScreen(
         }
 
         if (state.profile?.isRestricted != true) {
+            // ---- Live TV ----
+            val live = state.liveTvSettings
+            item { SectionHeader(strings.settingsLiveTvSection) }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ChoiceRow(
+                        title = strings.settingsCatchupTitle,
+                        options = listOf(strings.optionOff, strings.settingsCatchupAuto, strings.settingsCatchupCustom),
+                        selectedIndex = CatchupMode.entries.indexOf(live.catchupMode),
+                        onSelect = { viewModel.setCatchupMode(CatchupMode.entries[it]) }
+                    )
+                    Text(strings.settingsCatchupDesc, color = colors.textSecondary, fontSize = 14.sp)
+                }
+            }
+            if (live.catchupMode != CatchupMode.OFF) {
+                item {
+                    ChoiceRow(
+                        title = strings.settingsCatchupDaysTitle,
+                        options = CATCHUP_DAY_CHOICES.map { strings.settingsCatchupDaysValue.format(it) },
+                        selectedIndex = CATCHUP_DAY_CHOICES.indexOf(live.catchupDays).coerceAtLeast(0),
+                        onSelect = { viewModel.setCatchupDays(CATCHUP_DAY_CHOICES[it]) }
+                    )
+                }
+            }
+            if (live.catchupMode == CatchupMode.CUSTOM) {
+                item {
+                    ActionRow(
+                        title = strings.settingsCatchupTemplateTitle,
+                        description = live.catchupTemplate.ifBlank { strings.settingsCatchupTemplateDesc },
+                        onClick = { editingCatchupTemplate = true }
+                    )
+                }
+            }
+            item {
+                ToggleRow(
+                    title = strings.settingsStreamStabilizerTitle,
+                    description = strings.settingsStreamStabilizerDesc,
+                    checked = live.streamStabilizer,
+                    onToggle = { viewModel.setStreamStabilizer(!live.streamStabilizer) },
+                    strings = strings
+                )
+            }
+
+            // ---- Backup & restore ----
+            item { SectionHeader(strings.settingsBackupSection) }
+            item {
+                Text(
+                    state.backupMessage ?: strings.backupDesc,
+                    color = if (state.backupMessage != null) colors.textPrimary else colors.textSecondary,
+                    fontSize = 15.sp
+                )
+            }
+            item {
+                ActionRow(strings.backupToServer, null, onClick = { if (!state.backupBusy) viewModel.backupToServer() })
+            }
+            item {
+                ActionRow(strings.backupRestoreFromServer, null, onClick = {
+                    if (!state.backupBusy) viewModel.requestServerAccess { viewModel.restoreFromServer() }
+                })
+            }
+            item {
+                ActionRow(strings.backupExportFile, null, onClick = { if (!state.backupBusy) viewModel.exportBackupFile() })
+            }
+            item {
+                ActionRow(strings.backupImportFile, null, onClick = {
+                    if (!state.backupBusy) viewModel.requestServerAccess {
+                        try {
+                            openBackupFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            viewModel.showBackupMessage(strings.backupNoFilePicker)
+                        }
+                    }
+                })
+            }
+        }
+
+        if (state.profile?.isRestricted != true) {
             item { SectionHeader(strings.settingsUpdatesSection) }
             item {
                 ToggleRow(
@@ -619,6 +715,7 @@ fun SettingsScreen(
 
 private val SUBTITLE_SIZES = listOf(0.8f, 1.0f, 1.25f, 1.5f)
 private val SUBTITLE_BACKGROUNDS = listOf(0f, 0.3f, 0.6f, 0.9f)
+private val CATCHUP_DAY_CHOICES = listOf(1, 2, 3, 5, 7)
 private val BINGE_LIMIT_CHOICES = listOf(0, 3, 5, 8)
 private val SCREENSAVER_TIMEOUT_CHOICES = listOf(0, 3, 5, 10)
 private val AUDIO_LANGUAGE_CHOICES: List<Pair<String?, String>> = listOf(

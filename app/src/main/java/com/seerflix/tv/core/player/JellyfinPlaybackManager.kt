@@ -1084,6 +1084,63 @@ class JellyfinPlaybackManager @Inject constructor(
         return session to videoFrameRate
     }
 
+    /**
+     * A past programme from the provider's archive (catch-up): the first of [channelIds] (a
+     * channel and its merged duplicates) whose live URL catch-up can be derived from. Fails with
+     * a message when none can. [xtreamZone] looks up an Xtream panel's time zone.
+     */
+    suspend fun prepareCatchupPlayback(
+        userId: String,
+        channelIds: List<String>,
+        startMs: Long,
+        endMs: Long,
+        title: String,
+        subtitle: String?,
+        xtreamZone: (CatchupUrls.XtreamStream, Map<String, String>) -> java.time.ZoneId? = { _, _ -> null }
+    ): Result<PlaybackSessionData> = runCatchingCancellable {
+        val settings = prefs.liveTvSettings()
+        if (settings.catchupMode == com.seerflix.tv.core.model.CatchupMode.OFF) error(strings.liveCatchupUnavailable)
+        val nowMs = System.currentTimeMillis()
+        for (channelId in channelIds.distinct()) {
+            val session = sessionFor(channelId, userId) ?: continue
+            val raw = session.raw(channelId)
+            val playback = runCatchingCancellable {
+                session.api.getPlaybackInfo(
+                    itemId = raw,
+                    userId = session.userId,
+                    body = JellyfinPlaybackInfoRequest(
+                        userId = session.userId,
+                        deviceProfile = buildDeviceProfile(),
+                        autoOpenLiveStream = false
+                    )
+                )
+            }.getOrNull() ?: continue
+            val direct = pickDirectLiveSource(playback, null) ?: continue
+            val zone = CatchupUrls.parseXtream(direct.url)?.let { stream ->
+                withContext(Dispatchers.IO) { xtreamZone(stream, direct.headers) }
+            }
+            val url = CatchupUrls.build(direct.url, startMs, endMs, nowMs, settings, zone) ?: continue
+            val playedEnd = minOf(endMs, nowMs)
+            return@runCatchingCancellable PlaybackSessionData(
+                itemId = channelId,
+                title = title,
+                subtitle = subtitle,
+                streamUrl = url,
+                isHls = CatchupUrls.isHls(url),
+                mediaSourceId = playback.mediaSources.firstOrNull()?.id?.let { session.scope(it) }.orEmpty(),
+                playSessionId = playback.playSessionId ?: java.util.UUID.randomUUID().toString().replace("-", ""),
+                resumeTicks = 0L,
+                runtimeTicks = (playedEnd - startMs).coerceAtLeast(0L) * 10_000L,
+                directPlayUrl = url,
+                isCatchup = true,
+                catchupStartMs = startMs,
+                directLiveHeaders = direct.headers,
+                playMethod = PlayMethod.DIRECT_PLAY
+            )
+        }
+        error(strings.liveCatchupUnavailable)
+    }
+
     suspend fun prepareLiveTvPlayback(
         userId: String,
         channelId: String

@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -1168,15 +1169,20 @@ fun PlayerScreen(
             if (subConfigs.isNotEmpty()) {
                 mediaItemBuilder.setSubtitleConfigurations(subConfigs)
             }
-            if (session.isDirectLive) {
-                // Straight from the provider / tuner: its own connection with the headers the
-                // M3U tuner asks for, never the Jellyfin client's (no Jellyfin token leaves the app).
-                val direct = OkHttpDataSource.Factory(viewModel.mediaHttpClient)
-                    .setDefaultRequestProperties(session.directLiveHeaders)
-                player.setMediaSource(
-                    DefaultMediaSourceFactory(DefaultDataSource.Factory(context, direct))
-                        .createMediaSource(mediaItemBuilder.build())
-                )
+            val stabilize = session.isLiveTv && viewModel.streamStabilizerEnabled
+            if (session.isDirectLive || session.isCatchup || stabilize) {
+                // Provider / tuner / archive URLs: their own connection with the headers the M3U
+                // tuner asks for, never the Jellyfin client's (no Jellyfin token leaves the app).
+                // Jellyfin-relayed live streams keep the Jellyfin client.
+                val providerUrl = session.isDirectLive || session.isCatchup
+                val http = OkHttpDataSource.Factory(viewModel.mediaHttpClient)
+                    .apply { if (providerUrl) setDefaultRequestProperties(session.directLiveHeaders) }
+                val upstream: androidx.media3.datasource.DataSource.Factory = if (stabilize) {
+                    com.seerflix.tv.core.player.LiveStreamStabilizer.dataSourceFactory(http)
+                } else http
+                val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, upstream))
+                if (stabilize) factory.setLoadErrorHandlingPolicy(com.seerflix.tv.core.player.LiveStreamStabilizer.loadErrorPolicy())
+                player.setMediaSource(factory.createMediaSource(mediaItemBuilder.build()))
             } else {
                 player.setMediaItem(mediaItemBuilder.build())
             }
@@ -2454,6 +2460,22 @@ fun PlayerScreen(
                                                 onFocusChange = { focused ->
                                                     if (focused) focusedOsdActionLabel = strings.playerPreviousChannel
                                                     else if (focusedOsdActionLabel == strings.playerPreviousChannel) focusedOsdActionLabel = null
+                                                }
+                                            )
+                                        }
+                                        if (session != null && !state.isRestrictedProfile) {
+                                            val recording = state.liveTvChannels.firstOrNull { it.id == session.itemId }
+                                                ?.let { com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(it, System.currentTimeMillis()).first }
+                                                ?.timerId?.isNotBlank() == true
+                                            val recordLabel = if (recording) strings.dvrCancelRecording else strings.playerRecordProgram
+                                            PlayerControlIcon(
+                                                icon = Icons.Filled.FiberManualRecord,
+                                                label = recordLabel,
+                                                onClick = { viewModel.toggleRecordCurrentProgram() },
+                                                showActiveDot = recording,
+                                                onFocusChange = { focused ->
+                                                    if (focused) focusedOsdActionLabel = recordLabel
+                                                    else if (focusedOsdActionLabel == recordLabel) focusedOsdActionLabel = null
                                                 }
                                             )
                                         }

@@ -124,7 +124,19 @@ UiStrings(
     libraryJumpHint = "Zu Buchstabe springen",
 
     // DVR (0.7)
+    dvrRecord = "Aufnehmen",
+    dvrRecordSeries = "Serie aufnehmen",
+    dvrCancelRecording = "Aufnahme abbrechen",
+    dvrCancelSeries = "Serienaufnahme abbrechen",
+    dvrScheduled = "Geplante Aufnahmen",
+    dvrNoneScheduled = "Keine Aufnahmen geplant",
+    dvrRecordingSet = "Aufnahme geplant",
+    dvrSeriesSet = "Serienaufnahme geplant",
+    dvrCancelled = "Aufnahme abgebrochen",
+    dvrFailed = "Aufnahme konnte nicht geändert werden: %s",
+    dvrRecordingBadge = "REC",
     dvrWatchLive = "Live ansehen",
+    dvrProgramOptions = "Sendungsoptionen"
 ).apply {
     // Common (0.8)
     commonRetry = "Erneut versuchen"
@@ -310,6 +322,7 @@ UiStrings(
     liveOnNow = "JETZT • %s"
     liveUpNext = "DANACH"
     liveTuneIn = "Einschalten"
+    liveDvrRecordings = "Aufnahmen"
 
     // Customize Home dialog (0.8)
     customizeTitle = "Startseite anpassen • %s"
@@ -831,10 +844,16 @@ UiStrings(
     liveGridNow = "Jetzt"
     liveGridLater = "Später"
     liveNoProgramData = "Keine Programmdaten"
+    dvrPrePadding = "Vorlaufzeit"
+    dvrPostPadding = "Nachlaufzeit"
+    dvrPaddingMinutes = "%d Min."
+    dvrRecordNewOnly = "Nur neue Folgen"
+    dvrRecordAnyChannel = "Auf jedem Sender aufnehmen"
     playerChannels = "Sender"
     playerChannelsTitle = "Live-Sender"
     liveTabGuide = "Programmführer"
     liveTabOnNow = "Läuft jetzt"
+    liveTabRecordings = "Aufnahmen"
     liveFilterRecent = "Zuletzt"
     liveJumpPrimeTime = "Heute Abend"
     liveJumpTomorrow = "Morgen"
@@ -843,7 +862,7 @@ UiStrings(
     liveMinutesLeft = "noch %d Min."
     liveStartsIn = "Beginnt in %d Min."
     liveStartsAt = "Beginnt %s"
-    liveHintGuide = "OK: Ansehen  •  OK halten: Details & Favorit"
+    liveHintGuide = "OK: Ansehen  •  OK halten: Aufnehmen & Optionen"
     liveSectionRecent = "Zuletzt gesehen"
     liveSectionFavorites = "Lieblingssender"
     liveSectionSports = "Sport jetzt"
@@ -854,7 +873,9 @@ UiStrings(
     liveNextAt = "Danach: %1\$s · %2\$s"
     liveChannelsShort = "%d Sender"
     liveNoChannelNumber = "Kein Sender %s"
+    liveRecordingsEmpty = "Noch keine Aufnahmen"
     playerPreviousChannel = "Vorheriger Sender"
+    playerRecordProgram = "Diese Sendung aufnehmen"
     playerCinemaIntroBadge = "Kino-Intro"
     playerSkipCinemaIntro = "Intro überspringen"
     settingsLivingRoomSection = "Wohnzimmer"
@@ -1002,5 +1023,65 @@ UiStrings(
     liveMultiviewLoading = "Wird eingestellt…"
     settingsLiveScoresTitle = "Live-Sportergebnisse"
     settingsLiveScoresDesc = "Zeigt den Spielstand laufender Spiele im Programm, im Senderbanner und in Multiview. Die Ergebnisse stammen von ESPNs öffentlicher Anzeigetafel."
+
+    // Live TV lineup, catch-up, backup (0.9.22)
+    commonDone = "Fertig"
+    commonReset = "Zurücksetzen"
+    liveAddToGroup = "Meine Gruppen"
+    liveArrangeChannel = "Gruppen, Programmzeit & Position"
+    liveCatchupUnavailable = "Diese Sendung kann nicht abgespielt werden: Der Anbieter hat kein Archiv dafür und sie wurde nicht aufgenommen."
+    liveDeleteGroup = "Löschen"
+    liveGroupCustomTag = "eigene Gruppe"
+    liveGroupHiddenTag = "ausgeblendet"
+    liveGroupName = "Gruppenname"
+    liveGroupsEmpty = "Noch keine Gruppen. Lege hier eine an und füge Sender über das Sendermenü hinzu (OK halten)."
+    liveGroupsTitle = "Gruppen"
+    liveGuideOffset = "Programmzeit"
+    liveGuideOffsetNone = "±0"
+    liveGuideOffsetValue = "%s Min."
+    liveHideGroup = "Ausblenden"
+    liveJumpEarlier = "Früher"
+    liveManageGroups = "Gruppen & Reihenfolge"
+    liveMergeDuplicates = "Doppelte Sender zusammenführen"
+    liveMergeDuplicatesHint = "Derselbe Sender aus mehreren Playlists oder Tunern wird zu einem Eintrag; fällt eine Quelle aus, wird die nächste versucht."
+    liveMergedSources = "%d Quellen zusammengeführt"
+    liveMoveChannel = "Sender verschieben"
+    liveMovingHint = "%s verschieben  ·  ▲▼ bewegen  ·  OK fertig"
+    liveNewGroup = "Neue Gruppe"
+    liveRenameGroup = "Umbenennen"
+    liveShowGroup = "Einblenden"
+    liveSortCustom = "Eigene"
+    liveSortCustomHint = "Sender über ihr Menü verschieben (OK halten → Sender verschieben)."
+    liveSortLabel = "Senderreihenfolge"
+    liveSortName = "A–Z"
+    liveSortNumber = "Nummer"
+    liveSortProvider = "Anbieter"
+    liveWatchFromStart = "Von Anfang an"
+    settingsLiveTvSection = "Live-TV"
+    settingsCatchupTitle = "Catch-up"
+    settingsCatchupDesc = "Frühere Sendungen aus dem Programm abspielen. Automatisch funktioniert mit Xtream-Codes- und Flussonic-Anbietern; von Jellyfin aufgenommene Sendungen ebenfalls."
+    settingsCatchupAuto = "Automatisch"
+    settingsCatchupCustom = "Eigene URL"
+    settingsCatchupDaysTitle = "Programm reicht zurück"
+    settingsCatchupDaysValue = "%d Tag(e)"
+    settingsCatchupTemplateTitle = "Catch-up-URL"
+    settingsCatchupTemplateDesc = "Platzhalter: {url} {utc} {utcend} {duration} {Y} {m} {d} {H} {M}. Mit ? oder & beginnen, um sie an die Sender-URL anzuhängen."
+    settingsStreamStabilizerTitle = "Stream-Stabilisierung"
+    settingsStreamStabilizerDesc = "Hält Live-Sender bei Aussetzern des Anbieters am Laufen: Abgebrochene Verbindungen werden neu geöffnet und fehlgeschlagene HLS-Downloads im Player wiederholt."
+    settingsBackupSection = "Sichern & wiederherstellen"
+    backupDesc = "Sichert die Einstellungen dieses Fernsehers und die Vorlieben, Gruppen und Erinnerungen aller Profile. Passwörter und Anmeldungen sind nicht enthalten."
+    backupToServer = "Bei Jellyfin sichern"
+    backupRestoreFromServer = "Von Jellyfin wiederherstellen"
+    backupExportFile = "In Datei speichern"
+    backupImportFile = "Aus Datei laden"
+    backupSaved = "Sicherung gespeichert"
+    backupSavedFile = "Gespeichert unter %s"
+    backupRestored = "%d Profil(e) und die Einstellungen dieses Fernsehers wiederhergestellt"
+    backupNotFound = "Keine Sicherung gefunden"
+    backupFailed = "Fehlgeschlagen: %s"
+    backupNoFilePicker = "Dieser Fernseher hat keine Dateiauswahl. Nutze stattdessen „Von Jellyfin wiederherstellen“."
+    searchLiveTvRow = "Live-TV"
+    searchLiveChannel = "Sender"
+    liveTrySource = "Sender %s: nächste Quelle wird versucht"
 }
 }

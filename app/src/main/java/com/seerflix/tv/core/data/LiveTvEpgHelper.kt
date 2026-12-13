@@ -335,12 +335,35 @@ object LiveTvEpgHelper {
 
     // ---- Multiview ----
 
-    const val MULTIVIEW_MAX_TILES: Int = 4
+    /** Most tiles Multiview ever shows (3 × 3); the TV's decoders may allow fewer. */
+    const val MULTIVIEW_MAX_TILES: Int = 9
 
-    /** Columns × rows for [count] multiview tiles: 1 → 1×1, 2 → 2×1, 3–4 → 2×2. */
+    /** Columns × rows for [count] tiles: 1 → 1×1, 2 → 2×1, 3–4 → 2×2, 5–6 → 3×2, 7–9 → 3×3. */
     fun multiviewGrid(count: Int): Pair<Int, Int> = when {
         count <= 1 -> 1 to 1
         count == 2 -> 2 to 1
-        else -> 2 to 2
+        count <= 4 -> 2 to 2
+        count <= 6 -> 3 to 2
+        else -> 3 to 3
+    }
+
+    /**
+     * How many tiles this TV can play at once: what its H.264 decoder says it can run side by side
+     * (one kept free for the rest of the system), between 2 and [MULTIVIEW_MAX_TILES]. [decoderInstances]
+     * null (unknown) allows 4, the old fixed limit.
+     */
+    fun multiviewCapacity(decoderInstances: Int?): Int = when {
+        decoderInstances == null || decoderInstances <= 0 -> 4
+        else -> (decoderInstances - 1).coerceIn(2, MULTIVIEW_MAX_TILES)
+    }
+
+    /** Largest video size worth decoding in a tile when [count] tiles share a 1080p screen. */
+    fun multiviewTileVideoSize(count: Int): Pair<Int, Int> {
+        val (cols, rows) = multiviewGrid(count)
+        return when {
+            cols <= 1 -> 1920 to 1080
+            cols == 2 && rows <= 2 -> 1280 to 720
+            else -> 854 to 480
+        }
     }
 }

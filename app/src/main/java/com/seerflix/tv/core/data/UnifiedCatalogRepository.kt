@@ -11,6 +11,7 @@ import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.CollectionSummary
 import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.ContentRatingLimit
+import com.seerflix.tv.core.model.DvrTimerOptions
 import com.seerflix.tv.core.model.EpisodeSummary
 import com.seerflix.tv.core.model.ExtrasItem
 import com.seerflix.tv.core.model.GenreFilterOption
@@ -21,6 +22,7 @@ import com.seerflix.tv.core.model.ServerScopedId
 import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.LiveTvProgram
 import com.seerflix.tv.core.model.LibraryPage
+import com.seerflix.tv.core.model.ScheduledRecording
 import com.seerflix.tv.core.model.ScreensaverSlide
 import com.seerflix.tv.core.model.MediaRequestSummary
 import com.seerflix.tv.core.model.MediaStreamSpec
@@ -35,6 +37,8 @@ import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import com.seerflix.tv.core.network.CrossServerLinks
 import com.seerflix.tv.core.network.JellyfinApi
 import com.seerflix.tv.core.network.JellyfinCreatePlaylistRequest
@@ -4263,9 +4267,14 @@ class UnifiedCatalogRepository @Inject constructor(
         Unit
     }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Reopen issue failed"), it) }
 
-    suspend fun loadLiveTvChannelsAndPrograms(userId: String): List<LiveTvChannel> = coroutineScope {
+    suspend fun loadLiveTvChannelsAndPrograms(
+        userId: String,
+        /** Also load programmes that ended up to this many hours ago (catch-up). */
+        pastHours: Int = 0
+    ): List<LiveTvChannel> = coroutineScope {
         val nowInstant = Instant.now()
-        val minEndIso = DateTimeFormatter.ISO_INSTANT.format(nowInstant)
+        val past = pastHours.coerceIn(0, 14 * 24)
+        val minEndIso = DateTimeFormatter.ISO_INSTANT.format(nowInstant.minusSeconds(past * 3600L))
         val maxStartIso = DateTimeFormatter.ISO_INSTANT.format(nowInstant.plusSeconds(36L * 3600L))
         val channelsDeferred = async {
             runCatchingCancellable {
@@ -4280,7 +4289,7 @@ class UnifiedCatalogRepository @Inject constructor(
         suspend fun page(startIndex: Int, withTotal: Boolean) = runCatchingCancellable {
             jellyfinApi.getLiveTvPrograms(
                 userId = userId,
-                hasAired = false,
+                hasAired = if (past > 0) null else false,
                 limit = LIVE_TV_PROGRAM_PAGE,
                 startIndex = startIndex.takeIf { it > 0 },
                 minEndDate = minEndIso,
@@ -4296,7 +4305,8 @@ class UnifiedCatalogRepository @Inject constructor(
             val first = firstPageDeferred.await() ?: return@run emptyList<JellyfinItemDto>()
             val collected = first.items.toMutableList()
             if (first.items.size >= LIVE_TV_PROGRAM_PAGE) {
-                val cap = liveTvProgramCap(channels.size)
+                // A guide reaching into the past holds that much more.
+                val cap = liveTvProgramCap(channels.size) * (36 + past) / 36
                 val end = minOf(first.totalRecordCount, cap)
                 if (end > first.items.size) {
                     // The rest in parallel, a few requests at a time.
@@ -4343,6 +4353,8 @@ class UnifiedCatalogRepository @Inject constructor(
                     endMs = endMs,
                     timeRangeLabel = range,
                     isSeries = p.isSeries,
+                    timerId = p.timerId,
+                    seriesTimerId = p.seriesTimerId,
                     isMovie = p.isMovie,
                     isSports = p.isSports,
                     isNews = p.isNews,
@@ -4379,6 +4391,8 @@ class UnifiedCatalogRepository @Inject constructor(
                     endMs = eMs,
                     timeRangeLabel = range,
                     isSeries = cp.isSeries,
+                    timerId = cp.timerId,
+                    seriesTimerId = cp.seriesTimerId,
                     isMovie = cp.isMovie,
                     isSports = cp.isSports,
                     isNews = cp.isNews,
@@ -4439,6 +4453,61 @@ class UnifiedCatalogRepository @Inject constructor(
             if (favorite) jellyfinApi.addFavorite(userId, rawId)
             else jellyfinApi.removeFavorite(userId, rawId)
         }
+
+    /** Upcoming one-off recordings plus series rules, soonest first (series rules last). */
+    suspend fun loadScheduledRecordings(): List<ScheduledRecording> = coroutineScope {
+        val timersDeferred = async {
+            runCatchingCancellable { jellyfinApi.getLiveTvTimers().items }.getOrDefault(emptyList())
+        }
+        val seriesDeferred = async {
+            runCatchingCancellable { jellyfinApi.getLiveTvSeriesTimers().items }.getOrDefault(emptyList())
+        }
+        // Fallback label only: the guide formats [ScheduledRecording.startMs] itself with the TV's
+        // 12/24-hour setting and the app language.
+        val fmt = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withLocale(Locale.forLanguageTag(prefs.cachedUiLanguage.ifBlank { "en" }))
+            .withZone(ZoneId.systemDefault())
+        val single = timersDeferred.await().map { t ->
+            val start = parseIsoMillis(t.startDate)
+            ScheduledRecording(
+                id = t.id,
+                title = t.name.orEmpty().ifBlank { "Recording" },
+                channelName = t.channelName,
+                startMs = start,
+                timeLabel = if (start > 0L) fmt.format(Instant.ofEpochMilli(start)) else "",
+                isSeriesRule = false
+            )
+        }.sortedBy { it.startMs }
+        val series = seriesDeferred.await().map { t ->
+            ScheduledRecording(
+                id = t.id,
+                title = t.name.orEmpty().ifBlank { "Series" },
+                channelName = if (t.recordAnyChannel == true) null else t.channelName,
+                startMs = Long.MAX_VALUE,
+                timeLabel = "",
+                isSeriesRule = true
+            )
+        }
+        single + series
+    }
+
+    /**
+     * Schedules [programId] (or, with [series], every airing of its series) using the server's
+     * defaults patched with the user's [DvrTimerOptions] (padding, new-only, any-channel).
+     */
+    suspend fun scheduleRecording(
+        programId: String,
+        series: Boolean,
+        options: DvrTimerOptions = DvrTimerOptions()
+    ) {
+        val defaults = jellyfinApi.getLiveTvTimerDefaults(programId)
+        val payload = patchTimerDefaults(defaults, series, options)
+        if (series) jellyfinApi.createLiveTvSeriesTimer(payload) else jellyfinApi.createLiveTvTimer(payload)
+    }
+
+    suspend fun cancelRecording(timerId: String) = jellyfinApi.cancelLiveTvTimer(timerId)
+
+    suspend fun cancelSeriesRecording(seriesTimerId: String) = jellyfinApi.cancelLiveTvSeriesTimer(seriesTimerId)
 
     /**
      * Resolves an ambient theme song audio URL for [itemId] (via Jellyfin's `/Items/{id}/ThemeSongs`),
@@ -4680,6 +4749,27 @@ class UnifiedCatalogRepository @Inject constructor(
         val total = if (finished) state.emitted
         else maxOf(state.emitted + 1, state.streams.sumOf { it.total } - state.duplicates)
         LibraryPage(items.map { mapJellyfinItem(it) }, total)
+    }
+
+    /**
+     * The server's recording of a past programme ([title] on one of [channelIds], starting within
+     * 20 minutes of [startMs]), so the guide can play it when the provider has no archive.
+     */
+    suspend fun findRecordingFor(userId: String, channelIds: List<String>, title: String, startMs: Long): String? =
+        runCatchingCancellable {
+            val wanted = channelIds.toSet()
+            jellyfinApi.getLiveTvRecordings(userId).items.firstOrNull { rec ->
+                val sameChannel = rec.channelId == null || rec.channelId in wanted
+                val recStart = parseIsoMillis(rec.startDate)
+                sameChannel && rec.name.equals(title, ignoreCase = true) &&
+                    (recStart <= 0L || kotlin.math.abs(recStart - startMs) <= 20L * 60_000L)
+            }?.id
+        }.getOrNull()
+
+    suspend fun loadLiveTvRecordings(userId: String): List<UnifiedMediaItem> {
+        return runCatchingCancellable {
+            jellyfinApi.getLiveTvRecordings(userId).items.map { mapJellyfinItem(it) }
+        }.getOrDefault(emptyList())
     }
 
     private fun parseIsoMillis(iso: String?): Long {
@@ -5861,6 +5951,21 @@ class UnifiedCatalogRepository @Inject constructor(
                 "homevideos", "musicvideos" -> if (folderMode) "Video,Movie,MusicVideo,Folder" else "Video,Movie,MusicVideo"
                 else -> if (folderMode) "Video,Movie,Series,MusicVideo,Folder" else "Video,Movie,Series,MusicVideo"
             }
+        }
+
+        fun patchTimerDefaults(
+            defaults: JsonObject,
+            series: Boolean,
+            options: DvrTimerOptions
+        ): JsonObject {
+            val map = defaults.toMutableMap()
+            options.prePaddingSeconds?.let { map["PrePaddingSeconds"] = JsonPrimitive(it.coerceAtLeast(0)) }
+            options.postPaddingSeconds?.let { map["PostPaddingSeconds"] = JsonPrimitive(it.coerceAtLeast(0)) }
+            if (series) {
+                options.recordNewOnly?.let { map["RecordNewOnly"] = JsonPrimitive(it) }
+                options.recordAnyChannel?.let { map["RecordAnyChannel"] = JsonPrimitive(it) }
+            }
+            return JsonObject(map)
         }
 
         /**

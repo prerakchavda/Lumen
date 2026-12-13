@@ -89,6 +89,7 @@ private val BROWSE_GENRES: List<GenreFilterOption> = GenreFilterOption.ALL_GENRE
 fun SearchScreen(
     onBack: () -> Unit,
     onOpenDetails: (UnifiedMediaItem) -> Unit,
+    onPlayLiveChannel: (String) -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,7 +134,11 @@ fun SearchScreen(
         onClearRecentSearches = viewModel::clearRecentSearches,
         voiceSearchAvailable = voiceAvailable,
         onSelectMediaFilter = viewModel::setMediaFilter,
-        onSelectAvailabilityFilter = viewModel::setAvailabilityFilter
+        onSelectAvailabilityFilter = viewModel::setAvailabilityFilter,
+        onPlayLiveChannel = { channelId ->
+            viewModel.rememberCurrentQuery()
+            onPlayLiveChannel(channelId)
+        }
     )
 }
 
@@ -151,7 +156,8 @@ fun SearchContent(
     onClearRecentSearches: () -> Unit = {},
     voiceSearchAvailable: Boolean = true,
     onSelectMediaFilter: (SearchMediaFilter) -> Unit = {},
-    onSelectAvailabilityFilter: (SearchAvailabilityFilter) -> Unit = {}
+    onSelectAvailabilityFilter: (SearchAvailabilityFilter) -> Unit = {},
+    onPlayLiveChannel: (String) -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
@@ -450,7 +456,7 @@ fun SearchContent(
                         }
                     }
                 }
-                state.results.isEmpty() && state.personResults.isEmpty() -> {
+                state.results.isEmpty() && state.personResults.isEmpty() && state.liveHits.isEmpty() -> {
                     Column(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -538,6 +544,28 @@ fun SearchContent(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        if (state.liveHits.isNotEmpty() && !hasActiveFilter) {
+                            Text(
+                                text = strings.searchLiveTvRow,
+                                color = colors.white,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(bottom = 18.dp)
+                            ) {
+                                items(
+                                    state.liveHits,
+                                    key = { "live_${it.channel.id}_${it.program?.id.orEmpty()}" },
+                                    contentType = { "live_hit" }
+                                ) { hit ->
+                                    LiveSearchCard(hit = hit, onClick = { onPlayLiveChannel(hit.channel.id) })
                                 }
                             }
                         }
@@ -763,5 +791,81 @@ private fun SearchFilterPill(
             fontSize = 12.sp,
             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium
         )
+    }
+}
+
+/** A Live TV search result: a channel, or a programme on now / later on a channel. Opens the channel. */
+@Composable
+private fun LiveSearchCard(
+    hit: com.seerflix.tv.core.data.LiveTvEpgHelper.GuideSearchHit,
+    onClick: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    val strings = AppStrings.current
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(10.dp)
+    var focused by remember { mutableStateOf(false) }
+    val program = hit.program
+    val now = System.currentTimeMillis()
+    val timeLabel = when {
+        program == null -> strings.searchLiveChannel
+        program.startMs <= now -> strings.liveGridNow
+        else -> {
+            val start = java.util.Date(program.startMs)
+            val sameDay = android.text.format.DateUtils.isToday(program.startMs)
+            val time = android.text.format.DateFormat.getTimeFormat(context).format(start)
+            if (sameDay) time
+            else android.text.format.DateUtils.formatDateTime(
+                context, program.startMs,
+                android.text.format.DateUtils.FORMAT_SHOW_WEEKDAY or android.text.format.DateUtils.FORMAT_ABBREV_WEEKDAY
+            ) + " " + time
+        }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .width(300.dp)
+            .clip(shape)
+            .background(if (focused) colors.surfaceElevated else colors.surface)
+            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(10.dp)
+    ) {
+        SizedAsyncImage(
+            url = hit.channel.logoUrl,
+            contentDescription = hit.channel.name,
+            width = 56.dp,
+            height = 42.dp,
+            modifier = Modifier
+                .size(width = 56.dp, height = 42.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceElevated)
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = listOfNotNull(hit.channel.number?.takeIf { it.isNotBlank() }, hit.channel.name).joinToString("  "),
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = program?.title ?: hit.channel.name,
+                color = if (focused) colors.white else colors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = timeLabel,
+                color = if (program != null && program.startMs <= now) colors.accent else colors.textMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+        }
     }
 }

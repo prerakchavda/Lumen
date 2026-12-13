@@ -1,6 +1,7 @@
 package com.seerflix.tv.core.data
 
 import com.seerflix.tv.core.model.ContentRatingLimit
+import com.seerflix.tv.core.model.DvrTimerOptions
 import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.LiveTvFilter
 import com.seerflix.tv.core.model.LiveTvProgram
@@ -15,6 +16,11 @@ import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.player.CinemaIntroQueue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,6 +34,51 @@ class Phase3LiveTvAndPolishTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @Test
+    fun `patchTimerDefaults applies pre and post padding and series flags while keeping server defaults`() {
+        val defaults = JsonObject(
+            mapOf(
+                "ChannelId" to JsonPrimitive("ch-42"),
+                "ProgramId" to JsonPrimitive("prog-7"),
+                "PrePaddingSeconds" to JsonPrimitive(0),
+                "PostPaddingSeconds" to JsonPrimitive(0)
+            )
+        )
+
+        val single = UnifiedCatalogRepository.patchTimerDefaults(
+            defaults = defaults,
+            series = false,
+            options = DvrTimerOptions(prePaddingSeconds = 120, postPaddingSeconds = 900, recordNewOnly = true, recordAnyChannel = true)
+        )
+        assertEquals("ch-42", single["ChannelId"]?.jsonPrimitive?.content)
+        assertEquals(120, single["PrePaddingSeconds"]?.jsonPrimitive?.intOrNull)
+        assertEquals(900, single["PostPaddingSeconds"]?.jsonPrimitive?.intOrNull)
+        assertNull(single["RecordNewOnly"])
+        assertNull(single["RecordAnyChannel"])
+
+        val series = UnifiedCatalogRepository.patchTimerDefaults(
+            defaults = defaults,
+            series = true,
+            options = DvrTimerOptions(prePaddingSeconds = -30, postPaddingSeconds = 600, recordNewOnly = true, recordAnyChannel = false)
+        )
+        assertEquals(0, series["PrePaddingSeconds"]?.jsonPrimitive?.intOrNull)
+        assertEquals(600, series["PostPaddingSeconds"]?.jsonPrimitive?.intOrNull)
+        assertEquals(true, series["RecordNewOnly"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, series["RecordAnyChannel"]?.jsonPrimitive?.booleanOrNull)
+
+        // Untouched options keep the server's own recording defaults.
+        val serverDefaults = JsonObject(
+            mapOf(
+                "PrePaddingSeconds" to JsonPrimitive(120),
+                "PostPaddingSeconds" to JsonPrimitive(300),
+                "RecordNewOnly" to JsonPrimitive(true),
+                "RecordAnyChannel" to JsonPrimitive(false)
+            )
+        )
+        val untouched = UnifiedCatalogRepository.patchTimerDefaults(serverDefaults, series = true, options = DvrTimerOptions())
+        assertEquals(serverDefaults, untouched)
+    }
 
     @Test
     fun `LiveTvFilter matches Favorites, Movies, Sports, News, and Kids channels`() {
@@ -161,11 +212,12 @@ class Phase3LiveTvAndPolishTest {
     }
 
     @Test
-    fun `repository resolves theme song URL, filters kids screensaver backdrops`() = runBlocking {
+    fun `repository resolves theme song URL, filters kids screensaver backdrops, and patches DVR timer payload`() = runBlocking {
+        var postedSeriesTimer: JsonObject? = null
         val jfApi = Proxy.newProxyInstance(
             JellyfinApi::class.java.classLoader,
             arrayOf(JellyfinApi::class.java)
-        ) { _, method, _ ->
+        ) { _, method, args ->
             when (method.name) {
                 "getThemeSongs" -> JellyfinItemsResponse(
                     listOf(JellyfinItemDto(id = "theme-99", name = "Main Theme", type = "Audio")),
@@ -192,6 +244,11 @@ class Phase3LiveTvAndPolishTest {
                     ),
                     2
                 )
+                "getLiveTvTimerDefaults" -> JsonObject(mapOf("ProgramId" to JsonPrimitive("prog-1")))
+                "createLiveTvSeriesTimer" -> {
+                    postedSeriesTimer = args?.firstOrNull() as? JsonObject
+                    Unit
+                }
                 "getLiveTvChannels" -> JellyfinItemsResponse(
                     listOf(
                         JellyfinItemDto(
@@ -248,7 +305,18 @@ class Phase3LiveTvAndPolishTest {
         val slides = repo.loadScreensaverBackdrops("u-kid", kidsProfile)
         assertEquals(listOf("Toy Story"), slides.map { it.title })
 
-        // 3. Live TV channels populate favorite flag, category tags, and full program list
+        // 3. DVR timer patching sent to Jellyfin
+        repo.scheduleRecording(
+            programId = "prog-1",
+            series = true,
+            options = DvrTimerOptions(prePaddingSeconds = 300, postPaddingSeconds = 900, recordNewOnly = true, recordAnyChannel = true)
+        )
+        assertEquals(300, postedSeriesTimer?.get("PrePaddingSeconds")?.jsonPrimitive?.intOrNull)
+        assertEquals(900, postedSeriesTimer?.get("PostPaddingSeconds")?.jsonPrimitive?.intOrNull)
+        assertEquals(true, postedSeriesTimer?.get("RecordNewOnly")?.jsonPrimitive?.booleanOrNull)
+        assertEquals(true, postedSeriesTimer?.get("RecordAnyChannel")?.jsonPrimitive?.booleanOrNull)
+
+        // 4. Live TV channels populate favorite flag, category tags, and full program list
         val channels = repo.loadLiveTvChannelsAndPrograms("u-kid")
         assertEquals(1, channels.size)
         assertTrue(channels[0].isFavorite)

@@ -175,6 +175,8 @@ data class PlayerUiState(
     val recentLiveChannelIds: List<String> = emptyList(),
     /** Channels this profile hid: skipped by surfing and left out of the in-player channel list. */
     val hiddenLiveChannelIds: List<String> = emptyList(),
+    /** Kids / rating-limited profile: no DVR controls. */
+    val isRestrictedProfile: Boolean = false,
     /** Scores of games on the channel being watched (and the previous one), by programme id. */
     val liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
     val showLiveScores: Boolean = true,
@@ -210,6 +212,10 @@ class PlayerViewModel @Inject constructor(
     val softwareAudioDecodingEnabled: Boolean
         get() = prefs.cachedSoftwareAudioDecoding
 
+    /** Live TV: reconnect dropped provider streams / retry failed HLS loads in the player. */
+    val streamStabilizerEnabled: Boolean
+        get() = prefs.cachedLiveTvSettings.streamStabilizer
+
     private val initialItemId: String = savedStateHandle.get<String>("itemId").orEmpty()
     private val initialMediaSourceId: String? = savedStateHandle.get<String>("mediaSourceId")?.takeIf { it.isNotBlank() }
     private val initialAudioStreamIndex: Int? = savedStateHandle.get<String>("audioIndex")?.toIntOrNull()?.takeIf { it >= 0 }
@@ -223,6 +229,14 @@ class PlayerViewModel @Inject constructor(
     private val initialStartMs: Long? = savedStateHandle.get<String>("startMs")?.toLongOrNull()?.takeIf { it >= 0L }
     private val startFromBeginning: Boolean = savedStateHandle.get<String>("fromStart") == "true"
     private val openedBySyncPlay: Boolean = savedStateHandle.get<String>("syncplay") == "true"
+    /** Catch-up: the past programme to play from the provider's archive (start / end, epoch ms). */
+    private val initialCatchup: CatchupRequest? = run {
+        val start = savedStateHandle.get<String>("catchupStart")?.toLongOrNull() ?: 0L
+        val end = savedStateHandle.get<String>("catchupEnd")?.toLongOrNull() ?: 0L
+        if (start > 0L && end > start) {
+            CatchupRequest(start, end, savedStateHandle.get<String>("catchupTitle").orEmpty())
+        } else null
+    }
 
     /** Group commands for the player (only while in a SyncPlay group). */
     val syncPlayActions: SharedFlow<SyncPlayAction> = syncPlayManager.actions
@@ -372,7 +386,9 @@ class PlayerViewModel @Inject constructor(
                 initialStartMs != null && initialStartMs > 0L -> initialStartMs
                 else -> null
             }
-            loadItem(
+            if (initialCatchup != null) {
+                loadItem(initialItemId, resumeOverrideMs = 0L, catchup = initialCatchup, skipCinemaIntros = true)
+            } else loadItem(
                 initialItemId,
                 mediaSourceIdOverride = initialMediaSourceId,
                 audioStreamIndexOverride = initialAudioStreamIndex,
@@ -472,7 +488,9 @@ class PlayerViewModel @Inject constructor(
         /** After a remote subtitle download: the subtitle indexes that existed before it. */
         preselectNewSubtitleExcluding: Set<Int>? = null,
         /** Version switch: the previous version's tracks, to be found again on the new one. */
-        versionTrackMatch: VersionTrackMatch? = null
+        versionTrackMatch: VersionTrackMatch? = null,
+        /** Play a past programme on channel [itemId] from the archive / a server recording. */
+        catchup: CatchupRequest? = null
     ) {
         if (itemId.isBlank()) {
             _uiState.update { it.copy(isLoading = false, errorMessage = strings.playerInvalidItem) }
@@ -611,6 +629,7 @@ class PlayerViewModel @Inject constructor(
                     // This session's own list is newer than a profile read that may race its save.
                     recentLiveChannelIds = it.recentLiveChannelIds.ifEmpty { profile.recentLiveChannelIds },
                     hiddenLiveChannelIds = profile.hiddenLiveChannelIds,
+                    isRestrictedProfile = profile.isRestricted,
                     showLiveScores = profile.showLiveScores
                 )
             }
@@ -636,7 +655,36 @@ class PlayerViewModel @Inject constructor(
             // position from that session yet. Only matters when the server's resume point is used
             // (in-player reloads pass their own position, and other items have no pending stop).
             if (resumeOverrideMs == null && !isSameItem) playbackManager.awaitPendingStops(itemId)
-            playbackManager.preparePlaybackWithExtras(
+            if (catchup != null) {
+                val lineup = _uiState.value.liveTvChannels.ifEmpty {
+                    com.seerflix.tv.core.player.runCatchingCancellable { loadArrangedLiveChannels() }.getOrDefault(emptyList())
+                }
+                if (_uiState.value.liveTvChannels.isEmpty() && lineup.isNotEmpty()) {
+                    _uiState.update { it.copy(liveTvChannels = lineup) }
+                }
+                val channel = com.seerflix.tv.core.data.LiveTvLineup.find(lineup, itemId)
+                val ids = channel?.allIds ?: listOf(itemId)
+                // A server recording of the programme plays like any recording.
+                val recordingId = catalogRepository.findRecordingFor(activeUserId, ids, catchup.title, catchup.startMs)
+                if (recordingId != null) {
+                    loadItem(recordingId, resumeOverrideMs = 0L, mediaSourceIdOverride = null, skipCinemaIntros = true)
+                    return@launch
+                }
+            }
+            val preparedResult = if (catchup != null) {
+                val channel = com.seerflix.tv.core.data.LiveTvLineup.find(_uiState.value.liveTvChannels, itemId)
+                playbackManager.prepareCatchupPlayback(
+                    userId = activeUserId,
+                    channelIds = channel?.allIds ?: listOf(itemId),
+                    startMs = catchup.startMs,
+                    endMs = catchup.endMs,
+                    title = catchup.title.ifBlank { channel?.name.orEmpty() },
+                    subtitle = channel?.name,
+                    xtreamZone = { stream, headers ->
+                        com.seerflix.tv.core.player.CatchupUrls.xtreamZone(stream, mediaHttpClient, headers)
+                    }
+                ).map { com.seerflix.tv.core.player.PreparedPlayback(it, null, null, null) }
+            } else playbackManager.preparePlaybackWithExtras(
                 extrasScope = this,
                 userId = activeUserId,
                 itemId = itemId,
@@ -652,6 +700,7 @@ class PlayerViewModel @Inject constructor(
                 forceHls = forceHls,
                 forceServerAudioTranscode = forceServerAudioTranscode
             )
+            preparedResult
                 .onSuccess { prepared ->
                     preparedPlaySessionId = prepared.session.playSessionId
                     val previousSession = _uiState.value.session
@@ -807,7 +856,7 @@ class PlayerViewModel @Inject constructor(
                     }
                     if (adjustedSession.isLiveTv && _uiState.value.liveTvChannels.isEmpty()) {
                         launch(Dispatchers.IO) {
-                            val channels = catalogRepository.loadLiveTvChannelsAndPrograms(activeUserId)
+                            val channels = loadArrangedLiveChannels()
                             if (channels.isNotEmpty()) {
                                 _uiState.update { it.copy(liveTvChannels = channels) }
                             }
@@ -1041,6 +1090,7 @@ class PlayerViewModel @Inject constructor(
             )
             showFeedback(strings.playerTranscodeFallback.format(fallbackQuality.label), 4000L)
         } else {
+            if (session.isLiveTv && !session.isCatchup && tryLiveAlternate(session.itemId, currentPosMs)) return
             val detail = errorDetail?.takeIf { it.isNotBlank() } ?: strings.playerStreamError
             _uiState.update {
                 it.copy(
@@ -1897,6 +1947,33 @@ class PlayerViewModel @Inject constructor(
         return true
     }
 
+    /** Channel copies already tried for the channel being watched (merged duplicates). */
+    private val triedLiveIds = mutableSetOf<String>()
+
+    /**
+     * A merged channel (profile setting "merge duplicates") carries the same channel from other
+     * tuners / playlists. When the one playing fails, move on to the next copy not yet tried.
+     */
+    private fun tryLiveAlternate(failedId: String, currentPosMs: Long): Boolean {
+        val channel = _uiState.value.liveTvChannels.firstOrNull { failedId == it.id || failedId in it.alternateIds }
+            ?: return false
+        if (channel.alternateIds.isEmpty()) return false
+        triedLiveIds += failedId
+        val next = channel.allIds.firstOrNull { it !in triedLiveIds } ?: return false
+        triedLiveIds += next
+        reportStopped(currentPosMs)
+        loadItem(
+            itemId = next,
+            mediaSourceIdOverride = null,
+            burnInSubtitleOverride = null,
+            audioStreamIndexOverride = null,
+            resumeOverrideMs = 0L,
+            skipCinemaIntros = true
+        )
+        showFeedback(strings.liveTrySource.format(channel.name), 3000L)
+        return true
+    }
+
     fun tuneChannel(
         channel: com.seerflix.tv.core.model.LiveTvChannel,
         currentPosMs: Long,
@@ -1913,6 +1990,7 @@ class PlayerViewModel @Inject constructor(
         }
         // Ends the old channel's session so the server frees its tuner / live transcode.
         reportStopped(currentPosMs, reportState)
+        triedLiveIds.clear()
         loadItem(
             itemId = channel.id,
             mediaSourceIdOverride = null,
@@ -1976,6 +2054,51 @@ class PlayerViewModel @Inject constructor(
                     p.copy(recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(p.recentLiveChannelIds, channelId))
                 }
             }
+        }
+    }
+
+    /** Records what's on the current channel now, or cancels that recording if one is set. */
+    fun toggleRecordCurrentProgram() {
+        val state = _uiState.value
+        val session = state.session ?: return
+        if (!session.isLiveTv || state.isRestrictedProfile) return
+        val channel = state.liveTvChannels.firstOrNull { it.id == session.itemId } ?: return
+        val program = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(channel, System.currentTimeMillis()).first
+        if (program == null) {
+            showFeedback(strings.liveNoProgramData)
+            return
+        }
+        viewModelScope.launch {
+            val timerId = program.timerId
+            val result = com.seerflix.tv.core.player.runCatchingCancellable {
+                if (!timerId.isNullOrBlank()) catalogRepository.cancelRecording(timerId)
+                else catalogRepository.scheduleRecording(program.id, series = false)
+            }
+            showFeedback(
+                when {
+                    result.isFailure -> strings.dvrFailed.format(result.exceptionOrNull()?.message.orEmpty())
+                    !timerId.isNullOrBlank() -> strings.dvrCancelled
+                    else -> strings.dvrRecordingSet
+                }
+            )
+            if (result.isSuccess) refreshLiveTvChannels()
+        }
+    }
+
+    /** The lineup in this profile's order, with its merged duplicates and guide offsets. */
+    private suspend fun loadArrangedLiveChannels(): List<com.seerflix.tv.core.model.LiveTvChannel> {
+        val channels = catalogRepository.loadLiveTvChannelsAndPrograms(activeUserId)
+        val layout = authRepository.activeProfileFlow.first()?.liveTvLayout ?: return channels
+        return com.seerflix.tv.core.data.LiveTvLineup.arrange(channels, layout)
+    }
+
+    /** Reloads the lineup (REC marks, a guide that moved on while watching). */
+    fun refreshLiveTvChannels() {
+        if (_uiState.value.session?.isLiveTv != true || activeUserId.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val channels = com.seerflix.tv.core.player.runCatchingCancellable { loadArrangedLiveChannels() }
+                .getOrDefault(emptyList())
+            if (channels.isNotEmpty()) _uiState.update { it.copy(liveTvChannels = channels) }
         }
     }
 
@@ -2119,3 +2242,6 @@ class PlayerViewModel @Inject constructor(
 }
 
 private const val POST_PLAY_MAX_ITEMS = 8
+
+/** A past programme to play on a channel (catch-up). */
+data class CatchupRequest(val startMs: Long, val endMs: Long, val title: String)

@@ -288,7 +288,7 @@ interface JellyfinApi {
     @GET("LiveTv/Programs")
     suspend fun getLiveTvPrograms(
         @Query("UserId") userId: String,
-        @Query("HasAired") hasAired: Boolean = false,
+        @Query("HasAired") hasAired: Boolean? = false,
         @Query("Limit") limit: Int = 500,
         @Query("StartIndex") startIndex: Int? = null,
         @Query("Fields") fields: String = "Overview,ChannelInfo,Genres",
@@ -296,6 +296,13 @@ interface JellyfinApi {
         @Query("MaxStartDate") maxStartDate: String? = null,
         @Query("SortBy") sortBy: String? = "StartDate",
         @Query("EnableTotalRecordCount") enableTotalRecordCount: Boolean? = false
+    ): JellyfinItemsResponse
+
+    @GET("LiveTv/Recordings")
+    suspend fun getLiveTvRecordings(
+        @Query("UserId") userId: String,
+        @Query("Limit") limit: Int = 200,
+        @Query("Fields") fields: String = "Overview,RunTimeTicks,UserData,Genres"
     ): JellyfinItemsResponse
 
     @GET("SyncPlay/List")
@@ -398,6 +405,50 @@ interface JellyfinApi {
     /** Stores a log file on the server (Dashboard > Logs); needs "Allow client log upload". */
     @POST("ClientLog/Document")
     suspend fun uploadClientLog(@Body body: okhttp3.RequestBody): JellyfinClientLogResponse
+
+    // ---- Display preferences (settings backup) ----
+
+    @GET("DisplayPreferences/{id}")
+    suspend fun getDisplayPreferences(
+        @Path("id") id: String,
+        @Query("userId") userId: String,
+        @Query("client") client: String
+    ): kotlinx.serialization.json.JsonObject
+
+    @POST("DisplayPreferences/{id}")
+    suspend fun updateDisplayPreferences(
+        @Path("id") id: String,
+        @Query("userId") userId: String,
+        @Query("client") client: String,
+        @Body body: kotlinx.serialization.json.JsonObject
+    )
+
+    // ---- DVR ----
+
+    @GET("LiveTv/Timers")
+    suspend fun getLiveTvTimers(
+        @Query("IsActive") isActive: Boolean? = null,
+        @Query("IsScheduled") isScheduled: Boolean? = true
+    ): JellyfinTimersResponse
+
+    /** Recording defaults (padding, channel, times) for a programme; posted back to create a timer. */
+    @GET("LiveTv/Timers/Defaults")
+    suspend fun getLiveTvTimerDefaults(@Query("programId") programId: String): kotlinx.serialization.json.JsonObject
+
+    @POST("LiveTv/Timers")
+    suspend fun createLiveTvTimer(@Body body: kotlinx.serialization.json.JsonObject)
+
+    @DELETE("LiveTv/Timers/{timerId}")
+    suspend fun cancelLiveTvTimer(@Path("timerId") timerId: String)
+
+    @GET("LiveTv/SeriesTimers")
+    suspend fun getLiveTvSeriesTimers(): JellyfinTimersResponse
+
+    @POST("LiveTv/SeriesTimers")
+    suspend fun createLiveTvSeriesTimer(@Body body: kotlinx.serialization.json.JsonObject)
+
+    @DELETE("LiveTv/SeriesTimers/{timerId}")
+    suspend fun cancelLiveTvSeriesTimer(@Path("timerId") timerId: String)
 
     // ---- Multiple servers ----
 

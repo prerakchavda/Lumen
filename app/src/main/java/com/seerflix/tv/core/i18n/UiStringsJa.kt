@@ -124,7 +124,19 @@ UiStrings(
     libraryJumpHint = "頭文字へ移動",
 
     // DVR (0.7)
+    dvrRecord = "録画",
+    dvrRecordSeries = "シリーズ録画",
+    dvrCancelRecording = "録画をキャンセル",
+    dvrCancelSeries = "シリーズ録画をキャンセル",
+    dvrScheduled = "録画予約",
+    dvrNoneScheduled = "録画予約はありません",
+    dvrRecordingSet = "録画を予約しました",
+    dvrSeriesSet = "シリーズ録画を予約しました",
+    dvrCancelled = "録画をキャンセルしました",
+    dvrFailed = "録画を変更できませんでした: %s",
+    dvrRecordingBadge = "録画",
     dvrWatchLive = "ライブで視聴",
+    dvrProgramOptions = "番組オプション"
 ).apply {
     // Common (0.8)
     commonRetry = "再試行"
@@ -310,6 +322,7 @@ UiStrings(
     liveOnNow = "放送中 • %s"
     liveUpNext = "次の番組"
     liveTuneIn = "視聴する"
+    liveDvrRecordings = "録画番組"
 
     // Customize Home dialog (0.8)
     customizeTitle = "ホームのカスタマイズ • %s"
@@ -831,10 +844,16 @@ UiStrings(
     liveGridNow = "現在"
     liveGridLater = "次へ"
     liveNoProgramData = "番組情報なし"
+    dvrPrePadding = "開始前マージン"
+    dvrPostPadding = "終了後マージン"
+    dvrPaddingMinutes = "%d分"
+    dvrRecordNewOnly = "新着エピソードのみ"
+    dvrRecordAnyChannel = "どのチャンネルでも録画"
     playerChannels = "チャンネル"
     playerChannelsTitle = "ライブチャンネル"
     liveTabGuide = "番組表"
     liveTabOnNow = "放送中"
+    liveTabRecordings = "録画"
     liveFilterRecent = "最近"
     liveJumpPrimeTime = "今夜"
     liveJumpTomorrow = "明日"
@@ -843,7 +862,7 @@ UiStrings(
     liveMinutesLeft = "残り%d分"
     liveStartsIn = "%d分後に開始"
     liveStartsAt = "%s開始"
-    liveHintGuide = "OK: 視聴  •  OK長押し: 詳細とお気に入り"
+    liveHintGuide = "OK: 視聴  •  OK長押し: 録画とオプション"
     liveSectionRecent = "最近視聴したチャンネル"
     liveSectionFavorites = "お気に入りチャンネル"
     liveSectionSports = "放送中のスポーツ"
@@ -854,7 +873,9 @@ UiStrings(
     liveNextAt = "次: %1\$s · %2\$s"
     liveChannelsShort = "%dチャンネル"
     liveNoChannelNumber = "チャンネル%sはありません"
+    liveRecordingsEmpty = "録画はまだありません"
     playerPreviousChannel = "前のチャンネル"
+    playerRecordProgram = "この番組を録画"
     playerCinemaIntroBadge = "シネマイントロ"
     playerSkipCinemaIntro = "イントロをスキップ"
     settingsLivingRoomSection = "リビングルーム"
@@ -1002,5 +1023,65 @@ UiStrings(
     liveMultiviewLoading = "選局中…"
     settingsLiveScoresTitle = "スポーツのライブスコア"
     settingsLiveScoresDesc = "ガイド・チャンネルバナー・マルチビューで試合のスコアを表示します。スコアはESPNの公開スコアボードから取得します。"
+
+    // Live TV lineup, catch-up, backup (0.9.22)
+    commonDone = "完了"
+    commonReset = "リセット"
+    liveAddToGroup = "マイグループ"
+    liveArrangeChannel = "グループ・番組表の時刻・並び順"
+    liveCatchupUnavailable = "この番組は再生できません：プロバイダーにアーカイブがなく、録画もされていません。"
+    liveDeleteGroup = "削除"
+    liveGroupCustomTag = "マイグループ"
+    liveGroupHiddenTag = "非表示"
+    liveGroupName = "グループ名"
+    liveGroupsEmpty = "グループはまだありません。ここで作成し、チャンネルのメニュー（OK長押し）から追加してください。"
+    liveGroupsTitle = "グループ"
+    liveGuideOffset = "番組表の時刻"
+    liveGuideOffsetNone = "±0"
+    liveGuideOffsetValue = "%s分"
+    liveHideGroup = "非表示"
+    liveJumpEarlier = "前へ"
+    liveManageGroups = "グループと並び順"
+    liveMergeDuplicates = "重複チャンネルをまとめる"
+    liveMergeDuplicatesHint = "複数のプレイリストやチューナーの同じチャンネルを1つにまとめます。再生できないときは次のソースを試します。"
+    liveMergedSources = "%d件のソースを統合"
+    liveMoveChannel = "チャンネルを移動"
+    liveMovingHint = "%s を移動中  ·  ▲▼で移動  ·  OKで完了"
+    liveNewGroup = "新しいグループ"
+    liveRenameGroup = "名前を変更"
+    liveShowGroup = "表示"
+    liveSortCustom = "カスタム"
+    liveSortCustomHint = "チャンネルのメニュー（OK長押し → チャンネルを移動）から並べ替えます。"
+    liveSortLabel = "チャンネルの並び順"
+    liveSortName = "名前順"
+    liveSortNumber = "番号順"
+    liveSortProvider = "プロバイダー順"
+    liveWatchFromStart = "最初から見る"
+    settingsLiveTvSection = "ライブTV"
+    settingsCatchupTitle = "見逃し再生"
+    settingsCatchupDesc = "番組表から過去の番組を再生します。自動はXtream CodesとFlussonicのプロバイダーに対応。Jellyfinの録画も再生できます。"
+    settingsCatchupAuto = "自動"
+    settingsCatchupCustom = "カスタムURL"
+    settingsCatchupDaysTitle = "番組表をさかのぼる日数"
+    settingsCatchupDaysValue = "%d日"
+    settingsCatchupTemplateTitle = "見逃し再生URL"
+    settingsCatchupTemplateDesc = "プレースホルダー：{url} {utc} {utcend} {duration} {Y} {m} {d} {H} {M}。?または&で始めるとチャンネルのURLに追加されます。"
+    settingsStreamStabilizerTitle = "ストリーム安定化"
+    settingsStreamStabilizerDesc = "プロバイダーの不調時もライブ再生を継続します。切断された接続を開き直し、失敗したHLSのダウンロードをプレーヤー内で再試行します。"
+    settingsBackupSection = "バックアップと復元"
+    backupDesc = "このテレビの設定と各プロフィールの設定・グループ・リマインダーを保存します。パスワードとサインイン情報は含まれません。"
+    backupToServer = "Jellyfinにバックアップ"
+    backupRestoreFromServer = "Jellyfinから復元"
+    backupExportFile = "ファイルに保存"
+    backupImportFile = "ファイルから読み込む"
+    backupSaved = "バックアップしました"
+    backupSavedFile = "%s に保存しました"
+    backupRestored = "%d件のプロフィールとこのテレビの設定を復元しました"
+    backupNotFound = "バックアップが見つかりません"
+    backupFailed = "完了できませんでした：%s"
+    backupNoFilePicker = "このテレビにはファイル選択画面がありません。「Jellyfinから復元」を使ってください。"
+    searchLiveTvRow = "ライブTV"
+    searchLiveChannel = "チャンネル"
+    liveTrySource = "%s：別のソースを試しています"
 }
 }

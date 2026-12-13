@@ -71,7 +71,10 @@ data class SettingsUiState(
     val traktConnected: Boolean = false,
     /** Sign-in in progress: the code and URL to show. */
     val traktCode: com.seerflix.tv.core.network.TraktDeviceCodeDto? = null,
-    val traktMessage: String? = null
+    val traktMessage: String? = null,
+    val liveTvSettings: com.seerflix.tv.core.model.LiveTvSettings = com.seerflix.tv.core.model.LiveTvSettings(),
+    val backupBusy: Boolean = false,
+    val backupMessage: String? = null
 )
 
 @HiltViewModel
@@ -85,7 +88,8 @@ class SettingsViewModel @Inject constructor(
     private val pinThrottle: com.seerflix.tv.core.data.PinAttemptThrottle,
     private val traktAccount: com.seerflix.tv.core.data.TraktAccount,
     private val appUpdateChecker: AppUpdateChecker,
-    private val appUpdateInstaller: AppUpdateInstaller
+    private val appUpdateInstaller: AppUpdateInstaller,
+    private val backupRepository: com.seerflix.tv.core.data.BackupRepository
 ) : ViewModel() {
 
     private var profiles: List<UserProfile> = emptyList()
@@ -190,6 +194,9 @@ class SettingsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            prefs.liveTvSettingsFlow.collect { v -> _uiState.update { it.copy(liveTvSettings = v) } }
+        }
+        viewModelScope.launch {
             prefs.allowRemoteControlFlow.collect { v -> _uiState.update { it.copy(allowRemoteControl = v) } }
         }
         viewModelScope.launch {
@@ -239,6 +246,57 @@ class SettingsViewModel @Inject constructor(
             socketClient.start()
         }
     }
+
+    // ---- Live TV ----
+
+    private fun updateLiveTv(transform: (com.seerflix.tv.core.model.LiveTvSettings) -> com.seerflix.tv.core.model.LiveTvSettings) =
+        viewModelScope.launch { prefs.updateLiveTvSettings(transform) }
+
+    fun setCatchupMode(mode: com.seerflix.tv.core.model.CatchupMode) = updateLiveTv { it.copy(catchupMode = mode) }
+    fun setCatchupDays(days: Int) = updateLiveTv { it.copy(catchupDays = days.coerceIn(1, 7)) }
+    fun setCatchupTemplate(template: String) = updateLiveTv { it.copy(catchupTemplate = template.trim()) }
+    fun setStreamStabilizer(enabled: Boolean) = updateLiveTv { it.copy(streamStabilizer = enabled) }
+
+    // ---- Backup & restore ----
+
+    private fun runBackup(action: suspend () -> String) {
+        if (_uiState.value.backupBusy) return
+        _uiState.update { it.copy(backupBusy = true, backupMessage = null) }
+        viewModelScope.launch {
+            val message = try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                strings.backupFailed.format(e.message ?: e.javaClass.simpleName)
+            }
+            _uiState.update { it.copy(backupBusy = false, backupMessage = message) }
+        }
+    }
+
+    private fun restoredMessage(count: Int?): String =
+        if (count == null) strings.backupNotFound else strings.backupRestored.format(count)
+
+    fun backupToServer() = runBackup {
+        val userId = _uiState.value.profile?.jellyfinUserId ?: error("not signed in")
+        backupRepository.backupToServer(userId)
+        strings.backupSaved
+    }
+
+    fun restoreFromServer() = runBackup {
+        val userId = _uiState.value.profile?.jellyfinUserId ?: error("not signed in")
+        restoredMessage(backupRepository.restoreFromServer(userId))
+    }
+
+    fun exportBackupFile() = runBackup {
+        strings.backupSavedFile.format(backupRepository.exportToFile())
+    }
+
+    fun importBackupFile(uri: android.net.Uri) = runBackup {
+        restoredMessage(backupRepository.importFromUri(uri))
+    }
+
+    fun showBackupMessage(message: String) = _uiState.update { it.copy(backupMessage = message) }
 
     fun setAudioPassthrough(enabled: Boolean) = viewModelScope.launch {
         authRepository.updatePlaybackPreferences(audioPassthroughEnabled = enabled)
