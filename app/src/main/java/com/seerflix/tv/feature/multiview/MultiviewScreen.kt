@@ -2,6 +2,7 @@ package com.seerflix.tv.feature.multiview
 
 import android.net.Uri
 import android.view.ViewGroup
+import androidx.annotation.OptIn
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +67,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -260,6 +262,7 @@ internal fun MultiviewContent(
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun MultiviewTile(
     slot: MultiviewSlot,
@@ -517,6 +520,7 @@ private fun androidx.compose.foundation.layout.BoxScope.TileLabel(
     }
 }
 
+@OptIn(UnstableApi::class)
 private fun setLiveSource(
     player: ExoPlayer,
     session: PlaybackSessionData,
