@@ -738,9 +738,7 @@ class ScreenshotGeneratorTest {
             Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
                 com.seerflix.tv.feature.home.LiveTvGuideContent(
                     channels = state.liveTvChannels,
-                    recordings = state.liveTvRecordings,
                     onTuneChannel = {},
-                    onOpenRecording = {},
                     recentChannelIds = listOf("ch_espn", "ch_cnn", "ch_hbo"),
                     initialView = com.seerflix.tv.feature.home.LiveTvView.ON_NOW
                 )
@@ -749,18 +747,15 @@ class ScreenshotGeneratorTest {
     }
 
     @Test
-    fun liveTvProgramOptions() {
+    fun liveTvProgramDetails() {
         val state = sampleLiveTvState()
         val espn = state.liveTvChannels.first { it.id == "ch_espn" }
-        snapshotScreen("live_tv_program_options") {
+        snapshotScreen("live_tv_program_details") {
             Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
                 com.seerflix.tv.feature.home.LiveTvProgramDialog(
                     channel = espn,
                     selectedProgram = espn.currentProgram,
                     onWatch = {},
-                    onRecord = { _, _, _ -> },
-                    onCancel = {},
-                    onCancelSeries = {},
                     onDismiss = {}
                 )
             }
@@ -800,14 +795,14 @@ class ScreenshotGeneratorTest {
         fun prog(
             id: String, title: String, startMin: Long, lenMin: Long,
             sports: Boolean = false, movie: Boolean = false, news: Boolean = false, kids: Boolean = false,
-            live: Boolean = false, premiere: Boolean = false, rec: Boolean = false, image: String? = null,
+            live: Boolean = false, premiere: Boolean = false, image: String? = null,
             episode: String? = null, season: Int? = null, ep: Int? = null, overview: String? = null,
             genres: List<String> = emptyList(), rating: String? = null, series: Boolean = false
         ) = LiveTvProgram(
             id = id, title = title, overview = overview,
             startMs = base + startMin * min, endMs = base + (startMin + lenMin) * min,
             isSports = sports, isMovie = movie, isNews = news, isKids = kids,
-            isLive = live, isPremiere = premiere, timerId = if (rec) "t_$id" else null,
+            isLive = live, isPremiere = premiere,
             imageUrl = image, imageIsLandscape = image != null, episodeTitle = episode,
             seasonNumber = season, episodeNumber = ep, genres = genres, officialRating = rating, isSeries = series
         )
@@ -827,7 +822,7 @@ class ScreenshotGeneratorTest {
                 prog("e3", "NFL Live", 180, 60, sports = true)
             )),
             ch("ch_hbo", "501", "HBO 4K", "art://still/hbo/HBO/0xFF14182B/0xFF00D2FF", true, listOf(
-                prog("h1", "Dune: Part Two", -90, 166, movie = true, rec = true,
+                prog("h1", "Dune: Part Two", -90, 166, movie = true,
                     image = "art://still/dune/DUNE PART TWO/0xFF4A1E08/0xFFFFA726", rating = "PG-13"),
                 prog("h2", "The Last of Us", 76, 60, series = true, season = 2, ep = 1, episode = "Future Days", premiere = true),
                 prog("h3", "Real Time with Bill Maher", 136, 60)
@@ -872,11 +867,7 @@ class ScreenshotGeneratorTest {
             activeTab = HomeTab.LIVE_TV,
             profile = UserProfile("1", "Prerak", "1", "token", avatarColorHex = 0xFFE50914),
             isLoading = false,
-            liveTvChannels = channels,
-            liveTvRecordings = listOf(
-                samplePosterItem("rec1", "Formula 1: Monaco GP", "art://poster/f1/MONACO GP/0xFF3D0A0E/0xFFE50914", hd = AvailabilityTier.AVAILABLE, jfId = "rec1"),
-                samplePosterItem("rec2", "Severance Live Q&A", "art://poster/sevqa/SEVERANCE LIVE/0xFF0E3A4C/0xFF1CC8B8", hd = AvailabilityTier.AVAILABLE, jfId = "rec2")
-            )
+            liveTvChannels = channels
         )
     }
 

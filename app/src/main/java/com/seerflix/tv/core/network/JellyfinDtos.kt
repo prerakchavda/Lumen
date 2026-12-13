@@ -140,9 +140,6 @@ data class JellyfinItemDto(
     @SerialName("CollectionType") val collectionType: String? = null,
     @SerialName("ChannelNumber") val channelNumber: String? = null,
     @SerialName("CurrentProgram") val currentProgram: JellyfinLiveTvProgramDto? = null,
-    // Live TV programmes: set when a recording is scheduled for the programme / its series.
-    @SerialName("TimerId") val timerId: String? = null,
-    @SerialName("SeriesTimerId") val seriesTimerId: String? = null,
     @SerialName("StartDate") val startDate: String? = null,
     @SerialName("EndDate") val endDate: String? = null,
     @SerialName("IsSeries") val isSeries: Boolean = false,
@@ -182,9 +179,6 @@ data class JellyfinLiveTvProgramDto(
     @SerialName("EndDate") val endDate: String? = null,
     @SerialName("ChannelId") val channelId: String? = null,
     @SerialName("IsSeries") val isSeries: Boolean = false,
-    /** Set when a recording is scheduled for this programme / its series. */
-    @SerialName("TimerId") val timerId: String? = null,
-    @SerialName("SeriesTimerId") val seriesTimerId: String? = null,
     @SerialName("IsMovie") val isMovie: Boolean = false,
     @SerialName("IsSports") val isSports: Boolean = false,
     @SerialName("IsNews") val isNews: Boolean = false,
@@ -356,7 +350,13 @@ data class JellyfinMediaSourceDto(
      * Set when the server opened a live stream (Live TV tuner / M3U connection) for this source.
      * It stays open until a stop report carrying it, or `POST /LiveStreams/Close`, releases it.
      */
-    @SerialName("LiveStreamId") val liveStreamId: String? = null
+    @SerialName("LiveStreamId") val liveStreamId: String? = null,
+    /** "File" / "Http" / ... — Live TV channels from an M3U playlist or HDHomeRun are "Http". */
+    @SerialName("Protocol") val protocol: String? = null,
+    @SerialName("IsRemote") val isRemote: Boolean = false,
+    @SerialName("IsInfiniteStream") val isInfiniteStream: Boolean = false,
+    /** Headers the source needs (e.g. the User-Agent set on the M3U tuner in Jellyfin). */
+    @SerialName("RequiredHttpHeaders") val requiredHttpHeaders: Map<String, String> = emptyMap()
 )
 
 @Serializable
@@ -456,27 +456,6 @@ data class JellyfinSyncPlayPingRequest(
 @Serializable
 data class JellyfinClientLogResponse(
     @SerialName("FileName") val fileName: String = ""
-)
-
-@Serializable
-data class JellyfinTimersResponse(
-    @SerialName("Items") val items: List<JellyfinTimerDto> = emptyList(),
-    @SerialName("TotalRecordCount") val totalRecordCount: Int = 0
-)
-
-@Serializable
-data class JellyfinTimerDto(
-    @SerialName("Id") val id: String = "",
-    @SerialName("Name") val name: String? = null,
-    @SerialName("ChannelId") val channelId: String? = null,
-    @SerialName("ChannelName") val channelName: String? = null,
-    @SerialName("ProgramId") val programId: String? = null,
-    @SerialName("SeriesTimerId") val seriesTimerId: String? = null,
-    @SerialName("StartDate") val startDate: String? = null,
-    @SerialName("EndDate") val endDate: String? = null,
-    @SerialName("Status") val status: String? = null,
-    @SerialName("RecordAnyChannel") val recordAnyChannel: Boolean? = null,
-    @SerialName("RecordNewOnly") val recordNewOnly: Boolean? = null
 )
 
 @Serializable

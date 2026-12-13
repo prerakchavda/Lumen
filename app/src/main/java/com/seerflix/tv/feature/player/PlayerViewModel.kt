@@ -946,9 +946,29 @@ class PlayerViewModel @Inject constructor(
         return true
     }
 
+    /**
+     * The channel's provider URL didn't play (or kept dropping): stream it through Jellyfin, for
+     * this channel, from now on in this run.
+     */
+    fun fallbackDirectLiveToServer(currentPosMs: Long) {
+        val session = _uiState.value.session ?: return
+        if (!session.isDirectLive || _uiState.value.isLoading) return
+        playbackManager.markDirectLiveFailed(session.itemId)
+        reportStopped(currentPosMs)
+        loadItem(
+            itemId = session.itemId,
+            resumeOverrideMs = 0L,
+            skipCinemaIntros = true
+        )
+    }
+
     fun onPlaybackError(errorDetail: String?, currentPosMs: Long) {
         val currentState = _uiState.value
         val session = currentState.session ?: return
+        if (session.isDirectLive) {
+            fallbackDirectLiveToServer(currentPosMs)
+            return
+        }
         if (session.isCinemaIntro && executeCinemaIntroStep(cinemaIntroQueue.advance())) {
             // A pre-roll that fails to play is skipped: on to the next intro or the movie.
             return
@@ -1901,44 +1921,6 @@ class PlayerViewModel @Inject constructor(
                     p.copy(recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(p.recentLiveChannelIds, channelId))
                 }
             }
-        }
-    }
-
-    /** Records what's on the current channel now, or cancels that recording if one is set. */
-    fun toggleRecordCurrentProgram() {
-        val state = _uiState.value
-        val session = state.session ?: return
-        if (!session.isLiveTv) return
-        val channel = state.liveTvChannels.firstOrNull { it.id == session.itemId } ?: return
-        val program = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(channel, System.currentTimeMillis()).first
-        if (program == null) {
-            showFeedback(strings.liveNoProgramData)
-            return
-        }
-        viewModelScope.launch {
-            val timerId = program.timerId
-            val result = com.seerflix.tv.core.player.runCatchingCancellable {
-                if (!timerId.isNullOrBlank()) catalogRepository.cancelRecording(timerId)
-                else catalogRepository.scheduleRecording(program.id, series = false)
-            }
-            showFeedback(
-                when {
-                    result.isFailure -> strings.dvrFailed.format(result.exceptionOrNull()?.message.orEmpty())
-                    !timerId.isNullOrBlank() -> strings.dvrCancelled
-                    else -> strings.dvrRecordingSet
-                }
-            )
-            if (result.isSuccess) refreshLiveTvChannels()
-        }
-    }
-
-    /** Reloads the lineup (REC marks, a guide that moved on while watching). */
-    fun refreshLiveTvChannels() {
-        if (_uiState.value.session?.isLiveTv != true || activeUserId.isBlank()) return
-        viewModelScope.launch(Dispatchers.IO) {
-            val channels = com.seerflix.tv.core.player.runCatchingCancellable { catalogRepository.loadLiveTvChannelsAndPrograms(activeUserId) }
-                .getOrDefault(emptyList())
-            if (channels.isNotEmpty()) _uiState.update { it.copy(liveTvChannels = channels) }
         }
     }
 

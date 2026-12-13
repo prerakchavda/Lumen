@@ -54,7 +54,6 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -277,6 +276,10 @@ fun PlayerScreen(
     var syncPlayNotice by remember { mutableStateOf<String?>(null) }
     var channelNumberBuffer by remember { mutableStateOf("") }
     var behindLiveWindowRetries by remember { mutableIntStateOf(0) }
+    /** Live TV: this stream has played (so an error is a drop to reconnect, not a bad URL). */
+    var liveStreamStarted by remember { mutableStateOf(false) }
+    /** Live TV: reconnects since the stream last played; reset once it plays again. */
+    var liveReconnects by remember { mutableIntStateOf(0) }
     var transientIoRetries by remember { mutableIntStateOf(0) }
     var hasInitializedOffsetEffect by remember { mutableStateOf(false) }
     var hasInitializedAudioOffsetEffect by remember { mutableStateOf(false) }
@@ -426,9 +429,13 @@ fun PlayerScreen(
                     Player.STATE_BUFFERING -> viewModel.reportSyncPlayState(
                         ready = false, positionMs = player.currentPosition, isPlaying = player.playWhenReady
                     )
-                    Player.STATE_READY -> viewModel.reportSyncPlayState(
-                        ready = true, positionMs = player.currentPosition, isPlaying = player.playWhenReady
-                    )
+                    Player.STATE_READY -> {
+                        liveStreamStarted = true
+                        liveReconnects = 0
+                        viewModel.reportSyncPlayState(
+                            ready = true, positionMs = player.currentPosition, isPlaying = player.playWhenReady
+                        )
+                    }
                 }
             }
 
@@ -588,6 +595,29 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val live = viewModel.uiState.value.session?.takeIf { it.isLiveTv }
+                if (live != null && error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    when {
+                        // The provider URL never played (blocked, needs other headers, a format
+                        // the TV can't open): switch this channel to Jellyfin's stream.
+                        live.isDirectLive && !liveStreamStarted -> {
+                            viewModel.fallbackDirectLiveToServer(player.currentPosition.coerceAtLeast(0L))
+                            return
+                        }
+                        // A stream that was playing dropped: reconnect quietly at the live edge,
+                        // like a dedicated IPTV player, instead of showing an error.
+                        liveReconnects < LIVE_MAX_RECONNECTS -> {
+                            liveReconnects++
+                            player.seekToDefaultPosition()
+                            player.prepare()
+                            return
+                        }
+                        live.isDirectLive -> {
+                            viewModel.fallbackDirectLiveToServer(player.currentPosition.coerceAtLeast(0L))
+                            return
+                        }
+                    }
+                }
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW &&
                     behindLiveWindowRetries < 3
                 ) {
@@ -934,6 +964,43 @@ fun PlayerScreen(
     // Keyed on playSessionId too: retry, audio/downmix toggles and subtitle downloads reload the
     // same item with an identical direct-play URL, and must still re-prepare the player (otherwise
     // a player left in the error state stays black).
+    // Live TV stall watchdog: a stream that sits buffering (provider hiccup, dead connection that
+    // never errors) is reopened at the live edge, as IPTV players do, instead of spinning forever.
+    LaunchedEffect(player, state.session?.playSessionId, state.session?.isLiveTv) {
+        if (state.session?.isLiveTv != true) return@LaunchedEffect
+        var bufferingSinceMs = 0L
+        while (true) {
+            delay(1_000L)
+            val stalled = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+            if (!stalled) {
+                bufferingSinceMs = 0L
+                continue
+            }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (bufferingSinceMs == 0L) bufferingSinceMs = now
+            // Longer grace before the first frame: opening a channel can take a few seconds.
+            val limit = if (liveStreamStarted) LIVE_STALL_MS else LIVE_FIRST_FRAME_STALL_MS
+            if (now - bufferingSinceMs < limit) continue
+            bufferingSinceMs = 0L
+            val live = viewModel.uiState.value.session ?: break
+            if (live.isDirectLive && !liveStreamStarted) {
+                viewModel.fallbackDirectLiveToServer(player.currentPosition.coerceAtLeast(0L))
+                break
+            }
+            if (liveReconnects >= LIVE_MAX_RECONNECTS) {
+                if (live.isDirectLive) {
+                    viewModel.fallbackDirectLiveToServer(player.currentPosition.coerceAtLeast(0L))
+                    break
+                }
+                continue
+            }
+            liveReconnects++
+            player.stop()
+            player.seekToDefaultPosition()
+            player.prepare()
+        }
+    }
+
     LaunchedEffect(player, state.session?.itemId, state.session?.playSessionId, state.session?.streamUrl) {
         val session = state.session ?: return@LaunchedEffect
         // Back on screen after the player was released: a new play session is being loaded.
@@ -944,6 +1011,8 @@ fun PlayerScreen(
         if (state.isLoading) return@LaunchedEffect
         behindLiveWindowRetries = 0
         transientIoRetries = 0
+        liveStreamStarted = false
+        liveReconnects = 0
         detectedVideoFrameRate = 0f
         activeVideoDecoderName = null
         activeAudioDecoderName = null
@@ -1014,7 +1083,18 @@ fun PlayerScreen(
             if (subConfigs.isNotEmpty()) {
                 mediaItemBuilder.setSubtitleConfigurations(subConfigs)
             }
-            player.setMediaItem(mediaItemBuilder.build())
+            if (session.isDirectLive) {
+                // Straight from the provider / tuner: its own connection with the headers the
+                // M3U tuner asks for, never the Jellyfin client's (no Jellyfin token leaves the app).
+                val direct = OkHttpDataSource.Factory(viewModel.mediaHttpClient)
+                    .setDefaultRequestProperties(session.directLiveHeaders)
+                player.setMediaSource(
+                    DefaultMediaSourceFactory(DefaultDataSource.Factory(context, direct))
+                        .createMediaSource(mediaItemBuilder.build())
+                )
+            } else {
+                player.setMediaItem(mediaItemBuilder.build())
+            }
         }
 
         // Apply profile preferred audio & subtitle defaults. Track overrides belong to the previous
@@ -2274,20 +2354,6 @@ fun PlayerScreen(
                                                 }
                                             )
                                         }
-                                        val recording = state.liveTvChannels.firstOrNull { it.id == session.itemId }
-                                            ?.let { com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(it, System.currentTimeMillis()).first }
-                                            ?.timerId?.isNotBlank() == true
-                                        val recordLabel = if (recording) strings.dvrCancelRecording else strings.playerRecordProgram
-                                        PlayerControlIcon(
-                                            icon = Icons.Filled.FiberManualRecord,
-                                            label = recordLabel,
-                                            onClick = { viewModel.toggleRecordCurrentProgram() },
-                                            showActiveDot = recording,
-                                            onFocusChange = { focused ->
-                                                if (focused) focusedOsdActionLabel = recordLabel
-                                                else if (focusedOsdActionLabel == recordLabel) focusedOsdActionLabel = null
-                                            }
-                                        )
                                     }
                                     if (state.drawerSeasons.isNotEmpty() || !session?.seriesId.isNullOrBlank()) {
                                         PlayerControlIcon(
@@ -2924,14 +2990,6 @@ private fun ChannelSheetRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (cur?.isRecording == true) {
-                    Box(
-                        Modifier
-                            .size(7.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFFE53935))
-                    )
-                }
             }
             Text(
                 text = cur?.title ?: strings.liveStream,
@@ -3034,16 +3092,6 @@ internal fun LiveChannelBanner(
                 )
                 if (channel.isFavorite) {
                     Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(15.dp))
-                }
-                if (cur?.isRecording == true) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xFFD32F2F))
-                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                    ) {
-                        Text(strings.dvrRecordingBadge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                    }
                 }
                 if (cur?.isLive == true) {
                     Box(
@@ -4328,6 +4376,12 @@ private fun TrackChoiceRow(
     }
 }
 
+/** Quiet reconnects of a live stream in a row before giving up (or falling back to Jellyfin). */
+private const val LIVE_MAX_RECONNECTS = 5
+/** A playing live stream stuck buffering this long is reopened. */
+private const val LIVE_STALL_MS = 8_000L
+/** Before the first frame: how long a channel may take to open before it counts as stuck. */
+private const val LIVE_FIRST_FRAME_STALL_MS = 12_000L
 private const val SUBTITLE_OFFSET_RELOAD_DEBOUNCE_MS = 800L
 private const val SCRUB_SEEK_DEBOUNCE_MS = 300L
 /** How long the end of a movie waits for its "More Like This" titles before leaving the player. */

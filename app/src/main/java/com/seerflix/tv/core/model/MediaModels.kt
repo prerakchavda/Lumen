@@ -603,10 +603,6 @@ data class LiveTvProgram(
     val endMs: Long = 0L,
     val timeRangeLabel: String = "",
     val isSeries: Boolean = false,
-    /** Set when this programme is scheduled to record. */
-    val timerId: String? = null,
-    /** Set when the whole series is scheduled to record. */
-    val seriesTimerId: String? = null,
     val isMovie: Boolean = false,
     val isSports: Boolean = false,
     val isNews: Boolean = false,
@@ -627,8 +623,6 @@ data class LiveTvProgram(
     val isPremiere: Boolean = false,
     val isRepeat: Boolean = false
 ) {
-    val isRecording: Boolean get() = !timerId.isNullOrBlank() || !seriesTimerId.isNullOrBlank()
-
     /** "S2 E5" when the guide numbers the episode. */
     val seasonEpisodeLabel: String?
         get() = when {
@@ -659,17 +653,6 @@ data class LiveTvChannel(
     val groups: List<String> = emptyList()
 )
 
-/** A recording scheduled on the server's DVR (one programme, or a whole series rule). */
-@Immutable
-data class ScheduledRecording(
-    val id: String,
-    val title: String,
-    val channelName: String?,
-    val startMs: Long,
-    val timeLabel: String,
-    val isSeriesRule: Boolean
-)
-
 enum class LiveTvFilter {
     ALL, FAVORITES, RECENT, MOVIES, SPORTS, NEWS, KIDS;
 
@@ -688,18 +671,6 @@ enum class LiveTvFilter {
         }
     }
 }
-
-/**
- * The user's DVR choices for one recording. `null` keeps the server's default
- * (Dashboard → Live TV), so pressing Record without touching anything behaves like Jellyfin web.
- */
-@Immutable
-data class DvrTimerOptions(
-    val prePaddingSeconds: Int? = null,
-    val postPaddingSeconds: Int? = null,
-    val recordNewOnly: Boolean? = null,
-    val recordAnyChannel: Boolean? = null
-)
 
 @Immutable
 data class ScreensaverSlide(
@@ -843,6 +814,12 @@ data class PlaybackSessionData(
     val externalSubtitleFiles: List<ExternalSubtitleFile> = emptyList(),
     val directPlayUrl: String? = null,
     val isLiveTv: Boolean = false,
+    /**
+     * Live TV played straight from the provider / tuner URL (like TiviMate) instead of through
+     * Jellyfin's relay / ffmpeg. [streamUrl] is then the provider's URL; send [directLiveHeaders].
+     */
+    val isDirectLive: Boolean = false,
+    val directLiveHeaders: Map<String, String> = emptyMap(),
     val playMethod: PlayMethod = if (isHls) PlayMethod.TRANSCODE else PlayMethod.DIRECT_PLAY,
     val transcodeReasons: List<String> = emptyList(),
     val videoBitrate: Long? = null,

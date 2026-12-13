@@ -33,8 +33,8 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 ### Live TV "On Now" Hub (Recently Watched, Favorites, Sports / Movies / News On Now)
 ![Live TV On Now](screenshots/live-tv-on-now.png)
 
-### Live TV Programme Options & In-Player Channel Banner
-![Live TV Programme Options](screenshots/live-tv-program-options.png)
+### Live TV Programme Details & In-Player Channel Banner
+![Live TV Programme Details](screenshots/live-tv-program-details.png)
 ![Live TV Channel Banner](screenshots/live-tv-player-banner.png)
 
 ### Search, People & Genre Discovery
@@ -70,13 +70,16 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 
 ## Key Features
 - **Live TV, rebuilt (new in this update)**, modelled on dedicated IPTV players (TiviMate, YouTube TV, Channels DVR, Plex Live TV):
-  - **Guide / On Now / Recordings** pages instead of one long list.
-  - **Programme details above the guide** follow focus: artwork, LIVE / NEW / REC / category badges, season & episode, rating, genres, time left with progress, and the synopsis.
-  - **Better time grid**: a red **now-line**, category colour stripes (sports, movies, news, kids), "‹" on programmes that started earlier, a progress line on what's on now, ended shows dimmed, smooth 90-minute scrolling at the edges, and **Now / Tonight / Tomorrow** jumps. OK on what's on now watches it; OK on a later show opens Record.
+  - **Direct streaming**: channels play straight from your IPTV provider or tuner (the URL Jellyfin has for the channel, with the provider's required headers) instead of through Jellyfin's relay or a transcode. Faster channel changes, fewer drops, and no extra provider connection held by the server. If a channel's direct stream won't play, Lumen switches that channel to Jellyfin's stream automatically.
+  - **Stays on air like an IPTV player**: a stream that drops or stalls is reopened at the live edge quietly (up to 5 times in a row) instead of showing an error.
+  - **DVR removed**: recording, the Recordings page and REC badges are gone. Use Jellyfin's own web UI if you still need recordings.
+  - **Guide / On Now** pages instead of one long list.
+  - **Programme details above the guide** follow focus: artwork, LIVE / NEW / category badges, season & episode, rating, genres, time left with progress, and the synopsis.
+  - **Better time grid**: a red **now-line**, category colour stripes (sports, movies, news, kids), "‹" on programmes that started earlier, a progress line on what's on now, ended shows dimmed, smooth 90-minute scrolling at the edges, and **Now / Tonight / Tomorrow** jumps. OK on what's on now watches it; OK on a later show opens its details.
   - **Filters in one place**: All, Favorites, **Recent**, Movies, Sports, News, Kids, plus your **provider's channel groups** (e.g. M3U `group-title`) when the server exposes them.
   - **On Now hub**: rows of live tiles — Recently Watched, Favorite Channels, Sports / Movies / News / Kids on now, All Channels — with time left and what's next.
   - **Channel number entry** previews the channel while you type ("CH 20 → 201 ESPN") and says when there is no such channel.
-  - **In the player**: a channel **info banner** (logo, number, what's on, progress, time left, next, previous channel, clock) on every tune; **Right** opens a channel list with logos, progress and All / Favorites / Recent; **Left** shows the banner; **Previous Channel** button and the remote's **Last** key; **Record This Program** straight from the controls.
+  - **In the player**: a channel **info banner** (logo, number, what's on, progress, time left, next, previous channel, clock) on every tune; **Right** opens a channel list with logos, progress and All / Favorites / Recent; **Left** shows the banner; **Previous Channel** button and the remote's **Last** key.
   - Recently watched channels are remembered per profile.
 - **0.9.11 fix**: on the Netflix and Apple TV looks, pressing Down from the top tabs moves into the page again (it did nothing after picking Movies or TV Shows in 0.9.10).
 - **Modern Netflix Look (new in 0.9.10)**: the Netflix preset now has a text tab bar across the top (it fades away once you scroll into the rows), a taller banner with a **"#1 in Movies Today"** line for Top 10 titles, Netflix-style rectangular buttons, and poster cards that **widen to the title's backdrop, name and details** when you rest on them. "4K" / "In Library" stickers and the play icon on Continue Watching cards are gone.
@@ -184,8 +187,8 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - A dedicated **Settings** screen for playback (capability matching, passthrough, downmix, frame-rate matching, autoplay, auto-skip), remote control and server connection.
   - **Subtitle Styling**: text size, color (white / yellow / cyan / green / grey), background opacity, edge style (outline, drop shadow, raised, none) and position, with a live preview.
   - **Crash Reports & Log Upload**: after a crash Lumen offers to store a report on *your own* Jellyfin server (Dashboard → Logs); **Send logs** in Settings uploads device info, detected playback support and the recent app log with sign-in tokens removed. Nothing is sent anywhere else.
-- **Live TV & DVR, Collections, Coming Soon & Extras**:
-  - Dedicated **Live TV** tab with EPG Now/Next timeline bars, live channel tuning, DVR recordings, and **DVR scheduling** (new in 0.7): hold OK on a channel to record the current or next programme or the whole series, see REC badges in the guide, and cancel from the **Scheduled recordings** list.
+- **Live TV, Collections, Coming Soon & Extras**:
+  - Dedicated **Live TV** tab with EPG Now/Next timeline bars and live channel tuning. (DVR scheduling from 0.7 was removed in 0.9.20.)
   - **Collections & Saga Completion** (`Part of Saga` + 1-click `Request Missing`), **Coming Soon** countdown reminders, **Extras & Special Features** row on Details, **On-Device YouTube Trailers** (`NewPipeExtractor`), **In-App GitHub Release Updater**, and localized UI (`English`, `Español`, `Français`, `Deutsch`, `日本語`) + metadata language support.
 
 > Lumen is video-focused: music, photo and audiobook libraries are not shown.

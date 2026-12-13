@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Like [runCatching] but rethrows [CancellationException] so cancelled coroutines stay cancelled
@@ -277,6 +278,14 @@ class JellyfinPlaybackManager @Inject constructor(
         reportQueue.trySend { reportStopped(live.session, 0L, liveStreamId = live.liveStreamId) }
     }
 
+    /** Channels whose direct provider URL failed this run: they go through the server instead. */
+    private val directLiveFailedChannels: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** [channelId] (scoped) couldn't be played from its provider URL: use Jellyfin's stream next time. */
+    fun markDirectLiveFailed(channelId: String) {
+        directLiveFailedChannels += channelId
+    }
+
     /** Remembers the live stream [session] plays from (see [OpenLiveStream]). */
     private fun registerLiveStream(session: PlaybackSessionData, liveStreamId: String?) {
         if (liveStreamId.isNullOrBlank()) return
@@ -482,7 +491,10 @@ class JellyfinPlaybackManager @Inject constructor(
                 session: ServerSession,
                 id: String,
                 sourceId: String?,
-                enableDirectPlay: Boolean? = initialEnableDirectPlay
+                enableDirectPlay: Boolean? = initialEnableDirectPlay,
+                // Not until we know the item is a channel that has to go through the server: an
+                // opened stream holds a tuner / provider connection even if it is never played.
+                autoOpenLiveStream: Boolean = false
             ): Deferred<JellyfinPlaybackInfoResponse?> = async {
                 runCatchingCancellable {
                     session.api.getPlaybackInfo(
@@ -495,7 +507,8 @@ class JellyfinPlaybackManager @Inject constructor(
                             subtitleStreamIndex = burnInSubtitleIndex ?: subtitleStreamIndex,
                             maxAudioChannels = effectiveMaxAudioChannels,
                             deviceProfile = deviceProfileFor(session),
-                            enableDirectPlay = enableDirectPlay
+                            enableDirectPlay = enableDirectPlay,
+                            autoOpenLiveStream = autoOpenLiveStream
                         )
                     )
                 }.getOrNull()
@@ -552,12 +565,28 @@ class JellyfinPlaybackManager @Inject constructor(
             val item = target.item
             var playback = playbackDeferred.await()
 
+            // Live TV: play the provider / tuner URL directly when Jellyfin exposes one (no relay,
+            // no ffmpeg: faster channel changes, no server-side drops). Otherwise, or after this
+            // channel failed that way, have the server open the stream as before.
+            val isChannel = item.type.equals("TvChannel", ignoreCase = true)
+            val directLive = if (isChannel && !forceHls && burnInSubtitleIndex == null &&
+                session.scope(item.id) !in directLiveFailedChannels
+            ) {
+                playback?.let { pickDirectLiveSource(it, sourceId) }
+            } else null
+            val openLive = isChannel && directLive == null
+            if (openLive) {
+                playback = playbackInfoAsync(session, item.id, sourceId, autoOpenLiveStream = true).await() ?: playback
+            }
+
             // Server quirk: when a file's audio track isn't flagged default (or user picked a track
             // whose codec or channel count requires server conversion), Jellyfin may approve direct
             // play without checking the audio track. Ask again with direct play off to get converted audio.
-            if (playback != null && directPlaysUnsupportedAudio(playback, sourceId, deviceProfileFor(session), audioStreamIndex)) {
+            if (directLive == null && playback != null &&
+                directPlaysUnsupportedAudio(playback, sourceId, deviceProfileFor(session), audioStreamIndex)
+            ) {
                 val first: JellyfinPlaybackInfoResponse = playback
-                playback = playbackInfoAsync(session, item.id, sourceId, enableDirectPlay = false).await() ?: first
+                playback = playbackInfoAsync(session, item.id, sourceId, enableDirectPlay = false, autoOpenLiveStream = openLive).await() ?: first
                 // A live stream the server opened for the discarded answer is never played.
                 if (playback !== first) releaseLiveStreamsOf(session, item.id, first)
             }
@@ -590,9 +619,20 @@ class JellyfinPlaybackManager @Inject constructor(
                         forceServerAudioTranscode = forceServerAudioTranscode
                     )
                 )
-                onSessionBuilt(prepared.playSessionId)
+                val finalSession = if (directLive != null) {
+                    prepared.copy(
+                        streamUrl = directLive.url,
+                        directPlayUrl = directLive.url,
+                        isHls = directLive.isHls,
+                        isDirectLive = true,
+                        directLiveHeaders = directLive.headers,
+                        playMethod = PlayMethod.DIRECT_PLAY,
+                        transcodeReasons = emptyList()
+                    )
+                } else prepared
+                onSessionBuilt(finalSession.playSessionId)
                 PreparedPlayback(
-                    session = prepared,
+                    session = finalSession,
                     videoFrameRate = frameRate,
                     segments = segmentsDeferred,
                     nextEpisode = nextEpisodeDeferred,
@@ -1472,6 +1512,40 @@ class JellyfinPlaybackManager @Inject constructor(
                 ),
                 codecProfiles = codecProfiles
             )
+        }
+
+        /** A Live TV source the TV can open itself, without Jellyfin in between. */
+        data class DirectLiveSource(
+            val url: String,
+            val isHls: Boolean,
+            val headers: Map<String, String>
+        )
+
+        /**
+         * The provider / tuner URL of a Live TV channel (M3U playlist entry, HDHomeRun stream),
+         * from a PlaybackInfo answer that did *not* open the stream. Null when the server doesn't
+         * expose an http(s) URL, so the channel has to be streamed through Jellyfin.
+         */
+        fun pickDirectLiveSource(playback: JellyfinPlaybackInfoResponse, sourceId: String?): DirectLiveSource? {
+            val ordered = if (sourceId != null) {
+                playback.mediaSources.sortedByDescending { it.id == sourceId }
+            } else playback.mediaSources
+            for (src in ordered) {
+                val raw = src.path?.trim().orEmpty()
+                val url = raw.toHttpUrlOrNull() ?: continue
+                if (src.protocol != null && !src.protocol.equals("Http", ignoreCase = true)) continue
+                val lowerPath = url.encodedPath.lowercase()
+                // A stream the server already opened / shares is served by Jellyfin itself.
+                if (lowerPath.contains("/livetv/livestreamfiles/") || lowerPath.contains("/videos/")) continue
+                val isHls = lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".m3u") ||
+                    src.container.equals("hls", ignoreCase = true)
+                return DirectLiveSource(
+                    url = raw,
+                    isHls = isHls,
+                    headers = src.requiredHttpHeaders.filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+                )
+            }
+            return null
         }
 
         /**

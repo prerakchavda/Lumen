@@ -124,19 +124,7 @@ UiStrings(
     libraryJumpHint = "Zu Buchstabe springen",
 
     // DVR (0.7)
-    dvrRecord = "Aufnehmen",
-    dvrRecordSeries = "Serie aufnehmen",
-    dvrCancelRecording = "Aufnahme abbrechen",
-    dvrCancelSeries = "Serienaufnahme abbrechen",
-    dvrScheduled = "Geplante Aufnahmen",
-    dvrNoneScheduled = "Keine Aufnahmen geplant",
-    dvrRecordingSet = "Aufnahme geplant",
-    dvrSeriesSet = "Serienaufnahme geplant",
-    dvrCancelled = "Aufnahme abgebrochen",
-    dvrFailed = "Aufnahme konnte nicht geändert werden: %s",
-    dvrRecordingBadge = "REC",
     dvrWatchLive = "Live ansehen",
-    dvrProgramOptions = "Sendungsoptionen"
 ).apply {
     // Common (0.8)
     commonRetry = "Erneut versuchen"
@@ -322,7 +310,6 @@ UiStrings(
     liveOnNow = "JETZT • %s"
     liveUpNext = "DANACH"
     liveTuneIn = "Einschalten"
-    liveDvrRecordings = "Aufnahmen"
 
     // Customize Home dialog (0.8)
     customizeTitle = "Startseite anpassen • %s"
@@ -843,16 +830,10 @@ UiStrings(
     liveGridNow = "Jetzt"
     liveGridLater = "Später"
     liveNoProgramData = "Keine Programmdaten"
-    dvrPrePadding = "Vorlaufzeit"
-    dvrPostPadding = "Nachlaufzeit"
-    dvrPaddingMinutes = "%d Min."
-    dvrRecordNewOnly = "Nur neue Folgen"
-    dvrRecordAnyChannel = "Auf jedem Sender aufnehmen"
     playerChannels = "Sender"
     playerChannelsTitle = "Live-Sender"
     liveTabGuide = "Programmführer"
     liveTabOnNow = "Läuft jetzt"
-    liveTabRecordings = "Aufnahmen"
     liveFilterRecent = "Zuletzt"
     liveJumpPrimeTime = "Heute Abend"
     liveJumpTomorrow = "Morgen"
@@ -861,7 +842,7 @@ UiStrings(
     liveMinutesLeft = "noch %d Min."
     liveStartsIn = "Beginnt in %d Min."
     liveStartsAt = "Beginnt %s"
-    liveHintGuide = "OK: Ansehen  •  OK halten: Aufnehmen & Optionen"
+    liveHintGuide = "OK: Ansehen  •  OK halten: Details & Favorit"
     liveSectionRecent = "Zuletzt gesehen"
     liveSectionFavorites = "Lieblingssender"
     liveSectionSports = "Sport jetzt"
@@ -872,9 +853,7 @@ UiStrings(
     liveNextAt = "Danach: %1\$s · %2\$s"
     liveChannelsShort = "%d Sender"
     liveNoChannelNumber = "Kein Sender %s"
-    liveRecordingsEmpty = "Noch keine Aufnahmen"
     playerPreviousChannel = "Vorheriger Sender"
-    playerRecordProgram = "Diese Sendung aufnehmen"
     playerCinemaIntroBadge = "Kino-Intro"
     playerSkipCinemaIntro = "Intro überspringen"
     settingsLivingRoomSection = "Wohnzimmer"

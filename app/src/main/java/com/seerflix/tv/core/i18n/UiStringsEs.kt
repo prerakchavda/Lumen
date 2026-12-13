@@ -124,19 +124,7 @@ UiStrings(
     libraryJumpHint = "Ir a la letra",
 
     // DVR (0.7)
-    dvrRecord = "Grabar",
-    dvrRecordSeries = "Grabar serie",
-    dvrCancelRecording = "Cancelar grabación",
-    dvrCancelSeries = "Cancelar grabación de la serie",
-    dvrScheduled = "Grabaciones programadas",
-    dvrNoneScheduled = "No hay grabaciones programadas",
-    dvrRecordingSet = "Grabación programada",
-    dvrSeriesSet = "Grabación de la serie programada",
-    dvrCancelled = "Grabación cancelada",
-    dvrFailed = "No se pudo cambiar la grabación: %s",
-    dvrRecordingBadge = "REC",
     dvrWatchLive = "Ver en directo",
-    dvrProgramOptions = "Opciones del programa"
 ).apply {
     // Common (0.8)
     commonRetry = "Reintentar"
@@ -322,7 +310,6 @@ UiStrings(
     liveOnNow = "AHORA • %s"
     liveUpNext = "A CONTINUACIÓN"
     liveTuneIn = "Sintonizar"
-    liveDvrRecordings = "Grabaciones"
 
     // Customize Home dialog (0.8)
     customizeTitle = "Personalizar inicio • %s"
@@ -843,16 +830,10 @@ UiStrings(
     liveGridNow = "Ahora"
     liveGridLater = "Más tarde"
     liveNoProgramData = "Sin datos de guía"
-    dvrPrePadding = "Empezar antes"
-    dvrPostPadding = "Terminar después"
-    dvrPaddingMinutes = "%d min"
-    dvrRecordNewOnly = "Solo episodios nuevos"
-    dvrRecordAnyChannel = "Grabar en cualquier canal"
     playerChannels = "Canales"
     playerChannelsTitle = "Canales en vivo"
     liveTabGuide = "Guía"
     liveTabOnNow = "Ahora"
-    liveTabRecordings = "Grabaciones"
     liveFilterRecent = "Recientes"
     liveJumpPrimeTime = "Esta noche"
     liveJumpTomorrow = "Mañana"
@@ -861,7 +842,7 @@ UiStrings(
     liveMinutesLeft = "quedan %d min"
     liveStartsIn = "Empieza en %d min"
     liveStartsAt = "Empieza %s"
-    liveHintGuide = "OK: Ver  •  Mantén OK: Grabar y opciones"
+    liveHintGuide = "OK: Ver  •  Mantén OK: Detalles y favorito"
     liveSectionRecent = "Vistos recientemente"
     liveSectionFavorites = "Canales favoritos"
     liveSectionSports = "Deportes ahora"
@@ -872,9 +853,7 @@ UiStrings(
     liveNextAt = "Después: %1\$s · %2\$s"
     liveChannelsShort = "%d canales"
     liveNoChannelNumber = "No hay canal %s"
-    liveRecordingsEmpty = "Aún no hay grabaciones"
     playerPreviousChannel = "Canal anterior"
-    playerRecordProgram = "Grabar este programa"
     playerCinemaIntroBadge = "Intro de cine"
     playerSkipCinemaIntro = "Saltar intro"
     settingsLivingRoomSection = "Sala de estar"

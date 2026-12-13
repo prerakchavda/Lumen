@@ -168,7 +168,6 @@ import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.JellyfinLibraryView
 import com.seerflix.tv.core.model.LiveTvChannel
-import com.seerflix.tv.core.model.ScheduledRecording
 import androidx.compose.material.icons.filled.GridView
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.ReadyRequestAlert
@@ -439,10 +438,6 @@ fun HomeScreen(
             onOpenLiveTvMenu = viewModel::openLiveTvMenu,
             onDismissLiveTvMenu = viewModel::dismissLiveTvMenu,
             onToggleLiveTvFavorite = viewModel::toggleLiveTvChannelFavorite,
-            onRecordProgram = viewModel::recordProgram,
-            onCancelRecording = viewModel::cancelRecording,
-            onCancelSeriesRecording = viewModel::cancelSeriesRecording,
-            onDeleteLiveTvRecording = viewModel::deleteLiveTvRecording,
             onStartAppUpdate = viewModel::startAppUpdate,
             onCancelAppUpdate = viewModel::cancelAppUpdate,
             onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
@@ -520,7 +515,7 @@ fun HomeScreen(
     )
 }
 
-/** Library grid, playlists, queue, DVR, and in-app updater callbacks, bundled so they don't have to be threaded one by one. */
+/** Library grid, playlists, queue, Live TV, and in-app updater callbacks, bundled so they don't have to be threaded one by one. */
 @androidx.compose.runtime.Immutable
 data class HomeExtraActions(
     val onBrowseAll: (MediaType) -> Unit = {},
@@ -534,10 +529,6 @@ data class HomeExtraActions(
     val onOpenLiveTvMenu: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram?) -> Unit = { _, _ -> },
     val onDismissLiveTvMenu: () -> Unit = {},
     val onToggleLiveTvFavorite: (LiveTvChannel) -> Unit = {},
-    val onRecordProgram: (programId: String, series: Boolean, options: com.seerflix.tv.core.model.DvrTimerOptions) -> Unit = { _, _, _ -> },
-    val onCancelRecording: (timerId: String) -> Unit = {},
-    val onCancelSeriesRecording: (seriesTimerId: String) -> Unit = {},
-    val onDeleteLiveTvRecording: (itemId: String) -> Unit = {},
     val onStartAppUpdate: () -> Unit = {},
     val onCancelAppUpdate: () -> Unit = {},
     val onResumeAppUpdateDialog: () -> Unit = {},
@@ -970,9 +961,6 @@ fun HomeContent(
                 onPlayDirect(channel.id)
             },
             onToggleFavorite = { extraActions.onToggleLiveTvFavorite(channel) },
-            onRecord = extraActions.onRecordProgram,
-            onCancel = extraActions.onCancelRecording,
-            onCancelSeries = extraActions.onCancelSeriesRecording,
             onDismiss = extraActions.onDismissLiveTvMenu
         )
     }
@@ -1290,7 +1278,7 @@ private fun HomeMainCanvas(
 
     val hasContentForTab = when (state.activeTab) {
         HomeTab.COLLECTIONS -> state.collections.isNotEmpty()
-        HomeTab.LIVE_TV -> state.liveTvChannels.isNotEmpty() || state.liveTvRecordings.isNotEmpty()
+        HomeTab.LIVE_TV -> state.liveTvChannels.isNotEmpty()
         else -> state.rows.isNotEmpty()
     }
 
@@ -1419,18 +1407,9 @@ private fun HomeMainCanvas(
                 LiveTvGuideContent(
                     entryFocusRequester = liveTvFocusRequester,
                     channels = state.liveTvChannels,
-                    recordings = state.liveTvRecordings,
-                    scheduled = state.liveTvScheduled,
-                    dvrFeedback = state.dvrFeedback,
                     onTuneChannel = onPlayDirect,
-                    onOpenRecording = onOpenDetails,
                     onOpenChannelMenu = extraActions.onOpenLiveTvMenu,
                     onToggleChannelFavorite = extraActions.onToggleLiveTvFavorite,
-                    onCancelScheduled = { rec ->
-                        if (rec.isSeriesRule) extraActions.onCancelSeriesRecording(rec.id)
-                        else extraActions.onCancelRecording(rec.id)
-                    },
-                    onDeleteRecording = extraActions.onDeleteLiveTvRecording,
                     recentChannelIds = state.profile?.recentLiveChannelIds.orEmpty()
                 )
             }

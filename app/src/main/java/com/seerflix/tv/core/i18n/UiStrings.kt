@@ -129,19 +129,7 @@ class UiStrings(
     val libraryJumpHint: String = "Jump to letter",
 
     // ---- DVR (0.7) ----
-    val dvrRecord: String = "Record",
-    val dvrRecordSeries: String = "Record series",
-    val dvrCancelRecording: String = "Cancel recording",
-    val dvrCancelSeries: String = "Cancel series recording",
-    val dvrScheduled: String = "Scheduled recordings",
-    val dvrNoneScheduled: String = "No recordings scheduled",
-    val dvrRecordingSet: String = "Recording scheduled",
-    val dvrSeriesSet: String = "Series recording scheduled",
-    val dvrCancelled: String = "Recording cancelled",
-    val dvrFailed: String = "Couldn't change the recording: %s",
-    val dvrRecordingBadge: String = "REC",
     val dvrWatchLive: String = "Watch live",
-    val dvrProgramOptions: String = "Program options"
 ) {
     // The fields below are body properties, not constructor parameters: the JVM caps a
     // constructor at 255 parameters. stringsForLanguage() sets their translations in apply {}.
@@ -508,8 +496,6 @@ class UiStrings(
     var liveUpNext: String = "UP NEXT"
         internal set
     var liveTuneIn: String = "Tune In"
-        internal set
-    var liveDvrRecordings: String = "DVR Recordings"
         internal set
 
     // ---- Customize Home dialog (0.7) ----
@@ -1548,16 +1534,6 @@ class UiStrings(
         internal set
     var liveNoProgramData: String = "No guide data"
         internal set
-    var dvrPrePadding: String = "Start early"
-        internal set
-    var dvrPostPadding: String = "End late"
-        internal set
-    var dvrPaddingMinutes: String = "%dm"
-        internal set
-    var dvrRecordNewOnly: String = "New episodes only"
-        internal set
-    var dvrRecordAnyChannel: String = "Record on any channel"
-        internal set
     var playerChannels: String = "Channels"
         internal set
     var playerChannelsTitle: String = "Live Channels"
@@ -1565,8 +1541,6 @@ class UiStrings(
     var liveTabGuide: String = "Guide"
         internal set
     var liveTabOnNow: String = "On Now"
-        internal set
-    var liveTabRecordings: String = "Recordings"
         internal set
     var liveFilterRecent: String = "Recent"
         internal set
@@ -1584,7 +1558,7 @@ class UiStrings(
         internal set
     var liveStartsAt: String = "Starts %s"
         internal set
-    var liveHintGuide: String = "OK: Watch  •  Hold OK: Record & options"
+    var liveHintGuide: String = "OK: Watch  •  Hold OK: Details & favorite"
         internal set
     var liveSectionRecent: String = "Recently Watched"
         internal set
@@ -1606,11 +1580,7 @@ class UiStrings(
         internal set
     var liveNoChannelNumber: String = "No channel %s"
         internal set
-    var liveRecordingsEmpty: String = "No recordings yet"
-        internal set
     var playerPreviousChannel: String = "Previous Channel"
-        internal set
-    var playerRecordProgram: String = "Record This Program"
         internal set
     var playerCinemaIntroBadge: String = "Cinema Intro"
         internal set
