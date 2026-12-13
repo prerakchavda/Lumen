@@ -452,6 +452,15 @@ fun SettingsScreen(
                     strings = strings
                 )
             }
+            item(key = "live_scores") {
+                ToggleRow(
+                    title = strings.settingsLiveScoresTitle,
+                    description = strings.settingsLiveScoresDesc,
+                    checked = profile.showLiveScores,
+                    onToggle = { viewModel.setShowLiveScores(!profile.showLiveScores) },
+                    strings = strings
+                )
+            }
             item(key = "autoplay_previews") {
                 ToggleRow(
                     title = strings.profileAutoplayPreviews,

@@ -999,5 +999,7 @@ UiStrings(
     liveMultiviewTileError = "Impossible de lire cette chaîne"
     liveMultiviewRetry = "Réessayer"
     liveMultiviewLoading = "Syntonisation…"
+    settingsLiveScoresTitle = "Scores sportifs en direct"
+    settingsLiveScoresDesc = "Affiche le score des matchs en direct dans le guide, le bandeau de chaîne et la multivue. Les scores proviennent du tableau public d'ESPN."
 }
 }

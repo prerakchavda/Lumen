@@ -772,7 +772,8 @@ class ScreenshotGeneratorTest {
                     onTuneChannel = {},
                     hiddenChannelIds = listOf("ch_food"),
                     reminderProgramIds = setOf("h2", "e2", "c3"),
-                    onOpenMultiview = {}
+                    onOpenMultiview = {},
+                    liveScores = sampleScores()
                 )
             }
         }
@@ -859,7 +860,8 @@ class ScreenshotGeneratorTest {
                 state = com.seerflix.tv.feature.multiview.MultiviewUiState(
                     slots = slots,
                     channels = state.liveTvChannels,
-                    channelsLoaded = true
+                    channelsLoaded = true,
+                    liveScores = sampleScores()
                 ),
                 nowMs = System.currentTimeMillis(),
                 mediaHttpClient = null,
@@ -895,6 +897,7 @@ class ScreenshotGeneratorTest {
                 com.seerflix.tv.feature.player.LiveChannelBanner(
                     channel = espn,
                     previousChannel = hbo,
+                    liveScores = sampleScores(),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -902,6 +905,19 @@ class ScreenshotGeneratorTest {
                 )
             }
         }
+    }
+
+    private fun sampleScores(): Map<String, com.seerflix.tv.core.data.LiveGame> {
+        fun team(name: String, full: String, abbr: String, city: String, score: String) =
+            com.seerflix.tv.core.data.LiveTeam(name, full, name, abbr, city, score)
+        return mapOf(
+            "e1" to com.seerflix.tv.core.data.LiveGame(
+                id = "401", league = com.seerflix.tv.core.data.ScoreLeague.NBA,
+                home = team("Lakers", "Los Angeles Lakers", "LAL", "Los Angeles", "88"),
+                away = team("Celtics", "Boston Celtics", "BOS", "Boston", "85"),
+                state = com.seerflix.tv.core.data.GameState.IN, detail = "5:12 - 3rd", startMs = 0L
+            )
+        )
     }
 
     private fun sampleLiveTvState(): HomeUiState {

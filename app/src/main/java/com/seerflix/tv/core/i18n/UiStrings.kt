@@ -1876,6 +1876,11 @@ class UiStrings(
     var liveMultiviewLoading: String = "Tuning…"
         internal set
 
+    var settingsLiveScoresTitle: String = "Live sports scores"
+        internal set
+    var settingsLiveScoresDesc: String = "Show the score of games on Live TV in the guide, the channel banner and Multiview. Scores come from ESPN's public scoreboard."
+        internal set
+
     override fun equals(other: Any?): Boolean =
         this === other || (other is UiStrings && languageCode == other.languageCode)
 

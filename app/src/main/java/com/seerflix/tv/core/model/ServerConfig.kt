@@ -194,6 +194,8 @@ data class UserProfile(
     val hiddenLiveChannelIds: List<String> = emptyList(),
     /** Upcoming Live TV programmes to announce when they start (see [LiveTvReminder]). */
     val liveTvReminders: List<LiveTvReminder> = emptyList(),
+    /** Show scores of games on Live TV (guide, channel banner, Multiview). */
+    val showLiveScores: Boolean = true,
     val defaultStartupTab: HomeTabId = HomeTabId.HOME,
     val pinnedLibraryIds: List<String> = emptyList(),
     val hiddenHomeRowIds: List<String> = emptyList(),

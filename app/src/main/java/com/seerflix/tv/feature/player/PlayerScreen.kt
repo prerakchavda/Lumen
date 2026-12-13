@@ -2078,6 +2078,7 @@ fun PlayerScreen(
                         LiveChannelBanner(
                             channel = ch,
                             previousChannel = state.previousLiveChannelId?.let { prevId -> state.liveTvChannels.firstOrNull { it.id == prevId } },
+                            liveScores = state.liveScores,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -2191,6 +2192,7 @@ fun PlayerScreen(
                                     channel = liveChannel,
                                     previousChannel = state.previousLiveChannelId?.let { prevId -> state.liveTvChannels.firstOrNull { it.id == prevId } },
                                     embedded = true,
+                                    liveScores = state.liveScores,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             } else
@@ -2997,7 +2999,8 @@ internal fun LiveChannelBanner(
     channel: com.seerflix.tv.core.model.LiveTvChannel,
     previousChannel: com.seerflix.tv.core.model.LiveTvChannel?,
     modifier: Modifier = Modifier,
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap()
 ) {
     val strings = AppStrings.current
     val colors = SeerflixTokens.colors
@@ -3057,7 +3060,10 @@ internal fun LiveChannelBanner(
                 if (channel.isFavorite) {
                     Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(15.dp))
                 }
-                if (cur?.isLive == true) {
+                val score = cur?.id?.let { liveScores[it] }
+                if (score != null) {
+                    com.seerflix.tv.ui.components.LiveScoreChip(score, fontSize = 14.sp)
+                } else if (cur?.isLive == true) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))

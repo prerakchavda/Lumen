@@ -46,7 +46,9 @@ data class MultiviewUiState(
     val channelsLoaded: Boolean = false,
     /** The channel picker is open: for [pickerSlotId], or to add a tile when that is null. */
     val pickerOpen: Boolean = false,
-    val pickerSlotId: Long? = null
+    val pickerSlotId: Long? = null,
+    /** Scores of games on the tiles' channels, by programme id. */
+    val liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap()
 ) {
     val canAdd: Boolean get() = slots.size < LiveTvEpgHelper.MULTIVIEW_MAX_TILES
 }
@@ -63,7 +65,8 @@ class MultiviewViewModel @Inject constructor(
     private val playbackManager: JellyfinPlaybackManager,
     private val catalogRepository: UnifiedCatalogRepository,
     private val prefs: SessionPreferences,
-    @PlayerClient val mediaHttpClient: OkHttpClient
+    @PlayerClient val mediaHttpClient: OkHttpClient,
+    private val liveScoresRepository: com.seerflix.tv.core.data.LiveScoresRepository
 ) : ViewModel() {
 
     val softwareAudioDecodingEnabled: Boolean
@@ -102,6 +105,18 @@ class MultiviewViewModel @Inject constructor(
                 .getOrDefault(emptyList())
             val visible = LiveTvEpgHelper.visibleChannels(channels, profile?.hiddenLiveChannelIds.orEmpty())
             _uiState.update { it.copy(channels = visible, channelsLoaded = true) }
+            if (profile?.showLiveScores == false) return@launch
+            // Scores for games on the tiles.
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                val state = _uiState.value
+                val onTiles = state.slots.map { it.channelId }.toSet()
+                val programs = state.channels.filter { it.id in onTiles }
+                    .mapNotNull { LiveTvEpgHelper.nowAndNext(it, now).first }
+                val scores = liveScoresRepository.scoresFor(programs, now)
+                _uiState.update { if (it.liveScores == scores) it else it.copy(liveScores = scores) }
+                delay(com.seerflix.tv.core.data.LiveScoresRepository.REFRESH_MS)
+            }
         }
         // Keep each server session alive and its "now playing" entry current.
         viewModelScope.launch {

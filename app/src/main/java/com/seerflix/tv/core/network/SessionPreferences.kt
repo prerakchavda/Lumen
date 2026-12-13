@@ -712,6 +712,7 @@ class SessionPreferences private constructor(
                     recentLiveChannelIds = existing.recentLiveChannelIds,
                     hiddenLiveChannelIds = existing.hiddenLiveChannelIds,
                     liveTvReminders = existing.liveTvReminders,
+                    showLiveScores = existing.showLiveScores,
                     defaultStartupTab = existing.defaultStartupTab,
                     pinnedLibraryIds = existing.pinnedLibraryIds,
                     hiddenHomeRowIds = existing.hiddenHomeRowIds,

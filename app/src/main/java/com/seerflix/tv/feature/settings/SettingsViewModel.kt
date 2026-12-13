@@ -271,6 +271,7 @@ class SettingsViewModel @Inject constructor(
     fun setPreferAudioDescription(enabled: Boolean) = updateActiveProfile { it.copy(preferAudioDescription = enabled) }
     fun setUiTextScale(scale: Float) = updateActiveProfile { it.copy(uiTextScale = scale) }
     fun setReduceMotion(enabled: Boolean) = updateActiveProfile { it.copy(reduceMotion = enabled) }
+    fun setShowLiveScores(enabled: Boolean) = updateActiveProfile { it.copy(showLiveScores = enabled) }
     fun setHighContrastFocus(enabled: Boolean) = updateActiveProfile { it.copy(highContrastFocus = enabled) }
 
     fun setAutoplayNext(enabled: Boolean) = viewModelScope.launch {

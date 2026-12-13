@@ -55,6 +55,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +108,8 @@ data class HomeUiState(
     val rows: List<CatalogRow> = emptyList(),
     val collections: List<CollectionSummary> = emptyList(),
     val liveTvChannels: List<LiveTvChannel> = emptyList(),
+    /** Scores of games on now, by programme id (Live TV tab only). */
+    val liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
     /** Channel whose programme details are open. */
     val liveTvMenuChannel: LiveTvChannel? = null,
     /** Specific EPG programme selected in the 2D time-grid (null = show current + next). */
@@ -165,6 +169,7 @@ class HomeViewModel @Inject constructor(
     private val homeContentCache: HomeContentCache,
     /** Warmed startup rows from the splash screen so frame 0 renders with zero spinner. */
     private val startupPreloader: com.seerflix.tv.core.data.AppStartupPreloader,
+    private val liveScoresRepository: com.seerflix.tv.core.data.LiveScoresRepository,
     socketClient: JellyfinSocketClient
 ) : ViewModel() {
 
@@ -269,6 +274,11 @@ class HomeViewModel @Inject constructor(
     /** True while Home is the screen on top (resumed). */
     @Volatile
     private var isScreenVisible = false
+        set(value) {
+            field = value
+            screenVisibleFlow.value = value
+        }
+    private val screenVisibleFlow = MutableStateFlow(false)
 
     /** The server reported a library change while Home was hidden: refresh when it comes back. */
     @Volatile
@@ -281,6 +291,33 @@ class HomeViewModel @Inject constructor(
     private var pendingAutoUpdateReady = false
 
     init {
+        // Live scores while the Live TV tab is on screen (and the profile wants them).
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(
+                _uiState.map { st ->
+                    st.activeTab == HomeTab.LIVE_TV && st.profile?.showLiveScores != false && st.liveTvChannels.isNotEmpty()
+                }.distinctUntilChanged(),
+                screenVisibleFlow
+            ) { liveTab, visible -> liveTab && visible }
+                .distinctUntilChanged()
+                .collectLatest { active ->
+                    if (!active) {
+                        if (_uiState.value.liveScores.isNotEmpty() && _uiState.value.profile?.showLiveScores == false) {
+                            _uiState.update { it.copy(liveScores = emptyMap()) }
+                        }
+                        return@collectLatest
+                    }
+                    while (true) {
+                        val now = System.currentTimeMillis()
+                        val onNow = _uiState.value.liveTvChannels.mapNotNull {
+                            com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(it, now).first
+                        }
+                        val scores = liveScoresRepository.scoresFor(onNow, now)
+                        _uiState.update { if (it.liveScores == scores) it else it.copy(liveScores = scores) }
+                        delay(com.seerflix.tv.core.data.LiveScoresRepository.REFRESH_MS)
+                    }
+                }
+        }
         // A title deleted from its Details page disappears from Home right away.
         viewModelScope.launch {
             catalogRepository.deletedItemIds.collect { deleted ->

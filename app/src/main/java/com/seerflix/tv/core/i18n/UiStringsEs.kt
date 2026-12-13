@@ -999,5 +999,7 @@ UiStrings(
     liveMultiviewTileError = "No se pudo reproducir este canal"
     liveMultiviewRetry = "Reintentar"
     liveMultiviewLoading = "Sintonizando…"
+    settingsLiveScoresTitle = "Marcadores deportivos en vivo"
+    settingsLiveScoresDesc = "Muestra el marcador de los partidos de TV en vivo en la guía, el banner del canal y la multivista. Los datos vienen del marcador público de ESPN."
 }
 }

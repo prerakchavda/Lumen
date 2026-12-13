@@ -54,6 +54,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -172,6 +175,9 @@ data class PlayerUiState(
     val recentLiveChannelIds: List<String> = emptyList(),
     /** Channels this profile hid: skipped by surfing and left out of the in-player channel list. */
     val hiddenLiveChannelIds: List<String> = emptyList(),
+    /** Scores of games on the channel being watched (and the previous one), by programme id. */
+    val liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
+    val showLiveScores: Boolean = true,
     val screensaverTimeoutMinutes: Int = 0,
     val screensaverSlides: List<com.seerflix.tv.core.model.ScreensaverSlide> = emptyList(),
     val cinemaIntroIndex: Int = 0,
@@ -197,7 +203,8 @@ class PlayerViewModel @Inject constructor(
     socketClient: JellyfinSocketClient,
     // Dedicated player dispatcher sharing Jellyfin/Media's connection pool & TLS config.
     @com.seerflix.tv.core.network.PlayerClient val mediaHttpClient: OkHttpClient,
-    private val traktAccount: com.seerflix.tv.core.data.TraktAccount
+    private val traktAccount: com.seerflix.tv.core.data.TraktAccount,
+    private val liveScoresRepository: com.seerflix.tv.core.data.LiveScoresRepository
 ) : ViewModel() {
 
     val softwareAudioDecodingEnabled: Boolean
@@ -311,6 +318,32 @@ class PlayerViewModel @Inject constructor(
     private var ownNowPlaying: QueueEntry? = null
 
     init {
+        // Live TV: the score of a game on the channel being watched (banner and controls).
+        viewModelScope.launch {
+            _uiState
+                .map { st ->
+                    val live = st.session?.takeIf { it.isLiveTv }?.itemId
+                    if (live != null && st.showLiveScores && st.liveTvChannels.isNotEmpty()) {
+                        listOfNotNull(live, st.previousLiveChannelId)
+                    } else emptyList()
+                }
+                .distinctUntilChanged()
+                .collectLatest { channelIds ->
+                    if (channelIds.isEmpty()) {
+                        if (_uiState.value.liveScores.isNotEmpty()) _uiState.update { it.copy(liveScores = emptyMap()) }
+                        return@collectLatest
+                    }
+                    while (true) {
+                        val now = System.currentTimeMillis()
+                        val programs = _uiState.value.liveTvChannels
+                            .filter { it.id in channelIds }
+                            .mapNotNull { com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(it, now).first }
+                        val scores = liveScoresRepository.scoresFor(programs, now)
+                        _uiState.update { if (it.liveScores == scores) it else it.copy(liveScores = scores) }
+                        delay(com.seerflix.tv.core.data.LiveScoresRepository.REFRESH_MS)
+                    }
+                }
+        }
         viewModelScope.launch {
             syncPlayManager.activeGroup.collect { group ->
                 _uiState.update { it.copy(syncPlayGroup = group) }
@@ -577,7 +610,8 @@ class PlayerViewModel @Inject constructor(
                     screensaverTimeoutMinutes = profile.screensaverTimeoutMinutes,
                     // This session's own list is newer than a profile read that may race its save.
                     recentLiveChannelIds = it.recentLiveChannelIds.ifEmpty { profile.recentLiveChannelIds },
-                    hiddenLiveChannelIds = profile.hiddenLiveChannelIds
+                    hiddenLiveChannelIds = profile.hiddenLiveChannelIds,
+                    showLiveScores = profile.showLiveScores
                 )
             }
             if (profile.screensaverTimeoutMinutes > 0 && _uiState.value.screensaverSlides.isEmpty()) {

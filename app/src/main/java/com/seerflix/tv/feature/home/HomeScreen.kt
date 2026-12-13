@@ -973,6 +973,7 @@ fun HomeContent(
             onToggleHidden = { extraActions.onToggleLiveTvHidden(channel) },
             reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },
             onToggleReminder = { program -> extraActions.onToggleLiveTvReminder(channel, program) },
+            liveScores = state.liveScores,
             onDismiss = extraActions.onDismissLiveTvMenu
         )
     }
@@ -1425,7 +1426,8 @@ private fun HomeMainCanvas(
                     recentChannelIds = state.profile?.recentLiveChannelIds.orEmpty(),
                     hiddenChannelIds = state.profile?.hiddenLiveChannelIds.orEmpty(),
                     reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },
-                    onOpenMultiview = extraActions.onOpenMultiview
+                    onOpenMultiview = extraActions.onOpenMultiview,
+                    liveScores = state.liveScores
                 )
             }
             state.activeTab == HomeTab.MY_LIST && state.rows.isEmpty() && state.playlists.isEmpty() -> {

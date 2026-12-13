@@ -999,5 +999,7 @@ UiStrings(
     liveMultiviewTileError = "Sender konnte nicht abgespielt werden"
     liveMultiviewRetry = "Erneut versuchen"
     liveMultiviewLoading = "Wird eingestellt…"
+    settingsLiveScoresTitle = "Live-Sportergebnisse"
+    settingsLiveScoresDesc = "Zeigt den Spielstand laufender Spiele im Programm, im Senderbanner und in Multiview. Die Ergebnisse stammen von ESPNs öffentlicher Anzeigetafel."
 }
 }

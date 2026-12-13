@@ -999,5 +999,7 @@ UiStrings(
     liveMultiviewTileError = "このチャンネルを再生できません"
     liveMultiviewRetry = "再試行"
     liveMultiviewLoading = "選局中…"
+    settingsLiveScoresTitle = "スポーツのライブスコア"
+    settingsLiveScoresDesc = "ガイド・チャンネルバナー・マルチビューで試合のスコアを表示します。スコアはESPNの公開スコアボードから取得します。"
 }
 }

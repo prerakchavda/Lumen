@@ -192,6 +192,7 @@ internal fun MultiviewContent(
                                         MultiviewTile(
                                             slot = slot,
                                             channel = state.channels.firstOrNull { it.id == slot.channelId },
+                                            liveScores = state.liveScores,
                                             nowMs = nowMs,
                                             hasAudio = slot.slotId == audioSlotId,
                                             focusedForPreview = slot.slotId == initialFocusedSlotId,
@@ -263,6 +264,7 @@ internal fun MultiviewContent(
 private fun MultiviewTile(
     slot: MultiviewSlot,
     channel: LiveTvChannel?,
+    liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
     nowMs: Long,
     hasAudio: Boolean,
     focusedForPreview: Boolean = false,
@@ -291,7 +293,7 @@ private fun MultiviewTile(
             )
             if (slot.failed) TileMessage(strings.liveMultiviewTileError, strings.liveMultiviewRetry)
             else if (slot.loading) TileMessage(strings.liveMultiviewLoading, null)
-            TileLabel(channel, program, hasAudio)
+            TileLabel(channel, program, hasAudio, program?.id?.let { liveScores[it] })
         }
         return
     }
@@ -422,7 +424,7 @@ private fun MultiviewTile(
             slot.loading || !started -> TileMessage(strings.liveMultiviewLoading, null)
         }
 
-        TileLabel(channel, program, hasAudio)
+        TileLabel(channel, program, hasAudio, program?.id?.let { liveScores[it] })
     }
 }
 
@@ -459,7 +461,8 @@ private fun TileFrame(
 private fun androidx.compose.foundation.layout.BoxScope.TileLabel(
     channel: LiveTvChannel?,
     program: com.seerflix.tv.core.model.LiveTvProgram?,
-    hasAudio: Boolean
+    hasAudio: Boolean,
+    score: com.seerflix.tv.core.data.LiveGame? = null
 ) {
     val colors = SeerflixTokens.colors
     Row(
@@ -499,6 +502,9 @@ private fun androidx.compose.foundation.layout.BoxScope.TileLabel(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (score != null) {
+            com.seerflix.tv.ui.components.LiveScoreChip(score, fontSize = 13.sp)
         }
         if (hasAudio) {
             Icon(
