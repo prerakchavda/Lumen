@@ -37,6 +37,14 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 ![Live TV Programme Details](screenshots/live-tv-program-details.png)
 ![Live TV Channel Banner](screenshots/live-tv-player-banner.png)
 
+### Live TV Multiview (Up to 4 Channels, Sound Follows Focus)
+![Live TV Multiview](screenshots/live-tv-multiview.png)
+
+### Live TV Guide Search & Programme Reminders
+![Live TV Search](screenshots/live-tv-search.png)
+![Live TV Remind Me & Hide Channel](screenshots/live-tv-reminder-details.png)
+![Live TV Reminder](screenshots/live-tv-reminder.png)
+
 ### Search, People & Genre Discovery
 ![Search Screen](screenshots/search.png)
 
@@ -69,7 +77,12 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
-- **Live TV, rebuilt (new in this update)**, modelled on dedicated IPTV players (TiviMate, YouTube TV, Channels DVR, Plex Live TV):
+- **Live TV extras (new)**:
+  - **Multiview**: watch up to four channels at once in a 2×2 grid. The sound follows the highlighted tile; OK on a tile goes full screen, changes its channel or removes it; the last tile adds a channel. Start it from the guide's **Multiview** button or the player's Multiview control on a channel (that channel becomes the first tile). Each tile is its own stream on the server, closed when the tile goes, so tuners are freed. How many play smoothly depends on the TV's video decoders.
+  - **Guide search**: the guide's **Search** button finds shows, films, teams or channels across the whole 36-hour guide (accents and case ignored). Something on now tunes straight to it; something later opens its details.
+  - **Reminders**: **Remind Me** on any upcoming programme (press OK on a later programme in the guide, or pick it from search). About a minute before it starts a small card appears in the corner, over whatever is on, with **Watch live** / **Dismiss**. A bell marks reminded programmes in the guide and search. Reminders are per profile and only pop up while Lumen is open.
+  - **Hide channels**: **Hide Channel** in a channel's menu takes it out of the guide, On Now, channel surfing and the in-player channel list for that profile. **Hidden channels** in the guide's filter list shows them again so you can bring one back.
+- **Live TV, rebuilt**, modelled on dedicated IPTV players (TiviMate, YouTube TV, Channels DVR, Plex Live TV):
   - **Direct streaming**: channels play straight from your IPTV provider or tuner (the URL Jellyfin has for the channel, with the provider's required headers) instead of through Jellyfin's relay or a transcode. Faster channel changes, fewer drops, and no extra provider connection held by the server. If a channel's direct stream won't play, Lumen switches that channel to Jellyfin's stream automatically.
   - **Stays on air like an IPTV player**: a stream that drops or stalls is reopened at the live edge quietly (up to 5 times in a row) instead of showing an error.
   - **DVR removed**: recording, the Recordings page and REC badges are gone. Use Jellyfin's own web UI if you still need recordings.

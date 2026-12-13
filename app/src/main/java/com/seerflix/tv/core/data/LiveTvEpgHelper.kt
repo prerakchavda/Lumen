@@ -249,4 +249,98 @@ object LiveTvEpgHelper {
         }
         return channels[targetIndex]
     }
+
+    // ---- Hidden channels ----
+
+    /**
+     * [channels] without the ones in [hiddenIds]. [keepId] (e.g. the channel playing now) stays
+     * even when hidden, so surfing from a hidden channel still has a starting point.
+     */
+    fun visibleChannels(
+        channels: List<LiveTvChannel>,
+        hiddenIds: Collection<String>,
+        keepId: String? = null
+    ): List<LiveTvChannel> =
+        if (hiddenIds.isEmpty()) channels
+        else channels.filter { it.id !in hiddenIds || it.id == keepId }
+
+    // ---- Guide search ----
+
+    /** One search result: a programme on [channel], or the channel itself when [program] is null. */
+    data class GuideSearchHit(val channel: LiveTvChannel, val program: LiveTvProgram?)
+
+    private val DIACRITICS = Regex("\\p{Mn}+")
+
+    /** Lower case without accents, so "pokemon" finds "Pokémon". */
+    fun normalizeForSearch(text: String): String =
+        java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+            .replace(DIACRITICS, "")
+            .lowercase(java.util.Locale.ROOT)
+            .trim()
+
+    /**
+     * Searches the loaded guide for [query]: channels by name or number first, then programmes
+     * (title or episode title) on now, then upcoming ones by start time. Programmes that already
+     * ended are left out, and each programme appears once.
+     */
+    fun searchGuide(
+        channels: List<LiveTvChannel>,
+        query: String,
+        nowMs: Long,
+        limit: Int = 60
+    ): List<GuideSearchHit> {
+        val q = normalizeForSearch(query)
+        if (q.length < 2 && q.none { it.isDigit() }) return emptyList()
+        val channelHits = channels.filter { ch ->
+            normalizeForSearch(ch.name).contains(q) || (ch.number != null && ch.number.trim() == q)
+        }.map { GuideSearchHit(it, null) }
+
+        val seen = HashSet<String>()
+        val programmeHits = ArrayList<GuideSearchHit>()
+        channels.forEach { ch ->
+            val programs = if (ch.programs.isNotEmpty()) ch.programs else listOfNotNull(ch.currentProgram, ch.nextProgram)
+            programs.forEach { p ->
+                val over = p.endMs in 1..nowMs
+                if (!over && seen.add(ch.id + "|" + p.id) &&
+                    (normalizeForSearch(p.title).contains(q) ||
+                        p.episodeTitle?.let { normalizeForSearch(it).contains(q) } == true)
+                ) {
+                    programmeHits += GuideSearchHit(ch, p)
+                }
+            }
+        }
+        val (onNow, upcoming) = programmeHits.partition { it.program!!.startMs <= nowMs }
+        return (channelHits + onNow + upcoming.sortedBy { it.program!!.startMs }).take(limit)
+    }
+
+    // ---- Reminders ----
+
+    /** How long before a programme starts its reminder pops up. */
+    const val REMINDER_LEAD_MS: Long = 60_000L
+
+    /** Reminders whose programme starts within [leadMs] (or has started and not ended yet). */
+    fun dueReminders(
+        reminders: List<com.seerflix.tv.core.model.LiveTvReminder>,
+        nowMs: Long,
+        leadMs: Long = REMINDER_LEAD_MS
+    ): List<com.seerflix.tv.core.model.LiveTvReminder> =
+        reminders.filter {
+            it.startMs - leadMs <= nowMs &&
+                com.seerflix.tv.core.model.UserProfile.reminderStillUseful(it, nowMs)
+        }.sortedBy { it.startMs }
+
+    /** True when [program] hasn't started yet, so a reminder makes sense. */
+    fun canRemind(program: LiveTvProgram?, nowMs: Long): Boolean =
+        program != null && program.startMs > nowMs
+
+    // ---- Multiview ----
+
+    const val MULTIVIEW_MAX_TILES: Int = 4
+
+    /** Columns × rows for [count] multiview tiles: 1 → 1×1, 2 → 2×1, 3–4 → 2×2. */
+    fun multiviewGrid(count: Int): Pair<Int, Int> = when {
+        count <= 1 -> 1 to 1
+        count == 2 -> 2 to 1
+        else -> 2 to 2
+    }
 }

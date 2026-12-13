@@ -170,6 +170,8 @@ data class PlayerUiState(
     val previousLiveChannelId: String? = null,
     /** This profile's recently watched channels, newest first (the channel list's "Recent"). */
     val recentLiveChannelIds: List<String> = emptyList(),
+    /** Channels this profile hid: skipped by surfing and left out of the in-player channel list. */
+    val hiddenLiveChannelIds: List<String> = emptyList(),
     val screensaverTimeoutMinutes: Int = 0,
     val screensaverSlides: List<com.seerflix.tv.core.model.ScreensaverSlide> = emptyList(),
     val cinemaIntroIndex: Int = 0,
@@ -574,7 +576,8 @@ class PlayerViewModel @Inject constructor(
                     preferredSubtitleLang = if (isSameItem) it.preferredSubtitleLang else profile.preferredSubtitleLang,
                     screensaverTimeoutMinutes = profile.screensaverTimeoutMinutes,
                     // This session's own list is newer than a profile read that may race its save.
-                    recentLiveChannelIds = it.recentLiveChannelIds.ifEmpty { profile.recentLiveChannelIds }
+                    recentLiveChannelIds = it.recentLiveChannelIds.ifEmpty { profile.recentLiveChannelIds },
+                    hiddenLiveChannelIds = profile.hiddenLiveChannelIds
                 )
             }
             if (profile.screensaverTimeoutMinutes > 0 && _uiState.value.screensaverSlides.isEmpty()) {
@@ -1834,7 +1837,9 @@ class PlayerViewModel @Inject constructor(
         val session = state.session ?: return false
         if (!session.isLiveTv) return false
         val next = com.seerflix.tv.core.data.LiveTvEpgHelper.nextChannelId(
-            channels = state.liveTvChannels,
+            channels = com.seerflix.tv.core.data.LiveTvEpgHelper.visibleChannels(
+                state.liveTvChannels, state.hiddenLiveChannelIds, keepId = session.itemId
+            ),
             currentChannelId = session.itemId,
             delta = delta
         ) ?: return false

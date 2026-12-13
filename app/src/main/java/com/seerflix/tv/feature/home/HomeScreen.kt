@@ -416,6 +416,7 @@ fun HomeScreen(
     onOpenLibrary: (MediaType) -> Unit = {},
     onOpenLibraryView: (JellyfinLibraryView) -> Unit = {},
     onPlayQueue: (List<com.seerflix.tv.core.player.QueueEntry>, Boolean) -> Unit = { _, _ -> },
+    onOpenMultiview: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -424,7 +425,7 @@ fun HomeScreen(
         viewModel.onScreenResumed()
         onPauseOrDispose { viewModel.onScreenPaused() }
     }
-    val extraActions = remember(viewModel, onOpenLibrary, onOpenLibraryView, onPlayQueue) {
+    val extraActions = remember(viewModel, onOpenLibrary, onOpenLibraryView, onPlayQueue, onOpenMultiview) {
         HomeExtraActions(
             onHeroVisibilityChanged = viewModel::setHeroVisible,
             onBrowseAll = onOpenLibrary,
@@ -438,6 +439,9 @@ fun HomeScreen(
             onOpenLiveTvMenu = viewModel::openLiveTvMenu,
             onDismissLiveTvMenu = viewModel::dismissLiveTvMenu,
             onToggleLiveTvFavorite = viewModel::toggleLiveTvChannelFavorite,
+            onToggleLiveTvHidden = viewModel::toggleLiveTvChannelHidden,
+            onToggleLiveTvReminder = viewModel::toggleLiveTvReminder,
+            onOpenMultiview = onOpenMultiview,
             onStartAppUpdate = viewModel::startAppUpdate,
             onCancelAppUpdate = viewModel::cancelAppUpdate,
             onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
@@ -529,6 +533,10 @@ data class HomeExtraActions(
     val onOpenLiveTvMenu: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram?) -> Unit = { _, _ -> },
     val onDismissLiveTvMenu: () -> Unit = {},
     val onToggleLiveTvFavorite: (LiveTvChannel) -> Unit = {},
+    val onToggleLiveTvHidden: (LiveTvChannel) -> Unit = {},
+    val onToggleLiveTvReminder: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram) -> Unit = { _, _ -> },
+    /** Opens Live TV Multiview (2–4 channels at once). */
+    val onOpenMultiview: () -> Unit = {},
     val onStartAppUpdate: () -> Unit = {},
     val onCancelAppUpdate: () -> Unit = {},
     val onResumeAppUpdateDialog: () -> Unit = {},
@@ -961,6 +969,10 @@ fun HomeContent(
                 onPlayDirect(channel.id)
             },
             onToggleFavorite = { extraActions.onToggleLiveTvFavorite(channel) },
+            isHidden = channel.id in state.profile?.hiddenLiveChannelIds.orEmpty(),
+            onToggleHidden = { extraActions.onToggleLiveTvHidden(channel) },
+            reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },
+            onToggleReminder = { program -> extraActions.onToggleLiveTvReminder(channel, program) },
             onDismiss = extraActions.onDismissLiveTvMenu
         )
     }
@@ -1410,7 +1422,10 @@ private fun HomeMainCanvas(
                     onTuneChannel = onPlayDirect,
                     onOpenChannelMenu = extraActions.onOpenLiveTvMenu,
                     onToggleChannelFavorite = extraActions.onToggleLiveTvFavorite,
-                    recentChannelIds = state.profile?.recentLiveChannelIds.orEmpty()
+                    recentChannelIds = state.profile?.recentLiveChannelIds.orEmpty(),
+                    hiddenChannelIds = state.profile?.hiddenLiveChannelIds.orEmpty(),
+                    reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },
+                    onOpenMultiview = extraActions.onOpenMultiview
                 )
             }
             state.activeTab == HomeTab.MY_LIST && state.rows.isEmpty() && state.playlists.isEmpty() -> {

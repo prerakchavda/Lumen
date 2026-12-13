@@ -247,6 +247,11 @@ private object Routes {
     const val ADD_SERVER = "servers/add?serverId={serverId}"
     const val LIBRARY = "library?parentId={parentId}&title={title}&types={types}&collectionType={collectionType}&folderMode={folderMode}"
     const val TRAILER = "trailer?title={title}&youtubeKey={youtubeKey}&localTrailerId={localTrailerId}"
+    /** Live TV Multiview; channels are comma-separated channel ids (none: start with the picker). */
+    const val MULTIVIEW = "multiview?channels={channels}"
+
+    fun multiview(channelIds: List<String> = emptyList()): String =
+        "multiview?channels=${Uri.encode(channelIds.joinToString(","))}"
 
     fun search(
         query: String = "",
@@ -604,7 +609,8 @@ private fun SeerflixNavGraph(
                 onOpenSearch = { navController.navigate(Routes.search()) { launchSingleTop = true } },
                 onOpenRequests = { navController.navigate(Routes.REQUESTS) { launchSingleTop = true } },
                 onSwitchProfile = { navController.navigate(Routes.PROFILES) { launchSingleTop = true } },
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } }
+                onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                onOpenMultiview = { navController.navigate(Routes.multiview()) { launchSingleTop = true } }
             )
             // Drawn over Home, outside its focus handling: offline note / sign-in-again prompt
             // for the extra servers.
@@ -738,7 +744,30 @@ private fun SeerflixNavGraph(
                 navArgument("syncplay") { type = NavType.StringType; defaultValue = "false" }
             )
         ) {
-            PlayerScreen(onBack = { navController.popBackStack() })
+            PlayerScreen(
+                onBack = { navController.popBackStack() },
+                onOpenMultiview = { channelId ->
+                    // The full-screen channel closes first, so its tuner is free for the tile.
+                    navController.navigate(Routes.multiview(listOf(channelId))) {
+                        popUpTo(Routes.PLAYER) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = Routes.MULTIVIEW,
+            arguments = listOf(navArgument("channels") { type = NavType.StringType; defaultValue = "" })
+        ) {
+            com.seerflix.tv.feature.multiview.MultiviewScreen(
+                onBack = { navController.popBackStack() },
+                onWatchFullScreen = { channelId ->
+                    playbackQueueManager.clear()
+                    navController.navigate(Routes.player(channelId)) {
+                        popUpTo(Routes.MULTIVIEW) { inclusive = true }
+                    }
+                }
+            )
         }
 
         composable(
@@ -791,6 +820,34 @@ private fun SeerflixNavGraph(
             }
         )
     }
+
+    // Live TV reminders: a corner card with Watch when a programme this profile marked is starting.
+    val reminderScope = androidx.compose.runtime.rememberCoroutineScope()
+    com.seerflix.tv.ui.components.LiveTvReminderHost(
+        reminders = activeProfile?.liveTvReminders.orEmpty(),
+        enabled = isSessionUnlocked && !showSplash && !screensaverVisible() && crashReport == null,
+        playingItemId = if (currentRoute == Routes.PLAYER) currentEntry?.arguments?.getString("itemId") else null,
+        onWatch = { reminder ->
+            playbackQueueManager.clear()
+            navController.navigate(Routes.player(reminder.channelId)) {
+                // Replaces whatever is playing (or Multiview) so its stream / tuner is closed.
+                if (currentRoute == Routes.PLAYER) popUpTo(Routes.PLAYER) { inclusive = true }
+                if (currentRoute == Routes.MULTIVIEW) popUpTo(Routes.MULTIVIEW) { inclusive = true }
+            }
+        },
+        onRemove = { programIds ->
+            val profileId = activeProfile?.id
+            if (profileId != null) {
+                reminderScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        authRepository.updateProfile(profileId) { p ->
+                            p.copy(liveTvReminders = p.liveTvReminders.filterNot { it.programId in programIds })
+                        }
+                    }
+                }
+            }
+        }
+    )
 
     serverMessage?.let { (header, text) ->
         ServerMessageOverlay(

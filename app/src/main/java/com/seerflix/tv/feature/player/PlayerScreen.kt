@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -190,6 +191,8 @@ import java.util.concurrent.atomic.AtomicLong
 @Composable
 fun PlayerScreen(
     onBack: () -> Unit,
+    /** Live TV: open Multiview starting with this channel. */
+    onOpenMultiview: ((channelId: String) -> Unit)? = null,
     viewModel: PlayerViewModel = hiltViewModel()
 ) {
     val colors = SeerflixTokens.colors
@@ -2299,6 +2302,17 @@ fun PlayerScreen(
                                                 else if (focusedOsdActionLabel == strings.playerChannels) focusedOsdActionLabel = null
                                             }
                                         )
+                                        if (onOpenMultiview != null && session != null) {
+                                            PlayerControlIcon(
+                                                icon = Icons.Filled.GridView,
+                                                label = strings.liveMultiview,
+                                                onClick = { onOpenMultiview(session.itemId) },
+                                                onFocusChange = { focused ->
+                                                    if (focused) focusedOsdActionLabel = strings.liveMultiview
+                                                    else if (focusedOsdActionLabel == strings.liveMultiview) focusedOsdActionLabel = null
+                                                }
+                                            )
+                                        }
                                         if (state.previousLiveChannelId != null) {
                                             PlayerControlIcon(
                                                 icon = Icons.Filled.History,
@@ -2534,7 +2548,9 @@ fun PlayerScreen(
                         onClose = { activeSheet = null }
                     )
                     PlayerSheet.CHANNELS -> ChannelsSideSheet(
-                        channels = state.liveTvChannels,
+                        channels = com.seerflix.tv.core.data.LiveTvEpgHelper.visibleChannels(
+                            state.liveTvChannels, state.hiddenLiveChannelIds, keepId = session?.itemId
+                        ),
                         currentChannelId = session?.itemId,
                         recentChannelIds = state.recentLiveChannelIds,
                         onSelectChannel = { channel ->

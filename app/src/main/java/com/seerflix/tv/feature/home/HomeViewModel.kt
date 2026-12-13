@@ -861,6 +861,58 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(liveTvMenuChannel = null, liveTvMenuProgram = null) }
     }
 
+    /** Hides [channel] from the guide, On Now and surfing for this profile (or shows it again). */
+    fun toggleLiveTvChannelHidden(channel: LiveTvChannel) {
+        val profile = _uiState.value.profile ?: return
+        val hide = channel.id !in profile.hiddenLiveChannelIds
+        val transform: (UserProfile) -> UserProfile = { p ->
+            p.copy(
+                hiddenLiveChannelIds = if (hide) (p.hiddenLiveChannelIds - channel.id) + channel.id
+                else p.hiddenLiveChannelIds - channel.id
+            )
+        }
+        _uiState.update { it.copy(profile = it.profile?.let(transform), liveTvMenuChannel = null, liveTvMenuProgram = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            com.seerflix.tv.core.player.runCatchingCancellable { authRepository.updateProfile(profile.id, transform) }
+        }
+    }
+
+    /** Sets (or clears) a reminder for an upcoming [program] on [channel]. */
+    fun toggleLiveTvReminder(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram) {
+        val profile = _uiState.value.profile ?: return
+        val now = System.currentTimeMillis()
+        val exists = profile.liveTvReminders.any { it.programId == program.id }
+        if (!exists && program.startMs <= now) return
+        val reminder = com.seerflix.tv.core.model.LiveTvReminder(
+            programId = program.id,
+            channelId = channel.id,
+            title = program.title,
+            channelName = channel.name,
+            channelNumber = channel.number,
+            startMs = program.startMs,
+            endMs = program.endMs
+        )
+        val transform: (UserProfile) -> UserProfile = { p ->
+            p.copy(
+                liveTvReminders = if (exists) p.liveTvReminders.filterNot { it.programId == program.id }
+                else UserProfile.withReminder(p.liveTvReminders, reminder, now)
+            )
+        }
+        _uiState.update { it.copy(profile = it.profile?.let(transform)) }
+        if (!exists) {
+            val locale = java.util.Locale.forLanguageTag(strings.languageCode)
+            val zone = java.time.ZoneId.systemDefault()
+            val at = java.time.Instant.ofEpochMilli(program.startMs)
+            val day = java.time.format.DateTimeFormatter.ofPattern("EEE", locale).withZone(zone).format(at)
+            val time = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+                .withLocale(locale).withZone(zone).format(at)
+            showActionFeedback(strings.liveReminderSet.format("$day $time"))
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            com.seerflix.tv.core.player.runCatchingCancellable { authRepository.updateProfile(profile.id, transform) }
+        }
+    }
+
     fun toggleLiveTvChannelFavorite(channel: LiveTvChannel) {
         val userId = _uiState.value.profile?.jellyfinUserId?.takeIf { it.isNotBlank() } ?: return
         val newFav = !channel.isFavorite

@@ -1831,6 +1831,51 @@ class UiStrings(
     var profileManageHint: String = "Choose a profile to edit its settings, language, or PIN"
         internal set
 
+    var liveHideChannel: String = "Hide Channel"
+        internal set
+    var liveUnhideChannel: String = "Show Channel Again"
+        internal set
+    var liveFilterHidden: String = "Hidden channels (%d)"
+        internal set
+    var liveSearch: String = "Search"
+        internal set
+    var liveSearchHint: String = "Search shows, movies, teams or channels"
+        internal set
+    var liveSearchNoResults: String = "Nothing in the guide matches “%s”"
+        internal set
+    var liveSearchChannel: String = "Channel"
+        internal set
+    var liveRemindMe: String = "Remind Me"
+        internal set
+    var liveReminderCancel: String = "Cancel Reminder"
+        internal set
+    var liveReminderSet: String = "Reminder set for %s"
+        internal set
+    var liveReminderStartingNow: String = "Starting now"
+        internal set
+    var liveReminderDismiss: String = "Dismiss"
+        internal set
+    var liveMultiview: String = "Multiview"
+        internal set
+    var liveMultiviewAddChannel: String = "Add Channel"
+        internal set
+    var liveMultiviewFullScreen: String = "Watch Full Screen"
+        internal set
+    var liveMultiviewSwap: String = "Change Channel"
+        internal set
+    var liveMultiviewRemove: String = "Remove from Multiview"
+        internal set
+    var liveMultiviewPickTitle: String = "Choose a channel"
+        internal set
+    var liveMultiviewHint: String = "Sound follows the highlighted channel · OK for options · Back to exit"
+        internal set
+    var liveMultiviewTileError: String = "Couldn't play this channel"
+        internal set
+    var liveMultiviewRetry: String = "Retry"
+        internal set
+    var liveMultiviewLoading: String = "Tuning…"
+        internal set
+
     override fun equals(other: Any?): Boolean =
         this === other || (other is UiStrings && languageCode == other.languageCode)
 

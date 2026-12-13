@@ -763,6 +763,122 @@ class ScreenshotGeneratorTest {
     }
 
     @Test
+    fun liveTvGuideRemindersAndHidden() {
+        val state = sampleLiveTvState()
+        snapshotScreen("live_tv_guide_extras") {
+            Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
+                com.seerflix.tv.feature.home.LiveTvGuideContent(
+                    channels = state.liveTvChannels,
+                    onTuneChannel = {},
+                    hiddenChannelIds = listOf("ch_food"),
+                    reminderProgramIds = setOf("h2", "e2", "c3"),
+                    onOpenMultiview = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun liveTvProgramDetailsReminder() {
+        val state = sampleLiveTvState()
+        val hbo = state.liveTvChannels.first { it.id == "ch_hbo" }
+        snapshotScreen("live_tv_program_reminder") {
+            Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
+                com.seerflix.tv.feature.home.LiveTvProgramDialog(
+                    channel = hbo,
+                    selectedProgram = hbo.programs.first { it.id == "h2" },
+                    onWatch = {},
+                    onToggleHidden = {},
+                    reminderProgramIds = emptySet(),
+                    onToggleReminder = {},
+                    onDismiss = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun liveTvSearch() {
+        val state = sampleLiveTvState()
+        val now = System.currentTimeMillis()
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("h:mm a").withZone(java.time.ZoneId.systemDefault())
+        val dayFmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM").withZone(java.time.ZoneId.systemDefault())
+        snapshotScreen("live_tv_search") {
+            Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
+                com.seerflix.tv.feature.home.LiveTvSearchDialog(
+                    channels = state.liveTvChannels,
+                    nowMs = now,
+                    timeFmt = fmt,
+                    dayFmt = dayFmt,
+                    reminderProgramIds = setOf("a2"),
+                    onPick = {},
+                    onDismiss = {},
+                    initialQuery = "the"
+                )
+            }
+        }
+    }
+
+    @Test
+    fun liveTvReminderCard() {
+        val now = System.currentTimeMillis()
+        snapshotScreen("live_tv_reminder") {
+            Box(Modifier.fillMaxSize()) {
+                com.seerflix.tv.ui.components.SizedAsyncImage(
+                    url = "art://backdrop/dune/DUNE PART TWO/0xFF4A1E08/0xFFFFA726",
+                    contentDescription = null,
+                    width = 960.dp,
+                    height = 540.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
+                com.seerflix.tv.ui.components.LiveTvReminderCard(
+                    reminder = com.seerflix.tv.core.model.LiveTvReminder(
+                        programId = "e2", channelId = "ch_espn", title = "NBA: Celtics at Lakers",
+                        channelName = "ESPN HD", channelNumber = "206", startMs = now + 60_000L, endMs = now + 3 * 3_600_000L
+                    ),
+                    nowMs = now,
+                    onWatch = {},
+                    onDismiss = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun liveTvMultiview() {
+        val state = sampleLiveTvState()
+        fun session(id: String) = com.seerflix.tv.core.model.PlaybackSessionData(
+            itemId = id, title = id, subtitle = null, streamUrl = "http://example.invalid/$id", isHls = true,
+            mediaSourceId = id, playSessionId = "ps_$id", resumeTicks = 0L, runtimeTicks = 0L, isLiveTv = true
+        )
+        val slots = listOf("ch_espn", "ch_hbo", "ch_sci").mapIndexed { i, id ->
+            com.seerflix.tv.feature.multiview.MultiviewSlot(slotId = i + 1L, channelId = id, session = session(id))
+        }
+        snapshotScreen("live_tv_multiview") {
+            com.seerflix.tv.feature.multiview.MultiviewContent(
+                state = com.seerflix.tv.feature.multiview.MultiviewUiState(
+                    slots = slots,
+                    channels = state.liveTvChannels,
+                    channelsLoaded = true
+                ),
+                nowMs = System.currentTimeMillis(),
+                mediaHttpClient = null,
+                softwareAudioDecoding = true,
+                onBack = {},
+                onWatchFullScreen = {},
+                onStarted = {},
+                onFailed = { _, _ -> },
+                onOpenPicker = {},
+                onClosePicker = {},
+                onPickChannel = {},
+                onRetry = {},
+                onRemove = {},
+                initialFocusedSlotId = 1L
+            )
+        }
+    }
+
+    @Test
     fun liveTvPlayerBanner() {
         val state = sampleLiveTvState()
         val espn = state.liveTvChannels.first { it.id == "ch_espn" }
