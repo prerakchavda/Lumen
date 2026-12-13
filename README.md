@@ -80,6 +80,10 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
+- **IPTV (Xtream Codes) built in (new)**: sign in with your provider's server, username and password (or paste the `get.php?username=…&password=…` link) from the profile menu → **IPTV**. Once signed in, **IPTV** appears in the top bar. No Jellyfin tuner needed.
+  - **Live TV**: the provider's categories plus Favorites, Recently watched and All channels; now / next with progress for the highlighted channel. In the player, **Up / Down** (or CH+ / CH−) change channel, **OK / Left** opens the channel list, **Right** shows the info banner. A channel that won't play in TS is retried in HLS automatically.
+  - **Movies & Series**: poster grids by category, Recently added, Favorites and **Continue watching**; details with plot, cast, rating and backdrop; seasons and episodes; resume points; the next episode plays on its own. **Left / Right** seek (hold to go faster), **Down** or **Menu** for audio & subtitle tracks.
+  - Search per section, long-press OK to favourite, adult categories hidden by default (Account → Hide adult categories). The password is stored encrypted with the Android Keystore. Hidden for restricted / kids profiles.
 - **Live TV extras (new)**:
   - **Multiview**: watch up to four channels at once in a 2×2 grid. The sound follows the highlighted tile; OK on a tile goes full screen, changes its channel or removes it; the last tile adds a channel. Start it from the guide's **Multiview** button or the player's Multiview control on a channel (that channel becomes the first tile). Each tile is its own stream on the server, closed when the tile goes, so tuners are freed. How many play smoothly depends on the TV's video decoders.
   - **Guide search**: the guide's **Search** button finds shows, films, teams or channels across the whole 36-hour guide (accents and case ignored). Something on now tunes straight to it; something later opens its details.
