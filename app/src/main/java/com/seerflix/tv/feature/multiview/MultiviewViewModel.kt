@@ -82,6 +82,8 @@ class MultiviewViewModel @Inject constructor(
     private val startedSessions = HashSet<String>()
     /** Direct (provider URL) failures already retried through the server, per slot. */
     private val directFallbackDone = HashSet<Long>()
+    /** Fresh sessions opened per tile since its stream last played (Jellyfin URL went dead). */
+    private val freshReopens = HashMap<Long, Int>()
 
     init {
         val initial = savedStateHandle.get<String>("channels").orEmpty()
@@ -156,12 +158,14 @@ class MultiviewViewModel @Inject constructor(
     fun retry(slotId: Long) {
         val slot = _uiState.value.slots.firstOrNull { it.slotId == slotId } ?: return
         release(slot)
+        freshReopens.remove(slotId)
         updateSlot(slotId) { it.copy(session = null, failed = false) }
         prepare(slotId, slot.channelId)
     }
 
     /** The tile's stream played its first frame. */
     fun onStarted(slotId: Long) {
+        freshReopens.remove(slotId)
         val session = _uiState.value.slots.firstOrNull { it.slotId == slotId }?.session ?: return
         if (startedSessions.add(session.playSessionId)) {
             playbackManager.enqueueStart(session, 0L)
@@ -170,7 +174,8 @@ class MultiviewViewModel @Inject constructor(
 
     /**
      * The tile's stream failed for good. A provider URL that never played is retried once through
-     * Jellyfin (like the full-screen player does); otherwise the tile shows an error with Retry.
+     * Jellyfin, and a Jellyfin stream whose URL went dead is reopened with a new session (like the
+     * full-screen player does); otherwise the tile shows an error with Retry.
      */
     fun onFailed(slotId: Long, everStarted: Boolean) {
         val slot = _uiState.value.slots.firstOrNull { it.slotId == slotId } ?: return
@@ -178,6 +183,12 @@ class MultiviewViewModel @Inject constructor(
         release(slot)
         if (session != null && session.isDirectLive && !everStarted && directFallbackDone.add(slotId)) {
             playbackManager.markDirectLiveFailed(session.itemId)
+            updateSlot(slotId) { it.copy(session = null, failed = false) }
+            prepare(slotId, slot.channelId)
+        } else if (session != null && !session.isDirectLive &&
+            (freshReopens[slotId] ?: 0) < com.seerflix.tv.core.player.LiveRecovery.MAX_FRESH_SESSIONS
+        ) {
+            freshReopens[slotId] = (freshReopens[slotId] ?: 0) + 1
             updateSlot(slotId) { it.copy(session = null, failed = false) }
             prepare(slotId, slot.channelId)
         } else {
@@ -196,6 +207,7 @@ class MultiviewViewModel @Inject constructor(
         val slot = _uiState.value.slots.firstOrNull { it.slotId == slotId } ?: return
         release(slot)
         directFallbackDone.remove(slotId)
+        freshReopens.remove(slotId)
         updateSlot(slotId) { it.copy(channelId = channelId, session = null, failed = false) }
         prepare(slotId, channelId)
     }

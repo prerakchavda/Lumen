@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subtitles
@@ -113,6 +114,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Timeline
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -167,6 +169,7 @@ import com.seerflix.tv.core.player.NextPreviousCommandsListener
 import com.seerflix.tv.core.player.NightModeProcessor
 import com.seerflix.tv.core.player.withNextPrevious
 import com.seerflix.tv.core.player.AudioDescriptionPicker
+import com.seerflix.tv.core.player.LiveRecovery
 import com.seerflix.tv.core.player.AutoSkipHelper
 import com.seerflix.tv.core.player.FrameRateMatcher
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
@@ -283,6 +286,18 @@ fun PlayerScreen(
     var liveStreamStarted by remember { mutableStateOf(false) }
     /** Live TV: reconnects since the stream last played; reset once it plays again. */
     var liveReconnects by remember { mutableIntStateOf(0) }
+    /** Live TV: fresh sessions opened for [liveFreshSessionsChannel] since it last played. */
+    var liveFreshSessions by remember { mutableIntStateOf(0) }
+    var liveFreshSessionsChannel by remember { mutableStateOf<String?>(null) }
+    /**
+     * Live TV timeshift: how far playback is behind the live edge, or null when the stream has no
+     * seekable live window (then there is no rewind, only pause).
+     */
+    var liveBehindMs by remember { mutableStateOf<Long?>(null) }
+    /** Live TV: the viewer paused or rewound on purpose, so playing behind live is wanted. */
+    var liveViewerTimeshifted by remember { mutableStateOf(false) }
+    /** Live TV: the stream rebuffered since it was last at the live edge. */
+    var liveRebufferedSinceLive by remember { mutableStateOf(false) }
     var transientIoRetries by remember { mutableIntStateOf(0) }
     var hasInitializedOffsetEffect by remember { mutableStateOf(false) }
     var hasInitializedAudioOffsetEffect by remember { mutableStateOf(false) }
@@ -309,6 +324,45 @@ fun PlayerScreen(
             volumeLevel = vol,
             playbackRate = state.selectedSpeed
         )
+    }
+
+    /** Live edge (default position) of a seekable live window; null when there is none. */
+    fun liveEdgeMs(): Long? {
+        if (!player.isCurrentMediaItemLive || !player.isCurrentMediaItemSeekable) return null
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return null
+        val window = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
+        return window.defaultPositionMs.takeIf { it >= 0L }
+    }
+
+    /**
+     * Live TV stream errored or stalled: reconnect, reopen, or fall back to Jellyfin (see
+     * [LiveRecovery]). False when it should give up and show the error.
+     */
+    fun recoverLiveStream(live: PlaybackSessionData): Boolean {
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        return when (LiveRecovery.decide(live.isDirectLive, liveStreamStarted, liveReconnects, liveFreshSessions)) {
+            LiveRecovery.Action.RECONNECT -> {
+                liveReconnects++
+                liveViewerTimeshifted = false
+                if (player.playbackState != Player.STATE_IDLE) player.stop()
+                player.seekToDefaultPosition()
+                player.prepare()
+                true
+            }
+            LiveRecovery.Action.FRESH_SESSION -> {
+                liveFreshSessions++
+                player.stop()
+                viewModel.reopenLiveStream(pos, buildLiveReportState())
+                true
+            }
+            LiveRecovery.Action.FALLBACK_TO_SERVER -> {
+                player.stop()
+                viewModel.fallbackDirectLiveToServer(pos)
+                true
+            }
+            LiveRecovery.Action.GIVE_UP -> false
+        }
     }
 
     // Relative seeks (D-pad, ±10 s, scrubbing) snap to a nearby keyframe: no decode-and-drop up to
@@ -423,18 +477,28 @@ fun PlayerScreen(
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // The media setup keeps a sleep-timer pause, so a play here is the user's resume.
                 if (playWhenReady) sleepTimerHoldsPause = false
+                if (!playWhenReady && viewModel.uiState.value.session?.isLiveTv == true &&
+                    reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+                ) {
+                    // Paused live TV resumes where it was paused (when the stream allows it).
+                    liveViewerTimeshifted = true
+                }
                 viewModel.reportProgress(player.currentPosition.coerceAtLeast(0L), !playWhenReady, buildLiveReportState())
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 playbackEnded = playbackState == Player.STATE_ENDED
                 when (playbackState) {
-                    Player.STATE_BUFFERING -> viewModel.reportSyncPlayState(
-                        ready = false, positionMs = player.currentPosition, isPlaying = player.playWhenReady
-                    )
+                    Player.STATE_BUFFERING -> {
+                        if (liveStreamStarted) liveRebufferedSinceLive = true
+                        viewModel.reportSyncPlayState(
+                            ready = false, positionMs = player.currentPosition, isPlaying = player.playWhenReady
+                        )
+                    }
                     Player.STATE_READY -> {
                         liveStreamStarted = true
                         liveReconnects = 0
+                        liveFreshSessions = 0
                         viewModel.reportSyncPlayState(
                             ready = true, positionMs = player.currentPosition, isPlaying = player.playWhenReady
                         )
@@ -600,32 +664,20 @@ fun PlayerScreen(
             override fun onPlayerError(error: PlaybackException) {
                 val live = viewModel.uiState.value.session?.takeIf { it.isLiveTv }
                 if (live != null && error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                    when {
-                        // The provider URL never played (blocked, needs other headers, a format
-                        // the TV can't open): switch this channel to Jellyfin's stream.
-                        live.isDirectLive && !liveStreamStarted -> {
-                            viewModel.fallbackDirectLiveToServer(player.currentPosition.coerceAtLeast(0L))
-                            return
-                        }
-                        // A stream that was playing dropped: reconnect quietly at the live edge,
-                        // like a dedicated IPTV player, instead of showing an error.
-                        liveReconnects < LIVE_MAX_RECONNECTS -> {
-                            liveReconnects++
-                            player.seekToDefaultPosition()
-                            player.prepare()
-                            return
-                        }
-                        live.isDirectLive -> {
-                            viewModel.fallbackDirectLiveToServer(player.currentPosition.coerceAtLeast(0L))
-                            return
-                        }
-                    }
+                    // A provider URL that never played switches to Jellyfin; a dropped stream is
+                    // reconnected quietly at the live edge, like a dedicated IPTV player; a Jellyfin
+                    // stream whose URL stays dead is reopened with a new session.
+                    if (recoverLiveStream(live)) return
+                    viewModel.onPlaybackError(error.message, player.currentPosition.coerceAtLeast(0L))
+                    return
                 }
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW &&
                     behindLiveWindowRetries < 3
                 ) {
-                    // Live TV fell out of the DVR window: jump back to the live edge instead of failing.
+                    // Live TV fell out of the DVR window (e.g. paused too long): jump back to the
+                    // live edge instead of failing.
                     behindLiveWindowRetries++
+                    liveViewerTimeshifted = false
                     player.seekToDefaultPosition()
                     player.prepare()
                     return
@@ -985,22 +1037,45 @@ fun PlayerScreen(
             val limit = if (liveStreamStarted) LIVE_STALL_MS else LIVE_FIRST_FRAME_STALL_MS
             if (now - bufferingSinceMs < limit) continue
             bufferingSinceMs = 0L
+            // A reload (fresh session / fallback) is already under way.
+            if (viewModel.uiState.value.isLoading) continue
             val live = viewModel.uiState.value.session ?: break
-            if (live.isDirectLive && !liveStreamStarted) {
-                viewModel.fallbackDirectLiveToServer(player.currentPosition.coerceAtLeast(0L))
+            if (!recoverLiveStream(live)) {
+                // Out of attempts: show the error (Retry / Back) instead of spinning forever.
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                player.stop()
+                viewModel.onPlaybackError(null, pos)
                 break
             }
-            if (liveReconnects >= LIVE_MAX_RECONNECTS) {
-                if (live.isDirectLive) {
-                    viewModel.fallbackDirectLiveToServer(player.currentPosition.coerceAtLeast(0L))
-                    break
-                }
-                continue
+        }
+    }
+
+    // Live TV timeshift and drift: tracks how far behind the live edge playback is (for the OSD
+    // and rewind), and after a stall that left it well behind live — not on the viewer's
+    // request — jumps back to the live edge. Speed correction can't catch up with audio
+    // passthrough, and is slow anyway.
+    LaunchedEffect(player, state.session?.playSessionId, state.session?.isLiveTv) {
+        if (state.session?.isLiveTv != true) {
+            liveBehindMs = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            val behind = LiveRecovery.behindLiveMs(
+                isSeekableLive = liveEdgeMs() != null,
+                defaultPositionMs = liveEdgeMs() ?: -1L,
+                positionMs = player.currentPosition
+            )
+            liveBehindMs = behind
+            if (player.isPlaying && behind != null && behind < LiveRecovery.AT_LIVE_TOLERANCE_MS) {
+                liveViewerTimeshifted = false
+                liveRebufferedSinceLive = false
+            } else if (player.isPlaying && liveRebufferedSinceLive &&
+                LiveRecovery.shouldJumpToLiveAfterStall(behind, liveViewerTimeshifted)
+            ) {
+                liveRebufferedSinceLive = false
+                player.seekToDefaultPosition()
             }
-            liveReconnects++
-            player.stop()
-            player.seekToDefaultPosition()
-            player.prepare()
+            delay(1_000L)
         }
     }
 
@@ -1016,6 +1091,13 @@ fun PlayerScreen(
         transientIoRetries = 0
         liveStreamStarted = false
         liveReconnects = 0
+        liveViewerTimeshifted = false
+        liveRebufferedSinceLive = false
+        // Fresh-session attempts count per channel (a reopen loads a new session of the same one).
+        if (liveFreshSessionsChannel != session.itemId) {
+            liveFreshSessionsChannel = session.itemId
+            liveFreshSessions = 0
+        }
         detectedVideoFrameRate = 0f
         activeVideoDecoderName = null
         activeAudioDecoderName = null
@@ -1451,6 +1533,23 @@ fun PlayerScreen(
         viewModel.notifySyncPlaySeek(target)
         currentPosMs = target
     }
+    /** Live TV timeshift: rewind / forward within the live window, never past the live edge. */
+    val liveSeekBy: (Long) -> Unit = { deltaMs ->
+        liveEdgeMs()?.let { edge ->
+            val target = LiveRecovery.timeshiftTarget(player.currentPosition, deltaMs, edge)
+            liveViewerTimeshifted = edge - target >= LiveRecovery.AT_LIVE_TOLERANCE_MS
+            seekFast(target)
+            currentPosMs = target
+            liveBehindMs = edge - target
+        }
+    }
+    val goLive: () -> Unit = {
+        liveViewerTimeshifted = false
+        liveRebufferedSinceLive = false
+        liveBehindMs = 0L
+        player.seekToDefaultPosition()
+        if (!player.playWhenReady) togglePlayPause()
+    }
 
     // SyncPlay: the server's timed commands, applied at the same monotonic instant on every TV.
     LaunchedEffect(player) {
@@ -1651,8 +1750,12 @@ fun PlayerScreen(
                         }
                         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
                         KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                            val delta = if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -10_000L else 10_000L
                             if (session?.isLiveTv != true) {
-                                seekBy(if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -10_000L else 10_000L)
+                                seekBy(delta)
+                                osdVisible = true
+                            } else if (liveBehindMs != null) {
+                                liveSeekBy(delta)
                                 osdVisible = true
                             }
                             true
@@ -2264,6 +2367,31 @@ fun PlayerScreen(
                                             onClick = { seekBy(10_000L) },
                                             onFocusChange = { if (it) focusedOsdActionLabel = null }
                                         )
+                                    } else if (liveBehindMs != null) {
+                                        // Timeshift: the stream has a seekable live window.
+                                        PlayerControlIcon(
+                                            icon = Icons.Filled.Replay10,
+                                            label = strings.playerBack10,
+                                            onClick = { liveSeekBy(-10_000L) },
+                                            onFocusChange = { if (it) focusedOsdActionLabel = null }
+                                        )
+                                        PlayerControlIcon(
+                                            icon = Icons.Filled.Forward10,
+                                            label = strings.playerForward10,
+                                            onClick = { liveSeekBy(10_000L) },
+                                            onFocusChange = { if (it) focusedOsdActionLabel = null }
+                                        )
+                                        if ((liveBehindMs ?: 0L) >= LiveRecovery.AT_LIVE_TOLERANCE_MS) {
+                                            PlayerControlIcon(
+                                                icon = Icons.Filled.FastForward,
+                                                label = strings.playerGoLive,
+                                                onClick = goLive,
+                                                onFocusChange = { focused ->
+                                                    if (focused) focusedOsdActionLabel = strings.playerGoLive
+                                                    else if (focusedOsdActionLabel == strings.playerGoLive) focusedOsdActionLabel = null
+                                                }
+                                            )
+                                        }
                                     }
                                     PlayerControlIcon(
                                         icon = Icons.Filled.ClosedCaption,
@@ -2279,7 +2407,8 @@ fun PlayerScreen(
                                     OsdTimeText(
                                         isLiveTv = session?.isLiveTv == true,
                                         positionMs = { currentPosMs },
-                                        durationMs = { durationMs }
+                                        durationMs = { durationMs },
+                                        behindLiveMs = { liveBehindMs }
                                     )
                                     if (state.selectedSpeed != 1.0f) {
                                         Box(
@@ -2752,12 +2881,19 @@ internal fun OsdSeekBar(
 private fun OsdTimeText(
     isLiveTv: Boolean,
     positionMs: () -> Long,
-    durationMs: () -> Long
+    durationMs: () -> Long,
+    behindLiveMs: () -> Long? = { null }
 ) {
     val colors = SeerflixTokens.colors
+    // Timeshifted live TV shows how far behind live it is ("-1:23").
+    val behind = if (isLiveTv) behindLiveMs()?.takeIf { it >= LiveRecovery.AT_LIVE_TOLERANCE_MS } else null
     Text(
-        text = if (isLiveTv) AppStrings.current.playerLive else "${formatMs(positionMs())} / ${formatMs(durationMs())}",
-        color = if (isLiveTv) colors.accent else colors.textSecondary,
+        text = when {
+            behind != null -> "-${formatMs(behind)}"
+            isLiveTv -> AppStrings.current.playerLive
+            else -> "${formatMs(positionMs())} / ${formatMs(durationMs())}"
+        },
+        color = if (isLiveTv && behind == null) colors.accent else colors.textSecondary,
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold
     )
@@ -4346,8 +4482,6 @@ private fun TrackChoiceRow(
     }
 }
 
-/** Quiet reconnects of a live stream in a row before giving up (or falling back to Jellyfin). */
-private const val LIVE_MAX_RECONNECTS = 5
 /** A playing live stream stuck buffering this long is reopened. */
 private const val LIVE_STALL_MS = 8_000L
 /** Before the first frame: how long a channel may take to open before it counts as stuck. */

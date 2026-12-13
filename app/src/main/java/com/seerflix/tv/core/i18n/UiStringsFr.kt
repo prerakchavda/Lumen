@@ -407,6 +407,7 @@ UiStrings(
     playerPlayNow = "Lire maintenant"
     playerWatchCredits = "Voir le générique"
     playerLive = "DIRECT"
+    playerGoLive = "Revenir au direct"
     playerSeekPreview = "Aperçu de la position"
     playerSelectEpisode = "Choisissez un épisode à lire"
     playerNotOnJellyfin = "Indisponible sur Jellyfin"

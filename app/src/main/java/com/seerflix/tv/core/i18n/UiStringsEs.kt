@@ -407,6 +407,7 @@ UiStrings(
     playerPlayNow = "Reproducir ahora"
     playerWatchCredits = "Ver créditos"
     playerLive = "EN VIVO"
+    playerGoLive = "Ir al directo"
     playerSeekPreview = "Vista previa de la posición"
     playerSelectEpisode = "Elige un episodio para reproducir"
     playerNotOnJellyfin = "No disponible en Jellyfin"

@@ -682,6 +682,8 @@ class UiStrings(
     var playerWatchCredits: String = "Watch Credits"
         internal set
     var playerLive: String = "LIVE"
+    /** Live TV timeshift: return to the live edge. */
+    var playerGoLive: String = "Go live"
         internal set
     var playerSeekPreview: String = "Seek preview"
         internal set
