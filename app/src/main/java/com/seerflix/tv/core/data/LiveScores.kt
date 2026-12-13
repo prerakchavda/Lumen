@@ -3,7 +3,6 @@ package com.seerflix.tv.core.data
 import androidx.compose.runtime.Immutable
 import com.seerflix.tv.core.model.LiveTvProgram
 import com.seerflix.tv.core.network.GeneralClient
-import com.seerflix.tv.core.player.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -66,18 +65,28 @@ enum class ScoreLeague(
     val keywords: List<String>,
     val genres: List<String>,
     val teamNicknamesOnly: Boolean,
-    val homeFirst: Boolean = false
+    val homeFirst: Boolean = false,
+    /** The league's own public feed, tried before ESPN's (NHL and MLB publish one). */
+    val officialFeed: OfficialFeed? = null
 ) {
     NFL("football/nfl", "NFL", listOf("nfl", "night football", "redzone"), listOf("football", "american football"), true),
     NCAAF("football/college-football", "NCAAF", listOf("college football", "ncaaf", "ncaa football", "cfb"), listOf("football", "american football", "college football"), false),
     NBA("basketball/nba", "NBA", listOf("nba"), listOf("basketball"), true),
     WNBA("basketball/wnba", "WNBA", listOf("wnba"), listOf("basketball"), true),
     NCAAB("basketball/mens-college-basketball", "NCAAB", listOf("college basketball", "ncaab", "ncaa basketball", "march madness"), listOf("basketball", "college basketball"), false),
-    MLB("baseball/mlb", "MLB", listOf("mlb", "baseball"), listOf("baseball"), true),
-    NHL("hockey/nhl", "NHL", listOf("nhl", "hockey"), listOf("hockey", "ice hockey"), true),
+    MLB("baseball/mlb", "MLB", listOf("mlb", "baseball"), listOf("baseball"), true, officialFeed = OfficialFeed.MLB_STATS),
+    NHL("hockey/nhl", "NHL", listOf("nhl", "hockey"), listOf("hockey", "ice hockey"), true, officialFeed = OfficialFeed.NHL_WEB),
     EPL("soccer/eng.1", "EPL", listOf("premier league", "epl"), listOf("soccer", "football"), false, homeFirst = true),
     MLS("soccer/usa.1", "MLS", listOf("mls", "major league soccer"), listOf("soccer"), false, homeFirst = true),
     UCL("soccer/uefa.champions", "UCL", listOf("champions league", "ucl"), listOf("soccer", "football"), false, homeFirst = true)
+}
+
+/** Score feeds run by the leagues themselves (free, no key). */
+enum class OfficialFeed {
+    /** statsapi.mlb.com: the feed behind MLB.com. */
+    MLB_STATS,
+    /** api-web.nhle.com: the feed behind NHL.com. */
+    NHL_WEB
 }
 
 /** Parsing the scoreboard feed and matching its games to guide programmes (pure, unit-tested). */
@@ -168,6 +177,122 @@ object LiveScoreMatcher {
         )
     }
 
+    /** NHL.com's `/v1/score/now`: games with gameState FUT / PRE / LIVE / CRIT / OFF / FINAL. */
+    fun parseNhlScore(body: String, json: Json): List<LiveGame> {
+        val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return emptyList()
+        val games = root["games"] as? JsonArray ?: return emptyList()
+        return games.mapNotNull { el ->
+            runCatching {
+                val g = el as JsonObject
+                val state = when (g.str("gameState")) {
+                    "LIVE", "CRIT" -> GameState.IN
+                    "OFF", "FINAL" -> GameState.POST
+                    else -> GameState.PRE
+                }
+                val period = (g["periodDescriptor"] as? JsonObject)
+                val periodType = period?.str("periodType")
+                val periodNumber = period?.str("number") ?: g.str("period")
+                val clock = g["clock"] as? JsonObject
+                val detail = when (state) {
+                    GameState.IN -> when {
+                        clock?.str("inIntermission") == "true" -> "INT ${periodNumber.orEmpty()}".trim()
+                        periodType == "SO" -> "SO"
+                        periodType == "OT" -> "OT ${clock?.str("timeRemaining").orEmpty()}".trim()
+                        else -> "P${periodNumber.orEmpty()} ${clock?.str("timeRemaining").orEmpty()}".trim()
+                    }
+                    GameState.POST -> if (periodType == "OT" || periodType == "SO") "Final/$periodType" else "Final"
+                    GameState.PRE -> ""
+                }
+                LiveGame(
+                    id = g.str("id") ?: return@runCatching null,
+                    league = ScoreLeague.NHL,
+                    home = nhlTeam(g["homeTeam"] as JsonObject),
+                    away = nhlTeam(g["awayTeam"] as JsonObject),
+                    state = state,
+                    detail = detail,
+                    startMs = g.str("startTimeUTC")?.let { parseDate(it) } ?: 0L
+                )
+            }.getOrNull()
+        }
+    }
+
+    /** NHL.com writes names as {"default": "Bruins", "fr": ...}. */
+    private fun JsonObject.localized(key: String): String? =
+        (this[key] as? JsonObject)?.str("default") ?: str(key)
+
+    private fun nhlTeam(t: JsonObject): LiveTeam {
+        val nickname = t.localized("commonName") ?: t.localized("name").orEmpty()
+        val place = t.localized("placeName").orEmpty()
+        return LiveTeam(
+            name = nickname,
+            displayName = listOf(place, nickname).filter { it.isNotBlank() }.joinToString(" "),
+            shortName = nickname,
+            abbreviation = t.str("abbrev").orEmpty(),
+            location = place,
+            score = t.str("score")
+        )
+    }
+
+    /** MLB.com's `/api/v1/schedule?sportId=1&hydrate=linescore,team`. */
+    fun parseMlbSchedule(body: String, json: Json): List<LiveGame> {
+        val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return emptyList()
+        val dates = root["dates"] as? JsonArray ?: return emptyList()
+        return dates.flatMap { d -> ((d as? JsonObject)?.get("games") as? JsonArray).orEmptyArray() }.mapNotNull { el ->
+            runCatching {
+                val g = el as JsonObject
+                val status = g["status"] as? JsonObject
+                val state = when (status?.str("abstractGameState")) {
+                    "Live" -> GameState.IN
+                    "Final" -> GameState.POST
+                    else -> GameState.PRE
+                }
+                val line = g["linescore"] as? JsonObject
+                val detail = when (state) {
+                    GameState.IN -> {
+                        val half = line?.str("inningState") ?: line?.str("inningHalf")
+                        val halfShort = when (half) {
+                            "Top" -> "Top"
+                            "Bottom" -> "Bot"
+                            "Middle" -> "Mid"
+                            "End" -> "End"
+                            else -> half.orEmpty()
+                        }
+                        listOfNotNull(halfShort.takeIf { it.isNotBlank() }, line?.str("currentInningOrdinal"))
+                            .joinToString(" ").ifBlank { status?.str("detailedState").orEmpty() }
+                    }
+                    GameState.POST -> status?.str("detailedState") ?: "Final"
+                    GameState.PRE -> ""
+                }
+                val teams = g["teams"] as JsonObject
+                LiveGame(
+                    id = g.str("gamePk") ?: return@runCatching null,
+                    league = ScoreLeague.MLB,
+                    home = mlbTeam(teams["home"] as JsonObject),
+                    away = mlbTeam(teams["away"] as JsonObject),
+                    state = state,
+                    detail = detail,
+                    startMs = g.str("gameDate")?.let { parseDate(it) } ?: 0L
+                )
+            }.getOrNull()
+        }
+    }
+
+    private fun JsonArray?.orEmptyArray(): List<kotlinx.serialization.json.JsonElement> = this ?: emptyList()
+
+    private fun mlbTeam(side: JsonObject): LiveTeam {
+        val t = side["team"] as? JsonObject ?: JsonObject(emptyMap())
+        val full = t.str("name").orEmpty()
+        val nickname = t.str("teamName") ?: t.str("clubName") ?: full
+        return LiveTeam(
+            name = nickname,
+            displayName = full,
+            shortName = t.str("shortName") ?: nickname,
+            abbreviation = t.str("abbreviation").orEmpty(),
+            location = t.str("locationName").orEmpty(),
+            score = side.str("score")
+        )
+    }
+
     private fun team(competitor: JsonObject): LiveTeam {
         val t = competitor["team"] as? JsonObject ?: JsonObject(emptyMap())
         val display = t.str("displayName").orEmpty()
@@ -224,16 +349,9 @@ class LiveScoresRepository @Inject constructor(
             if (nowMs - c.atMs < ttl) return c.games
         }
         val games = withContext(Dispatchers.IO) {
-            runCatchingCancellable {
-                val request = Request.Builder()
-                    .url("$BASE_URL/${league.path}/scoreboard")
-                    .header("Accept", "application/json")
-                    .build()
-                client.newCall(request).execute().use { resp ->
-                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    LiveScoreMatcher.parseScoreboard(resp.body?.string().orEmpty(), league, json)
-                }
-            }.getOrNull()
+            // The league's own feed first (NHL, MLB); ESPN when it fails or has nothing.
+            league.officialFeed?.let { fetchOfficial(it, nowMs) }?.takeIf { it.isNotEmpty() }
+                ?: fetch("$BASE_URL/${league.path}/scoreboard") { LiveScoreMatcher.parseScoreboard(it, league, json) }
         }
         // A failed fetch keeps the last scores for a while rather than blanking them.
         val result = games ?: cache[league]?.games.orEmpty()
@@ -241,7 +359,27 @@ class LiveScoresRepository @Inject constructor(
         return result
     }
 
+    private fun fetchOfficial(feed: OfficialFeed, nowMs: Long): List<LiveGame>? = when (feed) {
+        OfficialFeed.NHL_WEB -> fetch(NHL_SCORE_URL) { LiveScoreMatcher.parseNhlScore(it, json) }
+        OfficialFeed.MLB_STATS -> {
+            // MLB's schedule day is US Eastern, like its scoreboard.
+            val day = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.of("America/New_York")).toLocalDate()
+            fetch("$MLB_SCHEDULE_URL&date=$day") { LiveScoreMatcher.parseMlbSchedule(it, json) }
+        }
+    }
+
+    private fun fetch(url: String, parse: (String) -> List<LiveGame>): List<LiveGame>? =
+        runCatching {
+            val request = Request.Builder().url(url).header("Accept", "application/json").build()
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                parse(resp.body?.string().orEmpty())
+            }
+        }.getOrNull()
+
     companion object {
+        private const val NHL_SCORE_URL = "https://api-web.nhle.com/v1/score/now"
+        private const val MLB_SCHEDULE_URL = "https://statsapi.mlb.com/api/v1/schedule?sportId=1&hydrate=linescore,team"
         private const val BASE_URL = "https://site.api.espn.com/apis/site/v2/sports"
         private const val LIVE_TTL_MS = 45_000L
         private const val IDLE_TTL_MS = 5 * 60_000L

@@ -104,4 +104,71 @@ class LiveScoresTest {
         val p = program("Premier League: Arsenal v Chelsea", startMs = java.time.Instant.parse("2026-12-13T14:55:00Z").toEpochMilli())
         assertEquals("9", LiveScoreMatcher.matchGame(p, listOf(g))?.id)
     }
+    // Shape of api-web.nhle.com/v1/score/now (NHL.com's own feed).
+    private val nhlBody = """
+        {"currentDate":"2026-12-12","games":[
+          {"id":2026020401,"gameState":"LIVE","startTimeUTC":"2026-12-13T00:00:00Z","period":2,
+           "periodDescriptor":{"number":2,"periodType":"REG"},
+           "clock":{"timeRemaining":"07:41","inIntermission":false},
+           "awayTeam":{"id":6,"name":{"default":"Bruins"},"abbrev":"BOS","score":2},
+           "homeTeam":{"id":10,"name":{"default":"Maple Leafs"},"abbrev":"TOR","score":1}},
+          {"id":2026020402,"gameState":"OFF","startTimeUTC":"2026-12-12T23:00:00Z",
+           "periodDescriptor":{"number":4,"periodType":"OT"},
+           "awayTeam":{"commonName":{"default":"Rangers"},"placeName":{"default":"New York"},"abbrev":"NYR","score":3},
+           "homeTeam":{"commonName":{"default":"Devils"},"placeName":{"default":"New Jersey"},"abbrev":"NJD","score":4}},
+          {"id":2026020403,"gameState":"FUT","startTimeUTC":"2026-12-13T03:00:00Z",
+           "awayTeam":{"name":{"default":"Kings"},"abbrev":"LAK"},"homeTeam":{"name":{"default":"Sharks"},"abbrev":"SJS"}},
+          {"gameState":"LIVE"}
+        ]}
+    """.trimIndent()
+
+    // Shape of statsapi.mlb.com/api/v1/schedule?sportId=1&hydrate=linescore,team (MLB.com's own feed).
+    private val mlbBody = """
+        {"totalGames":2,"dates":[{"date":"2026-07-04","games":[
+          {"gamePk":746001,"gameDate":"2026-07-04T23:05:00Z",
+           "status":{"abstractGameState":"Live","detailedState":"In Progress"},
+           "teams":{
+             "away":{"score":3,"team":{"name":"New York Yankees","teamName":"Yankees","shortName":"NY Yankees","abbreviation":"NYY","locationName":"Bronx"}},
+             "home":{"score":5,"team":{"name":"Boston Red Sox","teamName":"Red Sox","shortName":"Boston","abbreviation":"BOS","locationName":"Boston"}}},
+           "linescore":{"currentInning":7,"currentInningOrdinal":"7th","inningState":"Bottom","inningHalf":"Bottom"}},
+          {"gamePk":746002,"gameDate":"2026-07-04T17:10:00Z",
+           "status":{"abstractGameState":"Final","detailedState":"Final"},
+           "teams":{"away":{"score":2,"team":{"name":"Chicago Cubs","teamName":"Cubs","abbreviation":"CHC"}},
+                    "home":{"score":1,"team":{"name":"St. Louis Cardinals","teamName":"Cardinals","abbreviation":"STL"}}}}
+        ]}]}
+    """.trimIndent()
+
+    @Test
+    fun `parses the NHL's own score feed`() {
+        val games = LiveScoreMatcher.parseNhlScore(nhlBody, json)
+        assertEquals(listOf("2026020401", "2026020402", "2026020403"), games.map { it.id })
+        val live = games[0]
+        assertEquals(GameState.IN, live.state)
+        assertEquals("P2 07:41", live.detail)
+        assertEquals("Maple Leafs", live.home.name)
+        assertEquals("BOS 2 – TOR 1", live.scoreLine)
+        assertEquals("Final/OT", games[1].detail)
+        assertEquals("New Jersey Devils", games[1].home.displayName)
+        assertEquals(GameState.PRE, games[2].state)
+
+        val match = LiveScoreMatcher.matchGame(program("NHL Hockey: Bruins at Maple Leafs", startMs = start - 30 * 60_000L), games)
+        assertEquals("2026020401", match?.id)
+        assertTrue(LiveScoreMatcher.parseNhlScore("{}", json).isEmpty())
+    }
+
+    @Test
+    fun `parses MLB's own schedule feed`() {
+        val games = LiveScoreMatcher.parseMlbSchedule(mlbBody, json)
+        assertEquals(listOf("746001", "746002"), games.map { it.id })
+        assertEquals("Bot 7th", games[0].detail)
+        assertEquals("NYY 3 – BOS 5", games[0].scoreLine)
+        assertEquals("Red Sox", games[0].home.name)
+        assertEquals(GameState.POST, games[1].state)
+        assertEquals("Final", games[1].detail)
+
+        val gameStart = java.time.Instant.parse("2026-07-04T23:05:00Z").toEpochMilli()
+        val match = LiveScoreMatcher.matchGame(program("MLB Baseball: New York Yankees at Boston Red Sox", startMs = gameStart - 5 * 60_000L), games)
+        assertEquals("746001", match?.id)
+        assertTrue(LiveScoreMatcher.parseMlbSchedule("nope", json).isEmpty())
+    }
 }
