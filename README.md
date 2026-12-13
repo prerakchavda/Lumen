@@ -37,6 +37,17 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 ![Live TV Programme Details](screenshots/live-tv-program-details.png)
 ![Live TV Channel Banner](screenshots/live-tv-player-banner.png)
 
+### Live TV Multiview (Up to 4 Channels, Sound Follows Focus)
+![Live TV Multiview](screenshots/live-tv-multiview.png)
+
+### Live Sports Scores in the Guide (Plus Reminder Bells)
+![Live TV Scores](screenshots/live-tv-scores.png)
+
+### Live TV Guide Search & Programme Reminders
+![Live TV Search](screenshots/live-tv-search.png)
+![Live TV Remind Me & Hide Channel](screenshots/live-tv-reminder-details.png)
+![Live TV Reminder](screenshots/live-tv-reminder.png)
+
 ### Search, People & Genre Discovery
 ![Search Screen](screenshots/search.png)
 
@@ -69,7 +80,13 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
-- **Live TV, rebuilt (new in this update)**, modelled on dedicated IPTV players (TiviMate, YouTube TV, Channels DVR, Plex Live TV):
+- **Live TV extras (new)**:
+  - **Multiview**: watch up to four channels at once in a 2×2 grid. The sound follows the highlighted tile; OK on a tile goes full screen, changes its channel or removes it; the last tile adds a channel. Start it from the guide's **Multiview** button or the player's Multiview control on a channel (that channel becomes the first tile). Each tile is its own stream on the server, closed when the tile goes, so tuners are freed. How many play smoothly depends on the TV's video decoders.
+  - **Guide search**: the guide's **Search** button finds shows, films, teams or channels across the whole 36-hour guide (accents and case ignored). Something on now tunes straight to it; something later opens its details.
+  - **Reminders**: **Remind Me** on any upcoming programme (press OK on a later programme in the guide, or pick it from search). About a minute before it starts a small card appears in the corner, over whatever is on, with **Watch live** / **Dismiss**. A bell marks reminded programmes in the guide and search. Reminders are per profile and only pop up while Lumen is open.
+  - **Live sports scores**: games on now show their score and clock ("● BOS 85 – LAL 88 · 5:12 - 3rd", or Final) in the guide, its details panel, On Now, the channel banner and Multiview tiles. Lumen matches the guide's title ("NBA: Celtics at Lakers", "College Football: Michigan at Ohio State", "BOS @ LAL") to games from free public feeds: NHL and MLB scores come from the leagues' own feeds (the ones NHL.com and MLB.com use), falling back to ESPN's scoreboard; everything else comes from ESPN (NFL, college football, NBA, WNBA, men's college basketball, Premier League, MLS, Champions League). Only the leagues of sports on now are checked, every 45 s while a game is on. No account or key; none of these feeds are documented, so a change on their side can stop scores until Lumen is updated. Turn off per profile in Settings → **Live sports scores**.
+  - **Hide channels**: **Hide Channel** in a channel's menu takes it out of the guide, On Now, channel surfing and the in-player channel list for that profile. **Hidden channels** in the guide's filter list shows them again so you can bring one back.
+- **Live TV, rebuilt**, modelled on dedicated IPTV players (TiviMate, YouTube TV, Channels DVR, Plex Live TV):
   - **Direct streaming**: channels play straight from your IPTV provider or tuner (the URL Jellyfin has for the channel, with the provider's required headers) instead of through Jellyfin's relay or a transcode. Faster channel changes, fewer drops, and no extra provider connection held by the server. If a channel's direct stream won't play, Lumen switches that channel to Jellyfin's stream automatically.
   - **Stays on air like an IPTV player**: a stream that drops or stalls is reopened at the live edge quietly (up to 5 times in a row) instead of showing an error.
   - **DVR removed**: recording, the Recordings page and REC badges are gone. Use Jellyfin's own web UI if you still need recordings.
@@ -90,7 +107,6 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - **Next / Previous everywhere**: the remote's ⏭ / ⏮ keys, Bluetooth headsets, HDMI-CEC, the system "Now playing" card and Google Assistant go to the next episode or queue item; Previous restarts the title after the first few seconds.
   - **Chapter thumbnails**: the chapter list shows each chapter's image (or its trickplay frame when the server didn't extract chapter images).
   - **Faster speeds**: 1.75× and 2× join the playback speed choices.
-  - **Replay 10s with subtitles**: a button next to ⏪10 jumps back 10 seconds and turns subtitles on just for that stretch when they were off, then off again ("what did they say?").
   - **Recent searches**: Search remembers the last 8 searches you opened a result from, per profile, with one-press re-run and Clear.
   - **"More Like This" after a movie**: from the credits (or the end, when the server has no credits markers) a row of similar titles you own takes over, unwatched first, instead of dropping you back on the last frame. Pick one to keep watching, or Watch Credits / Close.
   - **System screen saver**: Lumen can be the TV's screen saver (backdrops from your library with the drifting clock), following the active profile's parental controls, and showing only the clock while a PIN-locked profile is active. Pick it under Settings → System → Ambient mode / Screen saver on TVs that allow third-party screen savers, or with `adb shell settings put secure screensaver_components com.seerflix.tv/.core.tv.LumenDreamService`.

@@ -120,6 +120,19 @@ enum class HomeTabId(val label: String) {
     MY_LIST("My List")
 }
 
+/** A Live TV programme this profile asked to be reminded of when it starts. */
+@Immutable
+@Serializable
+data class LiveTvReminder(
+    val programId: String,
+    val channelId: String,
+    val title: String,
+    val channelName: String = "",
+    val channelNumber: String? = null,
+    val startMs: Long,
+    val endMs: Long = 0L
+)
+
 @Immutable
 @Serializable
 data class UserProfile(
@@ -177,6 +190,12 @@ data class UserProfile(
     val recentSearches: List<String> = emptyList(),
     /** Live TV channels this profile tuned to lately, newest first (at most [MAX_RECENT_CHANNELS]). */
     val recentLiveChannelIds: List<String> = emptyList(),
+    /** Live TV channels this profile hid from the guide, On Now and channel surfing. */
+    val hiddenLiveChannelIds: List<String> = emptyList(),
+    /** Upcoming Live TV programmes to announce when they start (see [LiveTvReminder]). */
+    val liveTvReminders: List<LiveTvReminder> = emptyList(),
+    /** Show scores of games on Live TV (guide, channel banner, Multiview). */
+    val showLiveScores: Boolean = true,
     val defaultStartupTab: HomeTabId = HomeTabId.HOME,
     val pinnedLibraryIds: List<String> = emptyList(),
     val hiddenHomeRowIds: List<String> = emptyList(),
@@ -221,6 +240,21 @@ data class UserProfile(
         fun withRecentChannel(current: List<String>, channelId: String): List<String> {
             if (channelId.isBlank()) return current
             return (listOf(channelId) + current.filterNot { it == channelId }).take(MAX_RECENT_CHANNELS)
+        }
+
+        const val MAX_LIVE_REMINDERS = 50
+
+        /** Adds [reminder] (replacing one for the same programme), drops ones already over. */
+        fun withReminder(current: List<LiveTvReminder>, reminder: LiveTvReminder, nowMs: Long): List<LiveTvReminder> =
+            (current.filterNot { it.programId == reminder.programId } + reminder)
+                .filter { reminderStillUseful(it, nowMs) }
+                .sortedBy { it.startMs }
+                .take(MAX_LIVE_REMINDERS)
+
+        /** A reminder is kept until its programme ends (or an hour after it starts without an end). */
+        fun reminderStillUseful(reminder: LiveTvReminder, nowMs: Long): Boolean {
+            val end = if (reminder.endMs > reminder.startMs) reminder.endMs else reminder.startMs + 60 * 60_000L
+            return end > nowMs
         }
 
         /** [query] moved to the front of [current] (case-insensitive de-dup), trimmed to the limit. */

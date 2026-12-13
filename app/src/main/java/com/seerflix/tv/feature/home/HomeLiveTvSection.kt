@@ -206,7 +206,7 @@ internal data class LiveTvFocusTarget(
 private val EPG_CHANNEL_COLUMN = 200.dp
 private val EPG_ROW_HEIGHT = 52.dp
 private val LIVE_HERO_HEIGHT = 128.dp
-private val LiveRed = Color(0xFFE53935)
+internal val LiveRed = Color(0xFFE53935)
 
 /** Category tint of a guide cell (sports green, movies purple, news blue, kids amber). */
 internal fun liveCategoryColor(category: com.seerflix.tv.core.data.LiveTvEpgHelper.ProgramCategory): Color? =
@@ -237,6 +237,10 @@ internal fun LiveTvGuideContent(
     onOpenChannelMenu: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram?) -> Unit = { _, _ -> },
     onToggleChannelFavorite: (LiveTvChannel) -> Unit = {},
     recentChannelIds: List<String> = emptyList(),
+    hiddenChannelIds: List<String> = emptyList(),
+    reminderProgramIds: Set<String> = emptySet(),
+    onOpenMultiview: (() -> Unit)? = null,
+    liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
     initialView: LiveTvView = LiveTvView.GUIDE
 ) {
     val strings = AppStrings.current
@@ -274,6 +278,10 @@ internal fun LiveTvGuideContent(
     var selectedFilter by rememberSaveable { mutableStateOf(com.seerflix.tv.core.model.LiveTvFilter.ALL) }
     var selectedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var showFilterPicker by remember { mutableStateOf(false) }
+    // "Hidden channels" in the filter list: only the channels this profile hid, to bring them back.
+    var showHidden by rememberSaveable { mutableStateOf(false) }
+    if (showHidden && hiddenChannelIds.isEmpty()) showHidden = false
+    var showSearch by remember { mutableStateOf(false) }
     var channelDigitBuffer by remember { mutableStateOf("") }
     var notFoundNumber by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(channelDigitBuffer, channels) {
@@ -306,18 +314,24 @@ internal fun LiveTvGuideContent(
             .ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
             .withZone(java.time.ZoneId.systemDefault())
     }
-    val groups = remember(channels) { com.seerflix.tv.core.data.LiveTvEpgHelper.channelGroups(channels) }
+    val visibleChannels = remember(channels, hiddenChannelIds) {
+        com.seerflix.tv.core.data.LiveTvEpgHelper.visibleChannels(channels, hiddenChannelIds)
+    }
+    val groups = remember(visibleChannels) { com.seerflix.tv.core.data.LiveTvEpgHelper.channelGroups(visibleChannels) }
     // Rows shown under the current filter stay until the filter changes: un-favouriting the
     // focused channel under "Favorites" must not pull the row (and focus) out from under the user.
-    val shownUnderFilter = remember(selectedFilter, selectedGroup) { mutableSetOf<String>() }
-    val filteredChannels = remember(channels, selectedFilter, selectedGroup, recentChannelIds) {
-        val base = if (selectedFilter == com.seerflix.tv.core.model.LiveTvFilter.RECENT) {
+    val shownUnderFilter = remember(selectedFilter, selectedGroup, showHidden) { mutableSetOf<String>() }
+    val filteredChannels = remember(channels, visibleChannels, selectedFilter, selectedGroup, recentChannelIds, showHidden) {
+        val base = if (showHidden) {
+            // Hiding / showing a channel here keeps its row until the filter changes (same as favourites).
+            channels.filter { it.id in hiddenChannelIds || it.id in shownUnderFilter }
+        } else if (selectedFilter == com.seerflix.tv.core.model.LiveTvFilter.RECENT) {
             // Most recently watched first, like a "last channels" list.
-            com.seerflix.tv.core.data.LiveTvEpgHelper.recentChannels(channels, recentChannelIds) +
+            com.seerflix.tv.core.data.LiveTvEpgHelper.recentChannels(visibleChannels, recentChannelIds) +
                 channels.filter { it.id in shownUnderFilter && it.id !in recentChannelIds }
         } else {
             channels.filter {
-                (selectedFilter.matches(it, recentChannelIds) &&
+                (it.id !in hiddenChannelIds && selectedFilter.matches(it, recentChannelIds) &&
                     (selectedGroup == null || selectedGroup in it.groups)) || it.id in shownUnderFilter
             }
         }
@@ -348,13 +362,39 @@ internal fun LiveTvGuideContent(
             selectedGroup = selectedGroup,
             groups = groups,
             hasRecent = recentChannelIds.isNotEmpty(),
+            hiddenCount = hiddenChannelIds.size,
+            showingHidden = showHidden,
             onSelect = { filter, group ->
                 selectedFilter = filter
                 selectedGroup = group
+                showHidden = false
+                focusTarget = null
+                showFilterPicker = false
+            },
+            onSelectHidden = {
+                showHidden = true
+                selectedGroup = null
                 focusTarget = null
                 showFilterPicker = false
             },
             onDismiss = { showFilterPicker = false }
+        )
+    }
+
+    if (showSearch) {
+        LiveTvSearchDialog(
+            channels = visibleChannels,
+            nowMs = nowMs,
+            timeFmt = slotTimeFmt,
+            dayFmt = dayFmt,
+            reminderProgramIds = reminderProgramIds,
+            onPick = { hit ->
+                showSearch = false
+                val prog = hit.program
+                if (prog == null || prog.startMs <= System.currentTimeMillis()) onTuneChannel(hit.channel.id)
+                else onOpenChannelMenu(hit.channel, prog)
+            },
+            onDismiss = { showSearch = false }
         )
     }
 
@@ -393,7 +433,9 @@ internal fun LiveTvGuideContent(
                 },
                 nowMs = nowMs,
                 clockFmt = slotTimeFmt,
-                entryFocusRequester = entryFocusRequester
+                entryFocusRequester = entryFocusRequester,
+                onOpenSearch = { showSearch = true },
+                onOpenMultiview = onOpenMultiview
             )
             Spacer(Modifier.height(10.dp))
             if (heroTarget != null) {
@@ -402,6 +444,7 @@ internal fun LiveTvGuideContent(
                     nowMs = nowMs,
                     timeFmt = slotTimeFmt,
                     dayFmt = dayFmt,
+                    score = heroTarget.program?.id?.let { liveScores[it] },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(LIVE_HERO_HEIGHT)
@@ -420,15 +463,21 @@ internal fun LiveTvGuideContent(
                     },
                     slotTimeFmt = slotTimeFmt,
                     dayFmt = dayFmt,
-                    filterLabel = selectedGroup ?: liveFilterLabel(selectedFilter, strings),
-                    filterActive = selectedGroup != null || selectedFilter != com.seerflix.tv.core.model.LiveTvFilter.ALL,
+                    filterLabel = when {
+                        showHidden -> strings.liveFilterHidden.format(hiddenChannelIds.size)
+                        else -> selectedGroup ?: liveFilterLabel(selectedFilter, strings)
+                    },
+                    filterActive = showHidden || selectedGroup != null || selectedFilter != com.seerflix.tv.core.model.LiveTvFilter.ALL,
+                    reminderProgramIds = reminderProgramIds,
+                    liveScores = liveScores,
                     onOpenFilters = { showFilterPicker = true },
                     onTuneChannel = onTuneChannel,
                     onOpenChannelMenu = onOpenChannelMenu,
                     onFocusTarget = onFocusTarget
                 )
                 LiveTvView.ON_NOW -> LiveTvOnNowHub(
-                    channels = channels,
+                    channels = visibleChannels,
+                    liveScores = liveScores,
                     nowMs = nowMs,
                     recentChannelIds = recentChannelIds,
                     timeFmt = slotTimeFmt,
@@ -466,7 +515,9 @@ private fun LiveTvTopBar(
     onJump: (Long?) -> Unit,
     nowMs: Long,
     clockFmt: java.time.format.DateTimeFormatter,
-    entryFocusRequester: FocusRequester?
+    entryFocusRequester: FocusRequester?,
+    onOpenSearch: () -> Unit = {},
+    onOpenMultiview: (() -> Unit)? = null
 ) {
     val strings = AppStrings.current
     val colors = SeerflixTokens.colors
@@ -486,6 +537,22 @@ private fun LiveTvTopBar(
                 selected = view == v,
                 onClick = { onSelectView(v) },
                 modifier = if (idx == 0 && entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier,
+                large = true
+            )
+        }
+        LiveTvChipButton(
+            label = strings.liveSearch,
+            icon = Icons.Filled.Search,
+            selected = false,
+            onClick = onOpenSearch,
+            large = true
+        )
+        if (onOpenMultiview != null) {
+            LiveTvChipButton(
+                label = strings.liveMultiview,
+                icon = Icons.Filled.GridView,
+                selected = false,
+                onClick = onOpenMultiview,
                 large = true
             )
         }
@@ -533,7 +600,8 @@ internal fun LiveTvHeroPanel(
     timeFmt: java.time.format.DateTimeFormatter,
     dayFmt: java.time.format.DateTimeFormatter,
     modifier: Modifier = Modifier,
-    showHint: Boolean = true
+    showHint: Boolean = true,
+    score: com.seerflix.tv.core.data.LiveGame? = null
 ) {
     val strings = AppStrings.current
     val colors = SeerflixTokens.colors
@@ -594,7 +662,8 @@ internal fun LiveTvHeroPanel(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (program != null) {
                     val airingNow = program.startMs in 1..nowMs && (program.endMs <= 0L || program.endMs > nowMs)
-                    if (program.isLive && airingNow) LiveBadge(strings.liveBadgeLive, LiveRed)
+                    if (program.isLive && airingNow && score == null) LiveBadge(strings.liveBadgeLive, LiveRed)
+                    if (score != null) com.seerflix.tv.ui.components.LiveScoreChip(score, fontSize = 12.sp)
                     if (program.isPremiere) LiveBadge(strings.liveBadgeNew, colors.accent)
                     if (category != com.seerflix.tv.core.data.LiveTvEpgHelper.ProgramCategory.OTHER) {
                         val label = when (category) {
@@ -766,6 +835,8 @@ private fun LiveTvGuideGrid(
     dayFmt: java.time.format.DateTimeFormatter,
     filterLabel: String,
     filterActive: Boolean,
+    reminderProgramIds: Set<String> = emptySet(),
+    liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
     onOpenFilters: () -> Unit,
     onTuneChannel: (String) -> Unit,
     onOpenChannelMenu: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram?) -> Unit,
@@ -909,6 +980,8 @@ private fun LiveTvGuideGrid(
                                     windowStartMs = windowStartMs,
                                     timeFmt = slotTimeFmt,
                                     noProgramLabel = strings.liveNoProgramData,
+                                    reminded = cell.program?.id?.let { it in reminderProgramIds } == true,
+                                    score = cell.program?.id?.takeIf { cell.isCurrent }?.let { liveScores[it] },
                                     onClick = {
                                         val prog = cell.program
                                         val airing = prog != null && nowMs >= prog.startMs && nowMs < prog.endMs
@@ -1019,6 +1092,7 @@ private fun EpgChannelCell(
 @Composable
 private fun LiveTvOnNowHub(
     channels: List<LiveTvChannel>,
+    liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
     nowMs: Long,
     recentChannelIds: List<String>,
     timeFmt: java.time.format.DateTimeFormatter,
@@ -1059,6 +1133,7 @@ private fun LiveTvOnNowHub(
                     items(list, key = { "${section.name}_${it.id}" }, contentType = { "on_now_tile" }) { ch ->
                         OnNowTile(
                             channel = ch,
+                            score = ch.currentProgram?.id?.let { liveScores[it] },
                             nowMs = nowMs,
                             timeFmt = timeFmt,
                             onClick = { onTuneChannel(ch.id) },
@@ -1075,6 +1150,7 @@ private fun LiveTvOnNowHub(
 @Composable
 private fun OnNowTile(
     channel: LiveTvChannel,
+    score: com.seerflix.tv.core.data.LiveGame? = null,
     nowMs: Long,
     timeFmt: java.time.format.DateTimeFormatter,
     onClick: () -> Unit,
@@ -1165,7 +1241,8 @@ private fun OnNowTile(
                     .padding(7.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (program?.isLive == true) LiveBadge(strings.liveBadgeLive, LiveRed)
+                if (score != null) com.seerflix.tv.ui.components.LiveScoreChip(score, fontSize = 10.sp, showDetail = false)
+                else if (program?.isLive == true) LiveBadge(strings.liveBadgeLive, LiveRed)
             }
             if (program != null && program.endMs > program.startMs) {
                 Column(
@@ -1214,7 +1291,10 @@ private fun LiveTvFilterPicker(
     selectedGroup: String?,
     groups: List<String>,
     hasRecent: Boolean,
+    hiddenCount: Int = 0,
+    showingHidden: Boolean = false,
     onSelect: (com.seerflix.tv.core.model.LiveTvFilter, String?) -> Unit,
+    onSelectHidden: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = AppStrings.current
@@ -1242,11 +1322,12 @@ private fun LiveTvFilterPicker(
             val filters = com.seerflix.tv.core.model.LiveTvFilter.entries
                 .filter { it != com.seerflix.tv.core.model.LiveTvFilter.RECENT || hasRecent }
             // Focus starts on the current choice (or the first entry if it is no longer offered).
-            val focusKey = selectedGroup?.takeIf { it in groups }?.let { "g:$it" }
+            val focusKey = (if (showingHidden) "h:" else null)
+                ?: selectedGroup?.takeIf { it in groups }?.let { "g:$it" }
                 ?: selectedFilter.takeIf { it in filters }?.let { "f:${it.name}" }
                 ?: "f:${filters.first().name}"
             filters.forEach { filter ->
-                val isSelected = selectedGroup == null && selectedFilter == filter
+                val isSelected = !showingHidden && selectedGroup == null && selectedFilter == filter
                 LiveMenuButton(
                     label = (if (isSelected) "✓  " else "") + liveFilterLabel(filter, strings),
                     onClick = { onSelect(filter, null) },
@@ -1263,6 +1344,15 @@ private fun LiveTvFilterPicker(
                         modifier = if (focusKey == "g:$group") Modifier.focusRequester(firstFocus) else Modifier
                     )
                 }
+            }
+            if (hiddenCount > 0) {
+                Spacer(Modifier.height(6.dp))
+                LiveMenuButton(
+                    label = (if (showingHidden) "✓  " else "") + strings.liveFilterHidden.format(hiddenCount),
+                    onClick = onSelectHidden,
+                    modifier = if (focusKey == "h:") Modifier.focusRequester(firstFocus) else Modifier,
+                    icon = Icons.Filled.VisibilityOff
+                )
             }
         }
     }
@@ -1394,6 +1484,11 @@ internal fun LiveTvProgramDialog(
     selectedProgram: com.seerflix.tv.core.model.LiveTvProgram? = null,
     onWatch: () -> Unit,
     onToggleFavorite: () -> Unit = {},
+    isHidden: Boolean = false,
+    onToggleHidden: (() -> Unit)? = null,
+    reminderProgramIds: Set<String> = emptySet(),
+    onToggleReminder: ((com.seerflix.tv.core.model.LiveTvProgram) -> Unit)? = null,
+    liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
     onDismiss: () -> Unit
 ) {
     val colors = SeerflixTokens.colors
@@ -1437,6 +1532,7 @@ internal fun LiveTvProgramDialog(
                 timeFmt = programTimeFmt,
                 dayFmt = dayFmt,
                 showHint = false,
+                score = headline?.id?.let { liveScores[it] },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(LIVE_HERO_HEIGHT)
@@ -1466,6 +1562,29 @@ internal fun LiveTvProgramDialog(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Filled.Star
                 )
+            }
+            val reminded = headline != null && headline.id in reminderProgramIds
+            val canRemind = onToggleReminder != null && headline != null &&
+                (reminded || com.seerflix.tv.core.data.LiveTvEpgHelper.canRemind(headline, nowMs))
+            if (canRemind || onToggleHidden != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (canRemind && headline != null && onToggleReminder != null) {
+                        LiveMenuButton(
+                            label = if (reminded) strings.liveReminderCancel else strings.liveRemindMe,
+                            onClick = { onToggleReminder(headline) },
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Filled.NotificationsActive
+                        )
+                    }
+                    if (onToggleHidden != null) {
+                        LiveMenuButton(
+                            label = if (isHidden) strings.liveUnhideChannel else strings.liveHideChannel,
+                            onClick = onToggleHidden,
+                            modifier = Modifier.weight(1f),
+                            icon = if (isHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff
+                        )
+                    }
+                }
             }
         }
     }
@@ -1521,6 +1640,8 @@ private fun EpgProgramCell(
     windowStartMs: Long,
     timeFmt: java.time.format.DateTimeFormatter,
     noProgramLabel: String,
+    reminded: Boolean = false,
+    score: com.seerflix.tv.core.data.LiveGame? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onFocused: () -> Unit,
@@ -1579,6 +1700,14 @@ private fun EpgProgramCell(
                 .padding(start = if (categoryColor != null) 9.dp else 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (reminded) {
+                    Icon(
+                        Icons.Filled.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (cellFocused) colors.deepBlack else colors.accent,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
                 Text(
                     text = (if (continued) "‹ " else "") + (prog?.title ?: noProgramLabel),
                     color = if (prog != null) fg else colors.textMuted,
@@ -1589,14 +1718,17 @@ private fun EpgProgramCell(
                 )
             }
             if (prog != null) {
-                val sub = listOfNotNull(
+                val sub = if (score != null) {
+                    // The score says more than the time slot while a game is on.
+                    listOf(score.scoreLine, score.detail).filter { it.isNotBlank() }.joinToString("  ·  ")
+                } else listOfNotNull(
                     com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(prog, timeFmt).takeIf { it.isNotBlank() },
                     prog.episodeTitle ?: prog.seasonEpisodeLabel
                 ).joinToString("  ·  ")
                 if (sub.isNotBlank()) {
                     Text(
                         text = sub,
-                        color = subFg,
+                        color = if (score != null && !cellFocused) colors.white else subFg,
                         fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

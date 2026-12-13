@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -190,6 +191,8 @@ import java.util.concurrent.atomic.AtomicLong
 @Composable
 fun PlayerScreen(
     onBack: () -> Unit,
+    /** Live TV: open Multiview starting with this channel. */
+    onOpenMultiview: ((channelId: String) -> Unit)? = null,
     viewModel: PlayerViewModel = hiltViewModel()
 ) {
     val colors = SeerflixTokens.colors
@@ -1449,49 +1452,6 @@ fun PlayerScreen(
         currentPosMs = target
     }
 
-    // Instant replay: back 10 s, with subtitles turned on just for the replayed stretch when they
-    // were off ("what did they say?"). They switch off again once playback passes where it was.
-    var replayCaptionsUntilMs by remember { mutableStateOf<Long?>(null) }
-    val instantReplay: () -> Unit = replay@{
-        val now = player.currentPosition.coerceAtLeast(0L)
-        val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
-        val captionsOff = textGroups.none { it.isSelected }
-        if (captionsOff && replayCaptionsUntilMs == null && textGroups.isNotEmpty() &&
-            state.burnInSubtitleIndex == null && state.activeAssSubtitleIndex == null
-        ) {
-            val audioLang = player.currentTracks.groups
-                .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-                ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
-            val wantedLang = state.preferredSubtitleLang?.takeIf { it.isNotBlank() && it != "off" } ?: audioLang
-            val group = textGroups.firstOrNull { g ->
-                val fmt = g.getTrackFormat(0)
-                SubtitleTrackSelector.languagesMatch(fmt.language, wantedLang) && !isForcedTextFormat(fmt)
-            } ?: textGroups.firstOrNull { !isForcedTextFormat(it.getTrackFormat(0)) } ?: textGroups.first()
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
-                .build()
-            replayCaptionsUntilMs = now
-        }
-        seekBy(-10_000L)
-    }
-    LaunchedEffect(player, replayCaptionsUntilMs) {
-        val until = replayCaptionsUntilMs ?: return@LaunchedEffect
-        snapshotFlow { currentPosMs }.first { it >= until + REPLAY_CAPTIONS_GRACE_MS }
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .build()
-        replayCaptionsUntilMs = null
-    }
-    // Opening the subtitle picker hands subtitles back to the user's choice; a new stream sets its own.
-    LaunchedEffect(activeSheet) {
-        if (activeSheet == PlayerSheet.CAPTIONS) replayCaptionsUntilMs = null
-    }
-    LaunchedEffect(session?.playSessionId) {
-        replayCaptionsUntilMs = null
-    }
-
     // SyncPlay: the server's timed commands, applied at the same monotonic instant on every TV.
     LaunchedEffect(player) {
         // Only the latest timed command may run: a stale "Unpause" must not fire after a newer
@@ -2118,6 +2078,7 @@ fun PlayerScreen(
                         LiveChannelBanner(
                             channel = ch,
                             previousChannel = state.previousLiveChannelId?.let { prevId -> state.liveTvChannels.firstOrNull { it.id == prevId } },
+                            liveScores = state.liveScores,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -2231,6 +2192,7 @@ fun PlayerScreen(
                                     channel = liveChannel,
                                     previousChannel = state.previousLiveChannelId?.let { prevId -> state.liveTvChannels.firstOrNull { it.id == prevId } },
                                     embedded = true,
+                                    liveScores = state.liveScores,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             } else
@@ -2302,16 +2264,17 @@ fun PlayerScreen(
                                             onClick = { seekBy(10_000L) },
                                             onFocusChange = { if (it) focusedOsdActionLabel = null }
                                         )
-                                        PlayerControlIcon(
-                                            icon = Icons.Filled.ClosedCaption,
-                                            label = strings.playerReplayWithSubtitles,
-                                            onClick = instantReplay,
-                                            onFocusChange = { focused ->
-                                                if (focused) focusedOsdActionLabel = strings.playerReplayWithSubtitles
-                                                else if (focusedOsdActionLabel == strings.playerReplayWithSubtitles) focusedOsdActionLabel = null
-                                            }
-                                        )
                                     }
+                                    PlayerControlIcon(
+                                        icon = Icons.Filled.ClosedCaption,
+                                        label = strings.playerCaptions,
+                                        showActiveDot = captionsActive,
+                                        onClick = { activeSheet = PlayerSheet.CAPTIONS },
+                                        onFocusChange = { focused ->
+                                            if (focused) focusedOsdActionLabel = strings.playerCaptions
+                                            else if (focusedOsdActionLabel == strings.playerCaptions) focusedOsdActionLabel = null
+                                        }
+                                    )
                                     Spacer(Modifier.width(12.dp))
                                     OsdTimeText(
                                         isLiveTv = session?.isLiveTv == true,
@@ -2341,6 +2304,17 @@ fun PlayerScreen(
                                                 else if (focusedOsdActionLabel == strings.playerChannels) focusedOsdActionLabel = null
                                             }
                                         )
+                                        if (onOpenMultiview != null && session != null) {
+                                            PlayerControlIcon(
+                                                icon = Icons.Filled.GridView,
+                                                label = strings.liveMultiview,
+                                                onClick = { onOpenMultiview(session.itemId) },
+                                                onFocusChange = { focused ->
+                                                    if (focused) focusedOsdActionLabel = strings.liveMultiview
+                                                    else if (focusedOsdActionLabel == strings.liveMultiview) focusedOsdActionLabel = null
+                                                }
+                                            )
+                                        }
                                         if (state.previousLiveChannelId != null) {
                                             PlayerControlIcon(
                                                 icon = Icons.Filled.History,
@@ -2380,16 +2354,6 @@ fun PlayerScreen(
                                             }
                                         )
                                     }
-                                    PlayerControlIcon(
-                                        icon = Icons.Filled.Subtitles,
-                                        label = strings.playerCaptions,
-                                        showActiveDot = captionsActive,
-                                        onClick = { activeSheet = PlayerSheet.CAPTIONS },
-                                        onFocusChange = { focused ->
-                                            if (focused) focusedOsdActionLabel = strings.playerCaptions
-                                            else if (focusedOsdActionLabel == strings.playerCaptions) focusedOsdActionLabel = null
-                                        }
-                                    )
                                     PlayerControlIcon(
                                         icon = Icons.AutoMirrored.Filled.VolumeUp,
                                         label = strings.playerAudio,
@@ -2586,7 +2550,9 @@ fun PlayerScreen(
                         onClose = { activeSheet = null }
                     )
                     PlayerSheet.CHANNELS -> ChannelsSideSheet(
-                        channels = state.liveTvChannels,
+                        channels = com.seerflix.tv.core.data.LiveTvEpgHelper.visibleChannels(
+                            state.liveTvChannels, state.hiddenLiveChannelIds, keepId = session?.itemId
+                        ),
                         currentChannelId = session?.itemId,
                         recentChannelIds = state.recentLiveChannelIds,
                         onSelectChannel = { channel ->
@@ -3033,7 +2999,8 @@ internal fun LiveChannelBanner(
     channel: com.seerflix.tv.core.model.LiveTvChannel,
     previousChannel: com.seerflix.tv.core.model.LiveTvChannel?,
     modifier: Modifier = Modifier,
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap()
 ) {
     val strings = AppStrings.current
     val colors = SeerflixTokens.colors
@@ -3093,7 +3060,10 @@ internal fun LiveChannelBanner(
                 if (channel.isFavorite) {
                     Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(15.dp))
                 }
-                if (cur?.isLive == true) {
+                val score = cur?.id?.let { liveScores[it] }
+                if (score != null) {
+                    com.seerflix.tv.ui.components.LiveScoreChip(score, fontSize = 14.sp)
+                } else if (cur?.isLive == true) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
@@ -4391,8 +4361,6 @@ internal val POST_PLAY_NAV_KEYS = setOf(
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
     KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER
 )
-/** Subtitles turned on by instant replay stay a moment past where playback was. */
-private const val REPLAY_CAPTIONS_GRACE_MS = 1_500L
 /** How long a pause lasts with no key presses before the "You're watching" screen appears. */
 private const val PAUSE_INFO_DELAY_MS = 8_000L
 /** Previous restarts the current title after this much playback, otherwise goes to the previous item. */
