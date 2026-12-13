@@ -93,6 +93,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var diagnostics: DiagnosticsRepository
 
+    @Inject
+    lateinit var iptvRepository: com.seerflix.tv.core.iptv.IptvRepository
+
     private var latestIntentState by mutableStateOf<Intent?>(null)
     /** When the user last pressed a key / interacted ([android.os.SystemClock.elapsedRealtime]). */
     @Volatile
@@ -193,6 +196,7 @@ class MainActivity : ComponentActivity() {
                     playbackQueueManager = playbackQueueManager,
                     catalogRepository = catalogRepository,
                     diagnostics = diagnostics,
+                    iptvRepository = iptvRepository,
                     activeProfile = activeProfile,
                     lastUserInputAtMs = { lastUserInputAtMs },
                     hasWindowFocus = { hasWindowFocus() },
@@ -249,6 +253,10 @@ private object Routes {
     const val TRAILER = "trailer?title={title}&youtubeKey={youtubeKey}&localTrailerId={localTrailerId}"
     /** Live TV Multiview; channels are comma-separated channel ids (none: start with the picker). */
     const val MULTIVIEW = "multiview?channels={channels}"
+    /** IPTV (Xtream Codes) hub: Live TV, Movies and Series from the user's own provider. */
+    const val IPTV = "iptv"
+    /** IPTV player; what to play comes from IptvRepository's queue. */
+    const val IPTV_PLAYER = "iptv/player"
 
     fun multiview(channelIds: List<String> = emptyList()): String =
         "multiview?channels=${Uri.encode(channelIds.joinToString(","))}"
@@ -348,6 +356,7 @@ private fun SeerflixNavGraph(
     playbackQueueManager: PlaybackQueueManager,
     catalogRepository: UnifiedCatalogRepository,
     diagnostics: DiagnosticsRepository,
+    iptvRepository: com.seerflix.tv.core.iptv.IptvRepository,
     activeProfile: com.seerflix.tv.core.model.UserProfile?,
     lastUserInputAtMs: () -> Long,
     hasWindowFocus: () -> Boolean,
@@ -360,6 +369,7 @@ private fun SeerflixNavGraph(
     onIntentHandled: () -> Unit
 ) {
     val navController = rememberNavController()
+    val iptvAccount by iptvRepository.account.collectAsStateWithLifecycle(initialValue = null)
     var startDestination by remember { mutableStateOf<String?>(null) }
     var showSplash by remember { mutableStateOf(true) }
     val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
@@ -610,7 +620,9 @@ private fun SeerflixNavGraph(
                 onOpenRequests = { navController.navigate(Routes.REQUESTS) { launchSingleTop = true } },
                 onSwitchProfile = { navController.navigate(Routes.PROFILES) { launchSingleTop = true } },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
-                onOpenMultiview = { navController.navigate(Routes.multiview()) { launchSingleTop = true } }
+                onOpenMultiview = { navController.navigate(Routes.multiview()) { launchSingleTop = true } },
+                onOpenIptv = { navController.navigate(Routes.IPTV) { launchSingleTop = true } },
+                showIptv = iptvAccount != null
             )
             // Drawn over Home, outside its focus handling: offline note / sign-in-again prompt
             // for the extra servers.
@@ -770,6 +782,17 @@ private fun SeerflixNavGraph(
             )
         }
 
+        composable(Routes.IPTV) {
+            com.seerflix.tv.feature.iptv.IptvScreen(
+                onBack = { navController.popBackStack() },
+                onPlay = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } }
+            )
+        }
+
+        composable(Routes.IPTV_PLAYER) {
+            com.seerflix.tv.feature.iptv.IptvPlayerScreen(onBack = { navController.popBackStack() })
+        }
+
         composable(
             route = Routes.TRAILER,
             arguments = listOf(
@@ -867,7 +890,8 @@ private fun SeerflixNavGraph(
         currentRoute != Routes.SETUP &&
         currentRoute != Routes.PROFILES &&
         currentRoute != Routes.PLAYER &&
-        currentRoute != Routes.TRAILER
+        currentRoute != Routes.TRAILER &&
+        currentRoute != Routes.IPTV_PLAYER
     val screensaverTimeoutMin = activeProfile?.screensaverTimeoutMinutes ?: 0
     val screensaverLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(screensaverEligible, screensaverTimeoutMin, activeProfile?.id, showScreensaver) {

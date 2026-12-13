@@ -417,6 +417,10 @@ fun HomeScreen(
     onOpenLibraryView: (JellyfinLibraryView) -> Unit = {},
     onPlayQueue: (List<com.seerflix.tv.core.player.QueueEntry>, Boolean) -> Unit = { _, _ -> },
     onOpenMultiview: () -> Unit = {},
+    /** Opens the IPTV hub (the user's own Xtream Codes provider). */
+    onOpenIptv: () -> Unit = {},
+    /** An IPTV login is saved: show IPTV in the top bar. */
+    showIptv: Boolean = false,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -425,7 +429,7 @@ fun HomeScreen(
         viewModel.onScreenResumed()
         onPauseOrDispose { viewModel.onScreenPaused() }
     }
-    val extraActions = remember(viewModel, onOpenLibrary, onOpenLibraryView, onPlayQueue, onOpenMultiview) {
+    val extraActions = remember(viewModel, onOpenLibrary, onOpenLibraryView, onPlayQueue, onOpenMultiview, onOpenIptv, showIptv) {
         HomeExtraActions(
             onHeroVisibilityChanged = viewModel::setHeroVisible,
             onBrowseAll = onOpenLibrary,
@@ -442,6 +446,8 @@ fun HomeScreen(
             onToggleLiveTvHidden = viewModel::toggleLiveTvChannelHidden,
             onToggleLiveTvReminder = viewModel::toggleLiveTvReminder,
             onOpenMultiview = onOpenMultiview,
+            onOpenIptv = onOpenIptv,
+            showIptv = showIptv,
             onStartAppUpdate = viewModel::startAppUpdate,
             onCancelAppUpdate = viewModel::cancelAppUpdate,
             onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
@@ -537,6 +543,9 @@ data class HomeExtraActions(
     val onToggleLiveTvReminder: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram) -> Unit = { _, _ -> },
     /** Opens Live TV Multiview (2–4 channels at once). */
     val onOpenMultiview: () -> Unit = {},
+    /** Opens the IPTV hub; [showIptv] puts it in the top bar (a login is saved). */
+    val onOpenIptv: () -> Unit = {},
+    val showIptv: Boolean = false,
     val onStartAppUpdate: () -> Unit = {},
     val onCancelAppUpdate: () -> Unit = {},
     val onResumeAppUpdateDialog: () -> Unit = {},
@@ -726,6 +735,8 @@ fun HomeContent(
                         // the empty container and Left/Right can never reach the tabs.
                         enterable = showTopTabs,
                         hideLiveTv = state.profile?.isRestricted == true,
+                        showIptv = extraActions.showIptv && state.profile?.isRestricted != true,
+                        onOpenIptv = extraActions.onOpenIptv,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .graphicsLayer {
@@ -787,6 +798,8 @@ fun HomeContent(
                         onOpenProfileMenu = { showProfileMenu = true },
                         onMoveDown = { contentEntry.focusContent() },
                         hideLiveTv = state.profile?.isRestricted == true,
+                        showIptv = extraActions.showIptv && state.profile?.isRestricted != true,
+                        onOpenIptv = extraActions.onOpenIptv,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 18.dp, start = 16.dp, end = 16.dp)
@@ -812,7 +825,9 @@ fun HomeContent(
                         onOpenSearch = onOpenSearch,
                         onOpenRequests = onOpenRequests,
                         onOpenProfileMenu = { showProfileMenu = true },
-                        hideLiveTv = state.profile?.isRestricted == true
+                        hideLiveTv = state.profile?.isRestricted == true,
+                        showIptv = extraActions.showIptv && state.profile?.isRestricted != true,
+                        onOpenIptv = extraActions.onOpenIptv
                     )
 
                     HomeMainCanvas(
@@ -860,6 +875,7 @@ fun HomeContent(
             onOpenAppearance = onOpenAppearance,
             onOpenUpdate = onOpenUpdateDialog,
             onRefresh = onRefresh,
+            onOpenIptv = extraActions.onOpenIptv.takeIf { state.profile?.isRestricted != true },
             onDismiss = { showProfileMenu = false }
         )
     }
@@ -1901,7 +1917,9 @@ private fun AppleTvTopGlassBar(
     activeTabFocusRequester: FocusRequester? = null,
     onTabFocused: (HomeTab) -> Unit = {},
     onMoveDown: () -> Boolean = { false },
-    hideLiveTv: Boolean = false
+    hideLiveTv: Boolean = false,
+    showIptv: Boolean = false,
+    onOpenIptv: () -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
     Row(
@@ -1960,6 +1978,9 @@ private fun AppleTvTopGlassBar(
                     modifier = activeTabModifier(isActive, activeTabFocusRequester)
                 )
             }
+            if (showIptv) {
+                TopNavTabPill(label = "IPTV", selected = false, isGlass = true, onClick = onOpenIptv)
+            }
         }
 
         TopBarUtilities(
@@ -1990,7 +2011,9 @@ private fun DisneyTopHeaderBar(
     onOpenProfileMenu: () -> Unit,
     activeTabFocusRequester: FocusRequester? = null,
     onTabFocused: (HomeTab) -> Unit = {},
-    hideLiveTv: Boolean = false
+    hideLiveTv: Boolean = false,
+    showIptv: Boolean = false,
+    onOpenIptv: () -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
     Row(
@@ -2032,6 +2055,9 @@ private fun DisneyTopHeaderBar(
                         onFocused = { onTabFocused(tab) },
                         modifier = activeTabModifier(isActive, activeTabFocusRequester)
                     )
+                }
+                if (showIptv) {
+                    TopNavTabPill(label = "IPTV", selected = false, isGlass = false, onClick = onOpenIptv)
                 }
             }
         }
@@ -3053,7 +3079,9 @@ private fun NetflixTopTabBar(
     onTabFocused: (HomeTab) -> Unit = {},
     onMoveDown: () -> Boolean = { false },
     enterable: Boolean = true,
-    hideLiveTv: Boolean = false
+    hideLiveTv: Boolean = false,
+    showIptv: Boolean = false,
+    onOpenIptv: () -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
@@ -3104,6 +3132,9 @@ private fun NetflixTopTabBar(
                 onFocused = { onTabFocused(tab) },
                 modifier = activeTabModifier(isActive, activeTabFocusRequester)
             )
+        }
+        if (showIptv) {
+            NetflixTopTab(label = "IPTV", selected = false, onClick = onOpenIptv)
         }
         Spacer(Modifier.weight(1f))
         if (isSeerrConfigured) {
@@ -3253,6 +3284,7 @@ private fun ProfileMenuDialog(
     onOpenAppearance: () -> Unit,
     onOpenUpdate: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenIptv: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val colors = SeerflixTokens.colors
@@ -3316,6 +3348,7 @@ private fun ProfileMenuDialog(
                 modifier = if (hasUpdate) Modifier else Modifier.focusRequester(firstActionFocusRequester)
             )
             ContextActionRow(Icons.Filled.Folder, strings.actionLibraries, run(onOpenLibraries))
+            if (onOpenIptv != null) ContextActionRow(Icons.Filled.Tv, "IPTV", run(onOpenIptv))
             ContextActionRow(
                 Icons.Filled.Groups,
                 activeSyncPlayName?.let { strings.homeSyncPlayChip.format(it) } ?: strings.actionWatchTogether,
