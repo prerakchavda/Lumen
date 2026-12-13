@@ -11,7 +11,6 @@ import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.CollectionSummary
 import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.ContentRatingLimit
-import com.seerflix.tv.core.model.DvrTimerOptions
 import com.seerflix.tv.core.model.EpisodeSummary
 import com.seerflix.tv.core.model.ExtrasItem
 import com.seerflix.tv.core.model.GenreFilterOption
@@ -22,7 +21,6 @@ import com.seerflix.tv.core.model.ServerScopedId
 import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.LiveTvProgram
 import com.seerflix.tv.core.model.LibraryPage
-import com.seerflix.tv.core.model.ScheduledRecording
 import com.seerflix.tv.core.model.ScreensaverSlide
 import com.seerflix.tv.core.model.MediaRequestSummary
 import com.seerflix.tv.core.model.MediaStreamSpec
@@ -37,8 +35,6 @@ import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import com.seerflix.tv.core.network.CrossServerLinks
 import com.seerflix.tv.core.network.JellyfinApi
 import com.seerflix.tv.core.network.JellyfinCreatePlaylistRequest
@@ -4338,6 +4334,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 val range = if (startMs > 0L && endMs > 0L) {
                     "${timeFmt.format(Instant.ofEpochMilli(startMs))} - ${timeFmt.format(Instant.ofEpochMilli(endMs))}"
                 } else ""
+                val (imageUrl, landscape) = liveTvProgramImage(base, p.id, p.imageTags)
                 LiveTvProgram(
                     id = p.id,
                     title = p.name,
@@ -4346,21 +4343,34 @@ class UnifiedCatalogRepository @Inject constructor(
                     endMs = endMs,
                     timeRangeLabel = range,
                     isSeries = p.isSeries,
-                    timerId = p.timerId,
-                    seriesTimerId = p.seriesTimerId,
                     isMovie = p.isMovie,
                     isSports = p.isSports,
                     isNews = p.isNews,
-                    isKids = p.isKids
+                    isKids = p.isKids,
+                    imageUrl = imageUrl,
+                    imageIsLandscape = landscape,
+                    episodeTitle = p.episodeTitle?.takeIf { it.isNotBlank() && !it.equals(p.name, ignoreCase = true) },
+                    seasonNumber = p.parentIndexNumber,
+                    episodeNumber = p.indexNumber,
+                    genres = p.genres,
+                    officialRating = p.officialRating?.takeIf { it.isNotBlank() },
+                    productionYear = p.productionYear,
+                    isLive = p.isLive,
+                    isPremiere = p.isPremiere,
+                    isRepeat = p.isRepeat
                 )
             }.sortedBy { it.startMs }
 
             val embeddedCurrent = ch.currentProgram?.let { cp ->
+                // The paged guide has the same programme with richer data (genres, art).
+                progList.firstOrNull { it.id == cp.id }
+            } ?: ch.currentProgram?.let { cp ->
                 val sMs = parseIsoMillis(cp.startDate)
                 val eMs = parseIsoMillis(cp.endDate)
                 val range = if (sMs > 0L && eMs > 0L) {
                     "${timeFmt.format(Instant.ofEpochMilli(sMs))} - ${timeFmt.format(Instant.ofEpochMilli(eMs))}"
                 } else ""
+                val (imageUrl, landscape) = liveTvProgramImage(base, cp.id, cp.imageTags)
                 LiveTvProgram(
                     id = cp.id,
                     title = cp.name ?: "Live Broadcast",
@@ -4369,12 +4379,20 @@ class UnifiedCatalogRepository @Inject constructor(
                     endMs = eMs,
                     timeRangeLabel = range,
                     isSeries = cp.isSeries,
-                    timerId = cp.timerId,
-                    seriesTimerId = cp.seriesTimerId,
                     isMovie = cp.isMovie,
                     isSports = cp.isSports,
                     isNews = cp.isNews,
-                    isKids = cp.isKids
+                    isKids = cp.isKids,
+                    imageUrl = imageUrl,
+                    imageIsLandscape = landscape,
+                    episodeTitle = cp.episodeTitle?.takeIf { it.isNotBlank() && !it.equals(cp.name, ignoreCase = true) },
+                    seasonNumber = cp.parentIndexNumber,
+                    episodeNumber = cp.indexNumber,
+                    genres = cp.genres,
+                    officialRating = cp.officialRating?.takeIf { it.isNotBlank() },
+                    isLive = cp.isLive,
+                    isPremiere = cp.isPremiere,
+                    isRepeat = cp.isRepeat
                 )
             }
             val current = embeddedCurrent
@@ -4394,8 +4412,24 @@ class UnifiedCatalogRepository @Inject constructor(
                 currentProgram = current,
                 nextProgram = next,
                 programs = mergedPrograms,
-                isFavorite = ch.userData?.isFavorite == true
+                isFavorite = ch.userData?.isFavorite == true,
+                groups = ch.tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             )
+        }
+    }
+
+    /** Guide artwork for a programme: its landscape Thumb when there is one, else its Primary. */
+    private fun liveTvProgramImage(homeBase: String, programId: String, imageTags: Map<String, String>): Pair<String?, Boolean> {
+        if (programId.isBlank()) return null to false
+        val base = imageBase(programId, homeBase).trim().trimEnd('/')
+        if (base.isBlank()) return null to false
+        val raw = ServerScopedId.rawOf(programId)
+        return when {
+            imageTags.containsKey("Thumb") ->
+                "$base/Items/$raw/Images/Thumb?maxWidth=640&quality=80&tag=${imageTags["Thumb"]}" to true
+            imageTags.containsKey("Primary") ->
+                "$base/Items/$raw/Images/Primary?maxWidth=640&quality=80&tag=${imageTags["Primary"]}" to false
+            else -> null to false
         }
     }
 
@@ -4405,61 +4439,6 @@ class UnifiedCatalogRepository @Inject constructor(
             if (favorite) jellyfinApi.addFavorite(userId, rawId)
             else jellyfinApi.removeFavorite(userId, rawId)
         }
-
-    /** Upcoming one-off recordings plus series rules, soonest first (series rules last). */
-    suspend fun loadScheduledRecordings(): List<ScheduledRecording> = coroutineScope {
-        val timersDeferred = async {
-            runCatchingCancellable { jellyfinApi.getLiveTvTimers().items }.getOrDefault(emptyList())
-        }
-        val seriesDeferred = async {
-            runCatchingCancellable { jellyfinApi.getLiveTvSeriesTimers().items }.getOrDefault(emptyList())
-        }
-        // Fallback label only: the guide formats [ScheduledRecording.startMs] itself with the TV's
-        // 12/24-hour setting and the app language.
-        val fmt = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-            .withLocale(Locale.forLanguageTag(prefs.cachedUiLanguage.ifBlank { "en" }))
-            .withZone(ZoneId.systemDefault())
-        val single = timersDeferred.await().map { t ->
-            val start = parseIsoMillis(t.startDate)
-            ScheduledRecording(
-                id = t.id,
-                title = t.name.orEmpty().ifBlank { "Recording" },
-                channelName = t.channelName,
-                startMs = start,
-                timeLabel = if (start > 0L) fmt.format(Instant.ofEpochMilli(start)) else "",
-                isSeriesRule = false
-            )
-        }.sortedBy { it.startMs }
-        val series = seriesDeferred.await().map { t ->
-            ScheduledRecording(
-                id = t.id,
-                title = t.name.orEmpty().ifBlank { "Series" },
-                channelName = if (t.recordAnyChannel == true) null else t.channelName,
-                startMs = Long.MAX_VALUE,
-                timeLabel = "",
-                isSeriesRule = true
-            )
-        }
-        single + series
-    }
-
-    /**
-     * Schedules [programId] (or, with [series], every airing of its series) using the server's
-     * defaults patched with the user's [DvrTimerOptions] (padding, new-only, any-channel).
-     */
-    suspend fun scheduleRecording(
-        programId: String,
-        series: Boolean,
-        options: DvrTimerOptions = DvrTimerOptions()
-    ) {
-        val defaults = jellyfinApi.getLiveTvTimerDefaults(programId)
-        val payload = patchTimerDefaults(defaults, series, options)
-        if (series) jellyfinApi.createLiveTvSeriesTimer(payload) else jellyfinApi.createLiveTvTimer(payload)
-    }
-
-    suspend fun cancelRecording(timerId: String) = jellyfinApi.cancelLiveTvTimer(timerId)
-
-    suspend fun cancelSeriesRecording(seriesTimerId: String) = jellyfinApi.cancelLiveTvSeriesTimer(seriesTimerId)
 
     /**
      * Resolves an ambient theme song audio URL for [itemId] (via Jellyfin's `/Items/{id}/ThemeSongs`),
@@ -4701,12 +4680,6 @@ class UnifiedCatalogRepository @Inject constructor(
         val total = if (finished) state.emitted
         else maxOf(state.emitted + 1, state.streams.sumOf { it.total } - state.duplicates)
         LibraryPage(items.map { mapJellyfinItem(it) }, total)
-    }
-
-    suspend fun loadLiveTvRecordings(userId: String): List<UnifiedMediaItem> {
-        return runCatchingCancellable {
-            jellyfinApi.getLiveTvRecordings(userId).items.map { mapJellyfinItem(it) }
-        }.getOrDefault(emptyList())
     }
 
     private fun parseIsoMillis(iso: String?): Long {
@@ -5888,21 +5861,6 @@ class UnifiedCatalogRepository @Inject constructor(
                 "homevideos", "musicvideos" -> if (folderMode) "Video,Movie,MusicVideo,Folder" else "Video,Movie,MusicVideo"
                 else -> if (folderMode) "Video,Movie,Series,MusicVideo,Folder" else "Video,Movie,Series,MusicVideo"
             }
-        }
-
-        fun patchTimerDefaults(
-            defaults: JsonObject,
-            series: Boolean,
-            options: DvrTimerOptions
-        ): JsonObject {
-            val map = defaults.toMutableMap()
-            options.prePaddingSeconds?.let { map["PrePaddingSeconds"] = JsonPrimitive(it.coerceAtLeast(0)) }
-            options.postPaddingSeconds?.let { map["PostPaddingSeconds"] = JsonPrimitive(it.coerceAtLeast(0)) }
-            if (series) {
-                options.recordNewOnly?.let { map["RecordNewOnly"] = JsonPrimitive(it) }
-                options.recordAnyChannel?.let { map["RecordAnyChannel"] = JsonPrimitive(it) }
-            }
-            return JsonObject(map)
         }
 
         /**

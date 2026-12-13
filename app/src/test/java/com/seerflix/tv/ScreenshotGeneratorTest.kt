@@ -713,43 +713,7 @@ class ScreenshotGeneratorTest {
 
     @Test
     fun liveTv() {
-        val now = System.currentTimeMillis()
-        val state = HomeUiState(
-            activeTab = HomeTab.LIVE_TV,
-            profile = UserProfile("1", "Prerak", "1", "token", avatarColorHex = 0xFFE50914),
-            isLoading = false,
-            liveTvChannels = listOf(
-                LiveTvChannel(
-                    id = "ch_hbo",
-                    number = "501",
-                    name = "HBO 4K",
-                    logoUrl = "art://still/hbo/HBO 4K/0xFF14182B/0xFF00D2FF",
-                    currentProgram = LiveTvProgram("p1", "Dune: Part Two", startMs = now - 3_000_000L, endMs = now + 3_000_000L, timeRangeLabel = "8:00 PM - 10:45 PM"),
-                    nextProgram = LiveTvProgram("p2", "The Last of Us S2E1", timeRangeLabel = "10:45 PM - 11:45 PM")
-                ),
-                LiveTvChannel(
-                    id = "ch_espn",
-                    number = "206",
-                    name = "ESPN HD",
-                    logoUrl = "art://still/espn/ESPN HD/0xFF3D0A0E/0xFFE50914",
-                    currentProgram = LiveTvProgram("p3", "NBA Primetime: Finals Preview", startMs = now - 1_500_000L, endMs = now + 2_100_000L, timeRangeLabel = "8:30 PM - 9:30 PM"),
-                    nextProgram = LiveTvProgram("p4", "SportsCenter Live", timeRangeLabel = "9:30 PM - 10:30 PM")
-                ),
-                LiveTvChannel(
-                    id = "ch_sci",
-                    number = "284",
-                    name = "Discovery Sci",
-                    logoUrl = "art://still/sci/SCIENCE/0xFF0E3A4C/0xFF1CC8B8",
-                    currentProgram = LiveTvProgram("p5", "Cosmos: Possible Worlds", startMs = now - 900_000L, endMs = now + 2_700_000L, timeRangeLabel = "8:45 PM - 9:45 PM"),
-                    nextProgram = LiveTvProgram("p6", "How the Universe Works", timeRangeLabel = "9:45 PM - 10:45 PM")
-                )
-            ),
-            liveTvRecordings = listOf(
-                samplePosterItem("rec1", "Formula 1: Monaco GP", "art://poster/f1/MONACO GP/0xFF3D0A0E/0xFFE50914", hd = AvailabilityTier.AVAILABLE, jfId = "rec1"),
-                samplePosterItem("rec2", "Severance Live Q&A", "art://poster/sevqa/SEVERANCE LIVE/0xFF0E3A4C/0xFF1CC8B8", hd = AvailabilityTier.AVAILABLE, jfId = "rec2")
-            )
-        )
-
+        val state = sampleLiveTvState()
         snapshotScreen("live_tv") {
             HomeContent(
                 state = state,
@@ -765,6 +729,146 @@ class ScreenshotGeneratorTest {
                 onItemFocused = {}
             )
         }
+    }
+
+    @Test
+    fun liveTvOnNow() {
+        val state = sampleLiveTvState()
+        snapshotScreen("live_tv_on_now") {
+            Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
+                com.seerflix.tv.feature.home.LiveTvGuideContent(
+                    channels = state.liveTvChannels,
+                    onTuneChannel = {},
+                    recentChannelIds = listOf("ch_espn", "ch_cnn", "ch_hbo"),
+                    initialView = com.seerflix.tv.feature.home.LiveTvView.ON_NOW
+                )
+            }
+        }
+    }
+
+    @Test
+    fun liveTvProgramDetails() {
+        val state = sampleLiveTvState()
+        val espn = state.liveTvChannels.first { it.id == "ch_espn" }
+        snapshotScreen("live_tv_program_details") {
+            Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
+                com.seerflix.tv.feature.home.LiveTvProgramDialog(
+                    channel = espn,
+                    selectedProgram = espn.currentProgram,
+                    onWatch = {},
+                    onDismiss = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun liveTvPlayerBanner() {
+        val state = sampleLiveTvState()
+        val espn = state.liveTvChannels.first { it.id == "ch_espn" }
+        val hbo = state.liveTvChannels.first { it.id == "ch_hbo" }
+        snapshotScreen("live_tv_player_banner") {
+            Box(Modifier.fillMaxSize()) {
+                com.seerflix.tv.ui.components.SizedAsyncImage(
+                    url = "art://backdrop/nba/COURTSIDE/0xFF3D0A0E/0xFFFF6F00",
+                    contentDescription = null,
+                    width = 960.dp,
+                    height = 540.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
+                com.seerflix.tv.feature.player.LiveChannelBanner(
+                    channel = espn,
+                    previousChannel = hbo,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 48.dp, vertical = 36.dp)
+                )
+            }
+        }
+    }
+
+    private fun sampleLiveTvState(): HomeUiState {
+        val now = System.currentTimeMillis()
+        val base = com.seerflix.tv.core.data.LiveTvEpgHelper.floorToHalfHour(now)
+        val min = 60_000L
+        fun prog(
+            id: String, title: String, startMin: Long, lenMin: Long,
+            sports: Boolean = false, movie: Boolean = false, news: Boolean = false, kids: Boolean = false,
+            live: Boolean = false, premiere: Boolean = false, image: String? = null,
+            episode: String? = null, season: Int? = null, ep: Int? = null, overview: String? = null,
+            genres: List<String> = emptyList(), rating: String? = null, series: Boolean = false
+        ) = LiveTvProgram(
+            id = id, title = title, overview = overview,
+            startMs = base + startMin * min, endMs = base + (startMin + lenMin) * min,
+            isSports = sports, isMovie = movie, isNews = news, isKids = kids,
+            isLive = live, isPremiere = premiere,
+            imageUrl = image, imageIsLandscape = image != null, episodeTitle = episode,
+            seasonNumber = season, episodeNumber = ep, genres = genres, officialRating = rating, isSeries = series
+        )
+        fun ch(id: String, number: String, name: String, logo: String, fav: Boolean, programs: List<LiveTvProgram>): LiveTvChannel {
+            val (cur, nxt) = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(
+                LiveTvChannel(id, number, name, logo, programs = programs), now
+            )
+            return LiveTvChannel(id, number, name, logo, cur, nxt, programs, isFavorite = fav)
+        }
+        val channels = listOf(
+            ch("ch_espn", "206", "ESPN HD", "art://still/espn/ESPN/0xFF3D0A0E/0xFFE50914", true, listOf(
+                prog("e1", "NBA: Celtics at Lakers", -45, 165, sports = true, live = true,
+                    image = "art://still/nba/CELTICS @ LAKERS/0xFF3D0A0E/0xFFFF6F00",
+                    overview = "A Finals rematch under the lights in Los Angeles: Boston's league-best defense meets the Lakers' new-look backcourt in the first meeting of the season.",
+                    genres = listOf("Basketball"), rating = "TV-G"),
+                prog("e2", "SportsCenter", 120, 60, sports = true, live = true),
+                prog("e3", "NFL Live", 180, 60, sports = true)
+            )),
+            ch("ch_hbo", "501", "HBO 4K", "art://still/hbo/HBO/0xFF14182B/0xFF00D2FF", true, listOf(
+                prog("h1", "Dune: Part Two", -90, 166, movie = true,
+                    image = "art://still/dune/DUNE PART TWO/0xFF4A1E08/0xFFFFA726", rating = "PG-13"),
+                prog("h2", "The Last of Us", 76, 60, series = true, season = 2, ep = 1, episode = "Future Days", premiere = true),
+                prog("h3", "Real Time with Bill Maher", 136, 60)
+            )),
+            ch("ch_cnn", "202", "CNN", "art://still/cnn/CNN/0xFF3D0A0E/0xFFE53935", false, listOf(
+                prog("c1", "Anderson Cooper 360", -30, 60, news = true, live = true),
+                prog("c2", "CNN NewsNight", 30, 60, news = true, live = true),
+                prog("c3", "Laura Coates Live", 90, 60, news = true),
+                prog("c4", "CNN Newsroom", 150, 60, news = true)
+            )),
+            ch("ch_sci", "284", "Discovery Sci", "art://still/sci/SCIENCE/0xFF0E3A4C/0xFF1CC8B8", false, listOf(
+                prog("s1", "Cosmos: Possible Worlds", -15, 60, season = 1, ep = 3, episode = "Lost Cities of Life", series = true,
+                    image = "art://still/cosmos/COSMOS/0xFF0E3A4C/0xFF7C4DFF"),
+                prog("s2", "How the Universe Works", 45, 60, series = true),
+                prog("s3", "Through the Wormhole", 105, 60),
+                prog("s4", "Space Disasters", 165, 30)
+            )),
+            ch("ch_cn", "120", "Cartoon Network", "art://still/cn/CARTOON NETWORK/0xFF1B1B1B/0xFFFFEB3B", false, listOf(
+                prog("k1", "Adventure Time", -10, 30, kids = true),
+                prog("k2", "Steven Universe", 20, 30, kids = true),
+                prog("k3", "Teen Titans Go!", 50, 30, kids = true),
+                prog("k4", "We Bare Bears", 80, 30, kids = true),
+                prog("k5", "The Amazing World of Gumball", 110, 60, kids = true)
+            )),
+            ch("ch_food", "310", "Food Network", "art://still/food/FOOD/0xFF4A1E08/0xFFFF7043", false, listOf(
+                prog("f1", "Chopped", -20, 60, season = 58, ep = 4),
+                prog("f2", "Beat Bobby Flay", 40, 30),
+                prog("f3", "Diners, Drive-Ins and Dives", 70, 60),
+                prog("f4", "Guy's Grocery Games", 130, 60)
+            )),
+            ch("ch_amc", "404", "AMC", "art://still/amc/AMC/0xFF102A12/0xFF66BB6A", false, listOf(
+                prog("a1", "The Matrix", -60, 150, movie = true),
+                prog("a2", "The Matrix Reloaded", 90, 150, movie = true)
+            )),
+            ch("ch_natgeo", "330", "National Geographic", "art://still/natgeo/NAT GEO/0xFF2A2A0E/0xFFFFD600", false, listOf(
+                prog("n1", "Life Below Zero", 0, 60),
+                prog("n2", "Wicked Tuna", 60, 60),
+                prog("n3", "Locked Up Abroad", 120, 60)
+            ))
+        )
+        return HomeUiState(
+            activeTab = HomeTab.LIVE_TV,
+            profile = UserProfile("1", "Prerak", "1", "token", avatarColorHex = 0xFFE50914),
+            isLoading = false,
+            liveTvChannels = channels
+        )
     }
 
     @Test

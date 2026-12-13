@@ -603,16 +603,35 @@ data class LiveTvProgram(
     val endMs: Long = 0L,
     val timeRangeLabel: String = "",
     val isSeries: Boolean = false,
-    /** Set when this programme is scheduled to record. */
-    val timerId: String? = null,
-    /** Set when the whole series is scheduled to record. */
-    val seriesTimerId: String? = null,
     val isMovie: Boolean = false,
     val isSports: Boolean = false,
     val isNews: Boolean = false,
-    val isKids: Boolean = false
+    val isKids: Boolean = false,
+    /** Programme artwork (landscape thumb when the guide has one, else its primary image). */
+    val imageUrl: String? = null,
+    /** True when [imageUrl] is a landscape (16:9) image rather than a poster / icon. */
+    val imageIsLandscape: Boolean = false,
+    val episodeTitle: String? = null,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
+    val genres: List<String> = emptyList(),
+    val officialRating: String? = null,
+    val productionYear: Int? = null,
+    /** Broadcast live (e.g. a game), as opposed to taped. */
+    val isLive: Boolean = false,
+    /** First airing (series premiere / new episode). */
+    val isPremiere: Boolean = false,
+    val isRepeat: Boolean = false
 ) {
-    val isRecording: Boolean get() = !timerId.isNullOrBlank() || !seriesTimerId.isNullOrBlank()
+    /** "S2 E5" when the guide numbers the episode. */
+    val seasonEpisodeLabel: String?
+        get() = when {
+            seasonNumber != null && episodeNumber != null -> "S$seasonNumber E$episodeNumber"
+            episodeNumber != null -> "E$episodeNumber"
+            else -> null
+        }
+
+    fun remainingMs(nowMs: Long): Long = if (endMs > 0L) (endMs - nowMs).coerceAtLeast(0L) else 0L
 
     fun progressFraction(nowMs: Long = System.currentTimeMillis()): Float {
         if (endMs <= startMs) return 0f
@@ -629,29 +648,22 @@ data class LiveTvChannel(
     val currentProgram: LiveTvProgram? = null,
     val nextProgram: LiveTvProgram? = null,
     val programs: List<LiveTvProgram> = emptyList(),
-    val isFavorite: Boolean = false
-)
-
-/** A recording scheduled on the server's DVR (one programme, or a whole series rule). */
-@Immutable
-data class ScheduledRecording(
-    val id: String,
-    val title: String,
-    val channelName: String?,
-    val startMs: Long,
-    val timeLabel: String,
-    val isSeriesRule: Boolean
+    val isFavorite: Boolean = false,
+    /** Provider groups / tags (e.g. an M3U playlist's group-title), used as extra guide filters. */
+    val groups: List<String> = emptyList()
 )
 
 enum class LiveTvFilter {
-    ALL, FAVORITES, MOVIES, SPORTS, NEWS, KIDS;
+    ALL, FAVORITES, RECENT, MOVIES, SPORTS, NEWS, KIDS;
 
-    fun matches(channel: LiveTvChannel): Boolean {
+    /** [recentIds]: channels this profile watched lately (only read by [RECENT]). */
+    fun matches(channel: LiveTvChannel, recentIds: Collection<String> = emptyList()): Boolean {
         val current = channel.currentProgram
         val allProgs = if (channel.programs.isNotEmpty()) channel.programs else listOfNotNull(current, channel.nextProgram)
         return when (this) {
             ALL -> true
             FAVORITES -> channel.isFavorite
+            RECENT -> channel.id in recentIds
             MOVIES -> current?.isMovie == true || allProgs.any { it.isMovie }
             SPORTS -> current?.isSports == true || allProgs.any { it.isSports }
             NEWS -> current?.isNews == true || allProgs.any { it.isNews }
@@ -659,18 +671,6 @@ enum class LiveTvFilter {
         }
     }
 }
-
-/**
- * The user's DVR choices for one recording. `null` keeps the server's default
- * (Dashboard → Live TV), so pressing Record without touching anything behaves like Jellyfin web.
- */
-@Immutable
-data class DvrTimerOptions(
-    val prePaddingSeconds: Int? = null,
-    val postPaddingSeconds: Int? = null,
-    val recordNewOnly: Boolean? = null,
-    val recordAnyChannel: Boolean? = null
-)
 
 @Immutable
 data class ScreensaverSlide(
@@ -814,6 +814,12 @@ data class PlaybackSessionData(
     val externalSubtitleFiles: List<ExternalSubtitleFile> = emptyList(),
     val directPlayUrl: String? = null,
     val isLiveTv: Boolean = false,
+    /**
+     * Live TV played straight from the provider / tuner URL (like TiviMate) instead of through
+     * Jellyfin's relay / ffmpeg. [streamUrl] is then the provider's URL; send [directLiveHeaders].
+     */
+    val isDirectLive: Boolean = false,
+    val directLiveHeaders: Map<String, String> = emptyMap(),
     val playMethod: PlayMethod = if (isHls) PlayMethod.TRANSCODE else PlayMethod.DIRECT_PLAY,
     val transcodeReasons: List<String> = emptyList(),
     val videoBitrate: Long? = null,

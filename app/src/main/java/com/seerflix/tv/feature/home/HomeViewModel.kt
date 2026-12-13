@@ -106,14 +106,10 @@ data class HomeUiState(
     val rows: List<CatalogRow> = emptyList(),
     val collections: List<CollectionSummary> = emptyList(),
     val liveTvChannels: List<LiveTvChannel> = emptyList(),
-    val liveTvRecordings: List<UnifiedMediaItem> = emptyList(),
-    val liveTvScheduled: List<com.seerflix.tv.core.model.ScheduledRecording> = emptyList(),
-    /** Channel whose programme options (record / cancel) are open. */
+    /** Channel whose programme details are open. */
     val liveTvMenuChannel: LiveTvChannel? = null,
     /** Specific EPG programme selected in the 2D time-grid (null = show current + next). */
     val liveTvMenuProgram: com.seerflix.tv.core.model.LiveTvProgram? = null,
-    /** "single" / "series" / "cancelled" / "error:<msg>" after a DVR change, shown briefly. */
-    val dvrFeedback: String? = null,
     val libraryViews: List<JellyfinLibraryView> = emptyList(),
     val playlists: List<com.seerflix.tv.core.model.PlaylistSummary> = emptyList(),
     val activePlaylistDetails: com.seerflix.tv.core.model.PlaylistSummary? = null,
@@ -423,8 +419,6 @@ class HomeViewModel @Inject constructor(
                             collections = emptyList(),
                             playlists = emptyList(),
                             liveChannels = emptyList(),
-                            liveRecordings = emptyList(),
-                            liveScheduled = emptyList(),
                             featured = featured
                         ),
                         cacheKey = preloaded.cacheKey,
@@ -823,7 +817,7 @@ class HomeViewModel @Inject constructor(
             if (state.isLoading && catalogJob?.isActive == true) return
             val alreadyLoaded = lastLoadedTab == effectiveTab && when (effectiveTab) {
                 HomeTab.COLLECTIONS -> state.collections.isNotEmpty()
-                HomeTab.LIVE_TV -> state.liveTvChannels.isNotEmpty() || state.liveTvRecordings.isNotEmpty()
+                HomeTab.LIVE_TV -> state.liveTvChannels.isNotEmpty()
                 else -> state.rows.isNotEmpty()
             }
             if (alreadyLoaded) return
@@ -832,21 +826,6 @@ class HomeViewModel @Inject constructor(
         // "Requestable" picked on Movies would silently keep filtering Home with no visible control.
         val filter = if (effectiveTab.showsAvailabilityFilter) state.availabilityFilter else AvailabilityFilter.ALL
         loadCatalog(effectiveTab, GenreFilterOption.ALL_GENRES.first(), filter)
-    }
-
-    fun deleteLiveTvRecording(itemId: String) {
-        val userId = _uiState.value.profile?.jellyfinUserId ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            val result = catalogRepository.deleteItem(userId, itemId)
-            if (result.isSuccess) {
-                _uiState.update { state ->
-                    state.copy(liveTvRecordings = state.liveTvRecordings.filterNot { it.jellyfinId == itemId })
-                }
-                showActionFeedback(strings.deleteSuccessFeedback)
-            } else {
-                showActionFeedback(result.exceptionOrNull()?.message ?: strings.deleteFailed)
-            }
-        }
     }
 
     fun selectGenre(genre: GenreFilterOption) {
@@ -872,7 +851,7 @@ class HomeViewModel @Inject constructor(
 
     private var continueWatchingJob: Job? = null
 
-    // ---- DVR ----
+    // ---- Live TV ----
 
     fun openLiveTvMenu(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram? = null) {
         _uiState.update { it.copy(liveTvMenuChannel = channel, liveTvMenuProgram = program) }
@@ -900,38 +879,6 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             catalogRepository.toggleLiveTvChannelFavorite(userId, channel.id, newFav)
                 .onFailure { applyFavorite(!newFav) }
-        }
-    }
-
-    /** Record one programme, or with [series] every airing of it, applying [options]. */
-    fun recordProgram(
-        programId: String,
-        series: Boolean,
-        options: com.seerflix.tv.core.model.DvrTimerOptions = com.seerflix.tv.core.model.DvrTimerOptions()
-    ) = changeRecording(
-        successMessage = if (series) "series" else "single"
-    ) { catalogRepository.scheduleRecording(programId, series, options) }
-
-    fun cancelRecording(timerId: String) = changeRecording("cancelled") { catalogRepository.cancelRecording(timerId) }
-
-    fun cancelSeriesRecording(seriesTimerId: String) =
-        changeRecording("cancelled") { catalogRepository.cancelSeriesRecording(seriesTimerId) }
-
-    private var dvrFeedbackClearJob: Job? = null
-
-    private fun changeRecording(successMessage: String, action: suspend () -> Unit) {
-        _uiState.update { it.copy(liveTvMenuChannel = null, liveTvMenuProgram = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            val result = runCatching { action() }
-            _uiState.update { it.copy(dvrFeedback = if (result.isSuccess) successMessage else "error:${result.exceptionOrNull()?.message.orEmpty()}") }
-            // Pick up the new REC badges / scheduled list without a spinner.
-            if (_uiState.value.activeTab == HomeTab.LIVE_TV) refreshInBackground()
-            // A newer message restarts the timer instead of being cleared by the older one.
-            dvrFeedbackClearJob?.cancel()
-            dvrFeedbackClearJob = viewModelScope.launch {
-                delay(3500L)
-                _uiState.update { it.copy(dvrFeedback = null) }
-            }
         }
     }
 
@@ -1658,7 +1605,7 @@ class HomeViewModel @Inject constructor(
         /** Server-pushed refresh: keep the current page on screen until the new rows arrive. */
         background: Boolean = false
     ) {
-        // Main-confined: it is also called from IO (init, Customize Home, DVR changes), and the
+        // Main-confined: it is also called from IO (init, Customize Home), and the
         // job / generation bookkeeping below must not interleave with a tab press on Main.
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             viewModelScope.launch(Dispatchers.Main.immediate) {
@@ -1716,8 +1663,6 @@ class HomeViewModel @Inject constructor(
                         collections = snapshot.bundle.collections,
                         playlists = if (tab == HomeTab.MY_LIST) snapshot.bundle.playlists else it.playlists,
                         liveTvChannels = snapshot.bundle.liveChannels,
-                        liveTvRecordings = snapshot.bundle.liveRecordings,
-                        liveTvScheduled = snapshot.bundle.liveScheduled,
                         featuredItem = featured,
                         isLoading = false,
                         errorMessage = null,
@@ -1874,18 +1819,6 @@ class HomeViewModel @Inject constructor(
                             catalogRepository.loadLiveTvChannelsAndPrograms(profile.jellyfinUserId)
                         } else emptyList()
                     }
-                    val liveTvScheduledDeferred = async {
-                        if (tab == HomeTab.LIVE_TV && !profile.isRestricted) catalogRepository.loadScheduledRecordings() else emptyList()
-                    }
-                    val liveTvRecordingsDeferred = async {
-                        if (tab == HomeTab.LIVE_TV && !profile.isRestricted) {
-                            // Recordings are library items like any other: same rating rules.
-                            com.seerflix.tv.core.model.ContentRatingHelper.filterForProfile(
-                                catalogRepository.loadLiveTvRecordings(profile.jellyfinUserId),
-                                profile
-                            )
-                        } else emptyList()
-                    }
                     val playlistsDeferred = async {
                         if (tab == HomeTab.MY_LIST) {
                             catalogRepository.loadPlaylists(profile.jellyfinUserId)
@@ -1944,8 +1877,6 @@ class HomeViewModel @Inject constructor(
                         collections = collectionsDeferred.await(),
                         playlists = playlistsDeferred.await(),
                         liveChannels = liveTvChannelsDeferred.await(),
-                        liveRecordings = liveTvRecordingsDeferred.await(),
-                        liveScheduled = liveTvScheduledDeferred.await(),
                         featured = pickInitialFeatured(rows)
                     )
                 })
@@ -1988,8 +1919,6 @@ class HomeViewModel @Inject constructor(
                         state.collections == bundle.collections &&
                         state.playlists == nextPlaylists &&
                         state.liveTvChannels == bundle.liveChannels &&
-                        state.liveTvRecordings == bundle.liveRecordings &&
-                        state.liveTvScheduled == bundle.liveScheduled &&
                         state.featuredItem == nextFeatured
                     ) {
                         state
@@ -1999,8 +1928,6 @@ class HomeViewModel @Inject constructor(
                             collections = bundle.collections,
                             playlists = nextPlaylists,
                             liveTvChannels = bundle.liveChannels,
-                            liveTvRecordings = bundle.liveRecordings,
-                            liveTvScheduled = bundle.liveScheduled,
                             featuredItem = nextFeatured,
                             isLoading = false
                         )
@@ -2048,7 +1975,6 @@ class HomeViewModel @Inject constructor(
                             rows = emptyList(),
                             collections = emptyList(),
                             liveTvChannels = emptyList(),
-                            liveTvRecordings = emptyList(),
                             featuredItem = null,
                             previewStream = null
                         )
@@ -2159,13 +2085,11 @@ class HomeViewModel @Inject constructor(
         val collections: List<CollectionSummary>,
         val playlists: List<com.seerflix.tv.core.model.PlaylistSummary> = emptyList(),
         val liveChannels: List<LiveTvChannel>,
-        val liveRecordings: List<UnifiedMediaItem>,
-        val liveScheduled: List<com.seerflix.tv.core.model.ScheduledRecording> = emptyList(),
         val featured: UnifiedMediaItem?
     ) {
         fun hasContentFor(tab: HomeTab): Boolean = when (tab) {
             HomeTab.COLLECTIONS -> collections.isNotEmpty()
-            HomeTab.LIVE_TV -> liveChannels.isNotEmpty() || liveRecordings.isNotEmpty()
+            HomeTab.LIVE_TV -> liveChannels.isNotEmpty()
             HomeTab.MY_LIST -> rows.isNotEmpty() || playlists.isNotEmpty()
             else -> rows.isNotEmpty()
         }

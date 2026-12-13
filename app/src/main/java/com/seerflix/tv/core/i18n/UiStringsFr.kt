@@ -124,19 +124,7 @@ UiStrings(
     libraryJumpHint = "Aller à la lettre",
 
     // DVR (0.7)
-    dvrRecord = "Enregistrer",
-    dvrRecordSeries = "Enregistrer la série",
-    dvrCancelRecording = "Annuler l'enregistrement",
-    dvrCancelSeries = "Annuler l'enregistrement de la série",
-    dvrScheduled = "Enregistrements programmés",
-    dvrNoneScheduled = "Aucun enregistrement programmé",
-    dvrRecordingSet = "Enregistrement programmé",
-    dvrSeriesSet = "Enregistrement de la série programmé",
-    dvrCancelled = "Enregistrement annulé",
-    dvrFailed = "Impossible de modifier l'enregistrement : %s",
-    dvrRecordingBadge = "REC",
     dvrWatchLive = "Regarder en direct",
-    dvrProgramOptions = "Options du programme"
 ).apply {
     // Common (0.8)
     commonRetry = "Réessayer"
@@ -322,7 +310,6 @@ UiStrings(
     liveOnNow = "EN CE MOMENT • %s"
     liveUpNext = "ENSUITE"
     liveTuneIn = "Regarder"
-    liveDvrRecordings = "Enregistrements"
 
     // Customize Home dialog (0.8)
     customizeTitle = "Personnaliser l'accueil • %s"
@@ -843,13 +830,30 @@ UiStrings(
     liveGridNow = "Maintenant"
     liveGridLater = "Plus tard"
     liveNoProgramData = "Aucune donnée de guide"
-    dvrPrePadding = "Commencer plus tôt"
-    dvrPostPadding = "Terminer plus tard"
-    dvrPaddingMinutes = "%d min"
-    dvrRecordNewOnly = "Nouveaux épisodes uniquement"
-    dvrRecordAnyChannel = "Enregistrer sur n'importe quelle chaîne"
     playerChannels = "Chaînes"
     playerChannelsTitle = "Chaînes en direct"
+    liveTabGuide = "Guide"
+    liveTabOnNow = "En ce moment"
+    liveFilterRecent = "Récents"
+    liveJumpPrimeTime = "Ce soir"
+    liveJumpTomorrow = "Demain"
+    liveBadgeLive = "EN DIRECT"
+    liveBadgeNew = "NOUVEAU"
+    liveMinutesLeft = "encore %d min"
+    liveStartsIn = "Commence dans %d min"
+    liveStartsAt = "Commence %s"
+    liveHintGuide = "OK : Regarder  •  Maintenir OK : Détails et favori"
+    liveSectionRecent = "Regardées récemment"
+    liveSectionFavorites = "Chaînes favorites"
+    liveSectionSports = "Sport en ce moment"
+    liveSectionMovies = "Films en ce moment"
+    liveSectionNews = "Infos en ce moment"
+    liveSectionKids = "Jeunesse en ce moment"
+    liveSectionAll = "Toutes les chaînes"
+    liveNextAt = "Ensuite : %1\$s · %2\$s"
+    liveChannelsShort = "%d chaînes"
+    liveNoChannelNumber = "Pas de chaîne %s"
+    playerPreviousChannel = "Chaîne précédente"
     playerCinemaIntroBadge = "Intro cinéma"
     playerSkipCinemaIntro = "Passer l'intro"
     settingsLivingRoomSection = "Salon"

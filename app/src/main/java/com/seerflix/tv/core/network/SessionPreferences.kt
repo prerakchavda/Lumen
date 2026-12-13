@@ -709,6 +709,7 @@ class SessionPreferences private constructor(
                     reduceMotion = existing.reduceMotion,
                     highContrastFocus = existing.highContrastFocus,
                     recentSearches = existing.recentSearches,
+                    recentLiveChannelIds = existing.recentLiveChannelIds,
                     defaultStartupTab = existing.defaultStartupTab,
                     pinnedLibraryIds = existing.pinnedLibraryIds,
                     hiddenHomeRowIds = existing.hiddenHomeRowIds,

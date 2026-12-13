@@ -124,19 +124,7 @@ UiStrings(
     libraryJumpHint = "頭文字へ移動",
 
     // DVR (0.7)
-    dvrRecord = "録画",
-    dvrRecordSeries = "シリーズ録画",
-    dvrCancelRecording = "録画をキャンセル",
-    dvrCancelSeries = "シリーズ録画をキャンセル",
-    dvrScheduled = "録画予約",
-    dvrNoneScheduled = "録画予約はありません",
-    dvrRecordingSet = "録画を予約しました",
-    dvrSeriesSet = "シリーズ録画を予約しました",
-    dvrCancelled = "録画をキャンセルしました",
-    dvrFailed = "録画を変更できませんでした: %s",
-    dvrRecordingBadge = "録画",
     dvrWatchLive = "ライブで視聴",
-    dvrProgramOptions = "番組オプション"
 ).apply {
     // Common (0.8)
     commonRetry = "再試行"
@@ -322,7 +310,6 @@ UiStrings(
     liveOnNow = "放送中 • %s"
     liveUpNext = "次の番組"
     liveTuneIn = "視聴する"
-    liveDvrRecordings = "録画番組"
 
     // Customize Home dialog (0.8)
     customizeTitle = "ホームのカスタマイズ • %s"
@@ -843,13 +830,30 @@ UiStrings(
     liveGridNow = "現在"
     liveGridLater = "次へ"
     liveNoProgramData = "番組情報なし"
-    dvrPrePadding = "開始前マージン"
-    dvrPostPadding = "終了後マージン"
-    dvrPaddingMinutes = "%d分"
-    dvrRecordNewOnly = "新着エピソードのみ"
-    dvrRecordAnyChannel = "どのチャンネルでも録画"
     playerChannels = "チャンネル"
     playerChannelsTitle = "ライブチャンネル"
+    liveTabGuide = "番組表"
+    liveTabOnNow = "放送中"
+    liveFilterRecent = "最近"
+    liveJumpPrimeTime = "今夜"
+    liveJumpTomorrow = "明日"
+    liveBadgeLive = "生放送"
+    liveBadgeNew = "新作"
+    liveMinutesLeft = "残り%d分"
+    liveStartsIn = "%d分後に開始"
+    liveStartsAt = "%s開始"
+    liveHintGuide = "OK: 視聴  •  OK長押し: 詳細とお気に入り"
+    liveSectionRecent = "最近視聴したチャンネル"
+    liveSectionFavorites = "お気に入りチャンネル"
+    liveSectionSports = "放送中のスポーツ"
+    liveSectionMovies = "放送中の映画"
+    liveSectionNews = "放送中のニュース"
+    liveSectionKids = "放送中のキッズ"
+    liveSectionAll = "すべてのチャンネル"
+    liveNextAt = "次: %1\$s · %2\$s"
+    liveChannelsShort = "%dチャンネル"
+    liveNoChannelNumber = "チャンネル%sはありません"
+    playerPreviousChannel = "前のチャンネル"
     playerCinemaIntroBadge = "シネマイントロ"
     playerSkipCinemaIntro = "イントロをスキップ"
     settingsLivingRoomSection = "リビングルーム"
