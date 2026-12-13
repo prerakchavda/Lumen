@@ -893,7 +893,6 @@ UiStrings(
     settingsHighContrastTitle = "Foco de alto contraste"
     settingsHighContrastDesc = "Un borde amarillo más grueso y brillante alrededor de lo enfocado."
     playerAutoSkipCommercials = "Saltar anuncios y avances"
-    playerReplayWithSubtitles = "Repetir 10 s con subtítulos"
     errorHttpAuthRequired = "Se requiere autenticación (HTTP %d): vuelve a iniciar sesión en tu perfil o añade una clave API de Seerr en Ajustes del servidor"
     errorHttpNotFound = "El elemento no se encontró en el servidor (HTTP %d)"
     errorHttpAlreadyRequested = "Este título ya se ha solicitado (HTTP %d)"

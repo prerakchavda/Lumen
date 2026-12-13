@@ -1660,7 +1660,6 @@ class UiStrings(
         internal set
     var playerAutoSkipCommercials: String = "Skip ad breaks & previews"
         internal set
-    var playerReplayWithSubtitles: String = "Replay 10s with subtitles"
         internal set
     var errorHttpAuthRequired: String = "Authentication required (HTTP %d) — re-sign in to your profile or add a Seerr API Key in Server Settings"
         internal set

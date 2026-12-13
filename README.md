@@ -90,7 +90,6 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - **Next / Previous everywhere**: the remote's ⏭ / ⏮ keys, Bluetooth headsets, HDMI-CEC, the system "Now playing" card and Google Assistant go to the next episode or queue item; Previous restarts the title after the first few seconds.
   - **Chapter thumbnails**: the chapter list shows each chapter's image (or its trickplay frame when the server didn't extract chapter images).
   - **Faster speeds**: 1.75× and 2× join the playback speed choices.
-  - **Replay 10s with subtitles**: a button next to ⏪10 jumps back 10 seconds and turns subtitles on just for that stretch when they were off, then off again ("what did they say?").
   - **Recent searches**: Search remembers the last 8 searches you opened a result from, per profile, with one-press re-run and Clear.
   - **"More Like This" after a movie**: from the credits (or the end, when the server has no credits markers) a row of similar titles you own takes over, unwatched first, instead of dropping you back on the last frame. Pick one to keep watching, or Watch Credits / Close.
   - **System screen saver**: Lumen can be the TV's screen saver (backdrops from your library with the drifting clock), following the active profile's parental controls, and showing only the clock while a PIN-locked profile is active. Pick it under Settings → System → Ambient mode / Screen saver on TVs that allow third-party screen savers, or with `adb shell settings put secure screensaver_components com.seerflix.tv/.core.tv.LumenDreamService`.

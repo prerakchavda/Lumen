@@ -893,7 +893,6 @@ UiStrings(
     settingsHighContrastTitle = "Sélection à contraste élevé"
     settingsHighContrastDesc = "Un contour jaune vif plus épais autour de l'élément sélectionné."
     playerAutoSkipCommercials = "Passer pubs et aperçus"
-    playerReplayWithSubtitles = "Revoir 10 s avec sous-titres"
     errorHttpAuthRequired = "Authentification requise (HTTP %d) : reconnectez votre profil ou ajoutez une clé API Seerr dans les paramètres du serveur"
     errorHttpNotFound = "Élément introuvable sur le serveur (HTTP %d)"
     errorHttpAlreadyRequested = "Ce titre a déjà été demandé (HTTP %d)"

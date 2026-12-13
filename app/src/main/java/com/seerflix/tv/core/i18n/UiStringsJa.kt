@@ -893,7 +893,6 @@ UiStrings(
     settingsHighContrastTitle = "高コントラストのフォーカス"
     settingsHighContrastDesc = "フォーカス中の項目を太い明るい黄色の枠で囲みます。"
     playerAutoSkipCommercials = "CMと予告をスキップ"
-    playerReplayWithSubtitles = "字幕付きで10秒戻る"
     errorHttpAuthRequired = "認証が必要です (HTTP %d)。プロフィールに再ログインするか、サーバー設定でSeerr APIキーを追加してください"
     errorHttpNotFound = "サーバー上にアイテムが見つかりません (HTTP %d)"
     errorHttpAlreadyRequested = "このタイトルはすでにリクエスト済みです (HTTP %d)"

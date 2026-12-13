@@ -893,7 +893,6 @@ UiStrings(
     settingsHighContrastTitle = "Fokus mit hohem Kontrast"
     settingsHighContrastDesc = "Ein dickerer, hellgelber Rahmen um das fokussierte Element."
     playerAutoSkipCommercials = "Werbung und Vorschauen überspringen"
-    playerReplayWithSubtitles = "10 s mit Untertiteln wiederholen"
     errorHttpAuthRequired = "Anmeldung erforderlich (HTTP %d) – melde dein Profil erneut an oder füge in den Servereinstellungen einen Seerr-API-Schlüssel hinzu"
     errorHttpNotFound = "Titel auf dem Server nicht gefunden (HTTP %d)"
     errorHttpAlreadyRequested = "Dieser Titel wurde bereits angefragt (HTTP %d)"
