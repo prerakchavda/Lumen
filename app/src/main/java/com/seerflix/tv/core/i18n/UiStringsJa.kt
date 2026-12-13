@@ -407,6 +407,7 @@ UiStrings(
     playerPlayNow = "今すぐ再生"
     playerWatchCredits = "エンドロールを見る"
     playerLive = "ライブ"
+    playerGoLive = "ライブに戻る"
     playerSeekPreview = "シークプレビュー"
     playerSelectEpisode = "再生するエピソードを選択"
     playerNotOnJellyfin = "Jellyfinにありません"

@@ -51,6 +51,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -278,12 +279,48 @@ class JellyfinPlaybackManager @Inject constructor(
         reportQueue.trySend { reportStopped(live.session, 0L, liveStreamId = live.liveStreamId) }
     }
 
-    /** Channels whose direct provider URL failed this run: they go through the server instead. */
-    private val directLiveFailedChannels: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /**
+     * Channels (scoped ids) whose direct provider URL failed, with when (epoch ms): they go through
+     * the server instead. Saved to disk so a broken URL doesn't cost a failed attempt after every
+     * restart, and forgotten after [DIRECT_LIVE_FAILURE_TTL_MS] so a fixed provider is tried again.
+     */
+    private val directLiveFailures = ConcurrentHashMap<String, Long>()
+
+    /** Set once the saved failures were read (or reading failed). */
+    @Volatile
+    private var directLiveFailuresLoaded = false
+    private val directLiveFailuresLoadLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun ensureDirectLiveFailuresLoaded() {
+        if (directLiveFailuresLoaded) return
+        directLiveFailuresLoadLock.withLock {
+            if (directLiveFailuresLoaded) return
+            val saved = runCatchingCancellable { prefs.directLiveFailures() }.getOrNull().orEmpty()
+            // A failure marked while loading is newer than the saved one.
+            saved.forEach { (id, at) -> directLiveFailures.putIfAbsent(id, at) }
+            directLiveFailuresLoaded = true
+        }
+    }
+
+    /** True when [channelId] (scoped) recently failed to play from its provider URL. */
+    private suspend fun directLiveRecentlyFailed(channelId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        ensureDirectLiveFailuresLoaded()
+        val at = directLiveFailures[channelId] ?: return false
+        return isRecentDirectLiveFailure(at, nowMs)
+    }
 
     /** [channelId] (scoped) couldn't be played from its provider URL: use Jellyfin's stream next time. */
     fun markDirectLiveFailed(channelId: String) {
-        directLiveFailedChannels += channelId
+        val now = System.currentTimeMillis()
+        directLiveFailures[channelId] = now
+        reportScope.launch {
+            runCatchingCancellable {
+                ensureDirectLiveFailuresLoaded()
+                prefs.saveDirectLiveFailures(
+                    directLiveFailures.filterValues { isRecentDirectLiveFailure(it, now) }
+                )
+            }
+        }
     }
 
     /** Remembers the live stream [session] plays from (see [OpenLiveStream]). */
@@ -570,7 +607,7 @@ class JellyfinPlaybackManager @Inject constructor(
             // channel failed that way, have the server open the stream as before.
             val isChannel = item.type.equals("TvChannel", ignoreCase = true)
             val directLive = if (isChannel && !forceHls && burnInSubtitleIndex == null &&
-                session.scope(item.id) !in directLiveFailedChannels
+                !directLiveRecentlyFailed(session.scope(item.id))
             ) {
                 playback?.let { pickDirectLiveSource(it, sourceId) }
             } else null
@@ -1513,6 +1550,13 @@ class JellyfinPlaybackManager @Inject constructor(
                 codecProfiles = codecProfiles
             )
         }
+
+        /** How long a channel whose provider URL failed keeps going through Jellyfin. */
+        const val DIRECT_LIVE_FAILURE_TTL_MS = 24L * 60L * 60L * 1000L
+
+        /** True while a direct-play failure recorded at [failedAtMs] still applies at [nowMs]. */
+        fun isRecentDirectLiveFailure(failedAtMs: Long, nowMs: Long): Boolean =
+            nowMs - failedAtMs in 0 until DIRECT_LIVE_FAILURE_TTL_MS
 
         /** A Live TV source the TV can open itself, without Jellyfin in between. */
         data class DirectLiveSource(

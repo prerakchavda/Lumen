@@ -407,6 +407,7 @@ UiStrings(
     playerPlayNow = "Jetzt abspielen"
     playerWatchCredits = "Abspann ansehen"
     playerLive = "LIVE"
+    playerGoLive = "Zu Live"
     playerSeekPreview = "Vorschau"
     playerSelectEpisode = "Wähle eine Folge zum Abspielen"
     playerNotOnJellyfin = "Nicht auf Jellyfin verfügbar"

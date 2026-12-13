@@ -125,6 +125,7 @@ class SessionPreferences private constructor(
         val JELLYFIN_SERVERS_JSON = stringPreferencesKey("jellyfin_servers_json")
         val SCHEMA_VERSION = stringPreferencesKey("schema_version")
         val PIN_THROTTLE_JSON = stringPreferencesKey("pin_throttle_json")
+        val DIRECT_LIVE_FAILURES_JSON = stringPreferencesKey("direct_live_failures_json")
 
         fun localMyList(profileId: String) = stringPreferencesKey("local_my_list_$profileId")
         fun reminders(profileId: String) = stringPreferencesKey("reminders_$profileId")
@@ -492,6 +493,19 @@ class SessionPreferences private constructor(
 
     suspend fun savePinThrottleState(state: Map<String, PinThrottleEntry>) {
         dataStore.edit { it[Keys.PIN_THROTTLE_JSON] = json.encodeToString(state) }
+    }
+
+    /**
+     * Live TV channels (scoped ids) whose provider URL failed to play directly, with when that
+     * happened (epoch ms). Kept on disk so a broken URL isn't tried again after every restart.
+     */
+    suspend fun directLiveFailures(): Map<String, Long> {
+        val raw = dataStore.data.first()[Keys.DIRECT_LIVE_FAILURES_JSON] ?: return emptyMap()
+        return runCatching { json.decodeFromString<Map<String, Long>>(raw) }.getOrDefault(emptyMap())
+    }
+
+    suspend fun saveDirectLiveFailures(failures: Map<String, Long>) {
+        dataStore.edit { it[Keys.DIRECT_LIVE_FAILURES_JSON] = json.encodeToString(failures) }
     }
 
     suspend fun setAllowRemoteControl(enabled: Boolean) {

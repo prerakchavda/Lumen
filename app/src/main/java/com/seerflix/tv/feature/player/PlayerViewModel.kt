@@ -999,6 +999,22 @@ class PlayerViewModel @Inject constructor(
         )
     }
 
+    /**
+     * A Jellyfin-relayed Live TV stream that stopped and didn't come back on its URL: the server
+     * most likely ended the transcode / live stream. Closes this play session (freeing the tuner)
+     * and opens the channel again with a new one.
+     */
+    fun reopenLiveStream(currentPosMs: Long, reportState: PlaybackReportState? = null) {
+        val session = _uiState.value.session ?: return
+        if (!session.isLiveTv || _uiState.value.isLoading) return
+        reportStopped(currentPosMs, reportState)
+        loadItem(
+            itemId = session.itemId,
+            resumeOverrideMs = 0L,
+            skipCinemaIntros = true
+        )
+    }
+
     fun onPlaybackError(errorDetail: String?, currentPosMs: Long) {
         val currentState = _uiState.value
         val session = currentState.session ?: return

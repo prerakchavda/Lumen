@@ -76,6 +76,7 @@ import com.seerflix.tv.core.data.LiveTvEpgHelper
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.PlaybackSessionData
+import com.seerflix.tv.core.player.LiveRecovery
 import com.seerflix.tv.core.player.PlayerTuning
 import com.seerflix.tv.ui.components.SizedAsyncImage
 import com.seerflix.tv.ui.components.tvClickable
@@ -340,12 +341,14 @@ private fun MultiviewTile(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 bufferingSinceMs = if (playbackState == Player.STATE_BUFFERING) System.currentTimeMillis() else 0L
+                // Playing again: the next drop gets its full set of reconnects.
+                if (playbackState == Player.STATE_READY) reconnects = 0
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val isDirect = slot.session?.isDirectLive == true
-                // A stream that was playing dropped: reconnect at the live edge, like the player does.
-                if ((started || !isDirect) && reconnects < MAX_RECONNECTS) {
+                // A stream that was playing dropped: reconnect at the live edge, like the player
+                // does. Anything else goes to the ViewModel (Jellyfin fallback / new session / error).
+                if (started && reconnects < maxSameUrlReconnects(slot.session?.isDirectLive == true)) {
                     reconnects++
                     player.seekToDefaultPosition()
                     player.prepare()
@@ -365,8 +368,9 @@ private fun MultiviewTile(
             val since = bufferingSinceMs
             if (since > 0L && System.currentTimeMillis() - since > STALL_MS) {
                 bufferingSinceMs = 0L
-                if (reconnects < MAX_RECONNECTS) {
+                if (started && reconnects < maxSameUrlReconnects(slot.session?.isDirectLive == true)) {
                     reconnects++
+                    player.stop()
                     player.seekToDefaultPosition()
                     player.prepare()
                 } else {
@@ -748,5 +752,7 @@ private fun PickerRow(channel: LiveTvChannel, nowTitle: String?, onClick: () -> 
     }
 }
 
-private const val MAX_RECONNECTS = 5
+/** Same-URL reconnects before the tile's stream is handed back to the ViewModel. */
+private fun maxSameUrlReconnects(isDirectLive: Boolean): Int =
+    if (isDirectLive) LiveRecovery.DIRECT_MAX_RECONNECTS else LiveRecovery.SERVER_MAX_SAME_URL_RECONNECTS
 private const val STALL_MS = 20_000L
