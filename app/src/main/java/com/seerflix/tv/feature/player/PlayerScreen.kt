@@ -2306,6 +2306,7 @@ fun PlayerScreen(
                                         )
                                     }
                                 }
+                                OsdClock()
                             }
                         }
 
@@ -2437,7 +2438,8 @@ fun PlayerScreen(
                                         isLiveTv = session?.isLiveTv == true,
                                         positionMs = { currentPosMs },
                                         durationMs = { durationMs },
-                                        behindLiveMs = { liveBehindMs }
+                                        behindLiveMs = { liveBehindMs },
+                                        speed = state.selectedSpeed
                                     )
                                     if (state.selectedSpeed != 1.0f) {
                                         Box(
@@ -2908,21 +2910,46 @@ internal fun OsdSeekBar(
     }
 }
 
+/** The time of day in the OSD's top corner, in the TV's 12 / 24-hour setting. */
+@Composable
+private fun OsdClock() {
+    val context = LocalContext.current
+    val nowMs by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    Text(
+        text = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(nowMs)),
+        color = SeerflixTokens.colors.white,
+        fontSize = 20.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+}
+
 @Composable
 private fun OsdTimeText(
     isLiveTv: Boolean,
     positionMs: () -> Long,
     durationMs: () -> Long,
-    behindLiveMs: () -> Long? = { null }
+    behindLiveMs: () -> Long? = { null },
+    speed: Float = 1f
 ) {
     val colors = SeerflixTokens.colors
+    // Minute precision: recomposes when the minute changes, not on every position tick.
+    val remainingMinuteMs = if (isLiveTv) 0L else {
+        val left = durationMs() - positionMs()
+        if (left > 0L) (left / 60_000L + 1) * 60_000L else 0L
+    }
+    val endsAt = com.seerflix.tv.ui.components.rememberEndsAtLabel(remainingMinuteMs, speed)
     // Timeshifted live TV shows how far behind live it is ("-1:23").
     val behind = if (isLiveTv) behindLiveMs()?.takeIf { it >= LiveRecovery.AT_LIVE_TOLERANCE_MS } else null
     Text(
         text = when {
             behind != null -> "-${formatMs(behind)}"
             isLiveTv -> AppStrings.current.playerLive
-            else -> "${formatMs(positionMs())} / ${formatMs(durationMs())}"
+            else -> "${formatMs(positionMs())} / ${formatMs(durationMs())}" + (endsAt?.let { "  ·  $it" } ?: "")
         },
         color = if (isLiveTv && behind == null) colors.accent else colors.textSecondary,
         fontSize = 14.sp,

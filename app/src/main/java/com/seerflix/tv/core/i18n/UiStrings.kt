@@ -2212,6 +2212,8 @@ class UiStrings(
         internal set
     var settingsSecondsShort: String = "%d s"
         internal set
+    var playerEndsAt: String = "Ends at %s"
+        internal set
 }
 
 

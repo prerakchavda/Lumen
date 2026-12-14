@@ -1164,5 +1164,6 @@ UiStrings(
     watchTimeLeftToday = "Quedan %s hoy"
     settingsResumeRewindTitle = "Retroceder al reanudar"
     settingsSecondsShort = "%d s"
+    playerEndsAt = "Termina a las %s"
 }
 }

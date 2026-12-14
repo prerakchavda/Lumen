@@ -1460,11 +1460,17 @@ private fun DetailsHeaderSection(
             Spacer(Modifier.height(10.dp))
 
             // Rating, year, maturity, runtime, genres, format badges — same line as the banner.
+            // Movies in the library: when it would end if started (or resumed) now.
+            val remainingMs = if (item.mediaType == MediaType.MOVIE && item.jellyfinId != null) {
+                val runtimeTicks = item.runtimeTicks.takeIf { it > 0L } ?: ((item.runtimeMinutes ?: 0) * 600_000_000L)
+                ((runtimeTicks - item.resumePositionTicks) / 10_000L).coerceAtLeast(0L)
+            } else 0L
+            val endsAt = com.seerflix.tv.ui.components.rememberEndsAtLabel(remainingMs)
             TitleMetaLine(
                 item = item,
                 fontSize = 14.sp,
                 maxBadges = 3,
-                extraText = item.genres.take(3)
+                extraText = item.genres.take(3) + listOfNotNull(endsAt)
             )
 
             if (item.overview.isNotBlank()) {

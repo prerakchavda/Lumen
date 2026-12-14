@@ -1164,5 +1164,6 @@ UiStrings(
     watchTimeLeftToday = "今日の残り %s"
     settingsResumeRewindTitle = "再開時に巻き戻す"
     settingsSecondsShort = "%d秒"
+    playerEndsAt = "%sに終了"
 }
 }

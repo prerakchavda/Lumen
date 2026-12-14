@@ -1164,5 +1164,6 @@ UiStrings(
     watchTimeLeftToday = "Heute noch %s"
     settingsResumeRewindTitle = "Beim Fortsetzen zurückspulen"
     settingsSecondsShort = "%d s"
+    playerEndsAt = "Endet um %s"
 }
 }
