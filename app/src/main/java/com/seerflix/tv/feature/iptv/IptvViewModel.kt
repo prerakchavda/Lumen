@@ -22,6 +22,9 @@ import com.seerflix.tv.core.iptv.IptvLiveView
 import com.seerflix.tv.core.iptv.IptvMetadataRepository
 import com.seerflix.tv.core.iptv.IptvSort
 import com.seerflix.tv.core.iptv.isAdultCategoryName
+import com.seerflix.tv.core.iptv.orderedEpisodes
+import com.seerflix.tv.core.iptv.playable
+import com.seerflix.tv.core.iptv.bookmark
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.network.PlayerClient
@@ -81,6 +84,7 @@ data class IptvUiState(
     /** Section "Continue watching" for Series: saved episodes. */
     val continueEpisodes: List<IptvResumeEntry> = emptyList(),
     val favorites: Set<String> = emptySet(),
+    val history: List<IptvResumeEntry> = emptyList(),
     val resumeByKey: Map<String, IptvResumeEntry> = emptyMap(),
     val accountInfo: IptvAccountInfo? = null,
     val hideAdult: Boolean = true,
@@ -196,7 +200,15 @@ class IptvViewModel @Inject constructor(
         sharedPlayer.stop()
     }
 
+    fun setWatched(detail: IptvSeriesDetail, ep: IptvEpisode, watched: Boolean) {
+        val entry = ep.playable(detail.series).bookmark(0L, 0L, System.currentTimeMillis())
+        repository.saveResume(entry, manual = watched)
+    }
+
     init {
+        viewModelScope.launch {
+            repository.history.collect { entries -> _state.update { it.copy(history = entries) } }
+        }
         viewModelScope.launch {
             val account = repository.currentAccount()
             _state.update {
@@ -866,10 +878,10 @@ class IptvViewModel @Inject constructor(
 
     fun selectSeason(season: Int) = _state.update { it.copy(selectedSeason = season) }
 
-    /** Plays [episode] with the rest of its season queued for auto-next. */
+    /** Plays [episode] with the remaining seasons queued for auto-next. */
     fun playEpisode(detail: IptvSeriesDetail, episode: IptvEpisode, resume: Boolean = true) {
-        val season = detail.episodesBySeason[episode.season].orEmpty()
-        val queue = season.map { it.toPlayable(detail.series) }
+        val season = detail.orderedEpisodes()
+        val queue = season.map { it.playable(detail.series) }
         val index = season.indexOfFirst { it.id == episode.id }.coerceAtLeast(0)
         val key = queue.getOrNull(index)?.resumeKey
         val start = if (resume && key != null) repository.resumePositionMs(key) else 0L
@@ -900,16 +912,6 @@ class IptvViewModel @Inject constructor(
         imageUrl = logoUrl,
         channelNumber = number,
         hasArchive = hasArchive
-    )
-
-    private fun IptvEpisode.toPlayable(series: IptvSeries) = IptvPlayable(
-        kind = IptvSection.SERIES,
-        id = id,
-        title = series.name,
-        subtitle = "S$season E$episodeNumber · $title",
-        imageUrl = imageUrl ?: series.coverUrl,
-        containerExtension = containerExtension,
-        seriesId = series.seriesId
     )
 
     private fun friendlyError(e: Throwable): String {

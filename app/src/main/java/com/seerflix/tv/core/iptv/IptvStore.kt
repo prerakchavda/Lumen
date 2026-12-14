@@ -32,6 +32,7 @@ internal class IptvStore(context: Context) {
         val ACCOUNT = stringPreferencesKey("account")
         val FAVORITES = stringPreferencesKey("favorites")
         val RECENT_CHANNELS = stringPreferencesKey("recent_channels")
+        val HISTORY = stringPreferencesKey("watched_history")
         val RESUME = stringPreferencesKey("resume")
         val HIDE_ADULT = stringPreferencesKey("hide_adult")
         val HIDDEN_CATEGORIES = stringPreferencesKey("hidden_categories")
@@ -60,6 +61,7 @@ internal class IptvStore(context: Context) {
                 prefs.remove(Keys.FAVORITES)
                 prefs.remove(Keys.RECENT_CHANNELS)
                 prefs.remove(Keys.RESUME)
+                prefs.remove(Keys.HISTORY)
                 prefs.remove(Keys.HIDDEN_CATEGORIES)
                 prefs.remove(Keys.PINNED_CATEGORIES)
             } else {
@@ -99,19 +101,21 @@ internal class IptvStore(context: Context) {
         }.orEmpty().sortedByDescending { it.updatedAtMs }
     }
 
-    /** Saves (or, once nearly finished, clears) a resume point. */
-    suspend fun saveResume(entry: IptvResumeEntry) {
+    private val entries = ListSerializer(IptvResumeEntry.serializer())
+
+    private fun decodeEntries(raw: String?) = raw?.let {
+        runCatching { json.decodeFromString(entries, it) }.getOrNull()
+    }.orEmpty()
+
+    val history = dataStore.data.map { decodeEntries(it[Keys.HISTORY]) }
+
+    suspend fun saveResume(entry: IptvResumeEntry, next: IptvResumeEntry?, manual: Boolean?) {
         dataStore.edit { prefs ->
-            val current = prefs[Keys.RESUME]?.let { raw ->
-                runCatching { json.decodeFromString(ListSerializer(IptvResumeEntry.serializer()), raw) }.getOrNull()
-            }.orEmpty().filter { it.key != entry.key }
-            val finished = entry.durationMs > 0 && entry.positionMs >= entry.durationMs * WATCHED_FRACTION
-            val tooEarly = entry.positionMs < MIN_RESUME_MS
-            val next = if (finished || tooEarly) current else listOf(entry) + current
-            prefs[Keys.RESUME] = json.encodeToString(
-                ListSerializer(IptvResumeEntry.serializer()),
-                next.sortedByDescending { it.updatedAtMs }.take(MAX_RESUME)
-            )
+            if (prefs[Keys.ACCOUNT] == null) return@edit
+            val before = IptvProgress(decodeEntries(prefs[Keys.RESUME]), decodeEntries(prefs[Keys.HISTORY]))
+            val after = before.record(entry, next, manual)
+            if (before.resume != after.resume) prefs[Keys.RESUME] = json.encodeToString(entries, after.resume)
+            if (before.history != after.history) prefs[Keys.HISTORY] = json.encodeToString(entries, after.history)
         }
     }
 
@@ -190,8 +194,5 @@ internal class IptvStore(context: Context) {
 
     companion object {
         const val MAX_RECENT_CHANNELS = 20
-        const val MAX_RESUME = 40
-        const val MIN_RESUME_MS = 60_000L
-        const val WATCHED_FRACTION = 0.92
     }
 }

@@ -196,7 +196,7 @@ fun IptvPlayerScreen(
     }
 
     fun saveNow() {
-        if (!currentState.isLive && player.currentPosition > 0) viewModel.savePosition(player.currentPosition, player.duration.coerceAtLeast(0))
+        if (!currentState.isLive && player.playbackState == Player.STATE_READY && player.currentPosition > 0) viewModel.savePosition(player.currentPosition, player.duration.coerceAtLeast(0))
     }
 
     DisposableEffect(player) {
@@ -207,16 +207,18 @@ fun IptvPlayerScreen(
                 if (playbackState == Player.STATE_READY) durationMs = player.duration.coerceAtLeast(0)
                 if (playbackState == Player.STATE_ENDED) {
                     if (currentState.isLive) {
-                        viewModel.retry()
+                        viewModel.onPlaybackError(null, 0L)
                     } else {
-                        viewModel.savePosition(player.duration, player.duration)
+                        val end = player.duration.takeIf { it > 0 } ?: player.currentPosition.coerceAtLeast(1L)
+                        viewModel.savePosition(end, end)
                         if (!viewModel.playNext()) onBack()
                     }
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
                 val cause = error.cause?.message ?: error.errorCodeName
-                viewModel.onPlaybackError(cause, player.currentPosition)
+                viewModel.onPlaybackError(cause, player.currentPosition,
+                    transient = error.errorCode in 2000..2099 || error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT)
             }
             override fun onTracksChanged(t: Tracks) {
                 tracks = t
@@ -276,6 +278,13 @@ fun IptvPlayerScreen(
             )
         }
         showOsd()
+    }
+
+    LaunchedEffect(isPlaying, state.stream?.token) {
+        if (isPlaying) {
+            delay(30_000L)
+            viewModel.onStablePlayback()
+        }
     }
 
     // Watch-time limit / bedtime: count time while playing.

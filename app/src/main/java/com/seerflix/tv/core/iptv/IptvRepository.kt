@@ -68,6 +68,7 @@ class IptvRepository internal constructor(
     val account: Flow<IptvAccount?> = store.account
     val favorites: StateFlow<Set<String>> = store.favorites.stateIn(scope, SharingStarted.Eagerly, emptySet())
     val recentChannels: StateFlow<List<Long>> = store.recentChannels.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val history = store.history.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val resume: StateFlow<List<IptvResumeEntry>> = store.resume.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val hideAdult: StateFlow<Boolean> = store.hideAdult.stateIn(scope, SharingStarted.Eagerly, true)
     val hiddenCategories: StateFlow<Map<String, String>> = store.hiddenCategories.stateIn(scope, SharingStarted.Eagerly, emptyMap())
@@ -429,8 +430,8 @@ class IptvRepository internal constructor(
         scope.launch { store.markChannelWatched(streamId) }
     }
 
-    fun saveResume(entry: IptvResumeEntry) {
-        scope.launch { store.saveResume(entry) }
+    fun saveResume(entry: IptvResumeEntry, next: IptvResumeEntry? = null, manual: Boolean? = null) {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { store.saveResume(entry, next, manual) }
     }
 
     fun removeResume(key: String) {

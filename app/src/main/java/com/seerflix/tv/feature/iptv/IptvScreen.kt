@@ -105,6 +105,7 @@ import com.seerflix.tv.core.iptv.IptvChannel
 import com.seerflix.tv.core.iptv.IptvLiveView
 import com.seerflix.tv.core.iptv.IptvSort
 import com.seerflix.tv.core.iptv.IptvEpisode
+import com.seerflix.tv.core.iptv.orderedEpisodes
 import com.seerflix.tv.core.iptv.IptvMovie
 import com.seerflix.tv.core.iptv.IptvMovieDetail
 import com.seerflix.tv.core.iptv.IptvProgramme
@@ -212,6 +213,8 @@ fun IptvScreen(
             loading = state.detailLoading,
             selectedSeason = state.selectedSeason,
             resumeByKey = state.resumeByKey,
+            history = state.history,
+            onSetWatched = { ep, watched -> viewModel.setWatched(detail, ep, watched) },
             isFavorite = IptvRepository.favoriteKey(IptvSection.SERIES, detail.series.seriesId) in state.favorites,
             onSelectSeason = viewModel::selectSeason,
             onPlayEpisode = { ep ->
@@ -248,6 +251,8 @@ private fun LinkedSeriesScreen(state: IptvUiState, viewModel: IptvViewModel, onB
             loading = state.detailLoading,
             selectedSeason = state.selectedSeason,
             resumeByKey = state.resumeByKey,
+            history = state.history,
+            onSetWatched = { ep, watched -> viewModel.setWatched(detail, ep, watched) },
             isFavorite = IptvRepository.favoriteKey(IptvSection.SERIES, detail.series.seriesId) in state.favorites,
             onSelectSeason = viewModel::selectSeason,
             onPlayEpisode = { ep ->
@@ -2018,6 +2023,8 @@ private fun SeriesDetailDialog(
     loading: Boolean,
     selectedSeason: Int?,
     resumeByKey: Map<String, IptvResumeEntry>,
+    history: List<IptvResumeEntry>,
+    onSetWatched: (IptvEpisode, Boolean) -> Unit,
     isFavorite: Boolean,
     onSelectSeason: (Int) -> Unit,
     onPlayEpisode: (IptvEpisode) -> Unit,
@@ -2027,6 +2034,10 @@ private fun SeriesDetailDialog(
     val colors = SeerflixTokens.colors
     val firstFocus = remember { FocusRequester() }
     val episodes = selectedSeason?.let { detail.episodesBySeason[it] }.orEmpty()
+    val watchedIds = remember(history, detail.series.seriesId) {
+        history.filter { it.seriesId == detail.series.seriesId }.map { it.id }.toSet()
+    }
+    val ordered = remember(detail) { detail.orderedEpisodes() }
     // Next up: the episode after the last one watched, else the in-progress one, else the first.
     val lastWatched = resumeByKey.values.filter { it.seriesId == detail.series.seriesId }.maxByOrNull { it.updatedAtMs }
     val genres = remember(detail.series.genre) {
@@ -2115,7 +2126,7 @@ private fun SeriesDetailDialog(
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val continueEp = lastWatched?.let { lw -> detail.episodesBySeason.values.flatten().firstOrNull { it.id == lw.id } }
-                            ?: detail.episodesBySeason.values.firstOrNull()?.firstOrNull()
+                            ?: ordered.firstOrNull { it.id !in watchedIds } ?: ordered.firstOrNull()
                         if (continueEp != null) {
                             ActionButton(
                                 if (lastWatched != null) S.iptvContinueEpisode.format(continueEp.season, continueEp.episodeNumber) else S.iptvPlayEpisode.format(continueEp.season, continueEp.episodeNumber),
@@ -2173,6 +2184,8 @@ private fun SeriesDetailDialog(
                 items(episodes, key = { it.id }) { ep ->
                     val resume = resumeByKey["series:${ep.id}"]
                     EpisodeGlassRow(
+                        watched = ep.id in watchedIds,
+                        onToggle = { onSetWatched(ep, ep.id !in watchedIds) },
                         episode = ep,
                         resume = resume,
                         fallbackBackdrop = detail.series.backdropUrl ?: detail.series.coverUrl,
@@ -2186,6 +2199,8 @@ private fun SeriesDetailDialog(
 
 @Composable
 private fun EpisodeGlassRow(
+    watched: Boolean,
+    onToggle: () -> Unit,
     episode: IptvEpisode,
     resume: IptvResumeEntry?,
     fallbackBackdrop: String?,
@@ -2207,7 +2222,7 @@ private fun EpisodeGlassRow(
                 shape = shape
             )
             .onFocusChanged { focused = it.isFocused }
-            .tvClickable(onClick = onClick)
+            .tvClickable(onClick = onClick, onLongClick = onToggle)
             .padding(10.dp)
     ) {
         Box(
@@ -2225,7 +2240,7 @@ private fun EpisodeGlassRow(
                 AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             Text(
-                text = "E%02d".format(episode.episodeNumber),
+                text = (if (watched) "✓ " else "") + "E%02d".format(episode.episodeNumber),
                 color = TiviPalette.textPrimary,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
