@@ -114,6 +114,7 @@ internal data class StreamTechInfo(
     val audio: String? = null
 )
 
+@OptIn(UnstableApi::class)
 private enum class DisplayAspectMode(val label: String, val resizeMode: Int) {
     FIT("Fit (Original)", AspectRatioFrameLayout.RESIZE_MODE_FIT),
     ZOOM("Zoom (Fill)", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
