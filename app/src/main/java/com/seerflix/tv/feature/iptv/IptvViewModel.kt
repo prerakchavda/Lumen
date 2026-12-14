@@ -146,6 +146,7 @@ class IptvViewModel @Inject constructor(
     private val sessionPreferences: SessionPreferences,
     /** For the channel preview's player. */
     @PlayerClient val playerHttpClient: OkHttpClient,
+    val sharedPlayer: IptvSharedPlayer,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -179,8 +180,8 @@ class IptvViewModel @Inject constructor(
     private val guideRequested = HashSet<Long>()
     private var countsJob: Job? = null
     /**
-     * True from the moment playback is requested until the hub is shown again: the channel preview
-     * must let go of its connection before the player opens (many lines allow just one).
+     * True from the moment playback is requested until the hub is shown again: pauses new delayed
+     * preview loads during navigation while keeping the shared ExoPlayer stream alive for handoff.
      */
     private val _previewSuspended = MutableStateFlow(false)
     val previewSuspended: StateFlow<Boolean> = _previewSuspended.asStateFlow()
@@ -188,6 +189,11 @@ class IptvViewModel @Inject constructor(
     /** The hub is on screen again (back from the player). */
     fun resumePreview() {
         _previewSuspended.value = false
+    }
+
+    /** Stops the shared preview stream (e.g. when leaving Live TV or disabling previews). */
+    fun stopPreview() {
+        sharedPlayer.stop()
     }
 
     init {
@@ -892,7 +898,8 @@ class IptvViewModel @Inject constructor(
         id = streamId,
         title = name,
         imageUrl = logoUrl,
-        channelNumber = number
+        channelNumber = number,
+        hasArchive = hasArchive
     )
 
     private fun IptvEpisode.toPlayable(series: IptvSeries) = IptvPlayable(

@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.iptv
 
-import android.net.Uri
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,7 +56,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,14 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.seerflix.tv.core.iptv.IptvChannel
@@ -147,9 +139,9 @@ internal fun SmallButton(
 // ---- Channel preview ------------------------------------------------------------------------------
 
 /**
- * Small live picture of the focused channel in the hero / side panel. Starts once focus has rested
- * on a channel for a moment, and stops at once when [stopped] (the full player is opening and many
- * lines allow a single connection).
+ * Small live picture of the focused channel in the hero / side panel. Reuses [IptvSharedPlayer]
+ * so entering full-screen or pressing Back from [IptvPlayerScreen] keeps the live stream running
+ * with zero re-buffering and a single active provider connection.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -159,43 +151,54 @@ internal fun ChannelPreviewPlayer(
     stopped: Boolean,
     modifier: Modifier
 ) {
-    val context = LocalContext.current
     val accent = SeerflixTokens.colors.accent
-    var showingVideo by remember { mutableStateOf(false) }
-    val player = remember {
-        ExoPlayer.Builder(context).build().apply { playWhenReady = true }
+    val shared = viewModel.sharedPlayer
+    val player = remember(shared) { shared.acquire() }
+    var showingVideo by remember(channel.streamId) {
+        mutableStateOf(shared.isPlayingLive(channel.streamId) && player.playbackState == Player.STATE_READY)
     }
-    DisposableEffect(player) {
+
+    DisposableEffect(player, channel.streamId) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                showingVideo = playbackState == Player.STATE_READY
+                showingVideo = shared.isPlayingLive(channel.streamId) && playbackState == Player.STATE_READY
             }
             override fun onPlayerError(error: PlaybackException) {
                 showingVideo = false
             }
         }
         player.addListener(listener)
+        showingVideo = shared.isPlayingLive(channel.streamId) && player.playbackState == Player.STATE_READY
         onDispose {
             player.removeListener(listener)
-            player.release()
+            // Intentionally keep the shared ExoPlayer alive so transitioning to/from
+            // full-screen IptvPlayerScreen continues the stream with zero re-buffering.
         }
     }
+
     LaunchedEffect(channel.streamId, stopped) {
-        player.stop()
-        player.clearMediaItems()
-        showingVideo = false
         if (stopped) return@LaunchedEffect
-        // Only for the channel focus rests on, not every row scrolled past.
+        // Already playing this exact live channel on the shared player (e.g. Back from full-screen):
+        // keep streaming uninterrupted with zero re-buffering.
+        if (shared.isPlayingLive(channel.streamId)) {
+            player.playWhenReady = true
+            showingVideo = player.playbackState == Player.STATE_READY
+            return@LaunchedEffect
+        }
+        showingVideo = false
+        // Only switch streams once focus rests on a channel, not for every row scrolled past.
         delay(PREVIEW_DELAY_MS)
         val (url, userAgent) = viewModel.previewStream(channel) ?: return@LaunchedEffect
-        val item = MediaItem.Builder()
-            .setUri(Uri.parse(url))
-            .apply { if (url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
-            .build()
-        val http = OkHttpDataSource.Factory(viewModel.playerHttpClient).setUserAgent(userAgent)
-        player.setMediaSource(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).createMediaSource(item))
-        player.prepare()
+        val isHls = url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+        shared.prepareStream(
+            url = url,
+            isHls = isHls,
+            userAgent = userAgent,
+            liveStreamId = channel.streamId
+        )
+        showingVideo = shared.isPlayingLive(channel.streamId) && player.playbackState == Player.STATE_READY
     }
+
     Box(
         modifier = modifier
             .background(Color.Black)
@@ -209,9 +212,16 @@ internal fun ChannelPreviewPlayer(
                     isFocusable = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setKeepContentOnPlayerReset(true)
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     this.player = player
                 }
+            },
+            update = { view ->
+                if (view.player !== player) view.player = player
+            },
+            onRelease = { view ->
+                if (view.player === player) view.player = null
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -629,8 +639,17 @@ internal fun IptvGuide(
         return
     }
 
+    val activeLiveId by viewModel.sharedPlayer.activeLiveStreamId.collectAsStateWithLifecycle()
     val firstChannel = state.channels.first()
-    val activeChannel = focused?.first ?: firstChannel
+    val playingChannel = remember(activeLiveId, state.channels) {
+        activeLiveId?.let { id -> state.channels.firstOrNull { it.streamId == id } }
+    }
+    LaunchedEffect(playingChannel?.streamId) {
+        if (playingChannel != null && focused?.first?.streamId != playingChannel.streamId) {
+            focused = playingChannel to null
+        }
+    }
+    val activeChannel = focused?.first ?: playingChannel ?: firstChannel
     val activeShows = guide[activeChannel.streamId].orEmpty()
     val activeProgramme = focused?.second ?: activeShows.firstOrNull { it.isOnAir(nowSec) }
     val nextProgramme = activeShows.firstOrNull { p ->

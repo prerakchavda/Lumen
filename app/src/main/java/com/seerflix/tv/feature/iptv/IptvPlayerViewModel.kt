@@ -37,7 +37,8 @@ data class IptvStream(
     val isHls: Boolean,
     val userAgent: String,
     val startPositionMs: Long,
-    val token: Int
+    val token: Int,
+    val forceReload: Boolean = false
 )
 
 @Immutable
@@ -50,6 +51,8 @@ data class IptvPlayerState(
     val programmes: List<IptvProgramme> = emptyList(),
     /** Cached/fetched EPG by channel stream id for the in-player channel overlay. */
     val channelEpg: Map<Long, List<IptvProgramme>> = emptyMap(),
+    /** Multi-hour EPG timeline by channel stream id for the translucent in-player EPG overlay. */
+    val guideEpg: Map<Long, List<IptvProgramme>> = emptyMap(),
     /** Recently watched channels for the TiviMate-style bottom history strip. */
     val recentChannels: List<IptvPlayable> = emptyList(),
     /** Live TV groups for switching categories without leaving the player. */
@@ -73,7 +76,8 @@ class IptvPlayerViewModel @Inject constructor(
     private val sessionPreferences: SessionPreferences,
     authRepository: AuthRepository,
     private val watchTimeGrantor: WatchTimeGrantor,
-    @PlayerClient val httpClient: OkHttpClient
+    @PlayerClient val httpClient: OkHttpClient,
+    val sharedPlayer: IptvSharedPlayer
 ) : ViewModel() {
 
     private val watchTime = WatchTimeTracker(authRepository)
@@ -93,6 +97,7 @@ class IptvPlayerViewModel @Inject constructor(
     private var triedCatchupFallback = false
     private var epgJob: Job? = null
     private val rowEpgRequested = HashSet<Long>()
+    private val guideEpgRequested = HashSet<Long>()
 
     init {
         val queue = repository.queue.value
@@ -130,6 +135,7 @@ class IptvPlayerViewModel @Inject constructor(
     private var lastPositionMs = 0L
 
     private fun blockForWatchTime(block: WatchTimeRules.Block) {
+        sharedPlayer.stop()
         _state.update { it.copy(stream = null, watchTimeBlockedMessage = WatchTimeTracker.message(block, strings)) }
         val profileId = watchTime.currentProfileId ?: return
         viewModelScope.launch {
@@ -169,7 +175,12 @@ class IptvPlayerViewModel @Inject constructor(
         }
     }
 
-    private fun prepare(playable: IptvPlayable, startPositionMs: Long, overrideUrl: String? = null) {
+    private fun prepare(
+        playable: IptvPlayable,
+        startPositionMs: Long,
+        overrideUrl: String? = null,
+        forceReload: Boolean = false
+    ) {
         if (_state.value.watchTimeBlockedMessage != null) return
         viewModelScope.launch {
             runCatching {
@@ -182,7 +193,8 @@ class IptvPlayerViewModel @Inject constructor(
                     isHls = url.substringBefore('?').endsWith(".m3u8", ignoreCase = true),
                     userAgent = account.effectiveUserAgent,
                     startPositionMs = startPositionMs,
-                    token = ++token
+                    token = ++token,
+                    forceReload = forceReload
                 )
             }.onSuccess { stream ->
                 _state.update { it.copy(stream = stream, error = null) }
@@ -227,7 +239,14 @@ class IptvPlayerViewModel @Inject constructor(
         val index = sorted.indexOfFirst { it.number == number }
         if (index < 0) return false
         val queue = sorted.map {
-            IptvPlayable(kind = IptvSection.LIVE, id = it.streamId, title = it.name, imageUrl = it.logoUrl, channelNumber = it.number)
+            IptvPlayable(
+                kind = IptvSection.LIVE,
+                id = it.streamId,
+                title = it.name,
+                imageUrl = it.logoUrl,
+                channelNumber = it.number,
+                hasArchive = it.hasArchive
+            )
         }
         repository.setQueue(queue, index)
         _state.update { it.copy(queue = queue) }
@@ -262,6 +281,50 @@ class IptvPlayerViewModel @Inject constructor(
         }
     }
 
+    /** Loads multi-hour EPG timeline for a visible row inside the translucent in-player EPG overlay. */
+    fun requestGuideEpg(streamId: Long) {
+        repository.cachedGuide(streamId)?.let { cached ->
+            if (_state.value.guideEpg[streamId] !== cached) {
+                _state.update { it.copy(guideEpg = it.guideEpg + (streamId to cached)) }
+            }
+            return
+        }
+        if (!guideEpgRequested.add(streamId)) return
+        viewModelScope.launch {
+            val list = runCatching { repository.guide(streamId) }.getOrDefault(emptyList())
+            val nowSec = System.currentTimeMillis() / 1000
+            _state.update {
+                it.copy(
+                    guideEpg = it.guideEpg + (streamId to list),
+                    channelEpg = it.channelEpg + (streamId to list.filter { p -> p.endEpochSec > nowSec })
+                )
+            }
+            guideEpgRequested.remove(streamId)
+        }
+    }
+
+    /** Plays a past archived programme straight from the translucent in-player EPG overlay. */
+    fun playCatchupFromOverlay(channel: IptvPlayable, programme: IptvProgramme) {
+        val start = programme.serverStart ?: java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date(programme.startEpochSec * 1000))
+        val minutes = ((programme.endEpochSec - programme.startEpochSec + 59) / 60).toInt().coerceAtLeast(1)
+        val catchupItem = IptvPlayable(
+            kind = IptvSection.LIVE,
+            id = channel.id,
+            title = programme.title,
+            subtitle = channel.title,
+            imageUrl = channel.imageUrl,
+            channelNumber = channel.channelNumber,
+            catchupStart = start,
+            catchupDurationMin = minutes,
+            hasArchive = channel.hasArchive
+        )
+        val updated = listOf(catchupItem)
+        repository.setQueue(updated, 0)
+        _state.update { it.copy(queue = updated, index = 0) }
+        load(0, 0L)
+    }
+
     private fun refreshRecentChannels(recentIds: List<Long>) {
         if (recentIds.isEmpty()) {
             _state.update { it.copy(recentChannels = emptyList()) }
@@ -279,7 +342,8 @@ class IptvPlayerViewModel @Inject constructor(
                             id = ch.streamId,
                             title = ch.name,
                             imageUrl = ch.logoUrl,
-                            channelNumber = ch.number
+                            channelNumber = ch.number,
+                            hasArchive = ch.hasArchive
                         )
                     )
                 }
@@ -315,7 +379,8 @@ class IptvPlayerViewModel @Inject constructor(
                     id = it.streamId,
                     title = it.name,
                     imageUrl = it.logoUrl,
-                    channelNumber = it.number
+                    channelNumber = it.number,
+                    hasArchive = it.hasArchive
                 )
             }
             val existingIndex = queue.indexOfFirst { it.id == currentId }
@@ -354,7 +419,7 @@ class IptvPlayerViewModel @Inject constructor(
                 triedCatchupFallback = true
                 viewModelScope.launch {
                     val fallback = runCatching { repository.catchupFallbackUrl(current) }.getOrNull()
-                    if (fallback != null) prepare(current, positionMs, overrideUrl = fallback)
+                    if (fallback != null) prepare(current, positionMs, overrideUrl = fallback, forceReload = true)
                     else _state.update { it.copy(error = strings.iptvErrCatchup) }
                 }
             } else {
@@ -365,7 +430,7 @@ class IptvPlayerViewModel @Inject constructor(
         if (current.kind == IptvSection.LIVE && !triedAlternateFormat) {
             triedAlternateFormat = true
             liveFormat = if (liveFormat == "m3u8") "ts" else "m3u8"
-            prepare(current, 0L)
+            prepare(current, 0L, forceReload = true)
             return
         }
         _state.update { it.copy(error = friendly(message)) }
@@ -378,7 +443,7 @@ class IptvPlayerViewModel @Inject constructor(
         triedAlternateFormat = false
         triedCatchupFallback = false
         _state.update { it.copy(error = null) }
-        prepare(current, s.stream?.startPositionMs ?: 0L)
+        prepare(current, s.stream?.startPositionMs ?: 0L, forceReload = true)
     }
 
     fun toggleFavorite() {
@@ -388,6 +453,10 @@ class IptvPlayerViewModel @Inject constructor(
             else -> IptvRepository.favoriteKey(current.kind, current.id)
         } ?: return
         repository.toggleFavorite(key)
+    }
+
+    fun toggleFavoriteFor(streamId: Long) {
+        repository.toggleFavorite(IptvRepository.favoriteKey(IptvSection.LIVE, streamId))
     }
 
     fun isFavorite(): Boolean {

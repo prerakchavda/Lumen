@@ -160,7 +160,9 @@ data class IptvPlayable(
     val seriesId: Long? = null,
     /** Catch-up of a past show on a live channel: its start as the panel wrote it (`yyyy-MM-dd HH:mm:ss`). */
     val catchupStart: String? = null,
-    val catchupDurationMin: Int = 0
+    val catchupDurationMin: Int = 0,
+    /** True when the provider keeps a catch-up archive for this live channel. */
+    val hasArchive: Boolean = false
 ) {
     val resumeKey: String get() = "${kind.name.lowercase()}:$id"
     val isCatchup: Boolean get() = catchupStart != null

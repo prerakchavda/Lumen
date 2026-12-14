@@ -339,6 +339,11 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
     }
     // Back on screen (e.g. from the player): the preview may play again.
     LaunchedEffect(Unit) { viewModel.resumePreview() }
+    LaunchedEffect(state.section, state.previewEnabled, state.signedIn) {
+        if (!state.signedIn || state.section != IptvSection.LIVE || !state.previewEnabled) {
+            viewModel.stopPreview()
+        }
+    }
     LaunchedEffect(Unit) {
         if (initialFocusDone || restore.value != null) return@LaunchedEffect
         delay(80)
@@ -983,7 +988,19 @@ private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
         viewModel.playChannel(channel)
         onPlay()
     }
-    var focusedChannel by remember(state.channels) { mutableStateOf(state.channels.firstOrNull()) }
+    val activeLiveId by viewModel.sharedPlayer.activeLiveStreamId.collectAsStateWithLifecycle()
+    var focusedChannel by remember(state.channels) {
+        mutableStateOf(
+            activeLiveId?.let { id -> state.channels.firstOrNull { it.streamId == id } }
+                ?: state.channels.firstOrNull()
+        )
+    }
+    LaunchedEffect(activeLiveId, state.channels) {
+        val playing = activeLiveId?.let { id -> state.channels.firstOrNull { it.streamId == id } }
+        if (playing != null && focusedChannel?.streamId != playing.streamId) {
+            focusedChannel = playing
+        }
+    }
     val listState = androidx.compose.runtime.saveable.rememberSaveable(state.itemsKey, saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
         androidx.compose.foundation.lazy.LazyListState()
     }

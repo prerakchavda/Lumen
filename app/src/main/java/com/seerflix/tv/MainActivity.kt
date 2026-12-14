@@ -96,6 +96,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var iptvRepository: com.seerflix.tv.core.iptv.IptvRepository
 
+    @Inject
+    lateinit var iptvSharedPlayer: com.seerflix.tv.feature.iptv.IptvSharedPlayer
+
     private var latestIntentState by mutableStateOf<Intent?>(null)
     /** When the user last pressed a key / interacted ([android.os.SystemClock.elapsedRealtime]). */
     @Volatile
@@ -197,6 +200,7 @@ class MainActivity : ComponentActivity() {
                     catalogRepository = catalogRepository,
                     diagnostics = diagnostics,
                     iptvRepository = iptvRepository,
+                    iptvSharedPlayer = iptvSharedPlayer,
                     activeProfile = activeProfile,
                     lastUserInputAtMs = { lastUserInputAtMs },
                     hasWindowFocus = { hasWindowFocus() },
@@ -226,6 +230,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (::socketClient.isInitialized) socketClient.stop()
         if (::syncPlayManager.isInitialized) syncPlayManager.onAppBackgrounded()
+        if (::iptvSharedPlayer.isInitialized) iptvSharedPlayer.release()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -361,6 +366,7 @@ private fun SeerflixNavGraph(
     catalogRepository: UnifiedCatalogRepository,
     diagnostics: DiagnosticsRepository,
     iptvRepository: com.seerflix.tv.core.iptv.IptvRepository,
+    iptvSharedPlayer: com.seerflix.tv.feature.iptv.IptvSharedPlayer,
     activeProfile: com.seerflix.tv.core.model.UserProfile?,
     lastUserInputAtMs: () -> Long,
     hasWindowFocus: () -> Boolean,
@@ -425,6 +431,17 @@ private fun SeerflixNavGraph(
     val currentEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentEntry?.destination?.route
     val isSessionUnlocked = currentRoute != null && currentRoute != Routes.SETUP && currentRoute != Routes.PROFILES
+
+    // Keep the shared IPTV ExoPlayer alive across IptvScreen <-> IptvPlayerScreen,
+    // and release it immediately once the user leaves the IPTV flow.
+    LaunchedEffect(currentRoute) {
+        val inIptv = currentRoute == Routes.IPTV ||
+            currentRoute == Routes.IPTV_PLAYER ||
+            currentRoute == Routes.IPTV_SERIES
+        if (currentRoute != null && !inIptv) {
+            iptvSharedPlayer.release()
+        }
+    }
 
     LaunchedEffect(isSessionUnlocked, activeProfile?.jellyfinToken) {
         val unlocked = isSessionUnlocked && !activeProfile?.jellyfinToken.isNullOrBlank()
