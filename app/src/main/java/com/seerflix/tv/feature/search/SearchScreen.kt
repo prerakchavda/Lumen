@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import com.seerflix.tv.core.iptv.SourceHit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
@@ -89,6 +90,7 @@ private val BROWSE_GENRES: List<GenreFilterOption> = GenreFilterOption.ALL_GENRE
 fun SearchScreen(
     onBack: () -> Unit,
     onOpenDetails: (UnifiedMediaItem) -> Unit,
+    onSource: (SourceHit) -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -122,6 +124,7 @@ fun SearchScreen(
             }
             runCatching { voiceLauncher.launch(intent) }
         },
+        onSource = { viewModel.rememberCurrentQuery(); onSource(it) },
         onSelectGenre = viewModel::selectGenre,
         onSelectPerson = viewModel::selectPerson,
         onClearFilter = viewModel::clearFilter,
@@ -147,6 +150,7 @@ fun SearchContent(
     onSelectPerson: (PersonSearchResult) -> Unit,
     onClearFilter: () -> Unit,
     onOpenDetails: (UnifiedMediaItem) -> Unit,
+    onSource: (SourceHit) -> Unit = {},
     onRecentSearch: (String) -> Unit = {},
     onClearRecentSearches: () -> Unit = {},
     voiceSearchAvailable: Boolean = true,
@@ -316,6 +320,21 @@ fun SearchContent(
 
         Spacer(Modifier.height(18.dp))
 
+        if (state.sources.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                for ((key, label) in listOf(
+                    "Jellyfin" to "Jellyfin · ${strings.navLiveTv}",
+                    "MOVIES" to "IPTV · ${strings.iptvSectionMovies}",
+                    "SERIES" to "IPTV · ${strings.iptvSectionSeries}",
+                    "LIVE" to "IPTV · ${strings.iptvSectionLive}"
+                )) {
+                    items(state.sources[key].orEmpty()) { hit ->
+                        SearchChip("$label · ${hit.title.take(55)}", Icons.Filled.Search) { onSource(hit) }
+                    }
+                }
+            }
+        }
+
         // Active Person or Genre header banner
         val activeFilterLabel = when {
             state.activePersonName != null -> strings.searchFilmography.format(state.activePersonName)
@@ -450,6 +469,7 @@ fun SearchContent(
                         }
                     }
                 }
+                state.results.isEmpty() && state.personResults.isEmpty() && state.sources.isNotEmpty() -> Unit
                 state.results.isEmpty() && state.personResults.isEmpty() -> {
                     Column(
                         modifier = Modifier.align(Alignment.Center),

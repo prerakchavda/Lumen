@@ -14,7 +14,13 @@ import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.iptv.IptvRepository
+import com.seerflix.tv.core.iptv.SourceHit
+import com.seerflix.tv.core.iptv.lookup
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +40,7 @@ enum class SearchAvailabilityFilter { ALL, IN_LIBRARY, REQUESTABLE }
 @Immutable
 data class SearchUiState(
     val query: String = "",
+    val sources: Map<String, List<SourceHit>> = emptyMap(),
     val results: List<UnifiedMediaItem> = emptyList(),
     val personResults: List<PersonSearchResult> = emptyList(),
     val trendingItems: List<UnifiedMediaItem> = emptyList(),
@@ -67,6 +74,7 @@ class SearchViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val authRepository: AuthRepository,
     private val catalogRepository: UnifiedCatalogRepository,
+    private val iptv: IptvRepository,
     private val sessionPreferences: SessionPreferences
 ) : ViewModel() {
 
@@ -89,6 +97,55 @@ class SearchViewModel @Inject constructor(
 
     fun setAvailabilityFilter(filter: SearchAvailabilityFilter) {
         _uiState.update { it.copy(availabilityFilter = filter) }
+    }
+
+    private var sourceJob: Job? = null
+    private var guide: kotlinx.coroutines.Deferred<List<com.seerflix.tv.core.model.LiveTvChannel>>? = null
+    private var guideUser: String? = null
+    private var guideTime = 0L
+
+    private fun clearSources() {
+        sourceJob?.cancel()
+        _uiState.update { it.copy(sources = emptyMap()) }
+    }
+
+    private fun searchSources(input: String) {
+        val query = input.trim()
+        sourceJob = viewModelScope.launch {
+            delay(400L)
+            val profile = authRepository.activeProfileFlow.first() ?: return@launch
+            if (profile.isRestricted) return@launch
+            val user = profile.jellyfinUserId
+            val now = System.currentTimeMillis()
+            if (guideUser != user || guide == null || now - guideTime > 120_000L) {
+                guide?.cancel()
+                guideUser = user
+                guideTime = now
+                guide = viewModelScope.async(Dispatchers.IO) { catalogRepository.loadLiveTvChannelsAndPrograms(user) }
+            }
+            val currentGuide = guide
+            suspend fun publish(key: String, loader: suspend () -> List<SourceHit>) {
+                val hits = try { loader() } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+                ensureActive()
+                if (hits.isEmpty()) return
+                _uiState.update { if (it.query == input) it.copy(sources = it.sources + (key to hits)) else it }
+            }
+            launch(Dispatchers.IO) {
+                publish("Jellyfin") {
+                    val time = System.currentTimeMillis()
+                    currentGuide?.await().orEmpty().asSequence().mapNotNull { channel ->
+                        val program = channel.programs.firstOrNull { it.startMs <= time && time < it.endMs }
+                            ?: channel.currentProgram?.takeIf { it.endMs == 0L || it.endMs > time }
+                        if (channel.name.contains(query, true) || program?.title?.contains(query, true) == true)
+                            SourceHit(listOfNotNull(channel.name, program?.title).joinToString(" · "), channelId = channel.id)
+                        else null
+                    }.take(12).toList()
+                }
+            }
+            for (section in IptvSection.entries) launch(Dispatchers.IO) {
+                publish(section.name) { iptv.lookup(section, query) }
+            }
+        }
     }
 
     private var searchJob: Job? = null
@@ -138,10 +195,12 @@ class SearchViewModel @Inject constructor(
             )
         }
         searchJob?.cancel()
+        clearSources()
         if (newQuery.trim().length < 2) {
             _uiState.update { it.copy(results = emptyList(), personResults = emptyList(), isSearching = false) }
             return
         }
+        searchSources(newQuery)
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             delay(350L)
             _uiState.update { it.copy(isSearching = true) }
@@ -203,6 +262,7 @@ class SearchViewModel @Inject constructor(
             return
         }
         searchJob?.cancel()
+        clearSources()
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             _uiState.update {
                 it.copy(
@@ -235,6 +295,7 @@ class SearchViewModel @Inject constructor(
         name: String
     ) {
         searchJob?.cancel()
+        clearSources()
         // Set synchronously (not inside the IO coroutine) so the very first frame already knows a
         // filmography is shown — the screen uses that to decide where initial focus goes.
         _uiState.update {
@@ -262,6 +323,7 @@ class SearchViewModel @Inject constructor(
 
     fun clearFilter() {
         searchJob?.cancel()
+        clearSources()
         _uiState.update {
             it.copy(
                 query = "",

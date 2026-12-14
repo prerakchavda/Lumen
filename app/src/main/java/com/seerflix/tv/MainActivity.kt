@@ -66,6 +66,7 @@ import com.seerflix.tv.ui.theme.SeerflixTokens
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.seerflix.tv.core.iptv.queueFor
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -609,7 +610,26 @@ private fun SeerflixNavGraph(
 
         composable(Routes.HOME) {
             val strings = com.seerflix.tv.core.i18n.AppStrings.current
+            val bookmarks by iptvRepository.resume.collectAsStateWithLifecycle()
+            val resumeScope = androidx.compose.runtime.rememberCoroutineScope()
+            var pending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
             HomeScreen(
+                bookmarks = if (activeProfile?.isRestricted == false && iptvAccount != null) bookmarks else emptyList(),
+                onRemoveIptv = iptvRepository::removeResume,
+                onResumeIptv = { entry ->
+                    pending?.cancel()
+                    pending = resumeScope.launch {
+                        val (queue, index) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            iptvRepository.queueFor(entry)
+                        }
+                        if (navController.currentDestination?.route == Routes.HOME &&
+                            authRepository.activeProfileFlow.first()?.isRestricted == false &&
+                            iptvRepository.currentAccount() != null) {
+                            iptvRepository.setQueue(queue, index, entry.positionMs)
+                            navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true }
+                        }
+                    }
+                },
                 onOpenLibrary = { type ->
                     val movies = type == MediaType.MOVIE
                     navController.navigate(
@@ -697,6 +717,23 @@ private fun SeerflixNavGraph(
             )
         ) {
             SearchScreen(
+                onSource = { hit ->
+                    if (activeProfile?.isRestricted == false) {
+                        when {
+                            hit.channelId != null -> {
+                                playbackQueueManager.clear()
+                                navController.navigate(Routes.player(hit.channelId))
+                            }
+                            iptvAccount != null && hit.seriesId != null ->
+                                navController.navigate(Routes.iptvSeries(hit.seriesId)) { launchSingleTop = true }
+                            iptvAccount != null && hit.playable != null -> {
+                                val item = hit.playable
+                                iptvRepository.setQueue(listOf(item), 0, iptvRepository.resumePositionMs(item.resumeKey))
+                                navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true }
+                            }
+                        }
+                    }
+                },
                 onBack = { navController.popBackStack() },
                 onOpenDetails = { item -> navController.navigate(Routes.details(item)) }
             )

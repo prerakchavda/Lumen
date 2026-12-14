@@ -162,6 +162,9 @@ import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.AppUpdateInfo
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.AvailabilityTier
+import com.seerflix.tv.core.iptv.IPTV_CARD
+import com.seerflix.tv.core.iptv.IptvResumeEntry
+import com.seerflix.tv.core.iptv.mergeContinue
 import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.CollectionSummary
 import com.seerflix.tv.core.model.GenreFilterOption
@@ -421,6 +424,9 @@ fun HomeScreen(
     onOpenIptv: () -> Unit = {},
     /** An IPTV login is saved: show IPTV in the top bar. */
     showIptv: Boolean = false,
+    bookmarks: List<IptvResumeEntry> = emptyList(),
+    onResumeIptv: (IptvResumeEntry) -> Unit = {},
+    onRemoveIptv: (String) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -458,10 +464,21 @@ fun HomeScreen(
             onTabFocused = viewModel::onTabFocused
         )
     }
+    val rowTitle = AppStrings.current.rowContinueWatching
+    val profile = state.profile
+    val includeIptv = showIptv && profile != null && !profile.isRestricted &&
+        state.activeTab == HomeTab.HOME && "continue_watching" !in profile.hiddenHomeRowIds
+    val visibleRows = remember(state.rows, bookmarks, includeIptv, rowTitle) {
+        if (includeIptv) mergeContinue(state.rows, bookmarks, rowTitle) else state.rows
+    }
     HomeContent(
-        state = state,
+        state = if (visibleRows === state.rows) state else state.copy(rows = visibleRows),
         featuredStateFlow = viewModel.featuredState,
-        onOpenDetails = onOpenDetails,
+        onOpenDetails = { item ->
+            if (item.id.startsWith(IPTV_CARD)) {
+                bookmarks.firstOrNull { IPTV_CARD + it.key == item.id }?.let(onResumeIptv)
+            } else onOpenDetails(item)
+        },
         onPlayDirect = onPlayDirect,
         onOpenSearch = onOpenSearch,
         onOpenRequests = onOpenRequests,
@@ -476,7 +493,12 @@ fun HomeScreen(
         onItemFocused = viewModel::onItemFocused,
         onOpenContinueWatchingOptions = viewModel::openContinueWatchingOptions,
         onDismissContinueWatchingOptions = viewModel::dismissContinueWatchingOptions,
-        onRemoveFromContinueWatching = viewModel::removeFromContinueWatching,
+        onRemoveFromContinueWatching = { item ->
+            if (item.id.startsWith(IPTV_CARD)) {
+                viewModel.dismissContinueWatchingOptions()
+                onRemoveIptv(item.id.removePrefix(IPTV_CARD))
+            } else viewModel.removeFromContinueWatching(item)
+        },
         onOpenPosterOptions = viewModel::openPosterOptions,
         onDismissPosterOptions = viewModel::dismissPosterOptions,
         onQuickRequest = viewModel::quickRequestItem,
@@ -885,7 +907,7 @@ fun HomeContent(
             item = target,
             onResume = {
                 onDismissContinueWatchingOptions()
-                target.jellyfinId?.let(onPlayDirect)
+                if (target.id.startsWith(IPTV_CARD)) onOpenDetails(target) else target.jellyfinId?.let(onPlayDirect)
             },
             onViewDetails = {
                 onDismissContinueWatchingOptions()
@@ -2828,8 +2850,8 @@ private fun ContinueWatchingOptionsDialog(
                 onClick = onResume,
                 modifier = Modifier.focusRequester(firstActionFocusRequester)
             )
-            ContextActionRow(Icons.Filled.Info, strings.actionMoreInfo, onViewDetails)
-            if (!isUnstartedNextUp) {
+            if (!item.id.startsWith(IPTV_CARD)) ContextActionRow(Icons.Filled.Info, strings.actionMoreInfo, onViewDetails)
+            if (!isUnstartedNextUp || item.id.startsWith(IPTV_CARD)) {
                 ContextActionRow(Icons.Filled.DeleteOutline, strings.homeRemoveFromContinue, onRemove)
             }
         }
