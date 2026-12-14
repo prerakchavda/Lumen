@@ -1162,5 +1162,7 @@ UiStrings(
     watchLimitReached = "Die heutige Bildschirmzeit für dieses Profil ist aufgebraucht. Sie wird morgen zurückgesetzt."
     watchBedtimeReached = "Schlafenszeit! Auf diesem Profil ist Fernsehen bis %s pausiert."
     watchTimeLeftToday = "Heute noch %s"
+    settingsResumeRewindTitle = "Beim Fortsetzen zurückspulen"
+    settingsSecondsShort = "%d s"
 }
 }

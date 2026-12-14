@@ -2208,6 +2208,10 @@ class UiStrings(
         internal set
     var watchTimeLeftToday: String = "%s left today"
         internal set
+    var settingsResumeRewindTitle: String = "Rewind when resuming"
+        internal set
+    var settingsSecondsShort: String = "%d s"
+        internal set
 }
 
 

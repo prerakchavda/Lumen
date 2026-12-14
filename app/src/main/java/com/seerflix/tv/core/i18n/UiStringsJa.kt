@@ -1162,5 +1162,7 @@ UiStrings(
     watchLimitReached = "このプロフィールの今日の視聴時間は終了しました。明日リセットされます。"
     watchBedtimeReached = "就寝時間です。このプロフィールは%sまで視聴できません。"
     watchTimeLeftToday = "今日の残り %s"
+    settingsResumeRewindTitle = "再開時に巻き戻す"
+    settingsSecondsShort = "%d秒"
 }
 }

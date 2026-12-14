@@ -287,6 +287,10 @@ class SettingsViewModel @Inject constructor(
         authRepository.updatePlaybackPreferences(bingeLimitEpisodes = limit)
     }
 
+    fun setResumeRewindSeconds(seconds: Int) = updateActiveProfile {
+        it.copy(resumeRewindSeconds = seconds)
+    }
+
     fun setScreensaverTimeoutMinutes(minutes: Int) = viewModelScope.launch {
         authRepository.updatePlaybackPreferences(screensaverTimeoutMinutes = minutes)
     }

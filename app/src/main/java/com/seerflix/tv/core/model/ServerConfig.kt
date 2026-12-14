@@ -186,6 +186,8 @@ data class UserProfile(
     val stereoDownmixEnabled: Boolean = false,
     val assSubtitleMode: AssSubtitleMode = AssSubtitleMode.STYLED,
     val bingeLimitEpisodes: Int = 0,
+    /** Seconds to go back when a title resumes from its saved position (0 = exactly where it was). */
+    val resumeRewindSeconds: Int = 5,
     val mergeNextUpIntoContinueWatching: Boolean = true,
     val screensaverTimeoutMinutes: Int = 0,
     val cinemaIntrosEnabled: Boolean = false,

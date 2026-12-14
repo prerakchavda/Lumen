@@ -1162,5 +1162,7 @@ UiStrings(
     watchLimitReached = "Se agotó el tiempo de visualización de hoy para este perfil. Se reinicia mañana."
     watchBedtimeReached = "Es hora de dormir. Este perfil no puede ver nada hasta las %s."
     watchTimeLeftToday = "Quedan %s hoy"
+    settingsResumeRewindTitle = "Retroceder al reanudar"
+    settingsSecondsShort = "%d s"
 }
 }

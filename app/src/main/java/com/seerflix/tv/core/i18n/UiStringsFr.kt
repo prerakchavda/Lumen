@@ -1162,5 +1162,7 @@ UiStrings(
     watchLimitReached = "Le temps de visionnage du jour pour ce profil est écoulé. Il sera réinitialisé demain."
     watchBedtimeReached = "C'est l'heure du coucher. Le visionnage sur ce profil reprend à %s."
     watchTimeLeftToday = "Encore %s aujourd'hui"
+    settingsResumeRewindTitle = "Reculer à la reprise"
+    settingsSecondsShort = "%d s"
 }
 }

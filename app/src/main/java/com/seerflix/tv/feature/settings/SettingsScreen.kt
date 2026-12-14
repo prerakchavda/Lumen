@@ -210,6 +210,16 @@ fun SettingsScreen(
                 )
             }
             item {
+                ChoiceRow(
+                    title = strings.settingsResumeRewindTitle,
+                    options = RESUME_REWIND_CHOICES.map { seconds ->
+                        if (seconds == 0) strings.optionOff else strings.settingsSecondsShort.format(seconds)
+                    },
+                    selectedIndex = RESUME_REWIND_CHOICES.indexOf(profile.resumeRewindSeconds).coerceAtLeast(0),
+                    onSelect = { viewModel.setResumeRewindSeconds(RESUME_REWIND_CHOICES[it]) }
+                )
+            }
+            item {
                 ToggleRow(
                     strings.settingsAutoSkipIntroTitle, null,
                     profile.autoSkipIntro, { viewModel.setAutoSkipIntro(!profile.autoSkipIntro) }, strings
@@ -620,6 +630,7 @@ fun SettingsScreen(
 private val SUBTITLE_SIZES = listOf(0.8f, 1.0f, 1.25f, 1.5f)
 private val SUBTITLE_BACKGROUNDS = listOf(0f, 0.3f, 0.6f, 0.9f)
 private val BINGE_LIMIT_CHOICES = listOf(0, 3, 5, 8)
+private val RESUME_REWIND_CHOICES = listOf(0, 5, 10, 30)
 private val SCREENSAVER_TIMEOUT_CHOICES = listOf(0, 3, 5, 10)
 private val AUDIO_LANGUAGE_CHOICES: List<Pair<String?, String>> = listOf(
     null to "Default",

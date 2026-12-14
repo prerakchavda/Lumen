@@ -712,6 +712,7 @@ class SessionPreferences private constructor(
                     stereoDownmixEnabled = existing.stereoDownmixEnabled,
                     assSubtitleMode = existing.assSubtitleMode,
                     bingeLimitEpisodes = existing.bingeLimitEpisodes,
+                    resumeRewindSeconds = existing.resumeRewindSeconds,
                     mergeNextUpIntoContinueWatching = existing.mergeNextUpIntoContinueWatching,
                     screensaverTimeoutMinutes = existing.screensaverTimeoutMinutes,
                     cinemaIntrosEnabled = existing.cinemaIntrosEnabled,
