@@ -11,7 +11,10 @@ import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.network.PlayerClient
 import com.seerflix.tv.core.network.SessionPreferences
+import com.seerflix.tv.core.i18n.stringsForLanguage
+import com.seerflix.tv.core.model.WatchTimeRules
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
+import com.seerflix.tv.core.player.WatchTimeTracker
 import com.seerflix.tv.core.player.runCatchingCancellable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CompletableDeferred
@@ -48,7 +51,9 @@ data class MultiviewUiState(
     val pickerOpen: Boolean = false,
     val pickerSlotId: Long? = null,
     /** Scores of games on the tiles' channels, by programme id. */
-    val liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap()
+    val liveScores: Map<String, com.seerflix.tv.core.data.LiveGame> = emptyMap(),
+    /** The profile's watch time is used up or it's bedtime: nothing plays, this says why. */
+    val watchTimeBlockedMessage: String? = null
 ) {
     val canAdd: Boolean get() = slots.size < LiveTvEpgHelper.MULTIVIEW_MAX_TILES
 }
@@ -84,6 +89,7 @@ class MultiviewViewModel @Inject constructor(
     private val directFallbackDone = HashSet<Long>()
     /** Fresh sessions opened per tile since its stream last played (Jellyfin URL went dead). */
     private val freshReopens = HashMap<Long, Int>()
+    private val watchTime = WatchTimeTracker(authRepository)
 
     init {
         val initial = savedStateHandle.get<String>("channels").orEmpty()
@@ -97,6 +103,12 @@ class MultiviewViewModel @Inject constructor(
 
         viewModelScope.launch {
             val profile = authRepository.activeProfileFlow.first()
+            val block = profile?.let { watchTime.start(it) }
+            if (block != null) {
+                userId.complete("")
+                blockForWatchTime(block)
+                return@launch
+            }
             val id = profile?.jellyfinUserId.orEmpty()
             userId.complete(id)
             if (id.isBlank()) {
@@ -120,6 +132,14 @@ class MultiviewViewModel @Inject constructor(
                 delay(com.seerflix.tv.core.data.LiveScoresRepository.REFRESH_MS)
             }
         }
+        // Watch-time limit / bedtime: count time while any tile plays.
+        viewModelScope.launch {
+            while (isActive) {
+                delay(WatchTimeTracker.TICK_MS)
+                if (startedSessions.isEmpty() || _uiState.value.watchTimeBlockedMessage != null) continue
+                watchTime.add(WatchTimeTracker.TICK_MS)?.let(::blockForWatchTime)
+            }
+        }
         // Keep each server session alive and its "now playing" entry current.
         viewModelScope.launch {
             while (isActive) {
@@ -129,6 +149,12 @@ class MultiviewViewModel @Inject constructor(
                     .forEach { playbackManager.enqueueProgress(it, 0L, isPaused = false) }
             }
         }
+    }
+
+    private fun blockForWatchTime(block: WatchTimeRules.Block) {
+        _uiState.value.slots.forEach(::release)
+        val message = WatchTimeTracker.message(block, stringsForLanguage(prefs.cachedUiLanguage))
+        _uiState.update { it.copy(slots = emptyList(), pickerOpen = false, pickerSlotId = null, watchTimeBlockedMessage = message) }
     }
 
     fun openPicker(slotId: Long?) {
@@ -197,7 +223,7 @@ class MultiviewViewModel @Inject constructor(
     }
 
     private fun addSlot(channelId: String) {
-        if (!_uiState.value.canAdd) return
+        if (!_uiState.value.canAdd || _uiState.value.watchTimeBlockedMessage != null) return
         val slotId = nextSlotId++
         _uiState.update { it.copy(slots = it.slots + MultiviewSlot(slotId, channelId)) }
         prepare(slotId, channelId)
@@ -260,6 +286,7 @@ class MultiviewViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        watchTime.flush()
         _uiState.value.slots.forEach(::release)
         super.onCleared()
     }

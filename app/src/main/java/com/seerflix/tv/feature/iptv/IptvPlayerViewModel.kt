@@ -11,7 +11,11 @@ import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.XtreamClient
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
+import com.seerflix.tv.core.data.AuthRepository
+import com.seerflix.tv.core.model.WatchTimeRules
 import com.seerflix.tv.core.network.PlayerClient
+import com.seerflix.tv.core.player.WatchTimeTracker
+import kotlinx.coroutines.flow.first
 import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -42,7 +46,9 @@ data class IptvPlayerState(
     val error: String? = null,
     /** Now / next for the playing channel (live only). */
     val programmes: List<IptvProgramme> = emptyList(),
-    val favorites: Set<String> = emptySet()
+    val favorites: Set<String> = emptySet(),
+    /** The profile's watch time is used up or it's bedtime: nothing plays, this says why. */
+    val watchTimeBlockedMessage: String? = null
 ) {
     val current: IptvPlayable? get() = queue.getOrNull(index)
     /** A live channel as it airs (zapping, no seeking). Catch-up of a past show plays like a recording. */
@@ -53,8 +59,12 @@ data class IptvPlayerState(
 class IptvPlayerViewModel @Inject constructor(
     private val repository: IptvRepository,
     private val sessionPreferences: SessionPreferences,
+    authRepository: AuthRepository,
     @PlayerClient val httpClient: OkHttpClient
 ) : ViewModel() {
+
+    private val watchTime = WatchTimeTracker(authRepository)
+    private val profileFlow = authRepository.activeProfileFlow
 
     private val strings: UiStrings
         get() = stringsForLanguage(sessionPreferences.cachedUiLanguage)
@@ -74,10 +84,32 @@ class IptvPlayerViewModel @Inject constructor(
         val queue = repository.queue.value
         _state.update { it.copy(queue = queue, index = repository.queueStartIndex) }
         viewModelScope.launch { repository.favorites.collect { fav -> _state.update { it.copy(favorites = fav) } } }
-        load(repository.queueStartIndex, repository.queueStartPositionMs)
+        val startIndex = repository.queueStartIndex
+        val startPositionMs = repository.queueStartPositionMs
+        viewModelScope.launch {
+            // Watch-time limit / bedtime first: nothing starts when time is up.
+            val block = profileFlow.first()?.let { watchTime.start(it) }
+            if (block != null) blockForWatchTime(block) else load(startIndex, startPositionMs)
+        }
+    }
+
+    /** [elapsedMs] more playback (from the screen while it plays); stops once time is up. */
+    fun addWatchTime(elapsedMs: Long) {
+        if (_state.value.watchTimeBlockedMessage != null) return
+        watchTime.add(elapsedMs)?.let(::blockForWatchTime)
+    }
+
+    private fun blockForWatchTime(block: WatchTimeRules.Block) {
+        _state.update { it.copy(stream = null, watchTimeBlockedMessage = WatchTimeTracker.message(block, strings)) }
+    }
+
+    override fun onCleared() {
+        watchTime.flush()
+        super.onCleared()
     }
 
     private fun load(index: Int, startPositionMs: Long) {
+        if (_state.value.watchTimeBlockedMessage != null) return
         val playable = _state.value.queue.getOrNull(index) ?: return
         triedAlternateFormat = false
         triedCatchupFallback = false
@@ -91,6 +123,7 @@ class IptvPlayerViewModel @Inject constructor(
     }
 
     private fun prepare(playable: IptvPlayable, startPositionMs: Long, overrideUrl: String? = null) {
+        if (_state.value.watchTimeBlockedMessage != null) return
         viewModelScope.launch {
             runCatching {
                 val account = repository.currentAccount() ?: error(strings.iptvErrNotSignedIn)

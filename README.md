@@ -83,7 +83,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 - **Watch time limits & bedtime (new)** — profile settings → Kids tab → Watch Time:
   - **Daily limit**: 30 min, 1 h, 1.5 h, 2 h or 3 h of playback per day. Only time actually playing counts. When it runs out the player stops with "Today's watch time … is used up" and only a Back button. It resets at midnight, or a parent can **Reset today's time** in the same place. Starting something shows how much is left ("45 min left today").
   - **Bedtime**: 7, 8, 9 or 10 PM. Nothing plays from then until 6 AM.
-  - Applies to the main player (movies, shows, Live TV). Multiview and the IPTV player aren't limited.
+  - Applies everywhere Lumen plays video: movies, shows, Live TV, Multiview and IPTV.
 - **Rewind when resuming (new)**: Continue Watching picks up 5 seconds before where you stopped, so you don't land mid-sentence. Settings → Playback → Rewind when resuming: Off, 5, 10 or 30 seconds, per profile.
 - **Audio & subtitles remembered per series (new)**: switch a show to Japanese audio, English subtitles or subtitles off, and the next episodes of that show start the same way. Other shows keep following the profile's language settings.
 - **IPTV (Xtream Codes) built in (new)**: sign in with your provider's server, username and password (or paste the `get.php?username=…&password=…` link) from the profile menu → **IPTV**. Once signed in, **IPTV** appears in the top bar. No Jellyfin tuner needed.
