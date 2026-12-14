@@ -1274,7 +1274,8 @@ fun PlayerScreen(
             viewModel.addWatchTime(android.os.SystemClock.elapsedRealtime() - last)
         }
     }
-    LaunchedEffect(player, state.watchTimeBlocked) {
+    // Keyed on isPlaying too: a Play key / Assistant "play" behind the message is paused again.
+    LaunchedEffect(player, state.watchTimeBlocked, isPlaying) {
         if (state.watchTimeBlocked && player.playWhenReady) player.pause()
     }
 

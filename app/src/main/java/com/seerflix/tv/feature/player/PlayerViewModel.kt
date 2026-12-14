@@ -714,7 +714,9 @@ class PlayerViewModel @Inject constructor(
                     var adjustedSession = if (resumeOverrideMs != null) {
                         prepared.session.copy(resumeTicks = resumeOverrideMs * 10_000L)
                     } else if (!isSameItem && profile.resumeRewindSeconds > 0 && !prepared.session.isLiveTv &&
-                        !prepared.session.isTrailer && prepared.session.resumeTicks > 0L
+                        !prepared.session.isTrailer &&
+                        // Not back to 0: that would count as starting over (cinema intros, etc.).
+                        prepared.session.resumeTicks > profile.resumeRewindSeconds * 10_000_000L
                     ) {
                         // Resuming from the saved position: start a few seconds earlier to pick the thread back up.
                         prepared.session.copy(

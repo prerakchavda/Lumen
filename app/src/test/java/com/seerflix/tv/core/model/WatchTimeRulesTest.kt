@@ -45,6 +45,20 @@ class WatchTimeRulesTest {
     }
 
     @Test
+    fun `time saved late for the previous day is not charged to today`() {
+        val today = profile.copy(watchTimeDay = "2026-03-10", watchTimeTodayMs = 5 * 60_000L)
+        assertEquals(today, WatchTimeRules.withWatchTime(today, 60_000L, "2026-03-09"))
+    }
+
+    @Test
+    fun `limits and bedtime need a parent to edit`() {
+        assertFalse(profile.needsGuardianToEdit)
+        assertTrue(profile.copy(dailyWatchLimitMinutes = 60).needsGuardianToEdit)
+        assertTrue(profile.copy(bedtimeHour = 20).needsGuardianToEdit)
+        assertFalse(profile.copy(bedtimeHour = 20).isRestricted)
+    }
+
+    @Test
     fun `minutes left rounds up and stops at zero`() {
         val limited = profile.copy(dailyWatchLimitMinutes = 30, watchTimeDay = "2026-03-10", watchTimeTodayMs = 10 * 60_000L + 1)
         assertEquals(20L, WatchTimeRules.minutesLeftToday(limited, evening))

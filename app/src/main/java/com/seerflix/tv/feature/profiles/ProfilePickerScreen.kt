@@ -1209,7 +1209,14 @@ private fun NetflixAvatarTile(
         // Watch-time limits: what's left today, or that it's bedtime / time's up.
         if (!isManageMode && WatchTimeRules.hasRules(profile)) {
             val strings = AppStrings.current
-            val note = remember(profile) {
+            // Refreshed every minute so "45 min left" turns into "Bedtime" on time.
+            val minuteTick by androidx.compose.runtime.produceState(System.currentTimeMillis() / 60_000L) {
+                while (true) {
+                    kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L)
+                    value = System.currentTimeMillis() / 60_000L
+                }
+            }
+            val note = remember(profile, minuteTick, strings) {
                 val now = java.time.LocalDateTime.now()
                 when (WatchTimeRules.block(profile, now)) {
                     WatchTimeRules.Block.BEDTIME -> strings.profileBedtimeNow

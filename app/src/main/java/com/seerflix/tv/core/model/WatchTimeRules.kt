@@ -55,10 +55,19 @@ object WatchTimeRules {
 
     /** [profile] with [addMs] more watched on [now]'s day (an earlier day's total starts over). */
     fun withWatchTime(profile: UserProfile, addMs: Long, now: LocalDateTime): UserProfile =
-        profile.copy(
-            watchTimeDay = dayKey(now),
-            watchTimeTodayMs = usedTodayMs(profile, now) + addMs.coerceAtLeast(0L)
-        )
+        withWatchTime(profile, addMs, dayKey(now))
+
+    /**
+     * [profile] with [addMs] more watched on [day] (yyyy-MM-dd). A later day than the stored one
+     * starts over; time for a day before the stored one (saved late, after midnight) is dropped.
+     */
+    fun withWatchTime(profile: UserProfile, addMs: Long, day: String): UserProfile = when {
+        profile.watchTimeDay == day ->
+            profile.copy(watchTimeTodayMs = profile.watchTimeTodayMs.coerceAtLeast(0L) + addMs.coerceAtLeast(0L))
+        profile.watchTimeDay.isBlank() || day > profile.watchTimeDay ->
+            profile.copy(watchTimeDay = day, watchTimeTodayMs = addMs.coerceAtLeast(0L))
+        else -> profile
+    }
 
     /** Minutes left today under the daily limit, or null without one. */
     fun minutesLeftToday(profile: UserProfile, now: LocalDateTime): Long? {
@@ -74,7 +83,9 @@ object WatchTimeRules {
         return when {
             hours == 0L -> strings.watchMinutesShort.format(rest.toInt())
             rest == 0L -> strings.watchHoursShort.format(hours.toString())
-            rest == 30L -> strings.watchHoursShort.format(String.format(Locale.US, "%.1f", minutes / 60.0))
+            rest == 30L -> strings.watchHoursShort.format(
+                String.format(Locale.forLanguageTag(strings.languageCode), "%.1f", minutes / 60.0)
+            )
             else -> strings.watchHoursShort.format(hours.toString()) + " " + strings.watchMinutesShort.format(rest.toInt())
         }
     }

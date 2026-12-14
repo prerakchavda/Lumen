@@ -320,4 +320,8 @@ data class UserProfile(
     /** Kids Mode or a rating limit: may not change server settings or edit itself without a parent. */
     val isRestricted: Boolean
         get() = kidsMode || effectiveRatingLimit != ContentRatingLimit.ALL
+
+    /** Restricted, or under a watch-time limit / bedtime: editing it needs a parent's PIN. */
+    val needsGuardianToEdit: Boolean
+        get() = isRestricted || WatchTimeRules.hasRules(this)
 }

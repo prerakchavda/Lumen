@@ -73,7 +73,7 @@ class ProfilePickerViewModel @Inject constructor(
 
     /** Unrestricted profiles protected by a PIN: their PIN unlocks editing restricted profiles. */
     private fun guardians(): List<UserProfile> =
-        _uiState.value.profiles.filter { it.hasPin && !it.isRestricted }
+        _uiState.value.profiles.filter { it.hasPin && !it.needsGuardianToEdit }
 
     /** Run after a parent PIN unlocks a guardian-protected action ("Servers", "Add Profile"). */
     private var pendingGuardianAction: (() -> Unit)? = null
@@ -108,7 +108,7 @@ class ProfilePickerViewModel @Inject constructor(
         val manage = _uiState.value.isManageMode
         // A Kids / rating-limited profile without its own PIN could otherwise open its own settings
         // and turn Kids Mode off. Editing it needs a parent's PIN whenever a parent profile has one.
-        if (manage && profile.isRestricted && guardians().isNotEmpty()) {
+        if (manage && profile.needsGuardianToEdit && guardians().isNotEmpty()) {
             _uiState.update {
                 it.copy(
                     pinChallengeProfile = profile,

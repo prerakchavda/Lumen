@@ -76,9 +76,11 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
         val pending = pendingMs
         if (pending <= 0L) return
         pendingMs = 0L
+        // Counted on [day]: time from before midnight isn't charged to the next day.
+        val countedDay = day.ifBlank { WatchTimeRules.dayKey(LocalDateTime.now()) }
         saveScope.launch {
             runCatching {
-                authRepository.updateProfile(id) { WatchTimeRules.withWatchTime(it, pending, LocalDateTime.now()) }
+                authRepository.updateProfile(id) { WatchTimeRules.withWatchTime(it, pending, countedDay) }
             }
         }
     }

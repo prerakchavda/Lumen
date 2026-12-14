@@ -96,7 +96,7 @@ class SettingsViewModel @Inject constructor(
         get() = com.seerflix.tv.core.i18n.stringsForLanguage(prefs.cachedUiLanguage)
 
     /** Unrestricted profiles protected by a PIN: one of their PINs unlocks server settings. */
-    private fun guardians(): List<UserProfile> = profiles.filter { it.hasPin && !it.isRestricted }
+    private fun guardians(): List<UserProfile> = profiles.filter { it.hasPin && !it.needsGuardianToEdit }
 
     /**
      * Server settings show the Seerr API key and can repoint, add or remove servers. The profile
