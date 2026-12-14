@@ -129,6 +129,10 @@ fun IptvPlayerScreen(
     var showTracks by remember { mutableStateOf(false) }
     var tracks by remember { mutableStateOf(Tracks.EMPTY) }
     var pendingZapIndex by remember { mutableStateOf<Int?>(null) }
+    // Number keys: digits typed so far, and "No channel N" after a miss.
+    var typedNumber by remember { mutableStateOf("") }
+    var numberMessage by remember { mutableStateOf<String?>(null) }
+    val notFoundFormat = S.iptvChannelNotFound
 
     val currentState by rememberUpdatedState(state)
 
@@ -221,8 +225,23 @@ fun IptvPlayerScreen(
         pendingZapIndex = null
     }
 
+    LaunchedEffect(typedNumber) {
+        if (typedNumber.isEmpty()) return@LaunchedEffect
+        delay(1_500)
+        val number = typedNumber.toIntOrNull()
+        typedNumber = ""
+        if (number == null) return@LaunchedEffect
+        pendingZapIndex = null
+        if (!viewModel.tuneNumber(number)) {
+            numberMessage = notFoundFormat.format(number)
+            delay(2_000)
+            numberMessage = null
+        }
+    }
+
     BackHandler {
         when {
+            typedNumber.isNotEmpty() -> typedNumber = ""
             showTracks -> showTracks = false
             showChannelList -> showChannelList = false
             osdVisible && !state.isLive && isPlaying -> osdVisible = false
@@ -260,6 +279,12 @@ fun IptvPlayerScreen(
                 if (showChannelList || showTracks) return@onKeyEvent false
                 val repeat = event.nativeKeyEvent.repeatCount
                 val live = currentState.isLive
+                // Number keys tune a channel (live, or from a catch-up recording of a channel).
+                val digit = digitKey(event.key)
+                if (digit != null && currentState.current?.kind == IptvSection.LIVE) {
+                    if (typedNumber.length < 5) typedNumber += digit
+                    return@onKeyEvent true
+                }
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                         when {
@@ -341,7 +366,7 @@ fun IptvPlayerScreen(
                 Text(error, color = colors.white, fontSize = 16.sp, modifier = Modifier.width(460.dp))
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (state.isLive) "OK to retry · Up / Down for another channel · Back to exit" else "OK to retry · Back to exit",
+                    if (state.isLive) S.iptvPlayerRetryHintLive else S.iptvPlayerRetryHint,
                     color = colors.textSecondary,
                     fontSize = 13.sp
                 )
@@ -378,6 +403,22 @@ fun IptvPlayerScreen(
             }
         }
 
+        val numberOverlay = typedNumber.ifEmpty { null } ?: numberMessage
+        if (numberOverlay != null) {
+            Text(
+                numberOverlay,
+                color = colors.white,
+                fontSize = if (typedNumber.isNotEmpty()) 44.sp else 18.sp,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 40.dp, end = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.8f))
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            )
+        }
+
         if (showChannelList && state.isLive) {
             ChannelListPanel(
                 state = state,
@@ -399,6 +440,20 @@ fun IptvPlayerScreen(
             onDismiss = { showTracks = false }
         )
     }
+}
+
+private fun digitKey(key: Key): Char? = when (key) {
+    Key.Zero, Key.NumPad0 -> '0'
+    Key.One, Key.NumPad1 -> '1'
+    Key.Two, Key.NumPad2 -> '2'
+    Key.Three, Key.NumPad3 -> '3'
+    Key.Four, Key.NumPad4 -> '4'
+    Key.Five, Key.NumPad5 -> '5'
+    Key.Six, Key.NumPad6 -> '6'
+    Key.Seven, Key.NumPad7 -> '7'
+    Key.Eight, Key.NumPad8 -> '8'
+    Key.Nine, Key.NumPad9 -> '9'
+    else -> null
 }
 
 /** Hold to seek faster: 10 s, then 30 s, then a minute per step. */
@@ -438,7 +493,7 @@ internal fun LiveBanner(
                     Text(name, color = colors.white, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (isFavorite) {
                         Spacer(Modifier.width(8.dp))
-                        Icon(Icons.Filled.Star, contentDescription = "Favourite", tint = colors.accent, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Filled.Star, contentDescription = S.iptvFavorite, tint = colors.accent, modifier = Modifier.size(20.dp))
                     }
                 }
                 if (now != null) {
@@ -448,10 +503,10 @@ internal fun LiveBanner(
                 }
                 if (next != null) {
                     Spacer(Modifier.height(5.dp))
-                    Text("Next  ${timeRange(next)}   ${next.title}", color = colors.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${S.iptvNext}  ${timeRange(next)}   ${next.title}", color = colors.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (now == null && next == null) {
-                    Text("Up / Down to change channel · OK for the channel list", color = colors.textSecondary, fontSize = 13.sp)
+                    Text(S.iptvPlayerLiveHint, color = colors.textSecondary, fontSize = 13.sp)
                 }
             }
         }
@@ -477,7 +532,7 @@ internal fun VodOsd(title: String, subtitle: String?, positionMs: Long, duration
             Text(formatDuration(positionMs), color = colors.textPrimary, fontSize = 13.sp)
             Spacer(Modifier.weight(1f))
             Text(
-                (if (isPlaying) "" else "Paused · ") + "◀ ▶ seek · ▼ audio & subtitles" + if (hasNext) " · ⏭ next episode" else "",
+                (if (isPlaying) "" else S.iptvPlayerPaused + " · ") + S.iptvPlayerVodHint + if (hasNext) " · " + S.iptvPlayerNextEpisode else "",
                 color = colors.textMuted,
                 fontSize = 12.sp
             )
@@ -568,13 +623,13 @@ private fun TracksDialog(tracks: Tracks, player: ExoPlayer, onDismiss: () -> Uni
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text("Audio", color = colors.white, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            if (audio.isEmpty()) Text("Only one audio track.", color = colors.textMuted, fontSize = 13.sp)
+            Text(S.iptvPlayerAudio, color = colors.white, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (audio.isEmpty()) Text(S.iptvPlayerOneAudio, color = colors.textMuted, fontSize = 13.sp)
             audio.forEachIndexed { i, group ->
                 for (t in 0 until group.length) {
                     val format = group.getTrackFormat(t)
                     TrackRow(
-                        label = trackLabel(format.language, format.label, format.channelCount, i),
+                        label = trackLabel(format.language, format.label, format.channelCount, i, S),
                         selected = group.isTrackSelected(t),
                         modifier = if (i == 0 && t == 0) Modifier.focusRequester(first) else Modifier
                     ) {
@@ -586,9 +641,9 @@ private fun TracksDialog(tracks: Tracks, player: ExoPlayer, onDismiss: () -> Uni
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Subtitles", color = colors.white, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(S.iptvPlayerSubtitles, color = colors.white, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             TrackRow(
-                label = "Off",
+                label = S.iptvOff,
                 selected = subtitlesOff,
                 modifier = if (audio.isEmpty()) Modifier.focusRequester(first) else Modifier
             ) {
@@ -601,7 +656,7 @@ private fun TracksDialog(tracks: Tracks, player: ExoPlayer, onDismiss: () -> Uni
                 for (t in 0 until group.length) {
                     val format = group.getTrackFormat(t)
                     TrackRow(
-                        label = trackLabel(format.language, format.label, 0, i),
+                        label = trackLabel(format.language, format.label, 0, i, S),
                         selected = !subtitlesOff && group.isTrackSelected(t)
                     ) {
                         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -616,17 +671,17 @@ private fun TracksDialog(tracks: Tracks, player: ExoPlayer, onDismiss: () -> Uni
     }
 }
 
-private fun trackLabel(language: String?, label: String?, channels: Int, index: Int): String {
+private fun trackLabel(language: String?, label: String?, channels: Int, index: Int, strings: com.seerflix.tv.core.i18n.UiStrings): String {
     val lang = language?.takeIf { it.isNotBlank() && it != "und" }?.let { Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
     val ch = when (channels) {
         0, -1 -> null
-        1 -> "Mono"
-        2 -> "Stereo"
+        1 -> strings.iptvPlayerMono
+        2 -> strings.iptvPlayerStereo
         6 -> "5.1"
         8 -> "7.1"
         else -> "${channels}ch"
     }
-    return listOfNotNull(label?.takeIf { it.isNotBlank() } ?: lang, ch).joinToString(" · ").ifBlank { "Track ${index + 1}" }
+    return listOfNotNull(label?.takeIf { it.isNotBlank() } ?: lang, ch).joinToString(" · ").ifBlank { strings.iptvPlayerTrack.format(index + 1) }
 }
 
 @Composable

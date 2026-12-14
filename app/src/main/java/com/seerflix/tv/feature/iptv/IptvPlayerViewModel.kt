@@ -9,7 +9,10 @@ import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvResumeEntry
 import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.XtreamClient
+import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.network.PlayerClient
+import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,14 +45,19 @@ data class IptvPlayerState(
     val favorites: Set<String> = emptySet()
 ) {
     val current: IptvPlayable? get() = queue.getOrNull(index)
-    val isLive: Boolean get() = current?.kind == IptvSection.LIVE
+    /** A live channel as it airs (zapping, no seeking). Catch-up of a past show plays like a recording. */
+    val isLive: Boolean get() = current?.let { it.kind == IptvSection.LIVE && !it.isCatchup } == true
 }
 
 @HiltViewModel
 class IptvPlayerViewModel @Inject constructor(
     private val repository: IptvRepository,
+    private val sessionPreferences: SessionPreferences,
     @PlayerClient val httpClient: OkHttpClient
 ) : ViewModel() {
+
+    private val strings: UiStrings
+        get() = stringsForLanguage(sessionPreferences.cachedUiLanguage)
 
     private val _state = MutableStateFlow(IptvPlayerState())
     val state: StateFlow<IptvPlayerState> = _state.asStateFlow()
@@ -58,6 +66,8 @@ class IptvPlayerViewModel @Inject constructor(
     /** Live: which output format we're on; flips ts <-> m3u8 once when a channel won't play. */
     private var liveFormat: String? = null
     private var triedAlternateFormat = false
+    /** Catch-up: switched to the panel's older timeshift link after the usual one failed. */
+    private var triedCatchupFallback = false
     private var epgJob: Job? = null
 
     init {
@@ -70,20 +80,22 @@ class IptvPlayerViewModel @Inject constructor(
     private fun load(index: Int, startPositionMs: Long) {
         val playable = _state.value.queue.getOrNull(index) ?: return
         triedAlternateFormat = false
-        _state.update { it.copy(index = index, error = null, programmes = if (playable.kind == IptvSection.LIVE) it.programmes else emptyList()) }
+        triedCatchupFallback = false
+        val live = playable.kind == IptvSection.LIVE && !playable.isCatchup
+        _state.update { it.copy(index = index, error = null, programmes = if (live) it.programmes else emptyList()) }
         prepare(playable, startPositionMs)
-        if (playable.kind == IptvSection.LIVE) {
+        if (live) {
             repository.markChannelWatched(playable.id)
             refreshEpg(playable)
         }
     }
 
-    private fun prepare(playable: IptvPlayable, startPositionMs: Long) {
+    private fun prepare(playable: IptvPlayable, startPositionMs: Long, overrideUrl: String? = null) {
         viewModelScope.launch {
             runCatching {
-                val account = repository.currentAccount() ?: error("Not signed in to IPTV")
+                val account = repository.currentAccount() ?: error(strings.iptvErrNotSignedIn)
                 val format = liveFormat ?: XtreamClient.preferredLiveFormat(repository.accountInfo.value).also { liveFormat = it }
-                val url = repository.streamUrl(playable, format)
+                val url = overrideUrl ?: repository.streamUrl(playable, format)
                 IptvStream(
                     playable = playable,
                     url = url,
@@ -95,7 +107,7 @@ class IptvPlayerViewModel @Inject constructor(
             }.onSuccess { stream ->
                 _state.update { it.copy(stream = stream, error = null) }
             }.onFailure { e ->
-                _state.update { it.copy(error = e.message ?: "Can't play this") }
+                _state.update { it.copy(error = e.message ?: strings.iptvErrCantPlay) }
             }
         }
     }
@@ -116,6 +128,31 @@ class IptvPlayerViewModel @Inject constructor(
         val nowSec = System.currentTimeMillis() / 1000
         val now = _state.value.programmes.firstOrNull()
         if (now == null || now.endEpochSec <= nowSec) refreshEpg(current)
+    }
+
+    /**
+     * Number keys: tunes the channel with that number, from the zapping list or else from all
+     * channels (which then becomes the zapping list). False when there's no such channel.
+     */
+    suspend fun tuneNumber(number: Int): Boolean {
+        val s = _state.value
+        if (s.current?.kind != IptvSection.LIVE) return false
+        val inQueue = s.queue.indexOfFirst { !it.isCatchup && it.channelNumber == number }
+        if (inQueue >= 0) {
+            load(inQueue, 0L)
+            return true
+        }
+        val all = runCatching { repository.channels(null) }.getOrNull() ?: return false
+        val sorted = all.sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }
+        val index = sorted.indexOfFirst { it.number == number }
+        if (index < 0) return false
+        val queue = sorted.map {
+            IptvPlayable(kind = IptvSection.LIVE, id = it.streamId, title = it.name, imageUrl = it.logoUrl, channelNumber = it.number)
+        }
+        repository.setQueue(queue, index)
+        _state.update { it.copy(queue = queue) }
+        load(index, 0L)
+        return true
     }
 
     fun zap(delta: Int) {
@@ -147,6 +184,19 @@ class IptvPlayerViewModel @Inject constructor(
     fun onPlaybackError(message: String?, positionMs: Long) {
         val s = _state.value
         val current = s.current ?: return
+        if (current.isCatchup) {
+            if (!triedCatchupFallback) {
+                triedCatchupFallback = true
+                viewModelScope.launch {
+                    val fallback = runCatching { repository.catchupFallbackUrl(current) }.getOrNull()
+                    if (fallback != null) prepare(current, positionMs, overrideUrl = fallback)
+                    else _state.update { it.copy(error = strings.iptvErrCatchup) }
+                }
+            } else {
+                _state.update { it.copy(error = strings.iptvErrCatchup) }
+            }
+            return
+        }
         if (current.kind == IptvSection.LIVE && !triedAlternateFormat) {
             triedAlternateFormat = true
             liveFormat = if (liveFormat == "m3u8") "ts" else "m3u8"
@@ -161,6 +211,7 @@ class IptvPlayerViewModel @Inject constructor(
         val s = _state.value
         val current = s.current ?: return
         triedAlternateFormat = false
+        triedCatchupFallback = false
         _state.update { it.copy(error = null) }
         prepare(current, s.stream?.startPositionMs ?: 0L)
     }
@@ -206,12 +257,13 @@ class IptvPlayerViewModel @Inject constructor(
 
     private fun friendly(message: String?): String {
         val m = message.orEmpty()
+        val strings = strings
         return when {
-            "403" in m || "401" in m -> "Your provider refused the stream (login, expired line or too many connections)."
-            "404" in m -> "Your provider doesn't have this stream right now."
-            "509" in m || "429" in m || "458" in m -> "Too many connections on your IPTV line. Stop playback on another device and retry."
-            "timeout" in m.lowercase() || "Timeout" in m -> "The stream took too long to start."
-            else -> "Couldn't play this stream." + if (m.isNotBlank()) " ($m)" else ""
+            "403" in m || "401" in m -> strings.iptvErrRefused
+            "404" in m -> strings.iptvErrNoStream
+            "509" in m || "429" in m || "458" in m -> strings.iptvErrTooMany
+            "timeout" in m.lowercase() -> strings.iptvErrStartTimeout
+            else -> strings.iptvErrCantPlay + if (m.isNotBlank()) " ($m)" else ""
         }
     }
 }

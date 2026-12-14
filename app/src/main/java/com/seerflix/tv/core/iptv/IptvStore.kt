@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
@@ -33,7 +34,14 @@ internal class IptvStore(context: Context) {
         val RECENT_CHANNELS = stringPreferencesKey("recent_channels")
         val RESUME = stringPreferencesKey("resume")
         val HIDE_ADULT = stringPreferencesKey("hide_adult")
+        val HIDDEN_CATEGORIES = stringPreferencesKey("hidden_categories")
+        val PINNED_CATEGORIES = stringPreferencesKey("pinned_categories")
+        val SORTS = stringPreferencesKey("sorts")
+        val LIVE_VIEW = stringPreferencesKey("live_view")
+        val PREVIEW = stringPreferencesKey("preview")
     }
+
+    private val stringMap = MapSerializer(String.serializer(), String.serializer())
 
     val account: Flow<IptvAccount?> = dataStore.data.map { prefs ->
         prefs[Keys.ACCOUNT]?.let { raw ->
@@ -52,6 +60,8 @@ internal class IptvStore(context: Context) {
                 prefs.remove(Keys.FAVORITES)
                 prefs.remove(Keys.RECENT_CHANNELS)
                 prefs.remove(Keys.RESUME)
+                prefs.remove(Keys.HIDDEN_CATEGORIES)
+                prefs.remove(Keys.PINNED_CATEGORIES)
             } else {
                 prefs[Keys.ACCOUNT] = json.encodeToString(
                     StoredAccount.serializer(),
@@ -119,6 +129,61 @@ internal class IptvStore(context: Context) {
     suspend fun setHideAdult(hide: Boolean) {
         dataStore.edit { prefs -> prefs[Keys.HIDE_ADULT] = hide.toString() }
     }
+
+    /** Hidden provider categories: "SECTION:id" -> name (the name is shown in the list to bring them back). */
+    val hiddenCategories: Flow<Map<String, String>> = dataStore.data.map { prefs -> decodeMap(prefs[Keys.HIDDEN_CATEGORIES]) }
+
+    suspend fun setCategoryHidden(key: String, name: String, hidden: Boolean) {
+        dataStore.edit { prefs ->
+            val current = decodeMap(prefs[Keys.HIDDEN_CATEGORIES])
+            val next = if (hidden) current + (key to name) else current - key
+            prefs[Keys.HIDDEN_CATEGORIES] = json.encodeToString(stringMap, next)
+        }
+    }
+
+    /** Categories moved to the top, first = top-most ("SECTION:id"). */
+    val pinnedCategories: Flow<List<String>> = dataStore.data.map { prefs -> decodeStrings(prefs[Keys.PINNED_CATEGORIES]) }
+
+    suspend fun setCategoryPinned(key: String, pinned: Boolean) {
+        dataStore.edit { prefs ->
+            val current = decodeStrings(prefs[Keys.PINNED_CATEGORIES]).filter { it != key }
+            val next = if (pinned) listOf(key) + current else current
+            prefs[Keys.PINNED_CATEGORIES] = json.encodeToString(ListSerializer(String.serializer()), next)
+        }
+    }
+
+    /** Sort order per section name. */
+    val sorts: Flow<Map<IptvSection, IptvSort>> = dataStore.data.map { prefs ->
+        decodeMap(prefs[Keys.SORTS]).mapNotNull { (k, v) ->
+            val section = IptvSection.entries.firstOrNull { it.name == k } ?: return@mapNotNull null
+            val sort = IptvSort.entries.firstOrNull { it.name == v } ?: return@mapNotNull null
+            section to sort
+        }.toMap()
+    }
+
+    suspend fun setSort(section: IptvSection, sort: IptvSort) {
+        dataStore.edit { prefs ->
+            prefs[Keys.SORTS] = json.encodeToString(stringMap, decodeMap(prefs[Keys.SORTS]) + (section.name to sort.name))
+        }
+    }
+
+    val liveView: Flow<IptvLiveView> = dataStore.data.map { prefs ->
+        IptvLiveView.entries.firstOrNull { it.name == prefs[Keys.LIVE_VIEW] } ?: IptvLiveView.LIST
+    }
+
+    suspend fun setLiveView(view: IptvLiveView) {
+        dataStore.edit { prefs -> prefs[Keys.LIVE_VIEW] = view.name }
+    }
+
+    /** Play a small preview of the focused channel in the list. Off by default: it uses a connection. */
+    val preview: Flow<Boolean> = dataStore.data.map { prefs -> prefs[Keys.PREVIEW] == "true" }
+
+    suspend fun setPreview(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.PREVIEW] = enabled.toString() }
+    }
+
+    private fun decodeMap(raw: String?): Map<String, String> =
+        raw?.let { runCatching { json.decodeFromString(stringMap, it) }.getOrNull() }.orEmpty()
 
     private fun decodeStrings(raw: String?): List<String> =
         raw?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull() }.orEmpty()

@@ -65,6 +65,11 @@ class IptvRepository internal constructor(
     val recentChannels: StateFlow<List<Long>> = store.recentChannels.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val resume: StateFlow<List<IptvResumeEntry>> = store.resume.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val hideAdult: StateFlow<Boolean> = store.hideAdult.stateIn(scope, SharingStarted.Eagerly, true)
+    val hiddenCategories: StateFlow<Map<String, String>> = store.hiddenCategories.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    val pinnedCategories: StateFlow<List<String>> = store.pinnedCategories.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val sorts: StateFlow<Map<IptvSection, IptvSort>> = store.sorts.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    val liveView: StateFlow<IptvLiveView> = store.liveView.stateIn(scope, SharingStarted.Eagerly, IptvLiveView.LIST)
+    val preview: StateFlow<Boolean> = store.preview.stateIn(scope, SharingStarted.Eagerly, false)
 
     private val _accountInfo = MutableStateFlow<IptvAccountInfo?>(null)
     val accountInfo: StateFlow<IptvAccountInfo?> = _accountInfo.asStateFlow()
@@ -86,6 +91,8 @@ class IptvRepository internal constructor(
     private val movieDetailCache = ConcurrentHashMap<Long, IptvMovieDetail>()
     private val seriesDetailCache = ConcurrentHashMap<Long, IptvSeriesDetail>()
     private val epgCache = ConcurrentHashMap<Long, Pair<Long, List<IptvProgramme>>>()
+    private val guideCache = ConcurrentHashMap<Long, Pair<Long, List<IptvProgramme>>>()
+    private val archiveCache = ConcurrentHashMap<Long, Pair<Long, List<IptvProgramme>>>()
     /** Panels throttle bursts; the channel list asks for a guide per visible row. */
     private val epgLimiter = Semaphore(EPG_PARALLEL)
 
@@ -127,11 +134,35 @@ class IptvRepository internal constructor(
     fun clearCaches(includeDisk: Boolean = false) {
         generation++
         memory.clear(); inFlight.clear(); backgroundRefreshes.clear()
-        movieDetailCache.clear(); seriesDetailCache.clear(); epgCache.clear()
+        movieDetailCache.clear(); seriesDetailCache.clear(); epgCache.clear(); guideCache.clear(); archiveCache.clear()
         if (includeDisk) diskClear = scope.launch { disk.clear() }
     }
 
     suspend fun setHideAdult(hide: Boolean) = store.setHideAdult(hide)
+
+    fun setCategoryHidden(section: IptvSection, category: IptvCategory, hidden: Boolean) {
+        scope.launch { store.setCategoryHidden(categoryKey(section, category.id), category.name, hidden) }
+    }
+
+    fun unhideCategory(key: String) {
+        scope.launch { store.setCategoryHidden(key, "", hidden = false) }
+    }
+
+    fun setCategoryPinned(section: IptvSection, categoryId: String, pinned: Boolean) {
+        scope.launch { store.setCategoryPinned(categoryKey(section, categoryId), pinned) }
+    }
+
+    fun setSort(section: IptvSection, sort: IptvSort) {
+        scope.launch { store.setSort(section, sort) }
+    }
+
+    fun setLiveView(view: IptvLiveView) {
+        scope.launch { store.setLiveView(view) }
+    }
+
+    fun setPreview(enabled: Boolean) {
+        scope.launch { store.setPreview(enabled) }
+    }
 
     suspend fun categories(section: IptvSection): List<IptvCategory> =
         catalog("cat_${section.name}", section, CATEGORY_LIST) { client.categories(it, section) }
@@ -157,7 +188,7 @@ class IptvRepository internal constructor(
     }
 
     /** Starts loading the section's full list in the background so search / Favorites are instant later. */
-    fun prefetch(section: IptvSection) {
+    fun prefetch(section: IptvSection): Job =
         scope.launch {
             runCatching {
                 when (section) {
@@ -167,7 +198,6 @@ class IptvRepository internal constructor(
                 }
             }
         }
-    }
 
     private suspend fun <T> sectionList(
         section: IptvSection,
@@ -289,6 +319,61 @@ class IptvRepository internal constructor(
 
     fun cachedNowAndNext(streamId: Long): List<IptvProgramme>? = epgCache[streamId]?.second
 
+    /** Several hours of a channel's guide (now onwards) for the timeline view. */
+    suspend fun guide(streamId: Long): List<IptvProgramme> {
+        val nowSec = System.currentTimeMillis() / 1000
+        guideCache[streamId]?.let { (fetchedAt, list) -> if (nowSec - fetchedAt < GUIDE_TTL_SEC) return list }
+        val account = currentAccount() ?: return emptyList()
+        val list = epgLimiter.withPermit {
+            runCatching { client.shortEpg(account, streamId, limit = GUIDE_LIMIT) }.getOrDefault(emptyList())
+        }.filter { it.endEpochSec > nowSec - GUIDE_PAST_SEC }
+        guideCache[streamId] = nowSec to list
+        // The first entries are also now / next.
+        epgCache[streamId] = nowSec to list.filter { it.endEpochSec > nowSec }
+        return list
+    }
+
+    fun cachedGuide(streamId: Long): List<IptvProgramme>? = guideCache[streamId]?.second
+
+    /**
+     * Shows that can be watched again on a catch-up channel: started within the last
+     * [IptvChannel.archiveDays] days, newest first. The show on air now is included (watch from start).
+     */
+    suspend fun catchup(channel: IptvChannel): List<IptvProgramme> {
+        val nowSec = System.currentTimeMillis() / 1000
+        val all = archiveCache[channel.streamId]?.takeIf { nowSec - it.first < ARCHIVE_TTL_SEC }?.second ?: run {
+            val account = requireAccount()
+            val list = client.fullEpg(account, channel.streamId)
+            archiveCache[channel.streamId] = nowSec to list
+            list
+        }
+        val oldest = nowSec - channel.archiveDays.coerceAtLeast(1) * 86_400L
+        return all.filter { it.startEpochSec in oldest..nowSec }.sortedByDescending { it.startEpochSec }
+    }
+
+    /** What the player opens to watch [programme] from the channel's catch-up archive. */
+    fun catchupPlayable(channel: IptvChannel, programme: IptvProgramme): IptvPlayable {
+        val start = programme.serverStart ?: java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date(programme.startEpochSec * 1000))
+        val minutes = ((programme.endEpochSec - programme.startEpochSec + 59) / 60).toInt()
+        return IptvPlayable(
+            kind = IptvSection.LIVE,
+            id = channel.streamId,
+            title = programme.title,
+            subtitle = channel.name,
+            imageUrl = channel.logoUrl,
+            channelNumber = channel.number,
+            catchupStart = start,
+            catchupDurationMin = minutes
+        )
+    }
+
+    /** Fallback catch-up link for panels that only serve the script form. */
+    suspend fun catchupFallbackUrl(playable: IptvPlayable): String? {
+        val start = playable.catchupStart ?: return null
+        return XtreamClient.timeshiftPhpUrl(requireAccount(), playable.id, start, playable.catchupDurationMin)
+    }
+
     // ---- Favourites / recents / resume ------------------------------------------------------
 
     fun toggleFavorite(key: String) {
@@ -348,6 +433,13 @@ class IptvRepository internal constructor(
 
         private fun fullKey(section: IptvSection): String = "all_${section.name}"
 
+        private const val GUIDE_LIMIT = 40
+        private const val GUIDE_TTL_SEC = 15 * 60L
+        private const val GUIDE_PAST_SEC = 3 * 60 * 60L
+        private const val ARCHIVE_TTL_SEC = 5 * 60L
+
         fun favoriteKey(section: IptvSection, id: Long): String = "${section.name.lowercase()}:$id"
+
+        fun categoryKey(section: IptvSection, categoryId: String): String = "${section.name}:$categoryId"
     }
 }

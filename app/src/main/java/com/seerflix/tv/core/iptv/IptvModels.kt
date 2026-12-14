@@ -120,13 +120,25 @@ data class IptvProgramme(
     val title: String,
     val description: String?,
     val startEpochSec: Long,
-    val endEpochSec: Long
+    val endEpochSec: Long,
+    /** The provider keeps a recording of this show (catch-up). */
+    val hasArchive: Boolean = false,
+    /** Start exactly as the panel wrote it (`yyyy-MM-dd HH:mm:ss`, server time); catch-up links need it. */
+    val serverStart: String? = null
 ) {
     fun progress(nowSec: Long): Float {
         val span = (endEpochSec - startEpochSec).coerceAtLeast(1)
         return ((nowSec - startEpochSec).toFloat() / span).coerceIn(0f, 1f)
     }
+
+    fun isOnAir(nowSec: Long): Boolean = startEpochSec <= nowSec && endEpochSec > nowSec
 }
+
+/** How a section's list is ordered. */
+enum class IptvSort { DEFAULT, NAME, NUMBER, ADDED, RATING }
+
+/** Live TV as a channel list or as a timeline guide. */
+enum class IptvLiveView { LIST, GUIDE }
 
 /** One thing the IPTV player can play. Live items form the zapping list; episodes the auto-next queue. */
 @Immutable
@@ -141,9 +153,13 @@ data class IptvPlayable(
     /** Live channel number shown in the banner. */
     val channelNumber: Int = 0,
     /** Series id for episodes, so "Continue watching" can reopen the show. */
-    val seriesId: Long? = null
+    val seriesId: Long? = null,
+    /** Catch-up of a past show on a live channel: its start as the panel wrote it (`yyyy-MM-dd HH:mm:ss`). */
+    val catchupStart: String? = null,
+    val catchupDurationMin: Int = 0
 ) {
     val resumeKey: String get() = "${kind.name.lowercase()}:$id"
+    val isCatchup: Boolean get() = catchupStart != null
 }
 
 /** Saved position of a movie / episode for "Continue watching". */
