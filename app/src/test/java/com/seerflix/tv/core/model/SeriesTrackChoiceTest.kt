@@ -51,4 +51,13 @@ class SeriesTrackChoiceTest {
         assertSame(start, UserProfile.withSeriesTrackChoice(start, "a", null, null))
         assertSame(start, UserProfile.withSeriesTrackChoice(start, "", "jpn", null))
     }
+
+    @Test
+    fun `speed is kept alongside languages`() {
+        val start = listOf(SeriesTrackChoice("s1", audioLang = "jpn"))
+        val result = UserProfile.withSeriesTrackChoice(start, "s1", null, null, speed = 1.25f)
+        assertEquals(SeriesTrackChoice("s1", audioLang = "jpn", speed = 1.25f), result.single())
+        val again = UserProfile.withSeriesTrackChoice(result, "s1", null, "eng")
+        assertEquals(1.25f, again.single().speed)
+    }
 }

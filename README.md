@@ -84,6 +84,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
+- **Playback speed remembered per series (new)** — pick 1.25x on a show and its next episodes start at 1.25x, saved per profile alongside the series audio/subtitle choice.
 - **Sleep timer: end of programme on Live TV (new)** — on a Live TV channel the "End of video" sleep option becomes **End of programme** and pauses when the show on now ends, using the guide.
 - **Watch time limits & bedtime (new)** — profile settings → Kids tab → Watch Time:
   - **Daily limit**: 30 min, 1 h, 1.5 h, 2 h or 3 h of playback per day. Only time actually playing counts. When it runs out the player stops with "Today's watch time … is used up" and only a Back button. It resets at midnight, or a parent can **Reset today's time** in the same place. Starting something shows how much is left ("45 min left today").

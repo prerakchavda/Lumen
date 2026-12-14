@@ -479,7 +479,7 @@ class PlayerViewModel @Inject constructor(
      * The user picked an audio or subtitle language in the player ([subtitleLang] may be
      * [SeriesTrackChoice.SUBTITLES_OFF]): later episodes of this series start with it.
      */
-    fun rememberSeriesTrackPick(audioLang: String? = null, subtitleLang: String? = null) {
+    fun rememberSeriesTrackPick(audioLang: String? = null, subtitleLang: String? = null, speed: Float? = null) {
         val session = _uiState.value.session ?: return
         val seriesId = session.seriesId?.takeIf { it.isNotBlank() } ?: return
         if (session.isTrailer || session.isLiveTv || session.isCinemaIntro) return
@@ -487,13 +487,13 @@ class PlayerViewModel @Inject constructor(
         val subtitle = if (subtitleLang == SeriesTrackChoice.SUBTITLES_OFF) {
             SeriesTrackChoice.SUBTITLES_OFF
         } else SubtitleTrackSelector.normalizeLanguage(subtitleLang)
-        if (audio == null && subtitle == null) return
+        if (audio == null && subtitle == null && speed == null) return
         viewModelScope.launch {
             val profileId = authRepository.activeProfileFlow.first()?.id ?: return@launch
             authRepository.updateProfile(profileId) {
                 it.copy(
                     seriesTrackChoices = com.seerflix.tv.core.model.UserProfile.withSeriesTrackChoice(
-                        it.seriesTrackChoices, seriesId, audio, subtitle
+                        it.seriesTrackChoices, seriesId, audio, subtitle, speed
                     )
                 )
             }
@@ -880,6 +880,7 @@ class PlayerViewModel @Inject constructor(
                         it.copy(
                             session = adjustedSession,
                             selectedQuality = quality,
+                            selectedSpeed = seriesChoice?.speed?.takeIf { s -> s in 0.25f..4f } ?: it.selectedSpeed,
                             selectedMediaSourceId = adjustedSession.mediaSourceId,
                             selectedAudioStreamIndex = effectiveAudioIndex ?: adjustedSession.activeAudioStreamIndex,
                             requestedAudioStreamIndex = effectiveAudioIndex,
@@ -1609,6 +1610,8 @@ class PlayerViewModel @Inject constructor(
 
     fun setPlaybackSpeed(speed: Float) {
         _uiState.update { it.copy(selectedSpeed = speed) }
+        // Remembered per series, so a show watched at 1.25x starts at 1.25x next time.
+        rememberSeriesTrackPick(speed = speed)
     }
 
     fun selectServerAudioTrack(audioStreamIndex: Int, currentPosMs: Long, forceHls: Boolean = false) {

@@ -142,7 +142,9 @@ data class LiveTvReminder(
 data class SeriesTrackChoice(
     val seriesId: String,
     val audioLang: String? = null,
-    val subtitleLang: String? = null
+    val subtitleLang: String? = null,
+    /** Playback speed last picked for this series; null = never changed. */
+    val speed: Float? = null
 ) {
     companion object {
         const val SUBTITLES_OFF = "off"
@@ -288,14 +290,16 @@ data class UserProfile(
             current: List<SeriesTrackChoice>,
             seriesId: String,
             audioLang: String?,
-            subtitleLang: String?
+            subtitleLang: String?,
+            speed: Float? = null
         ): List<SeriesTrackChoice> {
-            if (seriesId.isBlank() || (audioLang == null && subtitleLang == null)) return current
+            if (seriesId.isBlank() || (audioLang == null && subtitleLang == null && speed == null)) return current
             val existing = current.firstOrNull { it.seriesId == seriesId }
             val merged = SeriesTrackChoice(
                 seriesId = seriesId,
                 audioLang = audioLang ?: existing?.audioLang,
-                subtitleLang = subtitleLang ?: existing?.subtitleLang
+                subtitleLang = subtitleLang ?: existing?.subtitleLang,
+                speed = speed ?: existing?.speed
             )
             return (listOf(merged) + current.filterNot { it.seriesId == seriesId }).take(MAX_SERIES_TRACK_CHOICES)
         }
