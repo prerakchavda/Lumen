@@ -31,10 +31,6 @@ internal class IptvStore(context: Context) {
 
     private object Keys {
         val ACCOUNT = stringPreferencesKey("account")
-        val FAVORITES = stringPreferencesKey("favorites")
-        val RECENT_CHANNELS = stringPreferencesKey("recent_channels")
-        val HISTORY = stringPreferencesKey("watched_history")
-        val RESUME = stringPreferencesKey("resume")
         val HIDE_ADULT = stringPreferencesKey("hide_adult")
         val HIDDEN_CATEGORIES = stringPreferencesKey("hidden_categories")
         val PINNED_CATEGORIES = stringPreferencesKey("pinned_categories")
@@ -66,10 +62,7 @@ internal class IptvStore(context: Context) {
             if (account == null || previous?.serverUrl != account.serverUrl || previous?.username != account.username) {
                 prefs.remove(Keys.ACCOUNT)
                 // Another provider has other ids: its favourites / resume points would be wrong.
-                prefs.remove(Keys.FAVORITES)
-                prefs.remove(Keys.RECENT_CHANNELS)
-                prefs.remove(Keys.RESUME)
-                prefs.remove(Keys.HISTORY)
+                IptvProfileKeys.clearProvider(prefs)
                 prefs.remove(Keys.HIDDEN_CATEGORIES)
                 prefs.remove(Keys.PINNED_CATEGORIES)
             }
@@ -82,51 +75,60 @@ internal class IptvStore(context: Context) {
         }
     }
 
-    val favorites: Flow<Set<String>> = observe(Keys.FAVORITES).map { decodeStrings(it).toSet() }
+    suspend fun migratePersonalData(owner: String?) {
+        dataStore.edit { IptvProfileKeys.migrate(it, owner) }
+    }
 
-    suspend fun toggleFavorite(key: String) {
-        dataStore.edit { prefs ->
-            val current = decodeStrings(prefs[Keys.FAVORITES])
-            val next = if (key in current) current - key else current + key
-            prefs[Keys.FAVORITES] = json.encodeToString(ListSerializer(String.serializer()), next)
+    inner class Personal(private val keys: IptvProfileKeys) {
+        val favorites: Flow<Set<String>> = observe(keys.favorites).map { decodeStrings(it).toSet() }
+
+        suspend fun toggleFavorite(key: String) {
+            dataStore.edit { prefs ->
+                if (prefs[Keys.ACCOUNT] == null) return@edit
+                val current = decodeStrings(prefs[keys.favorites])
+                val next = if (key in current) current - key else current + key
+                prefs[keys.favorites] = json.encodeToString(ListSerializer(String.serializer()), next)
+            }
         }
-    }
 
-    val recentChannels: Flow<List<Long>> = observe(Keys.RECENT_CHANNELS).map { raw ->
-        decodeStrings(raw).mapNotNull { it.toLongOrNull() }
-    }
-
-    suspend fun markChannelWatched(streamId: Long) {
-        dataStore.edit { prefs ->
-            val current = decodeStrings(prefs[Keys.RECENT_CHANNELS])
-            val next = (listOf(streamId.toString()) + current.filter { it != streamId.toString() }).take(MAX_RECENT_CHANNELS)
-            prefs[Keys.RECENT_CHANNELS] = json.encodeToString(ListSerializer(String.serializer()), next)
+        val recentChannels: Flow<List<Long>> = observe(keys.recents).map { raw ->
+            decodeStrings(raw).mapNotNull { it.toLongOrNull() }
         }
-    }
 
-    private val entries = ListSerializer(IptvResumeEntry.serializer())
-
-    private fun decodeEntries(raw: String?) = raw?.let {
-        runCatching { json.decodeFromString(entries, it) }.getOrNull()
-    }.orEmpty()
-
-    val resume = observe(Keys.RESUME).map { raw -> decodeEntries(raw).sortedByDescending { it.updatedAtMs } }
-    val history = observe(Keys.HISTORY).map { decodeEntries(it) }
-
-    suspend fun saveResume(entry: IptvResumeEntry, next: IptvResumeEntry?, manual: Boolean?) {
-        dataStore.edit { prefs ->
-            if (prefs[Keys.ACCOUNT] == null) return@edit
-            val before = IptvProgress(decodeEntries(prefs[Keys.RESUME]), decodeEntries(prefs[Keys.HISTORY]))
-            val after = before.record(entry, next, manual)
-            if (before.resume != after.resume) prefs[Keys.RESUME] = json.encodeToString(entries, after.resume)
-            if (before.history != after.history) prefs[Keys.HISTORY] = json.encodeToString(entries, after.history)
+        suspend fun markChannelWatched(streamId: Long) {
+            dataStore.edit { prefs ->
+                if (prefs[Keys.ACCOUNT] == null) return@edit
+                val current = decodeStrings(prefs[keys.recents])
+                val next = (listOf(streamId.toString()) + current.filter { it != streamId.toString() }).take(MAX_RECENT_CHANNELS)
+                prefs[keys.recents] = json.encodeToString(ListSerializer(String.serializer()), next)
+            }
         }
-    }
 
-    suspend fun removeResume(key: String) {
-        dataStore.edit { prefs ->
-            val current = decodeEntries(prefs[Keys.RESUME])
-            prefs[Keys.RESUME] = json.encodeToString(ListSerializer(IptvResumeEntry.serializer()), current.filter { it.key != key })
+        private val entries = ListSerializer(IptvResumeEntry.serializer())
+
+        private fun decodeEntries(raw: String?) = raw?.let {
+            runCatching { json.decodeFromString(entries, it) }.getOrNull()
+        }.orEmpty()
+
+        val resume = observe(keys.resume).map { raw -> decodeEntries(raw).sortedByDescending { it.updatedAtMs } }
+        val history = observe(keys.history).map { decodeEntries(it) }
+
+        suspend fun saveResume(entry: IptvResumeEntry, next: IptvResumeEntry?, manual: Boolean?) {
+            dataStore.edit { prefs ->
+                if (prefs[Keys.ACCOUNT] == null) return@edit
+                val before = IptvProgress(decodeEntries(prefs[keys.resume]), decodeEntries(prefs[keys.history]))
+                val after = before.record(entry, next, manual)
+                if (before.resume != after.resume) prefs[keys.resume] = json.encodeToString(entries, after.resume)
+                if (before.history != after.history) prefs[keys.history] = json.encodeToString(entries, after.history)
+            }
+        }
+
+        suspend fun removeResume(key: String) {
+            dataStore.edit { prefs ->
+                if (prefs[Keys.ACCOUNT] == null) return@edit
+                val current = decodeEntries(prefs[keys.resume])
+                prefs[keys.resume] = json.encodeToString(ListSerializer(IptvResumeEntry.serializer()), current.filter { it.key != key })
+            }
         }
     }
 

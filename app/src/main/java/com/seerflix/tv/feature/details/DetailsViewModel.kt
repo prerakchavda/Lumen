@@ -715,7 +715,8 @@ class DetailsViewModel @Inject constructor(
             if (iptvRepository.currentAccount() == null) return@launch
             val year = item.releaseYear?.take(4)?.toIntOrNull() ?: IptvTitles.yearOf(item.releaseDate)
             val titles = listOf(item.title)
-            val saved = iptvRepository.resume.value
+            val bookmarks = iptvRepository.bookmarksFor(profile.id)
+            val saved = bookmarks.first()
             val link = runCatching {
                 when (item.mediaType) {
                     MediaType.MOVIE -> {
@@ -731,7 +732,7 @@ class DetailsViewModel @Inject constructor(
                     MediaType.EPISODE -> null
                 }
             }.getOrNull() ?: return@launch
-            iptvRepository.resume.collect { entries ->
+            bookmarks.collect { entries ->
                 val pos = link.movie?.let { m -> entries.firstOrNull { it.key == "movies:${m.streamId}" }?.positionMs } ?: 0L
                 _uiState.update {
                     if (it.item?.tmdbId != item.tmdbId || it.item?.mediaType != item.mediaType) it

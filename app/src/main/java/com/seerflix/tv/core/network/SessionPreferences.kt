@@ -353,7 +353,12 @@ class SessionPreferences private constructor(
         rebuildSelfSignedHosts()
     }
 
+    @Volatile
+    internal var cachedActiveProfileId: String? = null
+        private set
+
     private fun installActiveProfile(profile: UserProfile?) {
+        cachedActiveProfileId = profile?.id
         installSeerrIdentity(profile)
         val creds = profile?.serverCredentials.orEmpty()
         val homeUser = profile?.jellyfinUserId.orEmpty()

@@ -84,6 +84,8 @@ class IptvPlayerViewModel @Inject constructor(
     @PlayerClient val httpClient: OkHttpClient,
     val sharedPlayer: IptvSharedPlayer
 ) : ViewModel() {
+    private val personal = repository.personal(sessionPreferences.cachedActiveProfileId, viewModelScope)
+
 
     private val watchTime = WatchTimeTracker(authRepository)
     private val profileFlow = authRepository.activeProfileFlow
@@ -113,9 +115,9 @@ class IptvPlayerViewModel @Inject constructor(
     init {
         val queue = repository.queue.value
         _state.update { it.copy(queue = queue, index = repository.queueStartIndex) }
-        viewModelScope.launch { repository.favorites.collect { fav -> _state.update { it.copy(favorites = fav) } } }
+        viewModelScope.launch { personal.favorites.collect { fav -> _state.update { it.copy(favorites = fav) } } }
         viewModelScope.launch {
-            repository.recentChannels.collect { recentIds ->
+            personal.recentChannels.collect { recentIds ->
                 if (_state.value.current?.kind == IptvSection.LIVE) {
                     refreshRecentChannels(recentIds)
                 }
@@ -184,7 +186,7 @@ class IptvPlayerViewModel @Inject constructor(
         _state.update { it.copy(index = index, error = null, programmes = emptyList()) }
         prepare(playable, startPositionMs)
         if (live) {
-            repository.markChannelWatched(playable.id)
+            personal.markChannelWatched(playable.id)
             refreshEpg(playable)
         }
     }
@@ -409,7 +411,7 @@ class IptvPlayerViewModel @Inject constructor(
     fun playNext(): Boolean {
         val s = _state.value
         if (s.isLive || s.index + 1 >= s.queue.size) return false
-        load(s.index + 1, repository.resumePositionMs(s.queue[s.index + 1].resumeKey))
+        load(s.index + 1, personal.resumePositionMs(s.queue[s.index + 1].resumeKey))
         return true
     }
 
@@ -470,11 +472,11 @@ class IptvPlayerViewModel @Inject constructor(
             IptvSection.SERIES -> current.seriesId?.let { IptvRepository.favoriteKey(IptvSection.SERIES, it) }
             else -> IptvRepository.favoriteKey(current.kind, current.id)
         } ?: return
-        repository.toggleFavorite(key)
+        personal.toggleFavorite(key)
     }
 
     fun toggleFavoriteFor(streamId: Long) {
-        repository.toggleFavorite(IptvRepository.favoriteKey(IptvSection.LIVE, streamId))
+        personal.toggleFavorite(IptvRepository.favoriteKey(IptvSection.LIVE, streamId))
     }
 
     fun isFavorite(): Boolean {
@@ -494,7 +496,7 @@ class IptvPlayerViewModel @Inject constructor(
         val now = System.currentTimeMillis()
         val s = _state.value
         val next = s.queue.getOrNull(s.index + 1)?.bookmark(0L, 0L, now)
-        repository.saveResume(current.bookmark(positionMs, durationMs, now), next)
+        personal.saveResume(current.bookmark(positionMs, durationMs, now), next)
     }
 
     private fun friendly(message: String?): String {

@@ -156,6 +156,8 @@ class IptvViewModel @Inject constructor(
     val sharedPlayer: IptvSharedPlayer,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
+    private val personal = repository.personal(sessionPreferences.cachedActiveProfileId, viewModelScope)
+
 
     /**
      * Set when opened from a Lumen details page for one show (route `iptv/series/{seriesId}`): only
@@ -206,12 +208,12 @@ class IptvViewModel @Inject constructor(
 
     fun setWatched(detail: IptvSeriesDetail, ep: IptvEpisode, watched: Boolean) {
         val entry = ep.playable(detail.series).bookmark(0L, 0L, System.currentTimeMillis())
-        repository.saveResume(entry, manual = watched)
+        personal.saveResume(entry, manual = watched)
     }
 
     init {
         viewModelScope.launch {
-            repository.history.collect { entries ->
+            personal.history.collect { entries ->
                 _state.update { it.copy(history = entries) }
                 val state = _state.value
                 if (state.signedIn && state.section != IptvSection.LIVE && linkedSeriesId == null) {
@@ -240,11 +242,11 @@ class IptvViewModel @Inject constructor(
         }
         viewModelScope.launch {
             combine(
-                repository.favorites,
-                repository.resume,
+                personal.favorites,
+                personal.resume,
                 repository.hideAdult,
                 repository.accountInfo,
-                repository.recentChannels
+                personal.recentChannels
             ) { fav, resume, hide, info, _ -> PersonalData(fav, resume, hide, info) }
                 .collect { data ->
                     val hideChanged = _state.value.hideAdult != data.hideAdult
@@ -427,7 +429,7 @@ class IptvViewModel @Inject constructor(
                     // Favorites / recents need the whole channel list: only open on them once it's saved
                     // or for Live, where the list is small enough to be worth the wait.
                     section == IptvSection.LIVE && s.favorites.any { it.startsWith("live:") } -> IptvVirtualCategory.FAVORITES
-                    section == IptvSection.LIVE && repository.recentChannels.value.isNotEmpty() -> IptvVirtualCategory.RECENT
+                    section == IptvSection.LIVE && personal.recentChannels.value.isNotEmpty() -> IptvVirtualCategory.RECENT
                     fullReady && section != IptvSection.LIVE && s.favorites.any { it.startsWith(section.name.lowercase() + ":") } ->
                         IptvVirtualCategory.FAVORITES
                     provider.isNotEmpty() -> provider.first().id
@@ -553,7 +555,7 @@ class IptvViewModel @Inject constructor(
                         .filter { IptvRepository.favoriteKey(IptvSection.LIVE, it.streamId) in s.favorites }
                     IptvVirtualCategory.RECENT -> {
                         val byId = repository.channels(null).associateBy { it.streamId }
-                        repository.recentChannels.value.mapNotNull { byId[it] }
+                        personal.recentChannels.value.mapNotNull { byId[it] }
                     }
                     IptvVirtualCategory.ALL -> repository.channels(null)
                     else -> repository.channels(categoryId)
@@ -684,7 +686,7 @@ class IptvViewModel @Inject constructor(
             val prefix = section.name.lowercase() + ":"
             val counts = HashMap<String, Int>()
             counts[IptvVirtualCategory.FAVORITES] = s.favorites.count { it.startsWith(prefix) }
-            if (section == IptvSection.LIVE) counts[IptvVirtualCategory.RECENT] = repository.recentChannels.value.size
+            if (section == IptvSection.LIVE) counts[IptvVirtualCategory.RECENT] = personal.recentChannels.value.size
             else {
                 counts[IptvVirtualCategory.CONTINUE] = s.resumeByKey.values.count { it.kind == section.name }
                 counts[IptvVirtualCategory.RECENT] = s.history.filter { it.kind == section.name }
@@ -821,9 +823,9 @@ class IptvViewModel @Inject constructor(
         _epg.update { it.withIptvRow(streamId, list) }
     }
 
-    fun toggleFavorite(section: IptvSection, id: Long) = repository.toggleFavorite(IptvRepository.favoriteKey(section, id))
+    fun toggleFavorite(section: IptvSection, id: Long) = personal.toggleFavorite(IptvRepository.favoriteKey(section, id))
 
-    fun removeResume(key: String) = repository.removeResume(key)
+    fun removeResume(key: String) = personal.removeResume(key)
 
     // ---- Playback -----------------------------------------------------------------------------------
 
@@ -891,7 +893,7 @@ class IptvViewModel @Inject constructor(
             imageUrl = m.posterUrl,
             containerExtension = m.containerExtension
         )
-        val start = if (resume) repository.resumePositionMs(playable.resumeKey) else 0L
+        val start = if (resume) personal.resumePositionMs(playable.resumeKey) else 0L
         repository.setQueue(listOf(playable), 0, start)
     }
 
@@ -927,7 +929,7 @@ class IptvViewModel @Inject constructor(
         val queue = season.map { it.playable(detail.series) }
         val index = season.indexOfFirst { it.id == episode.id }.coerceAtLeast(0)
         val key = queue.getOrNull(index)?.resumeKey
-        val start = if (resume && key != null) repository.resumePositionMs(key) else 0L
+        val start = if (resume && key != null) personal.resumePositionMs(key) else 0L
         repository.setQueue(queue, index, start)
     }
 

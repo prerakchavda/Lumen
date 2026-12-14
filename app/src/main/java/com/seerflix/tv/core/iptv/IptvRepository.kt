@@ -41,12 +41,14 @@ import javax.inject.Singleton
 class IptvRepository internal constructor(
     private val client: XtreamClient,
     private val store: IptvStore,
-    private val disk: IptvDiskCache
+    private val disk: IptvDiskCache,
+    private val sessions: com.seerflix.tv.core.network.SessionPreferences? = null
 ) {
     @Inject
     constructor(
         @ApplicationContext context: Context,
-        @MediaClient http: OkHttpClient
+        @MediaClient http: OkHttpClient,
+        sessions: com.seerflix.tv.core.network.SessionPreferences
     ) : this(
         XtreamClient(
             http.newBuilder()
@@ -55,7 +57,8 @@ class IptvRepository internal constructor(
                 .build()
         ),
         IptvStore(context),
-        IptvDiskCache(File(context.cacheDir, "iptv"), XtreamClient.LENIENT_JSON)
+        IptvDiskCache(File(context.cacheDir, "iptv"), XtreamClient.LENIENT_JSON),
+        sessions
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -66,10 +69,6 @@ class IptvRepository internal constructor(
     }
 
     val account: Flow<IptvAccount?> = store.account
-    val favorites: StateFlow<Set<String>> = store.favorites.stateIn(scope, SharingStarted.Eagerly, emptySet())
-    val recentChannels: StateFlow<List<Long>> = store.recentChannels.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val history = store.history.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val resume: StateFlow<List<IptvResumeEntry>> = store.resume.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val hideAdult: StateFlow<Boolean> = store.hideAdult.stateIn(scope, SharingStarted.Eagerly, true)
     val hiddenCategories: StateFlow<Map<String, String>> = store.hiddenCategories.stateIn(scope, SharingStarted.Eagerly, emptyMap())
     val pinnedCategories: StateFlow<List<String>> = store.pinnedCategories.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -427,23 +426,20 @@ class IptvRepository internal constructor(
 
     // ---- Favourites / recents / resume ------------------------------------------------------
 
-    fun toggleFavorite(key: String) {
-        scope.launch { store.toggleFavorite(key) }
+    private val migration = scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        val owner = sessions?.profilesFlow?.first()?.singleOrNull()?.takeUnless { it.isRestricted }
+        store.migratePersonalData(owner?.id)
     }
 
-    fun markChannelWatched(streamId: Long) {
-        scope.launch { store.markChannelWatched(streamId) }
+    internal suspend fun bookmarksFor(profileId: String): Flow<List<IptvResumeEntry>> {
+        migration.await()
+        return store.Personal(IptvProfileKeys(profileId)).resume
     }
 
-    fun saveResume(entry: IptvResumeEntry, next: IptvResumeEntry? = null, manual: Boolean? = null) {
-        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { store.saveResume(entry, next, manual) }
+    internal fun personal(profileId: String?, reader: CoroutineScope): IptvPersonalData {
+        val data = profileId?.takeIf { it.isNotBlank() }?.let { store.Personal(IptvProfileKeys(it)) }
+        return IptvPersonalData(data, reader, scope, migration)
     }
-
-    fun removeResume(key: String) {
-        scope.launch { store.removeResume(key) }
-    }
-
-    fun resumePositionMs(key: String): Long = resume.value.firstOrNull { it.key == key }?.positionMs ?: 0L
 
     // ---- Playback ------------------------------------------------------------------------------
 

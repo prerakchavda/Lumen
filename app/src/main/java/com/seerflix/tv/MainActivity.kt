@@ -381,6 +381,11 @@ private fun SeerflixNavGraph(
 ) {
     val navController = rememberNavController()
     val iptvAccount by iptvRepository.account.collectAsStateWithLifecycle(initialValue = null)
+    val ownerId = activeProfile?.takeUnless { it.isRestricted }?.id
+    val iptvData = androidx.compose.runtime.key(ownerId) {
+        val reader = androidx.compose.runtime.rememberCoroutineScope()
+        remember(iptvRepository) { iptvRepository.personal(ownerId, reader) }
+    }
     var startDestination by remember { mutableStateOf<String?>(null) }
     var showSplash by remember { mutableStateOf(true) }
     val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
@@ -610,12 +615,12 @@ private fun SeerflixNavGraph(
 
         composable(Routes.HOME) {
             val strings = com.seerflix.tv.core.i18n.AppStrings.current
-            val bookmarks by iptvRepository.resume.collectAsStateWithLifecycle()
+            val bookmarks = androidx.compose.runtime.key(iptvData) { iptvData.resume.collectAsStateWithLifecycle().value }
             val resumeScope = androidx.compose.runtime.rememberCoroutineScope()
             var pending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
             HomeScreen(
                 bookmarks = if (activeProfile?.isRestricted == false && iptvAccount != null) bookmarks else emptyList(),
-                onRemoveIptv = iptvRepository::removeResume,
+                onRemoveIptv = iptvData::removeResume,
                 onResumeIptv = { entry ->
                     pending?.cancel()
                     pending = resumeScope.launch {
@@ -623,7 +628,7 @@ private fun SeerflixNavGraph(
                             iptvRepository.queueFor(entry)
                         }
                         if (navController.currentDestination?.route == Routes.HOME &&
-                            authRepository.activeProfileFlow.first()?.isRestricted == false &&
+                            ownerId != null && authRepository.activeProfileFlow.first()?.takeUnless { it.isRestricted }?.id == ownerId &&
                             iptvRepository.currentAccount() != null) {
                             iptvRepository.setQueue(queue, index, entry.positionMs)
                             navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true }
@@ -728,7 +733,7 @@ private fun SeerflixNavGraph(
                                 navController.navigate(Routes.iptvSeries(hit.seriesId)) { launchSingleTop = true }
                             iptvAccount != null && hit.playable != null -> {
                                 val item = hit.playable
-                                iptvRepository.setQueue(listOf(item), 0, iptvRepository.resumePositionMs(item.resumeKey))
+                                iptvRepository.setQueue(listOf(item), 0, iptvData.resumePositionMs(item.resumeKey))
                                 navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true }
                             }
                         }
