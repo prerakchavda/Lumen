@@ -14,6 +14,7 @@ import com.seerflix.tv.core.iptv.IptvMovieDetail
 import com.seerflix.tv.core.iptv.IptvPlayable
 import com.seerflix.tv.core.iptv.IptvProgramme
 import com.seerflix.tv.core.iptv.IptvRepository
+import com.seerflix.tv.core.iptv.withIptvRow
 import com.seerflix.tv.core.iptv.IptvResumeEntry
 import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.IptvSeries
@@ -178,11 +179,12 @@ class IptvViewModel @Inject constructor(
     private val _epg = MutableStateFlow<Map<Long, List<IptvProgramme>>>(emptyMap())
     val epg: StateFlow<Map<Long, List<IptvProgramme>>> = _epg.asStateFlow()
     private var epgJob: Job? = null
-    private val epgRequested = HashSet<Long>()
+    private var guideEpoch = 0
+    private var epgRequested = HashSet<Long>()
     /** Several hours of guide per channel, for the timeline view. */
     private val _guide = MutableStateFlow<Map<Long, List<IptvProgramme>>>(emptyMap())
     val guide: StateFlow<Map<Long, List<IptvProgramme>>> = _guide.asStateFlow()
-    private val guideRequested = HashSet<Long>()
+    private var guideRequested = HashSet<Long>()
     private var countsJob: Job? = null
     /**
      * True from the moment playback is requested until the hub is shown again: pauses new delayed
@@ -342,6 +344,7 @@ class IptvViewModel @Inject constructor(
 
     fun signOut() {
         viewModelScope.launch {
+            clearGuideRows()
             repository.signOut()
             _state.update { IptvUiState(accountChecked = true) }
         }
@@ -353,11 +356,19 @@ class IptvViewModel @Inject constructor(
         viewModelScope.launch { repository.setHideAdult(hide) }
     }
 
+    private fun clearGuideRows() {
+        guideEpoch++
+        epgJob?.cancel()
+        epgRequested = HashSet()
+        guideRequested = HashSet()
+        _epg.value = emptyMap()
+        _guide.value = emptyMap()
+    }
+
     /** Refresh button: drops the saved lists and asks the provider again. */
     fun refreshAll() {
         repository.clearCaches(includeDisk = true)
-        synchronized(epgRequested) { epgRequested.clear() }
-        _epg.value = emptyMap()
+        clearGuideRows()
         viewModelScope.launch { repository.refreshAccountInfo() }
         loadSection(_state.value.section, keepCategory = true)
     }
@@ -726,15 +737,10 @@ class IptvViewModel @Inject constructor(
     /** A guide row came on screen: fetch several hours of its programmes. */
     fun requestGuide(channel: IptvChannel) {
         repository.cachedGuide(channel.streamId)?.let { cached ->
-            if (_guide.value[channel.streamId] !== cached) _guide.update { it + (channel.streamId to cached) }
+            if (_guide.value[channel.streamId] !== cached) _guide.update { it.withIptvRow(channel.streamId, cached) }
             return
         }
-        synchronized(guideRequested) { if (!guideRequested.add(channel.streamId)) return }
-        viewModelScope.launch {
-            val list = repository.guide(channel.streamId)
-            _guide.update { it + (channel.streamId to list) }
-            synchronized(guideRequested) { guideRequested.remove(channel.streamId) }
-        }
+        requestListing(channel.streamId, timeline = true)
     }
 
     // ---- Catch-up ---------------------------------------------------------------------------------
@@ -776,10 +782,12 @@ class IptvViewModel @Inject constructor(
     fun onChannelFocused(channel: IptvChannel) {
         repository.cachedNowAndNext(channel.streamId)?.let { putEpg(channel.streamId, it) }
         epgJob?.cancel()
+        val epoch = guideEpoch
         epgJob = viewModelScope.launch {
             // Only fetch once focus rests, not for every channel scrolled past.
             delay(300)
-            putEpg(channel.streamId, repository.nowAndNext(channel.streamId))
+            val list = repository.nowAndNext(channel.streamId)
+            if (epoch == guideEpoch) putEpg(channel.streamId, list)
         }
     }
 
@@ -788,15 +796,27 @@ class IptvViewModel @Inject constructor(
         // No guide id: most panels have no listings for it, so don't spend a request.
         if (channel.epgChannelId.isNullOrBlank()) return
         repository.cachedNowAndNext(channel.streamId)?.let { putEpg(channel.streamId, it); return }
-        synchronized(epgRequested) { if (!epgRequested.add(channel.streamId)) return }
+        requestListing(channel.streamId, timeline = false)
+    }
+
+    private fun requestListing(id: Long, timeline: Boolean) {
+        val pending = if (timeline) guideRequested else epgRequested
+        val epoch = guideEpoch
+        if (!pending.add(id)) return
         viewModelScope.launch {
-            putEpg(channel.streamId, repository.nowAndNext(channel.streamId))
-            synchronized(epgRequested) { epgRequested.remove(channel.streamId) }
+            try {
+                val list = if (timeline) repository.guide(id) else repository.nowAndNext(id)
+                if (epoch != guideEpoch) return@launch
+                if (timeline) _guide.update { it.withIptvRow(id, list) }
+                else putEpg(id, list)
+            } finally {
+                pending.remove(id)
+            }
         }
     }
 
     private fun putEpg(streamId: Long, list: List<IptvProgramme>) {
-        _epg.update { it + (streamId to list) }
+        _epg.update { it.withIptvRow(streamId, list) }
     }
 
     fun toggleFavorite(section: IptvSection, id: Long) = repository.toggleFavorite(IptvRepository.favoriteKey(section, id))

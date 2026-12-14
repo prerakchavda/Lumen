@@ -7,6 +7,7 @@ import com.seerflix.tv.core.iptv.IptvCategory
 import com.seerflix.tv.core.iptv.IptvPlayable
 import com.seerflix.tv.core.iptv.IptvProgramme
 import com.seerflix.tv.core.iptv.IptvRepository
+import com.seerflix.tv.core.iptv.withIptvRow
 import com.seerflix.tv.core.iptv.IptvResumeEntry
 import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.XtreamClient
@@ -180,7 +181,7 @@ class IptvPlayerViewModel @Inject constructor(
         triedAlternateFormat = false
         triedCatchupFallback = false
         val live = playable.kind == IptvSection.LIVE && !playable.isCatchup
-        _state.update { it.copy(index = index, error = null, programmes = if (live) it.programmes else emptyList()) }
+        _state.update { it.copy(index = index, error = null, programmes = emptyList()) }
         prepare(playable, startPositionMs)
         if (live) {
             repository.markChannelWatched(playable.id)
@@ -284,38 +285,29 @@ class IptvPlayerViewModel @Inject constructor(
 
     /** Loads now/next EPG for a visible row inside the in-player glass channel list. */
     fun requestChannelEpg(streamId: Long) {
-        repository.cachedNowAndNext(streamId)?.let { cached ->
-            if (_state.value.channelEpg[streamId] == null) {
-                _state.update { it.copy(channelEpg = it.channelEpg + (streamId to cached)) }
-            }
-            return
-        }
-        if (!rowEpgRequested.add(streamId)) return
-        viewModelScope.launch {
-            val list = runCatching { repository.nowAndNext(streamId) }.getOrDefault(emptyList())
-            _state.update { it.copy(channelEpg = it.channelEpg + (streamId to list)) }
-        }
+        requestListing(streamId, timeline = false)
     }
 
-    /** Loads multi-hour EPG timeline for a visible row inside the translucent in-player EPG overlay. */
     fun requestGuideEpg(streamId: Long) {
-        repository.cachedGuide(streamId)?.let { cached ->
-            if (_state.value.guideEpg[streamId] !== cached) {
-                _state.update { it.copy(guideEpg = it.guideEpg + (streamId to cached)) }
-            }
-            return
-        }
-        if (!guideEpgRequested.add(streamId)) return
+        requestListing(streamId, timeline = true)
+    }
+
+    private fun requestListing(id: Long, timeline: Boolean) {
+        val pending = if (timeline) guideEpgRequested else rowEpgRequested
+        if (!pending.add(id)) return
         viewModelScope.launch {
-            val list = runCatching { repository.guide(streamId) }.getOrDefault(emptyList())
-            val nowSec = System.currentTimeMillis() / 1000
-            _state.update {
-                it.copy(
-                    guideEpg = it.guideEpg + (streamId to list),
-                    channelEpg = it.channelEpg + (streamId to list.filter { p -> p.endEpochSec > nowSec })
-                )
+            try {
+                val shows = if (timeline) repository.guide(id) else repository.nowAndNext(id)
+                val upcoming = if (timeline) repository.cachedNowAndNext(id) else shows
+                _state.update {
+                    it.copy(
+                        guideEpg = if (timeline) it.guideEpg.withIptvRow(id, shows) else it.guideEpg,
+                        channelEpg = if (upcoming != null) it.channelEpg.withIptvRow(id, upcoming) else it.channelEpg
+                    )
+                }
+            } finally {
+                pending.remove(id)
             }
-            guideEpgRequested.remove(streamId)
         }
     }
 

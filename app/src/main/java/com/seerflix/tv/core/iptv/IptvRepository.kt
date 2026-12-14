@@ -94,11 +94,7 @@ class IptvRepository internal constructor(
     /** Deleting the saved lists (Refresh / sign-out); loads wait for it so they can't read the old copy. */
     @Volatile private var diskClear: Job? = null
 
-    private val movieDetailCache = ConcurrentHashMap<Long, IptvMovieDetail>()
-    private val seriesDetailCache = ConcurrentHashMap<Long, IptvSeriesDetail>()
-    private val epgCache = ConcurrentHashMap<Long, Pair<Long, List<IptvProgramme>>>()
-    private val guideCache = ConcurrentHashMap<Long, Pair<Long, List<IptvProgramme>>>()
-    private val archiveCache = ConcurrentHashMap<Long, Pair<Long, List<IptvProgramme>>>()
+    @Volatile private var caches = IptvCaches()
     /** Panels throttle bursts; the channel list asks for a guide per visible row. */
     private val epgLimiter = Semaphore(EPG_PARALLEL)
 
@@ -140,7 +136,7 @@ class IptvRepository internal constructor(
     fun clearCaches(includeDisk: Boolean = false) {
         generation++
         memory.clear(); inFlight.clear(); backgroundRefreshes.clear()
-        movieDetailCache.clear(); seriesDetailCache.clear(); epgCache.clear(); guideCache.clear(); archiveCache.clear()
+        caches = IptvCaches()
         movieLinks = null; seriesLinks = null
         if (includeDisk) diskClear = scope.launch { disk.clear() }
     }
@@ -294,11 +290,13 @@ class IptvRepository internal constructor(
     }
 
     suspend fun movieDetail(movie: IptvMovie): IptvMovieDetail {
+        val movieDetailCache = caches.movies
         movieDetailCache[movie.streamId]?.let { return it }
         return client.vodInfo(requireAccount(), movie).also { movieDetailCache[movie.streamId] = it }
     }
 
     suspend fun seriesDetail(series: IptvSeries): IptvSeriesDetail {
+        val seriesDetailCache = caches.series
         seriesDetailCache[series.seriesId]?.let { return it }
         return client.seriesInfo(requireAccount(), series).also { seriesDetailCache[series.seriesId] = it }
     }
@@ -348,38 +346,44 @@ class IptvRepository internal constructor(
             (list as? List<*>)?.firstNotNullOfOrNull { (it as? IptvSeries)?.takeIf { s -> s.seriesId == seriesId } }
         } ?: series(null).firstOrNull { it.seriesId == seriesId }
 
-    /** Now / next for a channel; cached for a couple of minutes and dropped once "now" has ended. */
-    suspend fun nowAndNext(streamId: Long): List<IptvProgramme> {
-        val nowSec = System.currentTimeMillis() / 1000
-        epgCache[streamId]?.let { (fetchedAt, list) ->
-            val stillValid = nowSec - fetchedAt < EPG_TTL_SEC && (list.firstOrNull()?.endEpochSec ?: Long.MAX_VALUE) > nowSec
-            if (stillValid) return list
+    fun cachedNowAndNext(streamId: Long): List<IptvProgramme>? =
+        caches.nowNext.fresh(streamId, System.currentTimeMillis() / 1000)
+
+    fun cachedGuide(streamId: Long): List<IptvProgramme>? =
+        caches.guide.fresh(streamId, System.currentTimeMillis() / 1000)
+
+    suspend fun nowAndNext(streamId: Long): List<IptvProgramme> = listings(streamId, timeline = false)
+
+    suspend fun guide(streamId: Long): List<IptvProgramme> = listings(streamId, timeline = true)
+
+    private suspend fun listings(streamId: Long, timeline: Boolean): List<IptvProgramme> {
+        val snapshot = caches
+        val cache = if (timeline) snapshot.guide else snapshot.nowNext
+        cache.fresh(streamId, System.currentTimeMillis() / 1000)?.let { return it }
+        val account = currentAccount() ?: return emptyList()
+        return epgLimiter.withPermit {
+            if (snapshot !== caches) return@withPermit emptyList()
+            cache.fresh(streamId, System.currentTimeMillis() / 1000)?.let { return@withPermit it }
+            val shows = try {
+                if (timeline) client.shortEpg(account, streamId, limit = GUIDE_LIMIT)
+                else client.shortEpg(account, streamId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // An unavailable panel is not a successful empty schedule. Allow a later retry.
+                return@withPermit emptyList()
+            }
+            if (snapshot !== caches) return@withPermit emptyList()
+            val now = System.currentTimeMillis() / 1000
+            val upcoming = shows.filter { it.endEpochSec > now }
+            snapshot.nowNext.put(streamId, now, upcoming)
+            if (timeline) {
+                val schedule = shows.filter { it.endEpochSec > now - GUIDE_PAST_SEC }
+                snapshot.guide.put(streamId, now, schedule)
+                schedule
+            } else upcoming
         }
-        val account = currentAccount() ?: return emptyList()
-        val list = epgLimiter.withPermit {
-            runCatching { client.shortEpg(account, streamId) }.getOrDefault(emptyList())
-        }.filter { it.endEpochSec > nowSec }
-        epgCache[streamId] = nowSec to list
-        return list
     }
-
-    fun cachedNowAndNext(streamId: Long): List<IptvProgramme>? = epgCache[streamId]?.second
-
-    /** Several hours of a channel's guide (now onwards) for the timeline view. */
-    suspend fun guide(streamId: Long): List<IptvProgramme> {
-        val nowSec = System.currentTimeMillis() / 1000
-        guideCache[streamId]?.let { (fetchedAt, list) -> if (nowSec - fetchedAt < GUIDE_TTL_SEC) return list }
-        val account = currentAccount() ?: return emptyList()
-        val list = epgLimiter.withPermit {
-            runCatching { client.shortEpg(account, streamId, limit = GUIDE_LIMIT) }.getOrDefault(emptyList())
-        }.filter { it.endEpochSec > nowSec - GUIDE_PAST_SEC }
-        guideCache[streamId] = nowSec to list
-        // The first entries are also now / next.
-        epgCache[streamId] = nowSec to list.filter { it.endEpochSec > nowSec }
-        return list
-    }
-
-    fun cachedGuide(streamId: Long): List<IptvProgramme>? = guideCache[streamId]?.second
 
     /**
      * Shows that can be watched again on a catch-up channel: started within the last
@@ -387,10 +391,11 @@ class IptvRepository internal constructor(
      */
     suspend fun catchup(channel: IptvChannel): List<IptvProgramme> {
         val nowSec = System.currentTimeMillis() / 1000
-        val all = archiveCache[channel.streamId]?.takeIf { nowSec - it.first < ARCHIVE_TTL_SEC }?.second ?: run {
+        val archive = caches.archive
+        val all = archive.fresh(channel.streamId, nowSec) ?: run {
             val account = requireAccount()
             val list = client.fullEpg(account, channel.streamId)
-            archiveCache[channel.streamId] = nowSec to list
+            archive.put(channel.streamId, nowSec, list)
             list
         }
         val oldest = nowSec - channel.archiveDays.coerceAtLeast(1) * 86_400L
@@ -467,7 +472,6 @@ class IptvRepository internal constructor(
         currentAccount() ?: throw IptvAuthException("Not signed in to IPTV")
 
     companion object {
-        private const val EPG_TTL_SEC = 120L
         private const val EPG_PARALLEL = 4
         /** A saved catalogue older than this is shown at once and refreshed in the background. */
         private const val DISK_FRESH_MS = 6 * 60 * 60 * 1000L
@@ -481,9 +485,7 @@ class IptvRepository internal constructor(
         private fun fullKey(section: IptvSection): String = "all2_${section.name}"
 
         private const val GUIDE_LIMIT = 40
-        private const val GUIDE_TTL_SEC = 15 * 60L
         private const val GUIDE_PAST_SEC = 3 * 60 * 60L
-        private const val ARCHIVE_TTL_SEC = 5 * 60L
 
         fun favoriteKey(section: IptvSection, id: Long): String = "${section.name.lowercase()}:$id"
 

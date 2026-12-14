@@ -93,6 +93,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.seerflix.tv.core.iptv.BufferingWatchdog
 import com.seerflix.tv.core.iptv.IptvCategory
 import com.seerflix.tv.core.iptv.IptvPlayable
 import com.seerflix.tv.core.iptv.IptvProgramme
@@ -315,10 +316,21 @@ fun IptvPlayerScreen(
 
     // Position ticker + periodic resume save.
     LaunchedEffect(player) {
+        val watchdog = BufferingWatchdog()
         var sinceSave = 0L
         while (true) {
             delay(500)
             positionMs = player.currentPosition
+            val session = currentState
+            val waiting = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING &&
+                session.stream?.playable == session.current && session.error == null &&
+                session.watchTimeBlockedMessage == null
+            if (watchdog.timedOut(session.stream?.token, waiting, android.os.SystemClock.elapsedRealtime())) {
+                // Stop the stalled source before scheduling recovery so it cannot resume mid-backoff.
+                player.stop()
+                viewModel.onPlaybackError(null, positionMs)
+                continue
+            }
             if (player.duration > 0) durationMs = player.duration
             sinceSave += 500
             if (sinceSave >= SAVE_EVERY_MS && player.isPlaying) {
@@ -913,7 +925,13 @@ private fun ChannelListPanel(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (state.index - 4).coerceAtLeast(0))
     val currentFocus = remember { FocusRequester() }
     val groupsFocus = remember { FocusRequester() }
-    val nowSec = remember { System.currentTimeMillis() / 1000 }
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowSec = System.currentTimeMillis() / 1000
+        }
+    }
 
     LaunchedEffect(state.queue, showGroups) {
         delay(50)
@@ -1063,7 +1081,7 @@ private fun ChannelListPanel(
                     val playing = index == state.index
                     val fav = IptvRepository.favoriteKey(IptvSection.LIVE, item.id) in state.favorites
                     val now = state.channelEpg[item.id]?.firstOrNull { it.startEpochSec <= nowSec && it.endEpochSec > nowSec }
-                    LaunchedEffect(item.id) {
+                    LaunchedEffect(item.id, nowSec / 60L) {
                         delay(200)
                         onRequestEpg(item.id)
                     }
@@ -1480,7 +1498,7 @@ private fun TransparentEpgOverlay(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                 ) {
                     itemsIndexed(state.queue, key = { _, ch -> ch.id }) { index, channel ->
-                        LaunchedEffect(channel.id) {
+                        LaunchedEffect(channel.id, nowSec / 60L) {
                             delay(200)
                             onRequestGuide(channel.id)
                         }
