@@ -3,6 +3,7 @@ package com.seerflix.tv.feature.iptv
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,8 +42,10 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
@@ -75,6 +78,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -1275,22 +1279,66 @@ private fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult:
         return
     }
     val fallbackPosters by viewModel.fallbackPosters.collectAsStateWithLifecycle()
-    PosterGrid(state.itemsKey) {
-        itemsIndexed(state.movies, key = { _, it -> it.streamId }) { index, movie ->
-            val resume = state.resumeByKey["movies:${movie.streamId}"]
-            PosterCard(
-                modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
-                title = movie.name,
-                imageUrl = movie.posterUrl,
-                fallbackImageUrl = fallbackPosters["movie:${movie.streamId}"],
-                onNeedFallback = { viewModel.requestFallbackPoster(movie) },
-                caption = movie.rating?.let { "★ %.1f".format(it) },
-                progress = resume?.progress,
-                isFavorite = IptvRepository.favoriteKey(IptvSection.MOVIES, movie.streamId) in state.favorites,
-                restoreKey = "movie:${movie.streamId}",
-                onClick = { viewModel.openMovie(movie) },
-                onLongClick = { viewModel.toggleFavorite(IptvSection.MOVIES, movie.streamId) }
+    var focusedMovieId by remember(state.itemsKey) { mutableStateOf<Long?>(null) }
+    val focusedMovie = remember(state.movies, focusedMovieId) {
+        state.movies.firstOrNull { it.streamId == focusedMovieId } ?: state.movies.firstOrNull()
+    }
+    val focusedResume = focusedMovie?.let { state.resumeByKey["movies:${it.streamId}"] }
+    val focusedFav = focusedMovie?.let { IptvRepository.favoriteKey(IptvSection.MOVIES, it.streamId) in state.favorites } == true
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (focusedMovie != null) {
+            val heroPoster = focusedMovie.posterUrl ?: fallbackPosters["movie:${focusedMovie.streamId}"]
+            val addedDate = remember(focusedMovie.addedEpochSec) {
+                focusedMovie.addedEpochSec?.takeIf { it > 0L }?.let {
+                    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000L))
+                }
+            }
+            val remainingText = focusedResume?.let {
+                val remMs = (it.durationMs - it.positionMs).coerceAtLeast(0L)
+                if (remMs > 0L) formatDuration(remMs) else null
+            }
+            VodSpotlightHero(
+                title = focusedMovie.name,
+                posterUrl = heroPoster,
+                backdropUrl = heroPoster,
+                placeholderIcon = Icons.Filled.Movie,
+                rating = focusedMovie.rating,
+                badges = buildList {
+                    focusedMovie.containerExtension.takeIf { it.isNotBlank() }?.uppercase()?.let { add(it) }
+                    addedDate?.let { add(it) }
+                },
+                subtitle = null,
+                plot = null,
+                isFavorite = focusedFav,
+                resumeProgress = focusedResume?.progress,
+                resumeLabel = focusedResume?.let { r ->
+                    if (remainingText != null) "${S.iptvResumeAt.format(formatDuration(r.positionMs))} · $remainingText"
+                    else S.iptvResumeAt.format(formatDuration(r.positionMs))
+                }
             )
+            Spacer(Modifier.height(10.dp))
+        }
+        PosterGrid(state.itemsKey, modifier = Modifier.weight(1f)) {
+            itemsIndexed(state.movies, key = { _, it -> it.streamId }) { index, movie ->
+                val resume = state.resumeByKey["movies:${movie.streamId}"]
+                PosterCard(
+                    modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
+                    title = movie.name,
+                    imageUrl = movie.posterUrl,
+                    fallbackImageUrl = fallbackPosters["movie:${movie.streamId}"],
+                    onNeedFallback = { viewModel.requestFallbackPoster(movie) },
+                    ratingBadge = movie.rating?.let { "★ %.1f".format(it) },
+                    caption = movie.containerExtension.takeIf { it.isNotBlank() }?.uppercase(),
+                    placeholderIcon = Icons.Filled.Movie,
+                    progress = resume?.progress,
+                    isFavorite = IptvRepository.favoriteKey(IptvSection.MOVIES, movie.streamId) in state.favorites,
+                    restoreKey = "movie:${movie.streamId}",
+                    onFocused = { focusedMovieId = movie.streamId },
+                    onClick = { viewModel.openMovie(movie) },
+                    onLongClick = { viewModel.toggleFavorite(IptvSection.MOVIES, movie.streamId) }
+                )
+            }
         }
     }
 }
@@ -1317,25 +1365,57 @@ private fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: () 
             EmptyBox(S.iptvEmptyContinueEpisodes)
             return
         }
-        PosterGrid(state.itemsKey) {
-            itemsIndexed(state.continueEpisodes, key = { _, it -> it.key }) { index, entry ->
-                PosterCard(
-                    modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
-                    title = entry.title,
-                    imageUrl = entry.imageUrl,
-                    caption = entry.subtitle,
-                    progress = entry.progress,
+        var focusedEntryKey by remember(state.itemsKey) { mutableStateOf<String?>(null) }
+        val focusedEntry = remember(state.continueEpisodes, focusedEntryKey) {
+            state.continueEpisodes.firstOrNull { it.key == focusedEntryKey } ?: state.continueEpisodes.firstOrNull()
+        }
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (focusedEntry != null) {
+                val remMs = (focusedEntry.durationMs - focusedEntry.positionMs).coerceAtLeast(0L)
+                VodSpotlightHero(
+                    title = focusedEntry.title,
+                    posterUrl = focusedEntry.imageUrl,
+                    backdropUrl = focusedEntry.imageUrl,
+                    placeholderIcon = Icons.Filled.VideoLibrary,
+                    rating = null,
+                    badges = listOfNotNull(
+                        focusedEntry.containerExtension.takeIf { it.isNotBlank() }?.uppercase()
+                    ),
+                    subtitle = focusedEntry.subtitle,
+                    plot = null,
                     isFavorite = false,
-                    restoreKey = "continue:${entry.key}",
-                    onClick = {
-                        restore.value = "continue:${entry.key}"
-                        scope.launch {
-                            viewModel.prepareContinueEpisode(entry)
-                            onPlay()
-                        }
-                    },
-                    onLongClick = { confirmRemove = entry }
+                    resumeProgress = focusedEntry.progress,
+                    resumeLabel = if (remMs > 0L) {
+                        "${S.iptvResumeAt.format(formatDuration(focusedEntry.positionMs))} · ${formatDuration(remMs)}"
+                    } else {
+                        S.iptvResumeAt.format(formatDuration(focusedEntry.positionMs))
+                    }
                 )
+                Spacer(Modifier.height(10.dp))
+            }
+            PosterGrid(state.itemsKey, modifier = Modifier.weight(1f)) {
+                itemsIndexed(state.continueEpisodes, key = { _, it -> it.key }) { index, entry ->
+                    PosterCard(
+                        modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
+                        title = entry.title,
+                        imageUrl = entry.imageUrl,
+                        ratingBadge = null,
+                        caption = entry.subtitle,
+                        placeholderIcon = Icons.Filled.VideoLibrary,
+                        progress = entry.progress,
+                        isFavorite = false,
+                        restoreKey = "continue:${entry.key}",
+                        onFocused = { focusedEntryKey = entry.key },
+                        onClick = {
+                            restore.value = "continue:${entry.key}"
+                            scope.launch {
+                                viewModel.prepareContinueEpisode(entry)
+                                onPlay()
+                            }
+                        },
+                        onLongClick = { confirmRemove = entry }
+                    )
+                }
             }
         }
         return
@@ -1350,36 +1430,241 @@ private fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: () 
         return
     }
     val fallbackPosters by viewModel.fallbackPosters.collectAsStateWithLifecycle()
-    PosterGrid(state.itemsKey) {
-        itemsIndexed(state.series, key = { _, it -> it.seriesId }) { index, series ->
-            PosterCard(
-                modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
-                title = series.name,
-                imageUrl = series.coverUrl,
-                fallbackImageUrl = fallbackPosters["series:${series.seriesId}"],
-                onNeedFallback = { viewModel.requestFallbackPoster(series) },
-                caption = listOfNotNull(series.releaseDate?.take(4), series.rating?.let { "★ %.1f".format(it) }).joinToString("  ").ifBlank { null },
-                progress = null,
-                isFavorite = IptvRepository.favoriteKey(IptvSection.SERIES, series.seriesId) in state.favorites,
-                restoreKey = "series:${series.seriesId}",
-                onClick = { viewModel.openSeries(series) },
-                onLongClick = { viewModel.toggleFavorite(IptvSection.SERIES, series.seriesId) }
+    var focusedSeriesId by remember(state.itemsKey) { mutableStateOf<Long?>(null) }
+    val focusedSeries = remember(state.series, focusedSeriesId) {
+        state.series.firstOrNull { it.seriesId == focusedSeriesId } ?: state.series.firstOrNull()
+    }
+    val focusedFav = focusedSeries?.let { IptvRepository.favoriteKey(IptvSection.SERIES, it.seriesId) in state.favorites } == true
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (focusedSeries != null) {
+            val heroPoster = focusedSeries.coverUrl ?: fallbackPosters["series:${focusedSeries.seriesId}"]
+            VodSpotlightHero(
+                title = focusedSeries.name,
+                posterUrl = heroPoster,
+                backdropUrl = focusedSeries.backdropUrl ?: heroPoster,
+                placeholderIcon = Icons.Filled.VideoLibrary,
+                rating = focusedSeries.rating,
+                badges = buildList {
+                    focusedSeries.releaseDate?.take(4)?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    focusedSeries.genre
+                        ?.split(',', '/', '|')
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        ?.take(2)
+                        ?.forEach { add(it) }
+                },
+                subtitle = null,
+                plot = focusedSeries.plot,
+                isFavorite = focusedFav,
+                resumeProgress = null,
+                resumeLabel = null
             )
+            Spacer(Modifier.height(10.dp))
+        }
+        PosterGrid(state.itemsKey, modifier = Modifier.weight(1f)) {
+            itemsIndexed(state.series, key = { _, it -> it.seriesId }) { index, series ->
+                PosterCard(
+                    modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
+                    title = series.name,
+                    imageUrl = series.coverUrl,
+                    fallbackImageUrl = fallbackPosters["series:${series.seriesId}"],
+                    onNeedFallback = { viewModel.requestFallbackPoster(series) },
+                    ratingBadge = series.rating?.let { "★ %.1f".format(it) },
+                    caption = series.releaseDate?.take(4)?.takeIf { it.isNotBlank() } ?: series.genre?.substringBefore(',')?.trim(),
+                    placeholderIcon = Icons.Filled.VideoLibrary,
+                    progress = null,
+                    isFavorite = IptvRepository.favoriteKey(IptvSection.SERIES, series.seriesId) in state.favorites,
+                    restoreKey = "series:${series.seriesId}",
+                    onFocused = { focusedSeriesId = series.seriesId },
+                    onClick = { viewModel.openSeries(series) },
+                    onLongClick = { viewModel.toggleFavorite(IptvSection.SERIES, series.seriesId) }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact TiviPalette glass spotlight hero shown above the Movies and Series grids.
+ * Non-focusable so D-pad navigation stays crisp between the category sidebar, top bar, and poster grid.
+ */
+@Composable
+private fun VodSpotlightHero(
+    title: String,
+    posterUrl: String?,
+    backdropUrl: String?,
+    placeholderIcon: ImageVector,
+    rating: Double?,
+    badges: List<String>,
+    subtitle: String?,
+    plot: String?,
+    isFavorite: Boolean,
+    resumeProgress: Float?,
+    resumeLabel: String?
+) {
+    val colors = SeerflixTokens.colors
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(132.dp)
+            .clip(shape)
+            .background(TiviPalette.panelBg)
+            .border(1.dp, TiviPalette.hairline, shape)
+    ) {
+        if (backdropUrl != null) {
+            AsyncImage(
+                model = backdropUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.28f,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.55f)
+                    .align(Alignment.CenterEnd)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to TiviPalette.panelBg,
+                            0.52f to TiviPalette.panelBg.copy(alpha = 0.92f),
+                            1f to TiviPalette.panelBg.copy(alpha = 0.38f)
+                        )
+                    )
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(TiviPalette.cardSurface)
+                    .border(1.dp, TiviPalette.hairlineStrong, RoundedCornerShape(8.dp))
+            ) {
+                Icon(placeholderIcon, contentDescription = null, tint = TiviPalette.textMuted, modifier = Modifier.size(26.dp))
+                if (posterUrl != null) {
+                    AsyncImage(
+                        model = posterUrl,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        color = TiviPalette.textPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isFavorite) {
+                        Icon(
+                            Icons.Filled.Star,
+                            contentDescription = S.iptvFavorite,
+                            tint = TiviPalette.gold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    rating?.let {
+                        TechBadge(
+                            text = "★ %.1f".format(it),
+                            background = TiviPalette.gold.copy(alpha = 0.16f),
+                            textColor = TiviPalette.gold,
+                            borderColor = TiviPalette.gold.copy(alpha = 0.4f)
+                        )
+                    }
+                    badges.forEach { badge ->
+                        TechBadge(
+                            text = badge,
+                            background = TiviPalette.cardElevated,
+                            textColor = TiviPalette.textSecondary,
+                            borderColor = TiviPalette.hairline
+                        )
+                    }
+                    if (resumeLabel != null) {
+                        TechBadge(
+                            text = resumeLabel,
+                            background = colors.accent.copy(alpha = 0.2f),
+                            textColor = TiviPalette.textPrimary,
+                            borderColor = colors.accent.copy(alpha = 0.45f)
+                        )
+                    }
+                }
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = colors.accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!plot.isNullOrBlank()) {
+                    Text(
+                        text = plot,
+                        color = TiviPalette.textSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else if (resumeProgress != null && resumeProgress > 0f) {
+                    Spacer(Modifier.height(2.dp))
+                    ProgressBar(
+                        progress = resumeProgress,
+                        modifier = Modifier.fillMaxWidth(0.55f),
+                        track = Color.White.copy(alpha = 0.14f),
+                        height = 4.dp
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun PosterGrid(listKey: String?, content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
+private fun PosterGrid(
+    listKey: String?,
+    modifier: Modifier = Modifier,
+    content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit
+) {
     // A new category / search starts at the top; coming back from the player keeps the position.
     val gridState = androidx.compose.runtime.saveable.rememberSaveable(listKey, saver = androidx.compose.foundation.lazy.grid.LazyGridState.Saver) {
         androidx.compose.foundation.lazy.grid.LazyGridState()
     }
     LazyVerticalGrid(
         state = gridState,
-        columns = GridCells.Adaptive(minSize = 128.dp),
-        modifier = Modifier.fillMaxSize().focusGroup(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp, start = 4.dp, end = 4.dp),
+        columns = GridCells.Adaptive(minSize = 132.dp),
+        modifier = modifier.fillMaxSize().focusGroup(),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp, start = 6.dp, end = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content
@@ -1391,7 +1676,9 @@ private fun PosterCard(
     modifier: Modifier = Modifier,
     title: String,
     imageUrl: String?,
+    ratingBadge: String? = null,
     caption: String?,
+    placeholderIcon: ImageVector = Icons.Filled.Movie,
     progress: Float?,
     isFavorite: Boolean,
     restoreKey: String? = null,
@@ -1399,22 +1686,35 @@ private fun PosterCard(
     fallbackImageUrl: String? = null,
     /** Called once when [imageUrl] is missing or fails, to look up [fallbackImageUrl]. */
     onNeedFallback: (() -> Unit)? = null,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.04f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "posterScale"
+    )
     var primaryFailed by remember(imageUrl) { mutableStateOf(false) }
     val needFallback = imageUrl == null || primaryFailed
     if (needFallback && onNeedFallback != null && fallbackImageUrl == null) {
         LaunchedEffect(imageUrl) { onNeedFallback() }
     }
     val shownImage = if (needFallback) fallbackImageUrl else imageUrl
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(10.dp)
     Column(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .restoreFocus(restoreKey)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                if (it.isFocused && !focused) onFocused()
+                focused = it.isFocused
+            }
             .tvClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(
@@ -1422,17 +1722,28 @@ private fun PosterCard(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .clip(shape)
-                .background(colors.surfaceElevated)
-                .border(if (focused) 3.dp else 0.dp, if (focused) colors.focusBorder else Color.Transparent, shape)
+                .background(TiviPalette.cardSurface)
+                .border(
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) colors.accent else TiviPalette.hairline,
+                    shape = shape
+                )
         ) {
-            Text(
-                title,
-                color = colors.textMuted,
-                fontSize = 13.sp,
-                modifier = Modifier.align(Alignment.Center).padding(10.dp),
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxSize().padding(10.dp)
+            ) {
+                Icon(placeholderIcon, contentDescription = null, tint = TiviPalette.textMuted.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    title,
+                    color = TiviPalette.textMuted,
+                    fontSize = 12.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (shownImage != null) {
                 AsyncImage(
                     model = shownImage,
@@ -1442,28 +1753,72 @@ private fun PosterCard(
                     onError = { if (shownImage == imageUrl) primaryFailed = true }
                 )
             }
-            if (isFavorite) {
-                Icon(
-                    Icons.Filled.Star,
-                    contentDescription = S.iptvFavorite,
-                    tint = colors.accent,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp)
+            if (ratingBadge != null) {
+                Text(
+                    text = ratingBadge,
+                    color = TiviPalette.gold,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(TiviPalette.epgOverlayBg)
+                        .border(1.dp, TiviPalette.hairline, RoundedCornerShape(5.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }
+            if (isFavorite) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(TiviPalette.epgOverlayBg)
+                        .border(1.dp, TiviPalette.gold.copy(alpha = 0.45f), CircleShape)
+                ) {
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = S.iptvFavorite,
+                        tint = TiviPalette.gold,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
             if (progress != null && progress > 0f) {
-                ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp))
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)))
+                        )
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                ) {
+                    ProgressBar(progress, Modifier.fillMaxWidth(), track = Color.White.copy(alpha = 0.22f), height = 3.5.dp)
+                }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             title,
-            color = if (focused) colors.white else colors.textPrimary,
+            color = if (focused) TiviPalette.textPrimary else TiviPalette.textPrimary.copy(alpha = 0.88f),
             fontSize = 13.sp,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        caption?.let { Text(it, color = colors.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        caption?.let {
+            Text(
+                it,
+                color = if (focused) colors.accent else TiviPalette.textMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -1481,42 +1836,139 @@ private fun MovieDetailDialog(
 ) {
     val colors = SeerflixTokens.colors
     val playFocus = remember { FocusRequester() }
+    val genres = remember(detail.genre) {
+        detail.genre
+            ?.split(',', '/', '|')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.take(3)
+            .orEmpty()
+    }
     FullScreenDialog(onDismiss) {
         LaunchedEffect(Unit) {
             delay(60)
             runCatching { playFocus.requestFocus() }
         }
         Backdrop(detail.backdropUrl ?: detail.movie.posterUrl)
-        Row(modifier = Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 40.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 56.dp, vertical = 40.dp)
+        ) {
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .width(200.dp)
+                    .width(214.dp)
                     .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surfaceElevated)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TiviPalette.cardSurface)
+                    .border(1.dp, TiviPalette.hairlineStrong, RoundedCornerShape(12.dp))
             ) {
+                Icon(Icons.Filled.Movie, contentDescription = null, tint = TiviPalette.textMuted, modifier = Modifier.size(44.dp))
                 detail.movie.posterUrl?.let {
-                    AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    AsyncImage(model = it, contentDescription = detail.movie.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             }
-            Spacer(Modifier.width(32.dp))
-            Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Text(detail.movie.name, color = colors.white, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                val meta = listOfNotNull(
-                    detail.releaseDate?.take(4),
-                    detail.durationSec?.let { formatDuration(it * 1000) },
-                    detail.movie.rating?.let { "★ %.1f".format(it) },
-                    detail.genre
-                ).joinToString("  ·  ")
-                if (meta.isNotBlank()) Text(meta, color = colors.textSecondary, fontSize = 14.sp)
+            Spacer(Modifier.width(34.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    detail.movie.name,
+                    color = TiviPalette.textPrimary,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 38.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    detail.movie.rating?.let {
+                        TechBadge(
+                            text = "★ %.1f".format(it),
+                            background = TiviPalette.gold.copy(alpha = 0.16f),
+                            textColor = TiviPalette.gold,
+                            borderColor = TiviPalette.gold.copy(alpha = 0.45f)
+                        )
+                    }
+                    detail.releaseDate?.take(4)?.takeIf { it.isNotBlank() }?.let {
+                        TechBadge(text = it, background = TiviPalette.cardElevated, textColor = TiviPalette.textPrimary)
+                    }
+                    detail.durationSec?.takeIf { it > 0L }?.let {
+                        TechBadge(text = formatDuration(it * 1000L), background = TiviPalette.cardElevated, textColor = TiviPalette.textPrimary)
+                    }
+                    detail.movie.containerExtension.takeIf { it.isNotBlank() }?.uppercase()?.let {
+                        TechBadge(
+                            text = it,
+                            background = colors.accent.copy(alpha = 0.16f),
+                            textColor = colors.accent,
+                            borderColor = colors.accent.copy(alpha = 0.4f)
+                        )
+                    }
+                    genres.forEach { g ->
+                        TechBadge(text = g, background = TiviPalette.panelGlass, textColor = TiviPalette.textSecondary)
+                    }
+                }
+                if (resume != null && resume.progress > 0f) {
+                    Spacer(Modifier.height(14.dp))
+                    val remMs = (resume.durationMs - resume.positionMs).coerceAtLeast(0L)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .widthIn(max = 520.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TiviPalette.panelGlass)
+                            .border(1.dp, TiviPalette.hairline, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                S.iptvResumeAt.format(formatDuration(resume.positionMs)),
+                                color = TiviPalette.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (remMs > 0L) {
+                                Text(
+                                    "${formatDuration(remMs)} left",
+                                    color = TiviPalette.textSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        ProgressBar(resume.progress, Modifier.fillMaxWidth(), track = Color.White.copy(alpha = 0.14f), height = 4.dp)
+                    }
+                }
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (resume != null) {
-                        ActionButton(S.iptvResumeAt.format(formatDuration(resume.positionMs)), primary = true, modifier = Modifier.focusRequester(playFocus)) { onPlay(true) }
-                        ActionButton(S.iptvPlayFromStart, primary = false) { onPlay(false) }
+                        ActionButton(
+                            S.iptvResumeAt.format(formatDuration(resume.positionMs)),
+                            primary = true,
+                            icon = Icons.Filled.PlayArrow,
+                            modifier = Modifier.focusRequester(playFocus)
+                        ) { onPlay(true) }
+                        ActionButton(
+                            S.iptvPlayFromStart,
+                            primary = false,
+                            icon = Icons.Filled.Replay
+                        ) { onPlay(false) }
                     } else {
-                        ActionButton(S.iptvPlay, primary = true, modifier = Modifier.focusRequester(playFocus)) { onPlay(false) }
+                        ActionButton(
+                            S.iptvPlay,
+                            primary = true,
+                            icon = Icons.Filled.PlayArrow,
+                            modifier = Modifier.focusRequester(playFocus)
+                        ) { onPlay(false) }
                     }
                     ActionButton(
                         if (isFavorite) S.iptvRemoveFavorite else S.iptvAddFavorite,
@@ -1527,12 +1979,34 @@ private fun MovieDetailDialog(
                 }
                 Spacer(Modifier.height(18.dp))
                 if (loading) {
-                    Text(S.iptvLoadingDetails, color = colors.textMuted, fontSize = 13.sp)
+                    Text(S.iptvLoadingDetails, color = TiviPalette.textMuted, fontSize = 13.sp)
                 }
-                detail.plot?.let { Text(it, color = colors.textPrimary, fontSize = 15.sp, lineHeight = 22.sp) }
-                Spacer(Modifier.height(12.dp))
-                detail.director?.let { Text(S.iptvDirector.format(it), color = colors.textSecondary, fontSize = 13.sp) }
-                detail.cast?.let { Text(S.iptvCast.format(it), color = colors.textSecondary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                val hasBody = !detail.plot.isNullOrBlank() || !detail.director.isNullOrBlank() || !detail.cast.isNullOrBlank()
+                if (hasBody) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .widthIn(max = 760.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(TiviPalette.panelGlass)
+                            .border(1.dp, TiviPalette.hairline, RoundedCornerShape(12.dp))
+                            .padding(18.dp)
+                    ) {
+                        detail.plot?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, color = TiviPalette.textPrimary, fontSize = 15.sp, lineHeight = 22.sp)
+                        }
+                        if (!detail.director.isNullOrBlank() || !detail.cast.isNullOrBlank()) {
+                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
+                        }
+                        detail.director?.takeIf { it.isNotBlank() }?.let {
+                            Text(S.iptvDirector.format(it), color = TiviPalette.textSecondary, fontSize = 13.sp)
+                        }
+                        detail.cast?.takeIf { it.isNotBlank() }?.let {
+                            Text(S.iptvCast.format(it), color = TiviPalette.textSecondary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
     }
@@ -1555,6 +2029,14 @@ private fun SeriesDetailDialog(
     val episodes = selectedSeason?.let { detail.episodesBySeason[it] }.orEmpty()
     // Next up: the episode after the last one watched, else the in-progress one, else the first.
     val lastWatched = resumeByKey.values.filter { it.seriesId == detail.series.seriesId }.maxByOrNull { it.updatedAtMs }
+    val genres = remember(detail.series.genre) {
+        detail.series.genre
+            ?.split(',', '/', '|')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.take(3)
+            .orEmpty()
+    }
     FullScreenDialog(onDismiss) {
         LaunchedEffect(loading) {
             delay(60)
@@ -1562,86 +2044,268 @@ private fun SeriesDetailDialog(
         }
         Backdrop(detail.series.backdropUrl ?: detail.series.coverUrl)
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 32.dp)) {
-            Text(detail.series.name, color = colors.white, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            val meta = listOfNotNull(
-                detail.series.releaseDate?.take(4),
-                detail.series.rating?.let { "★ %.1f".format(it) },
-                detail.series.genre,
-                detail.seasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 season" else "$it seasons" }
-            ).joinToString("  ·  ")
-            if (meta.isNotBlank()) Text(meta, color = colors.textSecondary, fontSize = 14.sp)
-            detail.series.plot?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, color = colors.textPrimary, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 820.dp))
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val continueEp = lastWatched?.let { lw -> detail.episodesBySeason.values.flatten().firstOrNull { it.id == lw.id } }
-                    ?: detail.episodesBySeason.values.firstOrNull()?.firstOrNull()
-                if (continueEp != null) {
-                    ActionButton(
-                        if (lastWatched != null) S.iptvContinueEpisode.format(continueEp.season, continueEp.episodeNumber) else S.iptvPlayEpisode.format(continueEp.season, continueEp.episodeNumber),
-                        primary = true,
-                        modifier = Modifier.focusRequester(firstFocus)
-                    ) { onPlayEpisode(continueEp) }
-                    Spacer(Modifier.width(10.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                if (detail.series.coverUrl != null) {
+                    Box(
+                        modifier = Modifier
+                            .width(112.dp)
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TiviPalette.cardSurface)
+                            .border(1.dp, TiviPalette.hairlineStrong, RoundedCornerShape(10.dp))
+                    ) {
+                        AsyncImage(
+                            model = detail.series.coverUrl,
+                            contentDescription = detail.series.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.width(22.dp))
                 }
-                ActionButton(
-                    if (isFavorite) S.iptvRemoveFavorite else S.iptvAddFavorite,
-                    primary = false,
-                    icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                    modifier = if (continueEp == null) Modifier.focusRequester(firstFocus) else Modifier,
-                    onClick = onToggleFavorite
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        detail.series.name,
+                        color = TiviPalette.textPrimary,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        detail.series.rating?.let {
+                            TechBadge(
+                                text = "★ %.1f".format(it),
+                                background = TiviPalette.gold.copy(alpha = 0.16f),
+                                textColor = TiviPalette.gold,
+                                borderColor = TiviPalette.gold.copy(alpha = 0.45f)
+                            )
+                        }
+                        detail.series.releaseDate?.take(4)?.takeIf { it.isNotBlank() }?.let {
+                            TechBadge(text = it, background = TiviPalette.cardElevated, textColor = TiviPalette.textPrimary)
+                        }
+                        detail.seasons.size.takeIf { it > 0 }?.let { count ->
+                            TechBadge(
+                                text = if (count == 1) S.iptvOneSeason else S.iptvSeasons.format(count),
+                                background = colors.accent.copy(alpha = 0.16f),
+                                textColor = colors.accent,
+                                borderColor = colors.accent.copy(alpha = 0.4f)
+                            )
+                        }
+                        genres.forEach { g ->
+                            TechBadge(text = g, background = TiviPalette.panelGlass, textColor = TiviPalette.textSecondary)
+                        }
+                    }
+                    detail.series.plot?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            it,
+                            color = TiviPalette.textSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 820.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val continueEp = lastWatched?.let { lw -> detail.episodesBySeason.values.flatten().firstOrNull { it.id == lw.id } }
+                            ?: detail.episodesBySeason.values.firstOrNull()?.firstOrNull()
+                        if (continueEp != null) {
+                            ActionButton(
+                                if (lastWatched != null) S.iptvContinueEpisode.format(continueEp.season, continueEp.episodeNumber) else S.iptvPlayEpisode.format(continueEp.season, continueEp.episodeNumber),
+                                primary = true,
+                                icon = Icons.Filled.PlayArrow,
+                                modifier = Modifier.focusRequester(firstFocus)
+                            ) { onPlayEpisode(continueEp) }
+                        }
+                        ActionButton(
+                            if (isFavorite) S.iptvRemoveFavorite else S.iptvAddFavorite,
+                            primary = false,
+                            icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            modifier = if (continueEp == null) Modifier.focusRequester(firstFocus) else Modifier,
+                            onClick = onToggleFavorite
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
+            Spacer(Modifier.height(12.dp))
             if (loading) {
-                Text(S.iptvLoadingEpisodes, color = colors.textMuted, fontSize = 13.sp)
+                Text(S.iptvLoadingEpisodes, color = TiviPalette.textMuted, fontSize = 13.sp)
                 return@Column
             }
             if (detail.seasons.isEmpty()) {
-                Text(S.iptvNoEpisodes, color = colors.textMuted, fontSize = 14.sp)
+                Text(S.iptvNoEpisodes, color = TiviPalette.textMuted, fontSize = 14.sp)
                 return@Column
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.focusGroup()) {
-                items(detail.seasons) { season ->
-                    Pill(label = S.iptvSeason.format(season), selected = season == selectedSeason, onClick = { onSelectSeason(season) })
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            LazyColumn(modifier = Modifier.fillMaxSize().focusGroup(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(episodes, key = { it.id }) { ep ->
-                    val resume = resumeByKey["series:${ep.id}"]
-                    ListRow(selected = false, onClick = { onPlayEpisode(ep) }, verticalPadding = 8.dp) { focused ->
-                        Box(
-                            modifier = Modifier
-                                .width(150.dp)
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(colors.surfaceElevated)
-                        ) {
-                            ep.imageUrl?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-                            if (resume != null) ProgressBar(resume.progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(4.dp))
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "${ep.episodeNumber}. ${ep.title}",
-                                color = TiviPalette.textPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            ep.durationSec?.let {
-                                Text(formatDuration(it * 1000), color = if (focused) colors.accent else TiviPalette.textMuted, fontSize = 12.sp)
-                            }
-                            ep.plot?.let {
-                                Text(it, color = TiviPalette.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f).focusGroup()
+                ) {
+                    items(detail.seasons) { season ->
+                        Pill(label = S.iptvSeason.format(season), selected = season == selectedSeason, onClick = { onSelectSeason(season) })
                     }
                 }
+                Spacer(Modifier.width(12.dp))
+                TechBadge(
+                    text = "${episodes.size} ep",
+                    background = TiviPalette.panelGlass,
+                    textColor = TiviPalette.textSecondary
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                items(episodes, key = { it.id }) { ep ->
+                    val resume = resumeByKey["series:${ep.id}"]
+                    EpisodeGlassRow(
+                        episode = ep,
+                        resume = resume,
+                        fallbackBackdrop = detail.series.backdropUrl ?: detail.series.coverUrl,
+                        onClick = { onPlayEpisode(ep) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeGlassRow(
+    episode: IptvEpisode,
+    resume: IptvResumeEntry?,
+    fallbackBackdrop: String?,
+    onClick: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    val thumbShape = RoundedCornerShape(8.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (focused) TiviPalette.rowFocused else TiviPalette.panelGlass)
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = if (focused) colors.accent else TiviPalette.hairline,
+                shape = shape
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .tvClickable(onClick = onClick)
+            .padding(10.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .width(164.dp)
+                .aspectRatio(16f / 9f)
+                .clip(thumbShape)
+                .background(TiviPalette.cardSurface)
+                .border(1.dp, if (focused) colors.accent.copy(alpha = 0.6f) else TiviPalette.hairline, thumbShape)
+        ) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TiviPalette.textMuted, modifier = Modifier.size(28.dp))
+            val thumb = episode.imageUrl ?: fallbackBackdrop
+            if (thumb != null) {
+                AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+            Text(
+                text = "E%02d".format(episode.episodeNumber),
+                color = TiviPalette.textPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(5.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(TiviPalette.epgOverlayBg)
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            )
+            if (focused) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent.copy(alpha = 0.9f))
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TiviPalette.textPrimary, modifier = Modifier.size(20.dp))
+                }
+            }
+            if (resume != null && resume.progress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))))
+                        .padding(horizontal = 5.dp, vertical = 5.dp)
+                ) {
+                    ProgressBar(resume.progress, Modifier.fillMaxWidth(), track = Color.White.copy(alpha = 0.22f), height = 3.5.dp)
+                }
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "${episode.episodeNumber}. ${episode.title}",
+                    color = TiviPalette.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                episode.durationSec?.takeIf { it > 0L }?.let {
+                    TechBadge(
+                        text = formatDuration(it * 1000L),
+                        background = if (focused) colors.accent.copy(alpha = 0.2f) else TiviPalette.cardElevated,
+                        textColor = if (focused) TiviPalette.textPrimary else TiviPalette.textSecondary,
+                        borderColor = if (focused) colors.accent.copy(alpha = 0.45f) else TiviPalette.hairline
+                    )
+                }
+                if (resume != null && resume.progress > 0f) {
+                    val remMs = (resume.durationMs - resume.positionMs).coerceAtLeast(0L)
+                    if (remMs > 0L) {
+                        Text(
+                            text = "${formatDuration(remMs)} left",
+                            color = colors.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            episode.plot?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text = it,
+                    color = TiviPalette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -1769,6 +2433,11 @@ private fun Backdrop(url: String?) {
         Box(
             modifier = Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(listOf(TiviPalette.canvasBottom, TiviPalette.canvasBottom.copy(alpha = 0.78f), Color.Transparent))
+            )
+        )
+        Box(
+            modifier = Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color.Transparent, TiviPalette.canvasBottom.copy(alpha = 0.65f), TiviPalette.canvasBottom))
             )
         )
     }
