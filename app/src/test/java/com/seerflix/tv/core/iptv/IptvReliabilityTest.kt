@@ -1,5 +1,6 @@
 package com.seerflix.tv.core.iptv
 
+import com.seerflix.tv.core.player.BufferingWatchdog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,5 +66,12 @@ class IptvReliabilityTest {
         assertFalse(timer.timedOut(null, true, 61))
         assertFalse(timer.timedOut(2, true, 80))
         assertTrue(timer.timedOut(2, true, 90))
+    }
+    @Test fun freshLiveAttemptRearmsWithoutNeedingAnIdleSample() {
+        val timer = BufferingWatchdog()
+        assertFalse(timer.timedOut(0, true, 1_000, 12_000))
+        assertTrue(timer.timedOut(0, true, 13_000, 12_000))
+        assertFalse(timer.timedOut(1, true, 14_000, 8_000))
+        assertTrue(timer.timedOut(1, true, 22_000, 8_000))
     }
 }
