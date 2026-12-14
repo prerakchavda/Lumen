@@ -81,6 +81,7 @@ import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UserProfile
+import com.seerflix.tv.core.model.WatchTimeRules
 import com.seerflix.tv.ui.theme.SeerflixTokens
 
 @Composable
@@ -132,7 +133,7 @@ fun ProfilePickerContent(
     onClearPinInput: () -> Unit = {},
     onDismissPinChallenge: () -> Unit = {},
     onCloseProfileSettings: () -> Unit = {},
-    onSaveProfilePreferences: (UserProfile, String, Boolean) -> Unit = { _, _, _ -> },
+    onSaveProfilePreferences: (UserProfile, String, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
     onRemoveProfile: (String) -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
@@ -207,7 +208,8 @@ fun ProfilePickerContent(
             // padding leaves room for the 1.08x focus scale so edge tiles aren't clipped.
             Row(
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                // Top: a line under one name (time left today) mustn't shift that tile up.
+                verticalAlignment = Alignment.Top,
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 48.dp, vertical = 12.dp)
@@ -601,7 +603,8 @@ fun PinEntryCard(
 @Composable
 private fun ProfileSettingsDialog(
     profile: UserProfile,
-    onSave: (UserProfile, String, Boolean) -> Unit,
+    /** Updated profile, new PIN, clear PIN, reset today's watch time. */
+    onSave: (UserProfile, String, Boolean, Boolean) -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -633,6 +636,9 @@ private fun ProfileSettingsDialog(
     var kidsMode by remember(profile.id) { mutableStateOf(profile.kidsMode) }
     var maxContentRating by remember(profile.id) { mutableStateOf(profile.maxContentRating) }
     var allowKidsRequests by remember(profile.id) { mutableStateOf(profile.allowKidsRequests) }
+    var dailyWatchLimit by remember(profile.id) { mutableStateOf(profile.dailyWatchLimitMinutes) }
+    var bedtimeHour by remember(profile.id) { mutableStateOf(profile.bedtimeHour) }
+    var resetWatchToday by remember(profile.id) { mutableStateOf(false) }
     var pinCode by remember(profile.id) { mutableStateOf("") }
     var clearPin by remember(profile.id) { mutableStateOf(false) }
     var pinValidationError by remember(profile.id) { mutableStateOf<String?>(null) }
@@ -862,6 +868,63 @@ private fun ProfileSettingsDialog(
                         }
                     }
 
+                    Text(strings.profileWatchTimeSection, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(strings.profileDailyLimit, color = colors.textMuted, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WatchTimeRules.LIMIT_CHOICES_MINUTES.forEach { minutes ->
+                            PrefChip(
+                                label = if (minutes == 0) strings.optionOff else WatchTimeRules.formatDuration(minutes.toLong(), strings),
+                                selected = dailyWatchLimit == minutes,
+                                onClick = { dailyWatchLimit = minutes },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Text(
+                        strings.profileBedtime.format(WatchTimeRules.formatHour(WatchTimeRules.BEDTIME_END_HOUR)),
+                        color = colors.textMuted,
+                        fontSize = 11.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WatchTimeRules.BEDTIME_CHOICES.forEach { hour ->
+                            PrefChip(
+                                label = if (hour < 0) strings.optionOff else WatchTimeRules.formatHour(hour),
+                                selected = bedtimeHour == hour,
+                                onClick = { bedtimeHour = hour },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    val usedTodayMinutes = remember(profile) {
+                        WatchTimeRules.usedTodayMs(profile, java.time.LocalDateTime.now()) / 60_000L
+                    }
+                    if (dailyWatchLimit > 0 || usedTodayMinutes > 0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.profileWatchedToday.format(
+                                    WatchTimeRules.formatDuration(if (resetWatchToday) 0L else usedTodayMinutes, strings)
+                                ),
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (usedTodayMinutes > 0 && !resetWatchToday) {
+                                DialogButton(
+                                    text = strings.profileResetWatchToday,
+                                    isPrimary = false,
+                                    onClick = {
+                                        resetWatchToday = true
+                                        runCatching { saveFocusRequester.requestFocus() }
+                                    },
+                                    modifier = Modifier.width(200.dp)
+                                )
+                            }
+                        }
+                    }
+
                     Text(
                         text = if (profile.hasPin && !clearPin) strings.profilePinLocked else strings.profileSetPin,
                         color = colors.textSecondary,
@@ -954,9 +1017,11 @@ private fun ProfileSettingsDialog(
                             defaultStartupTab = defaultStartupTab,
                             kidsMode = kidsMode,
                             maxContentRating = maxContentRating,
-                            allowKidsRequests = allowKidsRequests
+                            allowKidsRequests = allowKidsRequests,
+                            dailyWatchLimitMinutes = dailyWatchLimit,
+                            bedtimeHour = bedtimeHour
                         )
-                        onSave(updated, pinCode, clearPin)
+                        onSave(updated, pinCode, clearPin, resetWatchToday)
                     },
                     modifier = Modifier.weight(1f).focusRequester(saveFocusRequester)
                 )
@@ -1142,6 +1207,31 @@ private fun NetflixAvatarTile(
             fontSize = 16.sp,
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal
         )
+        // Watch-time limits: what's left today, or that it's bedtime / time's up.
+        if (!isManageMode && WatchTimeRules.hasRules(profile)) {
+            val strings = AppStrings.current
+            // Refreshed every minute so "45 min left" turns into "Bedtime" on time.
+            val minuteTick by androidx.compose.runtime.produceState(System.currentTimeMillis() / 60_000L) {
+                while (true) {
+                    kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L)
+                    value = System.currentTimeMillis() / 60_000L
+                }
+            }
+            val note = remember(profile, minuteTick, strings) {
+                val now = java.time.LocalDateTime.now()
+                when (WatchTimeRules.block(profile, now)) {
+                    WatchTimeRules.Block.BEDTIME -> strings.profileBedtimeNow
+                    WatchTimeRules.Block.DAILY_LIMIT -> strings.profileTimeUpToday
+                    null -> WatchTimeRules.minutesLeftToday(profile, now)?.let { left ->
+                        strings.watchTimeLeftToday.format(WatchTimeRules.formatDuration(left, strings))
+                    }
+                }
+            }
+            note?.let {
+                Spacer(Modifier.height(2.dp))
+                Text(text = it, color = colors.textMuted, fontSize = 11.sp)
+            }
+        }
         if (isManageMode) {
             Spacer(Modifier.height(4.dp))
             Box(

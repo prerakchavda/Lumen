@@ -2188,6 +2188,54 @@ class UiStrings(
         internal set
     var detailsEpisodesOnIptv: String = "Episodes on IPTV"
         internal set
+    var profileWatchTimeSection: String = "Watch Time"
+        internal set
+    var profileDailyLimit: String = "Daily limit"
+        internal set
+    var profileBedtime: String = "Bedtime (no watching until %s)"
+        internal set
+    var profileWatchedToday: String = "Watched today: %s"
+        internal set
+    var profileResetWatchToday: String = "Reset today's time"
+        internal set
+    var watchMinutesShort: String = "%d min"
+        internal set
+    var watchHoursShort: String = "%s h"
+        internal set
+    var watchLimitReached: String = "Today's watch time for this profile is used up. It resets tomorrow."
+        internal set
+    var watchBedtimeReached: String = "It's bedtime. Watching on this profile is paused until %s."
+        internal set
+    var watchTimeLeftToday: String = "%s left today"
+        internal set
+    var settingsResumeRewindTitle: String = "Rewind when resuming"
+        internal set
+    var settingsSecondsShort: String = "%d s"
+        internal set
+    var playerEndsAt: String = "Ends at %s"
+        internal set
+    var librarySurpriseMe: String = "Surprise Me"
+        internal set
+    var librarySurpriseNothing: String = "Nothing matches these filters"
+        internal set
+    var profileBedtimeNow: String = "Bedtime"
+        internal set
+    var profileTimeUpToday: String = "Time's up today"
+        internal set
+    var actionShuffleSeries: String = "Shuffle All Episodes"
+        internal set
+    var watchTimeEndingSoon: String = "Watch time ends in %s"
+        internal set
+    var watchGrantMore: String = "+%d min"
+        internal set
+    var watchGrantHint: String = "More time needs a parent's PIN."
+        internal set
+    var settingsNightModeAutoTitle: String = "Night Mode at night"
+        internal set
+    var settingsNightModeAutoDesc: String = "Turns Night Mode (even volume, clearer dialogue) on by itself from %1\$s to %2\$s."
+        internal set
+    var sleepTimerEndOfProgramme: String = "End of programme"
+        internal set
 }
 
 

@@ -105,6 +105,17 @@ fun IptvPlayerScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val colors = SeerflixTokens.colors
 
+    state.watchTimeBlockedMessage?.let { message ->
+        com.seerflix.tv.ui.components.WatchTimeBlockedScreen(
+            message = message,
+            onBack = onBack,
+            onGrant = if (state.watchTimeCanGrant) {
+                { pin, minutes -> viewModel.grantMoreWatchTime(pin, minutes) }
+            } else null
+        )
+        return
+    }
+
     val player = remember {
         ExoPlayer.Builder(context, PlayerTuning.buildRenderersFactory(context = context))
             .setLoadControl(PlayerTuning.buildLoadControl())
@@ -192,6 +203,22 @@ fun IptvPlayerScreen(
         positionMs = stream.startPositionMs
         durationMs = 0
         showOsd()
+    }
+
+    // Watch-time limit / bedtime: count time while playing.
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var last = android.os.SystemClock.elapsedRealtime()
+        try {
+            while (true) {
+                delay(com.seerflix.tv.core.player.WatchTimeTracker.TICK_MS)
+                val now = android.os.SystemClock.elapsedRealtime()
+                viewModel.addWatchTime(now - last)
+                last = now
+            }
+        } finally {
+            viewModel.addWatchTime(android.os.SystemClock.elapsedRealtime() - last)
+        }
     }
 
     // Position ticker + periodic resume save.

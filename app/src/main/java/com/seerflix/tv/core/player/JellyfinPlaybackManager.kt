@@ -737,6 +737,23 @@ class JellyfinPlaybackManager @Inject constructor(
     }
 
     /**
+     * Every episode of [scopedSeriesId] that can be played, in series order (merged across servers
+     * when it is on several), specials left out: for "Shuffle" on a series.
+     */
+    suspend fun allSeriesEpisodes(homeUserId: String, scopedSeriesId: String): List<JellyfinItemDto> {
+        val episodes = mergedSeriesEpisodes(homeUserId, scopedSeriesId) ?: run {
+            val session = sessionFor(scopedSeriesId, homeUserId) ?: return emptyList()
+            suspend fun fetch(s: ServerSession) =
+                s.api.getEpisodesLite(seriesId = s.raw(scopedSeriesId), userId = s.userId).items
+            val items = if (session.isHome) runCatchingCancellable { fetch(session) }.getOrNull()
+            else servers?.callExtra(session, CrossServerCopies.LOOKUP_TIMEOUT_MS) { fetch(it) }
+            items?.scopedTo(session.id).orEmpty()
+        }
+        // getEpisodesLite asks for IsMissing=false, so these all have files.
+        return episodes.filter { (it.parentIndexNumber ?: 1) > 0 }
+    }
+
+    /**
      * Every episode of a series that exists on several servers, merged by season / episode number
      * (ids server scoped, watch state from the most recently played copy, the home server's copy
      * of each episode first). Null when the series is on one server only.

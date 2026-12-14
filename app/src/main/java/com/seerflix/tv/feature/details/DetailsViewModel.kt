@@ -550,6 +550,30 @@ class DetailsViewModel @Inject constructor(
         }
     }
 
+    private var shuffleJob: kotlinx.coroutines.Job? = null
+
+    /** Every episode of this series (all seasons, no specials) as a queue for "Shuffle All Episodes". */
+    fun shuffleSeries(onQueue: (List<com.seerflix.tv.core.player.QueueEntry>) -> Unit) {
+        val seriesId = _uiState.value.item?.jellyfinId ?: return
+        if (activeUserId.isBlank() || shuffleJob?.isActive == true) return
+        shuffleJob = viewModelScope.launch {
+            val episodes = runCatching { playbackManager.allSeriesEpisodes(activeUserId, seriesId) }
+                .getOrDefault(emptyList())
+            if (episodes.isEmpty()) {
+                showInfoBanner(strings.playerErrorNoEpisodes.format(_uiState.value.item?.title.orEmpty()), isError = true)
+                return@launch
+            }
+            onQueue(
+                episodes.map { ep ->
+                    com.seerflix.tv.core.player.QueueEntry(
+                        itemId = ep.id,
+                        title = strings.episodeCodeTitle.format(ep.parentIndexNumber ?: 1, ep.indexNumber ?: 0, ep.name.orEmpty())
+                    )
+                }
+            )
+        }
+    }
+
     fun showInfoBanner(message: String, isError: Boolean = false) {
         _uiState.update { it.copy(feedbackBanner = message, feedbackIsError = isError) }
     }

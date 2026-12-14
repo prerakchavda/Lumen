@@ -19,6 +19,9 @@ import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.RemoteSubtitleOption
 import com.seerflix.tv.core.model.SeasonSummary
+import com.seerflix.tv.core.model.SeriesTrackChoice
+import com.seerflix.tv.core.model.WatchTimeRules
+import java.time.LocalDateTime
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleSelectionMode
 import com.seerflix.tv.core.model.SyncPlayGroup
@@ -146,6 +149,10 @@ data class PlayerUiState(
     val autoplayCancelled: Boolean = false,
     val bingeLimitEpisodes: Int = 0,
     val showStillWatchingPrompt: Boolean = false,
+    /** The profile's daily watch time is used up or it's bedtime: [errorMessage] says which. */
+    val watchTimeBlocked: Boolean = false,
+    /** A parent profile has a PIN, so the time's-up screen can offer more time. */
+    val watchTimeCanGrant: Boolean = false,
     val pendingStillWatchingNextId: String? = null,
     val pendingStillWatchingNextTitle: String? = null,
     val sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
@@ -194,6 +201,7 @@ data class PlayerUiState(
 class PlayerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val authRepository: AuthRepository,
+    private val watchTimeGrantor: com.seerflix.tv.core.player.WatchTimeGrantor,
     private val playbackManager: JellyfinPlaybackManager,
     private val catalogRepository: UnifiedCatalogRepository,
     private val trailerResolver: YouTubeTrailerResolver,
@@ -245,6 +253,9 @@ class PlayerViewModel @Inject constructor(
     private var activeUserId: String = ""
     private var activeSeriesTmdbId: Int? = null
     private var consecutiveAutoplayedEpisodes: Int = 0
+
+    /** Watch-time limit / bedtime of the profile playing. */
+    private val watchTime = com.seerflix.tv.core.player.WatchTimeTracker(authRepository)
 
     /** The in-flight item/trailer load; a newer load cancels it so a stale result can't win. */
     private var loadJob: Job? = null
@@ -442,6 +453,53 @@ class PlayerViewModel @Inject constructor(
         }.getOrDefault(false)
     }
 
+    /** The audio track of [session] in [lang] (its default one first), or null when there is none. */
+    private fun seriesAudioTrackIndex(session: PlaybackSessionData, lang: String): Int? {
+        val active = session.audioTracks.firstOrNull { it.index == session.activeAudioStreamIndex }
+        if (active != null && SubtitleTrackSelector.languagesMatch(active.language, lang)) return active.index
+        val matches = session.audioTracks.filter { SubtitleTrackSelector.languagesMatch(it.language, lang) }
+        return (matches.firstOrNull { it.isDefault } ?: matches.firstOrNull())?.index
+    }
+
+    /**
+     * The subtitle to select on [session] for a remembered series language: off, a full (not
+     * forced) track in [lang] when there is one, else null so the profile's defaults decide.
+     */
+    private fun seriesSubtitleSelection(session: PlaybackSessionData, lang: String): Int? {
+        if (lang == SeriesTrackChoice.SUBTITLES_OFF) return PlayerTrackSelection.SUBTITLE_OFF
+        return session.subtitleTracks
+            .filter { SubtitleTrackSelector.languagesMatch(it.language, lang) }
+            // Picture-based subtitles on a converted stream need burning in: not picked by memory.
+            .filter { !session.isHls || !JellyfinPlaybackManager.isImageBasedSubtitle(it.codec) }
+            .sortedWith(compareBy({ it.isForced }, { !it.isDefault }))
+            .firstOrNull()?.index
+    }
+
+    /**
+     * The user picked an audio or subtitle language in the player ([subtitleLang] may be
+     * [SeriesTrackChoice.SUBTITLES_OFF]): later episodes of this series start with it.
+     */
+    fun rememberSeriesTrackPick(audioLang: String? = null, subtitleLang: String? = null, speed: Float? = null) {
+        val session = _uiState.value.session ?: return
+        val seriesId = session.seriesId?.takeIf { it.isNotBlank() } ?: return
+        if (session.isTrailer || session.isLiveTv || session.isCinemaIntro) return
+        val audio = SubtitleTrackSelector.normalizeLanguage(audioLang)
+        val subtitle = if (subtitleLang == SeriesTrackChoice.SUBTITLES_OFF) {
+            SeriesTrackChoice.SUBTITLES_OFF
+        } else SubtitleTrackSelector.normalizeLanguage(subtitleLang)
+        if (audio == null && subtitle == null && speed == null) return
+        viewModelScope.launch {
+            val profileId = authRepository.activeProfileFlow.first()?.id ?: return@launch
+            authRepository.updateProfile(profileId) {
+                it.copy(
+                    seriesTrackChoices = com.seerflix.tv.core.model.UserProfile.withSeriesTrackChoice(
+                        it.seriesTrackChoices, seriesId, audio, subtitle, speed
+                    )
+                )
+            }
+        }
+    }
+
     fun loadItem(
         itemId: String,
         qualityOverride: QualityPreset = _uiState.value.selectedQuality,
@@ -557,6 +615,7 @@ class PlayerViewModel @Inject constructor(
                 return@launch
             }
             activeUserId = profile.jellyfinUserId
+            if (blockedByWatchTimeRules(profile, announceTimeLeft = !isSameItem && !isCinemaIntroClip)) return@launch
             // Restricted profiles: check the rating before anything plays, whatever opened the player.
             if (!isCinemaIntroClip && !catalogRepository.isPlayableForProfile(itemId, profile)) {
                 _uiState.update {
@@ -596,7 +655,11 @@ class PlayerViewModel @Inject constructor(
                     subtitlePosition = profile.subtitlePosition,
                     autoSkipIntro = profile.autoSkipIntro,
                     autoSkipRecap = profile.autoSkipRecap,
-                    nightModeEnabled = profile.nightModeEnabled,
+                    nightModeEnabled = if (isSameItem) it.nightModeEnabled else {
+                        nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
+                            WatchTimeRules.isNightModeHour(LocalDateTime.now())
+                        profile.nightModeEnabled || nightModeOnByClock
+                    },
                     autoSkipCommercials = profile.autoSkipCommercials,
                     preferAudioDescription = profile.preferAudioDescription,
                     frameRateMatchMode = profile.frameRateMatchMode,
@@ -657,6 +720,15 @@ class PlayerViewModel @Inject constructor(
                     val previousSession = _uiState.value.session
                     var adjustedSession = if (resumeOverrideMs != null) {
                         prepared.session.copy(resumeTicks = resumeOverrideMs * 10_000L)
+                    } else if (!isSameItem && profile.resumeRewindSeconds > 0 && !prepared.session.isLiveTv &&
+                        !prepared.session.isTrailer &&
+                        // Not back to 0: that would count as starting over (cinema intros, etc.).
+                        prepared.session.resumeTicks > profile.resumeRewindSeconds * 10_000_000L
+                    ) {
+                        // Resuming from the saved position: start a few seconds earlier to pick the thread back up.
+                        prepared.session.copy(
+                            resumeTicks = (prepared.session.resumeTicks - profile.resumeRewindSeconds * 10_000_000L).coerceAtLeast(0L)
+                        )
                     } else prepared.session
                     if (isCinemaIntroClip) {
                         adjustedSession = adjustedSession.copy(
@@ -745,8 +817,40 @@ class PlayerViewModel @Inject constructor(
                             return@onSuccess
                         }
                     }
+                    // Another episode of a series: start with the audio / subtitle language last
+                    // picked for that series, unless something was asked for explicitly.
+                    val seriesChoice = if (!isSameItem && versionTrackMatch == null && !isCinemaIntroClip &&
+                        !adjustedSession.isTrailer && !adjustedSession.isLiveTv
+                    ) {
+                        adjustedSession.seriesId?.takeIf { it.isNotBlank() }?.let { sid ->
+                            profile.seriesTrackChoices.firstOrNull { it.seriesId == sid }
+                        }
+                    } else null
+                    val seriesAudioIndex = if (resolvedAudioIndex == null && mappedAudio == null) {
+                        seriesChoice?.audioLang?.let { lang -> seriesAudioTrackIndex(adjustedSession, lang) }
+                    } else null
+                    if (adjustedSession.isHls && seriesAudioIndex != null &&
+                        seriesAudioIndex != adjustedSession.activeAudioStreamIndex
+                    ) {
+                        // The server mixes the audio into the stream: ask for that track instead.
+                        val autoplayCount = consecutiveAutoplayedEpisodes
+                        loadItem(
+                            itemId = adjustedSession.itemId,
+                            qualityOverride = quality,
+                            resumeOverrideMs = resumeOverrideMs,
+                            mediaSourceIdOverride = adjustedSession.mediaSourceId,
+                            burnInSubtitleOverride = resolvedBurnIn,
+                            audioStreamIndexOverride = seriesAudioIndex,
+                            forceHls = true,
+                            skipCinemaIntros = true,
+                            subtitleSelection = subtitleChoice
+                        )
+                        // Still the same episode as far as the "Still watching?" count goes.
+                        consecutiveAutoplayedEpisodes = autoplayCount
+                        return@onSuccess
+                    }
                     // Explicit / carried-over audio pick, applied to Direct Play once its tracks are known.
-                    val effectiveAudioIndex = resolvedAudioIndex ?: mappedAudio?.index
+                    val effectiveAudioIndex = resolvedAudioIndex ?: mappedAudio?.index ?: seriesAudioIndex
 
                     // Reloading the same item (quality / version / audio switch): keep the markers we
                     // already had until the fresh lookups complete.
@@ -762,6 +866,8 @@ class PlayerViewModel @Inject constructor(
                         added.firstOrNull { it.isExternal } ?: added.firstOrNull()
                     }
                     val effectiveSubtitleChoice = downloadedSubtitle?.index ?: mappedSubtitle?.index ?: subtitleChoice
+                        ?: seriesChoice?.subtitleLang?.takeIf { resolvedBurnIn == null }
+                            ?.let { lang -> seriesSubtitleSelection(adjustedSession, lang) }
                     // The episodes drawer belongs to the previous series: drop it before it can be opened.
                     if (!isSameItem && previousSession?.seriesId != adjustedSession.seriesId) {
                         drawerJob?.cancel()
@@ -774,6 +880,7 @@ class PlayerViewModel @Inject constructor(
                         it.copy(
                             session = adjustedSession,
                             selectedQuality = quality,
+                            selectedSpeed = seriesChoice?.speed?.takeIf { s -> s in 0.25f..4f } ?: it.selectedSpeed,
                             selectedMediaSourceId = adjustedSession.mediaSourceId,
                             selectedAudioStreamIndex = effectiveAudioIndex ?: adjustedSession.activeAudioStreamIndex,
                             requestedAudioStreamIndex = effectiveAudioIndex,
@@ -936,6 +1043,63 @@ class PlayerViewModel @Inject constructor(
 
     private fun PlaybackSessionData.withNextEpisode(next: NextEpisodeInfo?): PlaybackSessionData =
         copy(nextEpisodeId = next?.id, nextEpisodeTitle = next?.title)
+
+    /**
+     * Reads [profile]'s watch-time limit and bedtime. True when it can't watch right now; the
+     * player then shows why instead of playing.
+     */
+    private fun blockedByWatchTimeRules(
+        profile: com.seerflix.tv.core.model.UserProfile,
+        announceTimeLeft: Boolean
+    ): Boolean {
+        val block = watchTime.start(profile)
+        if (block == null) {
+            if (_uiState.value.watchTimeBlocked) _uiState.update { it.copy(watchTimeBlocked = false) }
+            val left = watchTime.minutesLeftToday
+            if (announceTimeLeft && left != null) {
+                showFeedback(strings.watchTimeLeftToday.format(WatchTimeRules.formatDuration(left, strings)), 6_000L)
+            }
+            return false
+        }
+        showWatchTimeBlock(block)
+        return true
+    }
+
+    private fun showWatchTimeBlock(block: WatchTimeRules.Block) {
+        cancelAutoplayNext()
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                errorMessage = com.seerflix.tv.core.player.WatchTimeTracker.message(block, strings),
+                watchTimeBlocked = true
+            )
+        }
+        val profileId = watchTime.currentProfileId ?: return
+        viewModelScope.launch {
+            val canGrant = runCatching { watchTimeGrantor.canGrant(profileId) }.getOrDefault(false)
+            _uiState.update { it.copy(watchTimeCanGrant = canGrant) }
+        }
+    }
+
+    /** A parent's PIN on the time's-up screen: [minutes] more, then playback picks up again. */
+    suspend fun grantMoreWatchTime(pin: String, minutes: Int, positionMs: Long): com.seerflix.tv.core.player.WatchTimeGrantor.Result {
+        val profileId = watchTime.currentProfileId ?: return com.seerflix.tv.core.player.WatchTimeGrantor.Result.WrongPin
+        val result = watchTimeGrantor.grant(profileId, pin, minutes)
+        if (result == com.seerflix.tv.core.player.WatchTimeGrantor.Result.Granted) retryPlayback(positionMs)
+        return result
+    }
+
+    /** [elapsedMs] more of playback (from the player while it plays); stops once time is up. */
+    fun addWatchTime(elapsedMs: Long) {
+        val block = watchTime.add(elapsedMs)
+        if (block == null) {
+            watchTime.takeEndingSoonWarning()?.let { left ->
+                showFeedback(strings.watchTimeEndingSoon.format(WatchTimeRules.formatDuration(left, strings)), 8_000L)
+            }
+            return
+        }
+        if (!_uiState.value.watchTimeBlocked) showWatchTimeBlock(block)
+    }
 
     fun retryPlayback(currentPosMs: Long = 0L) {
         val currentSession = _uiState.value.session
@@ -1359,6 +1523,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        watchTime.flush()
         // Safety net: a live stream still open for the current session is closed (no-op when its
         // stop was already reported, which is the normal exit path).
         _uiState.value.session?.let { playbackManager.releaseUnusedPlaySession(it.playSessionId) }
@@ -1445,6 +1610,8 @@ class PlayerViewModel @Inject constructor(
 
     fun setPlaybackSpeed(speed: Float) {
         _uiState.update { it.copy(selectedSpeed = speed) }
+        // Remembered per series, so a show watched at 1.25x starts at 1.25x next time.
+        rememberSeriesTrackPick(speed = speed)
     }
 
     fun selectServerAudioTrack(audioStreamIndex: Int, currentPosMs: Long, forceHls: Boolean = false) {
@@ -1508,8 +1675,15 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setSleepTimer(option: SleepTimerOption) {
-        val endMs = option.minutes?.takeIf { it > 0 }?.let { mins ->
-            System.currentTimeMillis() + mins * 60_000L
+        val nowMs = System.currentTimeMillis()
+        val session = _uiState.value.session
+        val endMs = if (option == SleepTimerOption.END_OF_VIDEO && session?.isLiveTv == true) {
+            // Live TV never ends, so stop when the programme on now does (from the guide).
+            _uiState.value.liveTvChannels.firstOrNull { it.id == session.itemId }
+                ?.let { com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(it, nowMs).first }
+                ?.endMs?.takeIf { it > nowMs }
+        } else {
+            option.minutes?.takeIf { it > 0 }?.let { mins -> nowMs + mins * 60_000L }
         }
         _uiState.update { it.copy(sleepTimerOption = option, sleepTimerEndMs = endMs) }
     }
@@ -1629,9 +1803,17 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    /** Night mode is on only because of the automatic night-time setting (not saved as on). */
+    private var nightModeOnByClock = false
+
     fun toggleNightMode() {
         val next = !_uiState.value.nightModeEnabled
         _uiState.update { it.copy(nightModeEnabled = next) }
+        if (nightModeOnByClock) {
+            // Switched off over the automatic setting: for this session only.
+            nightModeOnByClock = false
+            return
+        }
         viewModelScope.launch {
             authRepository.updatePlaybackPreferences(nightModeEnabled = next)
         }

@@ -712,11 +712,13 @@ class SessionPreferences private constructor(
                     stereoDownmixEnabled = existing.stereoDownmixEnabled,
                     assSubtitleMode = existing.assSubtitleMode,
                     bingeLimitEpisodes = existing.bingeLimitEpisodes,
+                    resumeRewindSeconds = existing.resumeRewindSeconds,
                     mergeNextUpIntoContinueWatching = existing.mergeNextUpIntoContinueWatching,
                     screensaverTimeoutMinutes = existing.screensaverTimeoutMinutes,
                     cinemaIntrosEnabled = existing.cinemaIntrosEnabled,
                     themeSongsEnabled = existing.themeSongsEnabled,
                     nightModeEnabled = existing.nightModeEnabled,
+                    nightModeAuto = existing.nightModeAuto,
                     autoSkipCommercials = existing.autoSkipCommercials,
                     preferAudioDescription = existing.preferAudioDescription,
                     uiTextScale = existing.uiTextScale,
@@ -727,6 +729,12 @@ class SessionPreferences private constructor(
                     hiddenLiveChannelIds = existing.hiddenLiveChannelIds,
                     liveTvReminders = existing.liveTvReminders,
                     showLiveScores = existing.showLiveScores,
+                    seriesTrackChoices = existing.seriesTrackChoices,
+                    dailyWatchLimitMinutes = existing.dailyWatchLimitMinutes,
+                    bedtimeHour = existing.bedtimeHour,
+                    watchTimeDay = existing.watchTimeDay,
+                    watchTimeTodayMs = existing.watchTimeTodayMs,
+                    watchTimeBonusUntilMs = existing.watchTimeBonusUntilMs,
                     defaultStartupTab = existing.defaultStartupTab,
                     pinnedLibraryIds = existing.pinnedLibraryIds,
                     hiddenHomeRowIds = existing.hiddenHomeRowIds,
@@ -787,7 +795,12 @@ class SessionPreferences private constructor(
                         jellyfinUserId = stored.jellyfinUserId,
                         jellyfinToken = stored.jellyfinToken,
                         seerrCookie = stored.seerrCookie,
-                        serverCredentials = stored.serverCredentials
+                        serverCredentials = stored.serverCredentials,
+                        // Written by the player while the snapshot was open: not rolled back.
+                        seriesTrackChoices = stored.seriesTrackChoices,
+                        watchTimeDay = stored.watchTimeDay,
+                        watchTimeTodayMs = stored.watchTimeTodayMs,
+                        watchTimeBonusUntilMs = stored.watchTimeBonusUntilMs
                     )
                 } else stored
             }

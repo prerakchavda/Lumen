@@ -136,6 +136,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaSession
 import com.seerflix.tv.core.player.SyncPlayAction
 import com.seerflix.tv.core.model.PlayMethod
+import com.seerflix.tv.core.model.SeriesTrackChoice
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleEdgeStyle
 import com.seerflix.tv.core.model.SubtitlePosition
@@ -899,7 +900,7 @@ fun PlayerScreen(
             sleepTimerHudText = null
             return@LaunchedEffect
         }
-        val label = opt.localized(strings)
+        val label = opt.localized(strings, state.session?.isLiveTv == true)
         sleepTimerHudText = strings.sleepTimerHudSet.format(label)
         launch {
             delay(2500L)
@@ -1256,6 +1257,26 @@ fun PlayerScreen(
         if (state.isLoading && player.playbackState != Player.STATE_IDLE) {
             player.stop()
         }
+    }
+
+    // Watch-time limit / bedtime: count time while playing; stop when the VM says time is up.
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var last = android.os.SystemClock.elapsedRealtime()
+        try {
+            while (true) {
+                delay(15_000L)
+                val now = android.os.SystemClock.elapsedRealtime()
+                viewModel.addWatchTime(now - last)
+                last = now
+            }
+        } finally {
+            viewModel.addWatchTime(android.os.SystemClock.elapsedRealtime() - last)
+        }
+    }
+    // Keyed on isPlaying too: a Play key / Assistant "play" behind the message is paused again.
+    LaunchedEffect(player, state.watchTimeBlocked, isPlaying) {
+        if (state.watchTimeBlocked && player.playWhenReady) player.pause()
     }
 
     // Pause playback if the "Are you still watching?" binge prompt opens.
@@ -1954,6 +1975,16 @@ fun PlayerScreen(
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
+            state.watchTimeBlocked && state.errorMessage != null -> {
+                // Time's up / bedtime: only Back, or more time with a parent's PIN.
+                com.seerflix.tv.ui.components.WatchTimeBlockedScreen(
+                    message = state.errorMessage!!,
+                    onBack = exitPlayer,
+                    onGrant = if (state.watchTimeCanGrant) {
+                        { pin, minutes -> viewModel.grantMoreWatchTime(pin, minutes, currentPosMs) }
+                    } else null
+                )
+            }
             state.errorMessage != null -> {
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black))
                 val errorRetryFocusRequester = remember { FocusRequester() }
@@ -2254,7 +2285,7 @@ fun PlayerScreen(
                                         val timerText = state.sleepTimerEndMs?.let { end ->
                                             val minsLeft = ((end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
                                             "${strings.playerSleepTimer}: ${strings.sleepTimerMinutesShort.format(minsLeft)}"
-                                        } ?: "${strings.playerSleepTimer}: ${state.sleepTimerOption.localized(strings)}"
+                                        } ?: "${strings.playerSleepTimer}: ${state.sleepTimerOption.localized(strings, state.session?.isLiveTv == true)}"
                                         Text(timerText, color = colors.white, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -2277,6 +2308,7 @@ fun PlayerScreen(
                                         )
                                     }
                                 }
+                                OsdClock()
                             }
                         }
 
@@ -2408,7 +2440,8 @@ fun PlayerScreen(
                                         isLiveTv = session?.isLiveTv == true,
                                         positionMs = { currentPosMs },
                                         durationMs = { durationMs },
-                                        behindLiveMs = { liveBehindMs }
+                                        behindLiveMs = { liveBehindMs },
+                                        speed = state.selectedSpeed
                                     )
                                     if (state.selectedSpeed != 1.0f) {
                                         Box(
@@ -2595,6 +2628,7 @@ fun PlayerScreen(
                             activeSheet = null
                             viewModel.selectBurnInSubtitleTrack(null, currentPosMs, textSubtitleIndex = textIdx)
                         },
+                        onPickSubtitleLanguage = { lang -> viewModel.rememberSeriesTrackPick(subtitleLang = lang) },
                         onSearchRemoteSubtitles = viewModel::searchRemoteSubtitles,
                         onDownloadRemoteSubtitle = { subId ->
                             activeSheet = null
@@ -2617,6 +2651,7 @@ fun PlayerScreen(
                             activeSheet = null
                             viewModel.selectServerAudioTrack(idx, currentPosMs, forceHls = forceHls)
                         },
+                        onPickAudioLanguage = { lang -> viewModel.rememberSeriesTrackPick(audioLang = lang) },
                         onAdjustAudioOffset = viewModel::adjustAudioOffset,
                         onResetAudioOffset = viewModel::resetAudioOffset,
                         onToggleAudioPassthrough = {
@@ -2644,6 +2679,7 @@ fun PlayerScreen(
                     )
                     PlayerSheet.PLAYBACK -> PlaybackSettingsSideSheet(
                         session = session,
+                        isLiveTv = session?.isLiveTv == true,
                         isTrailer = session?.isTrailer == true,
                         selectedSpeed = state.selectedSpeed,
                         selectedQuality = state.selectedQuality,
@@ -2877,21 +2913,46 @@ internal fun OsdSeekBar(
     }
 }
 
+/** The time of day in the OSD's top corner, in the TV's 12 / 24-hour setting. */
+@Composable
+private fun OsdClock() {
+    val context = LocalContext.current
+    val nowMs by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    Text(
+        text = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(nowMs)),
+        color = SeerflixTokens.colors.white,
+        fontSize = 20.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+}
+
 @Composable
 private fun OsdTimeText(
     isLiveTv: Boolean,
     positionMs: () -> Long,
     durationMs: () -> Long,
-    behindLiveMs: () -> Long? = { null }
+    behindLiveMs: () -> Long? = { null },
+    speed: Float = 1f
 ) {
     val colors = SeerflixTokens.colors
+    // Minute precision: recomposes when the minute changes, not on every position tick.
+    val remainingMinuteMs = if (isLiveTv) 0L else {
+        val left = durationMs() - positionMs()
+        if (left > 0L) (left / 60_000L + 1) * 60_000L else 0L
+    }
+    val endsAt = com.seerflix.tv.ui.components.rememberEndsAtLabel(remainingMinuteMs, speed)
     // Timeshifted live TV shows how far behind live it is ("-1:23").
     val behind = if (isLiveTv) behindLiveMs()?.takeIf { it >= LiveRecovery.AT_LIVE_TOLERANCE_MS } else null
     Text(
         text = when {
             behind != null -> "-${formatMs(behind)}"
             isLiveTv -> AppStrings.current.playerLive
-            else -> "${formatMs(positionMs())} / ${formatMs(durationMs())}"
+            else -> "${formatMs(positionMs())} / ${formatMs(durationMs())}" + (endsAt?.let { "  ·  $it" } ?: "")
         },
         color = if (isLiveTv && behind == null) colors.accent else colors.textSecondary,
         fontSize = 14.sp,
@@ -3454,6 +3515,8 @@ private fun CaptionsSideSheet(
     onSelectBurnInSubtitle: (Int?) -> Unit,
     /** Stop burning in and show this Jellyfin subtitle (null: automatic choice) instead. */
     onLeaveBurnInForTextTrack: (Int?) -> Unit,
+    /** A subtitle language was picked by hand ("off" for none): remembered for the series. */
+    onPickSubtitleLanguage: (String?) -> Unit,
     onSearchRemoteSubtitles: (String) -> Unit,
     onDownloadRemoteSubtitle: (String) -> Unit,
     onClose: () -> Unit
@@ -3543,6 +3606,7 @@ private fun CaptionsSideSheet(
                         .buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build()
+                    onPickSubtitleLanguage(SeriesTrackChoice.SUBTITLES_OFF)
                     onSelectExternalAssTrack(null)
                     if (burnInSubtitleIndex != null) onSelectBurnInSubtitle(null)
                 },
@@ -3566,6 +3630,7 @@ private fun CaptionsSideSheet(
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
                             .build()
+                        if (!isForced) onPickSubtitleLanguage(format.language)
                         // The styled ASS overlay hides ExoPlayer's SubtitleView; drop it so the
                         // chosen track is actually visible.
                         if (activeAssSubtitleIndex != null) onSelectExternalAssTrack(null)
@@ -3594,7 +3659,10 @@ private fun CaptionsSideSheet(
                 TrackChoiceRow(
                     label = label,
                     selected = burnInSubtitleIndex == track.index,
-                    onClick = { onSelectBurnInSubtitle(track.index) }
+                    onClick = {
+                        if (!track.isForced) onPickSubtitleLanguage(track.language)
+                        onSelectBurnInSubtitle(track.index)
+                    }
                 )
             }
         }
@@ -3622,7 +3690,10 @@ private fun CaptionsSideSheet(
                 TrackChoiceRow(
                     label = label,
                     selected = activeAssSubtitleIndex == ext.index,
-                    onClick = { onSelectExternalAssTrack(ext) }
+                    onClick = {
+                        if (!ext.isForced) onPickSubtitleLanguage(ext.language)
+                        onSelectExternalAssTrack(ext)
+                    }
                 )
             }
         }
@@ -3770,6 +3841,8 @@ private fun AudioSideSheet(
     nightModeEnabled: Boolean,
     onToggleNightMode: () -> Unit,
     onSelectServerAudioTrack: (Int, Boolean) -> Unit,
+    /** An audio language was picked by hand: remembered for the series. */
+    onPickAudioLanguage: (String?) -> Unit,
     onAdjustAudioOffset: (Long) -> Unit,
     onResetAudioOffset: () -> Unit,
     onToggleAudioPassthrough: () -> Unit,
@@ -3822,6 +3895,7 @@ private fun AudioSideSheet(
                     selected = track.index == activeServerAudioIndex,
                     onClick = {
                         if (track.index != activeServerAudioIndex) {
+                            onPickAudioLanguage(track.language)
                             onSelectServerAudioTrack(track.index, false)
                         }
                     },
@@ -3844,6 +3918,7 @@ private fun AudioSideSheet(
                     label = label,
                     selected = group.isSelected,
                     onClick = {
+                        if (!group.isSelected) onPickAudioLanguage(format.language)
                         if (isSupportedLocally || isTrailer) {
                             player.trackSelectionParameters = player.trackSelectionParameters
                                 .buildUpon()
@@ -4221,6 +4296,7 @@ private fun ChapterRow(
 private fun PlaybackSettingsSideSheet(
     session: PlaybackSessionData?,
     isTrailer: Boolean,
+    isLiveTv: Boolean = false,
     selectedSpeed: Float,
     selectedQuality: QualityPreset,
     selectedMediaSourceId: String?,
@@ -4326,7 +4402,7 @@ private fun PlaybackSettingsSideSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 sleepEntries.take(3).forEach { opt ->
                     SettingChip(
-                        label = opt.localized(strings),
+                        label = opt.localized(strings, isLiveTv),
                         selected = sleepTimerOption == opt,
                         onClick = { onSelectSleepTimer(opt) },
                         modifier = Modifier.weight(1f)
@@ -4336,7 +4412,7 @@ private fun PlaybackSettingsSideSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 sleepEntries.drop(3).forEach { opt ->
                     SettingChip(
-                        label = opt.localized(strings),
+                        label = opt.localized(strings, isLiveTv),
                         selected = sleepTimerOption == opt,
                         onClick = { onSelectSleepTimer(opt) },
                         modifier = Modifier.weight(1f)
@@ -4530,13 +4606,13 @@ private fun VideoResizeMode.localized(s: UiStrings): String = when (this) {
     VideoResizeMode.STRETCH -> s.resizeModeStretch
 }
 
-private fun SleepTimerOption.localized(s: UiStrings): String = when (this) {
+private fun SleepTimerOption.localized(s: UiStrings, isLiveTv: Boolean = false): String = when (this) {
     SleepTimerOption.OFF -> s.optionOff
     SleepTimerOption.MIN_15 -> s.sleepTimerMinutesShort.format(15)
     SleepTimerOption.MIN_30 -> s.sleepTimerMinutesShort.format(30)
     SleepTimerOption.MIN_45 -> s.sleepTimerMinutesShort.format(45)
     SleepTimerOption.MIN_60 -> s.sleepTimerMinutesShort.format(60)
-    SleepTimerOption.END_OF_VIDEO -> s.sleepTimerEndOfVideo
+    SleepTimerOption.END_OF_VIDEO -> if (isLiveTv) s.sleepTimerEndOfProgramme else s.sleepTimerEndOfVideo
 }
 
 internal fun formatMs(ms: Long): String {

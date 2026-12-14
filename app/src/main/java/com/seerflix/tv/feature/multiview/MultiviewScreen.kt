@@ -102,6 +102,10 @@ fun MultiviewScreen(
             value = System.currentTimeMillis()
         }
     }
+    state.watchTimeBlockedMessage?.let { message ->
+        com.seerflix.tv.ui.components.WatchTimeBlockedScreen(message = message, onBack = onBack)
+        return
+    }
     MultiviewContent(
         state = state,
         nowMs = nowMs,

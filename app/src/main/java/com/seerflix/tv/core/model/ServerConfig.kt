@@ -133,6 +133,24 @@ data class LiveTvReminder(
     val endMs: Long = 0L
 )
 
+/**
+ * The audio and subtitle language last picked in the player for one series. [subtitleLang] is
+ * [SUBTITLES_OFF] when subtitles were switched off; null means no pick was made for that part.
+ */
+@Immutable
+@Serializable
+data class SeriesTrackChoice(
+    val seriesId: String,
+    val audioLang: String? = null,
+    val subtitleLang: String? = null,
+    /** Playback speed last picked for this series; null = never changed. */
+    val speed: Float? = null
+) {
+    companion object {
+        const val SUBTITLES_OFF = "off"
+    }
+}
+
 @Immutable
 @Serializable
 data class UserProfile(
@@ -170,12 +188,16 @@ data class UserProfile(
     val stereoDownmixEnabled: Boolean = false,
     val assSubtitleMode: AssSubtitleMode = AssSubtitleMode.STYLED,
     val bingeLimitEpisodes: Int = 0,
+    /** Seconds to go back when a title resumes from its saved position (0 = exactly where it was). */
+    val resumeRewindSeconds: Int = 5,
     val mergeNextUpIntoContinueWatching: Boolean = true,
     val screensaverTimeoutMinutes: Int = 0,
     val cinemaIntrosEnabled: Boolean = false,
     val themeSongsEnabled: Boolean = false,
     /** Night mode: dynamic range compression with a dialogue boost in the player. */
     val nightModeEnabled: Boolean = false,
+    /** Night mode turns on by itself late in the evening ([WatchTimeRules.isNightModeHour]). */
+    val nightModeAuto: Boolean = false,
     /** Auto-skip Jellyfin Commercial and Preview segments (separate from intros). */
     val autoSkipCommercials: Boolean = false,
     /** Pick an audio-description track in the preferred language when there is one. */
@@ -196,6 +218,21 @@ data class UserProfile(
     val liveTvReminders: List<LiveTvReminder> = emptyList(),
     /** Show scores of games on Live TV (guide, channel banner, Multiview). */
     val showLiveScores: Boolean = true,
+    /**
+     * Audio / subtitle languages picked in the player for a series, most recent first (at most
+     * [MAX_SERIES_TRACK_CHOICES]). The next episode starts with the same choice.
+     */
+    val seriesTrackChoices: List<SeriesTrackChoice> = emptyList(),
+    /** Daily watch time allowed on this profile, in minutes (0 = no limit). See [WatchTimeRules]. */
+    val dailyWatchLimitMinutes: Int = 0,
+    /** Local hour from which watching stops until [WatchTimeRules.BEDTIME_END_HOUR]; -1 = no bedtime. */
+    val bedtimeHour: Int = -1,
+    /** Local date (yyyy-MM-dd) that [watchTimeTodayMs] was counted on. */
+    val watchTimeDay: String = "",
+    /** Time spent playing on [watchTimeDay] (only counted while a limit or bedtime is set). */
+    val watchTimeTodayMs: Long = 0L,
+    /** A parent granted extra time: no limit or bedtime applies until this time (epoch ms). */
+    val watchTimeBonusUntilMs: Long = 0L,
     val defaultStartupTab: HomeTabId = HomeTabId.HOME,
     val pinnedLibraryIds: List<String> = emptyList(),
     val hiddenHomeRowIds: List<String> = emptyList(),
@@ -243,6 +280,29 @@ data class UserProfile(
         }
 
         const val MAX_LIVE_REMINDERS = 50
+        const val MAX_SERIES_TRACK_CHOICES = 100
+
+        /**
+         * Records a pick for [seriesId]: a null [audioLang] / [subtitleLang] keeps what was stored
+         * for that part. The series moves to the front; the list is trimmed to the limit.
+         */
+        fun withSeriesTrackChoice(
+            current: List<SeriesTrackChoice>,
+            seriesId: String,
+            audioLang: String?,
+            subtitleLang: String?,
+            speed: Float? = null
+        ): List<SeriesTrackChoice> {
+            if (seriesId.isBlank() || (audioLang == null && subtitleLang == null && speed == null)) return current
+            val existing = current.firstOrNull { it.seriesId == seriesId }
+            val merged = SeriesTrackChoice(
+                seriesId = seriesId,
+                audioLang = audioLang ?: existing?.audioLang,
+                subtitleLang = subtitleLang ?: existing?.subtitleLang,
+                speed = speed ?: existing?.speed
+            )
+            return (listOf(merged) + current.filterNot { it.seriesId == seriesId }).take(MAX_SERIES_TRACK_CHOICES)
+        }
 
         /** Adds [reminder] (replacing one for the same programme), drops ones already over. */
         fun withReminder(current: List<LiveTvReminder>, reminder: LiveTvReminder, nowMs: Long): List<LiveTvReminder> =
@@ -268,4 +328,8 @@ data class UserProfile(
     /** Kids Mode or a rating limit: may not change server settings or edit itself without a parent. */
     val isRestricted: Boolean
         get() = kidsMode || effectiveRatingLimit != ContentRatingLimit.ALL
+
+    /** Restricted, or under a watch-time limit / bedtime: editing it needs a parent's PIN. */
+    val needsGuardianToEdit: Boolean
+        get() = isRestricted || WatchTimeRules.hasRules(this)
 }
