@@ -208,7 +208,8 @@ fun ProfilePickerContent(
             // padding leaves room for the 1.08x focus scale so edge tiles aren't clipped.
             Row(
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                // Top: a line under one name (time left today) mustn't shift that tile up.
+                verticalAlignment = Alignment.Top,
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 48.dp, vertical = 12.dp)

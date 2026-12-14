@@ -539,6 +539,50 @@ class ScreenshotGeneratorTest {
     }
 
     @Test
+    fun profilesWatchTime() {
+        val today = com.seerflix.tv.core.model.WatchTimeRules.dayKey(java.time.LocalDateTime.now())
+        val state = ProfilePickerUiState(
+            profiles = listOf(
+                UserProfile("1", "Prerak", "1", "t1", avatarColorHex = 0xFFE50914, isAdmin = true, pinHash = "locked"),
+                UserProfile(
+                    "3", "Sam (Kids)", "3", "t3", avatarColorHex = 0xFF2EA44F, kidsMode = true, uiPreset = UiPreset.DISNEY_PLUS,
+                    dailyWatchLimitMinutes = 60, watchTimeDay = today, watchTimeTodayMs = 15 * 60_000L
+                ),
+                UserProfile(
+                    "5", "Riley", "5", "t5", avatarColorHex = 0xFF9333EA,
+                    dailyWatchLimitMinutes = 120, watchTimeDay = today, watchTimeTodayMs = 120 * 60_000L
+                ),
+                UserProfile("4", "Guest", "4", "t4", avatarColorHex = 0xFFD97706)
+            )
+        )
+
+        snapshotScreen("profiles_watch_time") {
+            ProfilePickerContent(
+                state = state,
+                onOpenSettings = {},
+                onSelectProfile = {},
+                onOpenAddProfile = {},
+                onCloseAuthDialog = {},
+                onUpdateUsername = {},
+                onUpdatePassword = {},
+                onSignInWithPassword = {},
+                onToggleAuthMode = {}
+            )
+        }
+    }
+
+    @Test
+    fun watchTimeBlocked() {
+        snapshotScreen("watch_time_blocked") {
+            com.seerflix.tv.ui.components.WatchTimeBlockedScreen(
+                message = "Today's watch time for this profile is used up. It resets tomorrow.",
+                onBack = {},
+                onGrant = { _, _ -> com.seerflix.tv.core.player.WatchTimeGrantor.Result.Granted }
+            )
+        }
+    }
+
+    @Test
     fun profilePinCard() {
         snapshotScreen("profile_pin_card") {
             Box(

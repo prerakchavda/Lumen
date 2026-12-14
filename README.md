@@ -74,6 +74,10 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 ![Profile PIN Lock](screenshots/profile-pin-card.png)
 ![Manage Profiles](screenshots/profiles-manage.png)
 
+### Watch Time Limits & Bedtime (Time Left Per Profile, Parent PIN for More Time)
+![Watch Time on Who's Watching](screenshots/profiles-watch-time.png)
+![Time's Up Screen](screenshots/watch-time-blocked.png)
+
 ### Zero-Friction Setup (LAN Auto-Discovery, QR Companion, Dual Failover & Jellyfin-Only Mode)
 ![Server Setup](screenshots/setup.png)
 
