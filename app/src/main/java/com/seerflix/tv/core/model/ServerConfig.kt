@@ -194,6 +194,8 @@ data class UserProfile(
     val themeSongsEnabled: Boolean = false,
     /** Night mode: dynamic range compression with a dialogue boost in the player. */
     val nightModeEnabled: Boolean = false,
+    /** Night mode turns on by itself late in the evening ([WatchTimeRules.isNightModeHour]). */
+    val nightModeAuto: Boolean = false,
     /** Auto-skip Jellyfin Commercial and Preview segments (separate from intros). */
     val autoSkipCommercials: Boolean = false,
     /** Pick an audio-description track in the preferred language when there is one. */

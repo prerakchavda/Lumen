@@ -1173,5 +1173,7 @@ UiStrings(
     watchTimeEndingSoon = "視聴時間はあと%sで終了"
     watchGrantMore = "+%d分"
     watchGrantHint = "時間を延ばすには保護者のPINが必要です。"
+    settingsNightModeAutoTitle = "夜間は自動でナイトモード"
+    settingsNightModeAutoDesc = "%1\$sから%2\$sまでナイトモード (音量を均一に、セリフを聞きやすく) を自動でオンにします。"
 }
 }

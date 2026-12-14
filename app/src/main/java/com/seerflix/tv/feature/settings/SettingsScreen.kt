@@ -210,6 +210,16 @@ fun SettingsScreen(
                 )
             }
             item {
+                ToggleRow(
+                    strings.settingsNightModeAutoTitle,
+                    strings.settingsNightModeAutoDesc.format(
+                        com.seerflix.tv.core.model.WatchTimeRules.formatHour(com.seerflix.tv.core.model.WatchTimeRules.NIGHT_MODE_START_HOUR),
+                        com.seerflix.tv.core.model.WatchTimeRules.formatHour(com.seerflix.tv.core.model.WatchTimeRules.NIGHT_MODE_END_HOUR)
+                    ),
+                    profile.nightModeAuto, { viewModel.setNightModeAuto(!profile.nightModeAuto) }, strings
+                )
+            }
+            item {
                 ChoiceRow(
                     title = strings.settingsResumeRewindTitle,
                     options = RESUME_REWIND_CHOICES.map { seconds ->

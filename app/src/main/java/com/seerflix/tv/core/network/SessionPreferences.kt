@@ -718,6 +718,7 @@ class SessionPreferences private constructor(
                     cinemaIntrosEnabled = existing.cinemaIntrosEnabled,
                     themeSongsEnabled = existing.themeSongsEnabled,
                     nightModeEnabled = existing.nightModeEnabled,
+                    nightModeAuto = existing.nightModeAuto,
                     autoSkipCommercials = existing.autoSkipCommercials,
                     preferAudioDescription = existing.preferAudioDescription,
                     uiTextScale = existing.uiTextScale,

@@ -1173,5 +1173,7 @@ UiStrings(
     watchTimeEndingSoon = "El tiempo de visualización termina en %s"
     watchGrantMore = "+%d min"
     watchGrantHint = "Para más tiempo se necesita el PIN de un adulto."
+    settingsNightModeAutoTitle = "Modo nocturno por la noche"
+    settingsNightModeAutoDesc = "Activa solo el modo nocturno (volumen uniforme, diálogos más claros) de %1\$s a %2\$s."
 }
 }

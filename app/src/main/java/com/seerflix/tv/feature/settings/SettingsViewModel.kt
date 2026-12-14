@@ -287,6 +287,10 @@ class SettingsViewModel @Inject constructor(
         authRepository.updatePlaybackPreferences(bingeLimitEpisodes = limit)
     }
 
+    fun setNightModeAuto(enabled: Boolean) = updateActiveProfile {
+        it.copy(nightModeAuto = enabled)
+    }
+
     fun setResumeRewindSeconds(seconds: Int) = updateActiveProfile {
         it.copy(resumeRewindSeconds = seconds)
     }

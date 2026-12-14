@@ -655,7 +655,11 @@ class PlayerViewModel @Inject constructor(
                     subtitlePosition = profile.subtitlePosition,
                     autoSkipIntro = profile.autoSkipIntro,
                     autoSkipRecap = profile.autoSkipRecap,
-                    nightModeEnabled = profile.nightModeEnabled,
+                    nightModeEnabled = if (isSameItem) it.nightModeEnabled else {
+                        nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
+                            WatchTimeRules.isNightModeHour(LocalDateTime.now())
+                        profile.nightModeEnabled || nightModeOnByClock
+                    },
                     autoSkipCommercials = profile.autoSkipCommercials,
                     preferAudioDescription = profile.preferAudioDescription,
                     frameRateMatchMode = profile.frameRateMatchMode,
@@ -1789,9 +1793,17 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    /** Night mode is on only because of the automatic night-time setting (not saved as on). */
+    private var nightModeOnByClock = false
+
     fun toggleNightMode() {
         val next = !_uiState.value.nightModeEnabled
         _uiState.update { it.copy(nightModeEnabled = next) }
+        if (nightModeOnByClock) {
+            // Switched off over the automatic setting: for this session only.
+            nightModeOnByClock = false
+            return
+        }
         viewModelScope.launch {
             authRepository.updatePlaybackPreferences(nightModeEnabled = next)
         }

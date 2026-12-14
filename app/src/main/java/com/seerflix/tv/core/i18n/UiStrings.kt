@@ -2230,6 +2230,10 @@ class UiStrings(
         internal set
     var watchGrantHint: String = "More time needs a parent's PIN."
         internal set
+    var settingsNightModeAutoTitle: String = "Night Mode at night"
+        internal set
+    var settingsNightModeAutoDesc: String = "Turns Night Mode (even volume, clearer dialogue) on by itself from %1\$s to %2\$s."
+        internal set
 }
 
 

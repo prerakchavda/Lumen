@@ -15,6 +15,15 @@ object WatchTimeRules {
     /** Bedtime lasts until this hour (local time) the next morning. */
     const val BEDTIME_END_HOUR = 6
 
+    /** Automatic night mode ([UserProfile.nightModeAuto]) runs from this hour... */
+    const val NIGHT_MODE_START_HOUR = 22
+
+    /** ...until this one. */
+    const val NIGHT_MODE_END_HOUR = 7
+
+    fun isNightModeHour(now: LocalDateTime): Boolean =
+        now.hour >= NIGHT_MODE_START_HOUR || now.hour < NIGHT_MODE_END_HOUR
+
     /** Choices offered in the profile settings (0 = no limit). */
     val LIMIT_CHOICES_MINUTES = listOf(0, 30, 60, 90, 120, 180)
 
