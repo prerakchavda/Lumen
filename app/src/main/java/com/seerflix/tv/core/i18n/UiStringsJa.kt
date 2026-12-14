@@ -1149,5 +1149,8 @@ UiStrings(
     iptvPlayerMono = "モノラル"
     iptvPlayerStereo = "ステレオ"
     iptvPlayerTrack = "トラック%d"
+    detailsPlayOnIptv = "IPTVで再生"
+    detailsResumeOnIptv = "IPTVで続きを再生"
+    detailsEpisodesOnIptv = "IPTVのエピソード"
 }
 }

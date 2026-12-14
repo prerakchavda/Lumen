@@ -257,6 +257,10 @@ private object Routes {
     const val IPTV = "iptv"
     /** IPTV player; what to play comes from IptvRepository's queue. */
     const val IPTV_PLAYER = "iptv/player"
+    /** One IPTV show's seasons and episodes, opened from a details page. */
+    const val IPTV_SERIES = "iptv/series/{seriesId}"
+
+    fun iptvSeries(seriesId: Long): String = "iptv/series/$seriesId"
 
     fun multiview(channelIds: List<String> = emptyList()): String =
         "multiview?channels=${Uri.encode(channelIds.joinToString(","))}"
@@ -722,6 +726,8 @@ private fun SeerflixNavGraph(
                     navController.navigate(Routes.trailer(title, ytKey, localId))
                 },
                 onOpenDetails = { item -> navController.navigate(Routes.details(item)) },
+                onPlayIptv = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } },
+                onOpenIptvSeries = { seriesId -> navController.navigate(Routes.iptvSeries(seriesId)) { launchSingleTop = true } },
                 onSearchActor = { name, personId ->
                     navController.navigate(
                         Routes.search(
@@ -783,6 +789,16 @@ private fun SeerflixNavGraph(
         }
 
         composable(Routes.IPTV) {
+            com.seerflix.tv.feature.iptv.IptvScreen(
+                onBack = { navController.popBackStack() },
+                onPlay = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } }
+            )
+        }
+
+        composable(
+            route = Routes.IPTV_SERIES,
+            arguments = listOf(navArgument("seriesId") { type = NavType.StringType })
+        ) {
             com.seerflix.tv.feature.iptv.IptvScreen(
                 onBack = { navController.popBackStack() },
                 onPlay = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } }

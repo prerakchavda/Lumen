@@ -45,6 +45,13 @@ internal class IptvDiskCache(private val root: File?, private val json: Json) {
         }
     }
 
+    /** Removes saved files whose names start with [prefix] (an older format), for every login. */
+    fun deleteByPrefix(prefix: String) {
+        root?.listFiles()?.forEach { dir ->
+            dir.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
+        }
+    }
+
     fun clear() {
         root?.deleteRecursively()
     }

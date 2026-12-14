@@ -130,6 +130,10 @@ fun IptvScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val colors = SeerflixTokens.colors
+    if (viewModel.linkedSeriesId != null) {
+        LinkedSeriesScreen(state, viewModel, onBack, onPlay)
+        return
+    }
     val restoreState = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     BackHandler {
@@ -202,6 +206,40 @@ fun IptvScreen(
             },
             onToggleFavorite = { viewModel.toggleFavorite(IptvSection.SERIES, detail.series.seriesId) },
             onDismiss = viewModel::closeDetail
+        )
+    }
+}
+
+/**
+ * One show opened from a Lumen details page: just its seasons and episodes. Back returns to the
+ * details page; after playing, the episode list is still here.
+ */
+@Composable
+private fun LinkedSeriesScreen(state: IptvUiState, viewModel: IptvViewModel, onBack: () -> Unit, onPlay: () -> Unit) {
+    val colors = SeerflixTokens.colors
+    BackHandler(onBack = onBack)
+    Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
+        val detail = state.seriesDetail
+        when {
+            detail != null -> Unit
+            state.error != null -> Text(state.error, color = colors.textSecondary, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
+            else -> CenteredSpinner()
+        }
+    }
+    state.seriesDetail?.let { detail ->
+        SeriesDetailDialog(
+            detail = detail,
+            loading = state.detailLoading,
+            selectedSeason = state.selectedSeason,
+            resumeByKey = state.resumeByKey,
+            isFavorite = IptvRepository.favoriteKey(IptvSection.SERIES, detail.series.seriesId) in state.favorites,
+            onSelectSeason = viewModel::selectSeason,
+            onPlayEpisode = { ep ->
+                viewModel.playEpisode(detail, ep)
+                onPlay()
+            },
+            onToggleFavorite = { viewModel.toggleFavorite(IptvSection.SERIES, detail.series.seriesId) },
+            onDismiss = onBack
         )
     }
 }
@@ -804,6 +842,7 @@ private fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult:
         )
         return
     }
+    val fallbackPosters by viewModel.fallbackPosters.collectAsStateWithLifecycle()
     PosterGrid(state.itemsKey) {
         itemsIndexed(state.movies, key = { _, it -> it.streamId }) { index, movie ->
             val resume = state.resumeByKey["movies:${movie.streamId}"]
@@ -811,6 +850,8 @@ private fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult:
                 modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                 title = movie.name,
                 imageUrl = movie.posterUrl,
+                fallbackImageUrl = fallbackPosters["movie:${movie.streamId}"],
+                onNeedFallback = { viewModel.requestFallbackPoster(movie) },
                 caption = movie.rating?.let { "★ %.1f".format(it) },
                 progress = resume?.progress,
                 isFavorite = IptvRepository.favoriteKey(IptvSection.MOVIES, movie.streamId) in state.favorites,
@@ -876,12 +917,15 @@ private fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: () 
         )
         return
     }
+    val fallbackPosters by viewModel.fallbackPosters.collectAsStateWithLifecycle()
     PosterGrid(state.itemsKey) {
         itemsIndexed(state.series, key = { _, it -> it.seriesId }) { index, series ->
             PosterCard(
                 modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                 title = series.name,
                 imageUrl = series.coverUrl,
+                fallbackImageUrl = fallbackPosters["series:${series.seriesId}"],
+                onNeedFallback = { viewModel.requestFallbackPoster(series) },
                 caption = listOfNotNull(series.releaseDate?.take(4), series.rating?.let { "★ %.1f".format(it) }).joinToString("  ").ifBlank { null },
                 progress = null,
                 isFavorite = IptvRepository.favoriteKey(IptvSection.SERIES, series.seriesId) in state.favorites,
@@ -919,11 +963,21 @@ private fun PosterCard(
     progress: Float?,
     isFavorite: Boolean,
     restoreKey: String? = null,
+    /** Shown when [imageUrl] is missing or fails to load (a TMDB poster). */
+    fallbackImageUrl: String? = null,
+    /** Called once when [imageUrl] is missing or fails, to look up [fallbackImageUrl]. */
+    onNeedFallback: (() -> Unit)? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
+    var primaryFailed by remember(imageUrl) { mutableStateOf(false) }
+    val needFallback = imageUrl == null || primaryFailed
+    if (needFallback && onNeedFallback != null && fallbackImageUrl == null) {
+        LaunchedEffect(imageUrl) { onNeedFallback() }
+    }
+    val shownImage = if (needFallback) fallbackImageUrl else imageUrl
     val shape = RoundedCornerShape(8.dp)
     Column(
         modifier = modifier
@@ -947,12 +1001,13 @@ private fun PosterCard(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis
             )
-            if (imageUrl != null) {
+            if (shownImage != null) {
                 AsyncImage(
-                    model = imageUrl,
+                    model = shownImage,
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    onError = { if (shownImage == imageUrl) primaryFailed = true }
                 )
             }
             if (isFavorite) {

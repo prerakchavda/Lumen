@@ -60,6 +60,11 @@ class IptvRepository internal constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    init {
+        // Full lists saved before TMDB ids were read ("all_"); the current ones are "all2_".
+        scope.launch { runCatching { disk.deleteByPrefix("all_") } }
+    }
+
     val account: Flow<IptvAccount?> = store.account
     val favorites: StateFlow<Set<String>> = store.favorites.stateIn(scope, SharingStarted.Eagerly, emptySet())
     val recentChannels: StateFlow<List<Long>> = store.recentChannels.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -135,6 +140,7 @@ class IptvRepository internal constructor(
         generation++
         memory.clear(); inFlight.clear(); backgroundRefreshes.clear()
         movieDetailCache.clear(); seriesDetailCache.clear(); epgCache.clear(); guideCache.clear(); archiveCache.clear()
+        movieLinks = null; seriesLinks = null
         if (includeDisk) diskClear = scope.launch { disk.clear() }
     }
 
@@ -296,6 +302,45 @@ class IptvRepository internal constructor(
         return client.seriesInfo(requireAccount(), series).also { seriesDetailCache[series.seriesId] = it }
     }
 
+    // ---- Links from Lumen's details pages ------------------------------------------------------
+
+    @Volatile private var movieLinks: IptvLinkIndex<IptvMovie>? = null
+    @Volatile private var seriesLinks: IptvLinkIndex<IptvSeries>? = null
+
+    /**
+     * The provider's copies of a TMDB movie: by the TMDB id the panel sends, else by title and year
+     * (a year is required, so a remake is never offered for the original). Adult categories are
+     * skipped while they're hidden. Downloads the movie list once if it isn't saved yet.
+     */
+    suspend fun findMovies(tmdbId: Int?, titles: List<String>, year: Int?): List<IptvMovie> {
+        currentAccount() ?: return emptyList()
+        val list = movies(null)
+        val index = movieLinks?.takeIf { it.source === list }
+            ?: withContext(Dispatchers.Default) { IptvLinkIndex(list, { it.tmdbId }, { IptvLinkIndex.keysOf(it.name, null) }) }
+                .also { movieLinks = it }
+        val found = index.find(tmdbId, titles, year, requireYear = true)
+        return withoutAdult(IptvSection.MOVIES, found) { it.categoryId }
+    }
+
+    /** The provider's copies of a TMDB show; like [findMovies], but a show without a year can match by title. */
+    suspend fun findSeries(tmdbId: Int?, titles: List<String>, year: Int?): List<IptvSeries> {
+        currentAccount() ?: return emptyList()
+        val list = series(null)
+        val index = seriesLinks?.takeIf { it.source === list }
+            ?: withContext(Dispatchers.Default) {
+                IptvLinkIndex(list, { it.tmdbId }, { IptvLinkIndex.keysOf(it.name, IptvTitles.yearOf(it.releaseDate)) })
+            }.also { seriesLinks = it }
+        val found = index.find(tmdbId, titles, year, requireYear = false)
+        return withoutAdult(IptvSection.SERIES, found) { it.categoryId }
+    }
+
+    private suspend fun <T> withoutAdult(section: IptvSection, items: List<T>, categoryOf: (T) -> String?): List<T> {
+        if (items.isEmpty() || !hideAdult.value) return items
+        val adult = runCatching { categories(section) }.getOrDefault(emptyList())
+            .filter { isAdultCategoryName(it.name) }.map { it.id }.toSet()
+        return items.filter { categoryOf(it) !in adult }
+    }
+
     /** Finds a show by id (for "Continue watching" episodes), loading the full list if needed. */
     suspend fun findSeries(seriesId: Long): IptvSeries? =
         memory.values.firstNotNullOfOrNull { list ->
@@ -431,7 +476,8 @@ class IptvRepository internal constructor(
         private val MOVIE_LIST = ListSerializer(IptvMovie.serializer())
         private val SERIES_LIST = ListSerializer(IptvSeries.serializer())
 
-        private fun fullKey(section: IptvSection): String = "all_${section.name}"
+        /** v2: lists saved before TMDB ids were read are downloaded again once. */
+        private fun fullKey(section: IptvSection): String = "all2_${section.name}"
 
         private const val GUIDE_LIMIT = 40
         private const val GUIDE_TTL_SEC = 15 * 60L

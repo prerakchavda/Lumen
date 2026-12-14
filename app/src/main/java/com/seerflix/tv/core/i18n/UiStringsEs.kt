@@ -1149,5 +1149,8 @@ UiStrings(
     iptvPlayerMono = "Mono"
     iptvPlayerStereo = "Estéreo"
     iptvPlayerTrack = "Pista %d"
+    detailsPlayOnIptv = "Ver en IPTV"
+    detailsResumeOnIptv = "Reanudar en IPTV"
+    detailsEpisodesOnIptv = "Episodios en IPTV"
 }
 }

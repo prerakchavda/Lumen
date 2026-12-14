@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.outlined.ThumbUp as OutlinedThumbUp
@@ -69,6 +70,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -133,6 +135,7 @@ import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @androidx.compose.runtime.Immutable
 data class DetailsExtraActions(
@@ -158,7 +161,9 @@ data class DetailsExtraActions(
     val onDismissRateMenu: () -> Unit = {},
     val onRate: (com.seerflix.tv.core.data.TasteRating?) -> Unit = {},
     val onNotInterested: () -> Unit = {},
-    val onShowInfoBanner: (String) -> Unit = {}
+    val onShowInfoBanner: (String) -> Unit = {},
+    /** Plays / opens the title's IPTV copy ([DetailsUiState.iptvLink]); the flag is "from start". */
+    val onPlayIptv: (fromStart: Boolean) -> Unit = {}
 )
 
 @Composable
@@ -175,9 +180,14 @@ fun DetailsScreen(
     onSearchPerson: (name: String, personId: Int?, jellyfinPersonId: String?) -> Unit = { name, pid, _ ->
         onSearchActor(name, pid)
     },
+    /** The IPTV player, after [DetailsViewModel.prepareIptvMovie] queued the movie. */
+    onPlayIptv: () -> Unit = {},
+    /** One IPTV show's episodes. */
+    onOpenIptvSeries: (seriesId: Long) -> Unit = {},
     viewModel: DetailsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val iptvScope = rememberCoroutineScope()
     val context = LocalContext.current
     val strings = AppStrings.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -203,8 +213,17 @@ fun DetailsScreen(
         lifecycleOwner = lifecycleOwner
     )
 
-    val extraActions = remember(viewModel, onPlayWithOptions, onPlayQueue, onSearchPerson) {
+    val extraActions = remember(viewModel, onPlayWithOptions, onPlayQueue, onSearchPerson, onPlayIptv, onOpenIptvSeries) {
         DetailsExtraActions(
+            onPlayIptv = { fromStart ->
+                val link = viewModel.uiState.value.iptvLink
+                val seriesId = link?.seriesId
+                if (seriesId != null) {
+                    onOpenIptvSeries(seriesId)
+                } else if (link?.movie != null) {
+                    iptvScope.launch { if (viewModel.prepareIptvMovie(fromStart)) onPlayIptv() }
+                }
+            },
             onPlayWithOptions = onPlayWithOptions,
             onPlayQueue = onPlayQueue,
             onSearchPerson = onSearchPerson,
@@ -468,7 +487,9 @@ fun DetailsContent(
                             },
                             onOpenDeleteConfirm = extraActions.onOpenDeleteConfirm,
                             tasteRating = state.tasteRating,
-                            onOpenRateMenu = extraActions.onOpenRateMenu
+                            onOpenRateMenu = extraActions.onOpenRateMenu,
+                            iptvLink = state.iptvLink,
+                            onPlayIptv = extraActions.onPlayIptv
                         )
                     }
 
@@ -1278,7 +1299,9 @@ private fun DetailsHeaderSection(
     onOpenTrackPicker: () -> Unit = {},
     onOpenDeleteConfirm: () -> Unit = {},
     tasteRating: com.seerflix.tv.core.data.TasteRating? = null,
-    onOpenRateMenu: () -> Unit = {}
+    onOpenRateMenu: () -> Unit = {},
+    iptvLink: IptvDetailsLink? = null,
+    onPlayIptv: (fromStart: Boolean) -> Unit = {}
 ) {
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
@@ -1508,10 +1531,15 @@ private fun DetailsHeaderSection(
             val showRmProgress = actionsReady && item.resumePositionTicks > 0L && item.jellyfinId != null
             val pendingReqId = item.uhdRequestId ?: item.hdRequestId
             val showCancelReq = actionsReady && pendingReqId != null && !canPlay && item.overallAvailability.isRequestedOrDownloading
+            // Not playable from Jellyfin but on the user's IPTV provider: that's the main action.
+            // (When Jellyfin can play it, the IPTV copy is offered under More.)
+            val showIptvButton = actionsReady && !canPlay && iptvLink != null
+            val showIptvInMore = actionsReady && canPlay && iptvLink != null
             // Which button carries primaryActionFocusRequester (mirrors the modifiers below);
             // null for the seed of a not-yet-playable title, where nothing is actionable yet.
             val primaryKey: String? = when {
                 canPlay -> "act_play"
+                showIptvButton -> "act_iptv"
                 showReqButton -> "act_req"
                 showMyList -> "act_mylist"
                 else -> null
@@ -1550,6 +1578,7 @@ private fun DetailsHeaderSection(
                 showIssue || showRmProgress || showCancelReq)
             val visibleActionKeys = buildSet {
                 if (canPlay) add("act_play")
+                if (showIptvButton) add("act_iptv")
                 if (showReqButton) add("act_req")
                 if (showMyList) add("act_mylist")
                 if (hasMoreActions) add("act_more")
@@ -1589,8 +1618,25 @@ private fun DetailsHeaderSection(
                     )
                 }
 
+                if (showIptvButton && iptvLink != null) {
+                    val resumable = iptvLink.movie != null && iptvLink.resumePositionMs > 0L
+                    HeroPillButton(
+                        text = when {
+                            iptvLink.seriesId != null -> strings.detailsEpisodesOnIptv
+                            resumable -> strings.detailsResumeOnIptv
+                            else -> strings.detailsPlayOnIptv
+                        },
+                        icon = Icons.Filled.LiveTv,
+                        isPrimary = true,
+                        onClick = { onPlayIptv(false) },
+                        modifier = Modifier
+                            .focusRequester(primaryActionFocusRequester)
+                            .trackActionFocus("act_iptv")
+                    )
+                }
+
                 if (showReqButton) {
-                    val reqModifier = (if (!canPlay) Modifier.focusRequester(primaryActionFocusRequester) else Modifier)
+                    val reqModifier = (if (!canPlay && !showIptvButton) Modifier.focusRequester(primaryActionFocusRequester) else Modifier)
                         .trackActionFocus("act_req")
                     if (canSubmitRequests) {
                         val reqLabel = when {
@@ -1603,7 +1649,7 @@ private fun DetailsHeaderSection(
                         HeroPillButton(
                             text = reqLabel,
                             icon = if (!canPlay && item.isWaitingForRelease()) Icons.Filled.Event else Icons.Filled.Add,
-                            isPrimary = !canPlay,
+                            isPrimary = !canPlay && !showIptvButton,
                             onClick = onRequestClick,
                             modifier = reqModifier
                         )
@@ -1624,7 +1670,7 @@ private fun DetailsHeaderSection(
                         icon = if (item.isInMyList) Icons.Filled.Check else Icons.Filled.Add,
                         isPrimary = false,
                         onClick = onToggleMyList,
-                        modifier = (if (!canPlay && !showReqButton) Modifier.focusRequester(primaryActionFocusRequester) else Modifier)
+                        modifier = (if (!canPlay && !showIptvButton && !showReqButton) Modifier.focusRequester(primaryActionFocusRequester) else Modifier)
                             .trackActionFocus("act_mylist")
                     )
                 }
@@ -1677,6 +1723,14 @@ private fun DetailsHeaderSection(
                         }
                         if (showTrailer) add(MoreAction(Icons.Filled.Theaters, strings.actionTrailer, close(onWatchTrailer)))
                         if (canPlay) add(MoreAction(Icons.AutoMirrored.Filled.OpenInNew, strings.actionExternalPlayer, close(onOpenExternalPlayer)))
+                        if (showIptvInMore && iptvLink != null) {
+                            val label = when {
+                                iptvLink.seriesId != null -> strings.detailsEpisodesOnIptv
+                                iptvLink.resumePositionMs > 0L -> strings.detailsResumeOnIptv
+                                else -> strings.detailsPlayOnIptv
+                            }
+                            add(MoreAction(Icons.Filled.LiveTv, label, close { onPlayIptv(false) }))
+                        }
                         if (showAddToPlaylist) {
                             add(MoreAction(Icons.AutoMirrored.Filled.PlaylistAdd, strings.actionAddToPlaylist, close(onOpenPlaylistDialog)))
                         }

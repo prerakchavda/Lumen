@@ -2181,6 +2181,13 @@ class UiStrings(
         internal set
     var iptvPlayerTrack: String = "Track %d"
         internal set
+    /** Details page: the title is on the user's IPTV provider. */
+    var detailsPlayOnIptv: String = "Play on IPTV"
+        internal set
+    var detailsResumeOnIptv: String = "Resume on IPTV"
+        internal set
+    var detailsEpisodesOnIptv: String = "Episodes on IPTV"
+        internal set
 }
 
 

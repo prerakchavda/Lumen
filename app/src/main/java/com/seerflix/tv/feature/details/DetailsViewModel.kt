@@ -10,6 +10,11 @@ import com.seerflix.tv.core.data.DetailsSeedCache
 import com.seerflix.tv.core.data.PlaylistServerMismatchException
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.iptv.IptvMovie
+import com.seerflix.tv.core.iptv.IptvPlayable
+import com.seerflix.tv.core.iptv.IptvRepository
+import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.iptv.IptvTitles
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.ArrServerOption
 import com.seerflix.tv.core.model.AvailabilityTier
@@ -88,7 +93,18 @@ data class DetailsUiState(
     val themeSongUrl: String? = null,
     /** This profile's thumbs rating for the title (drives Top Picks / "Because you watched"). */
     val tasteRating: com.seerflix.tv.core.data.TasteRating? = null,
-    val showRateMenu: Boolean = false
+    val showRateMenu: Boolean = false,
+    /** The title is on the user's IPTV provider (movies play from here, shows open their episodes). */
+    val iptvLink: IptvDetailsLink? = null
+)
+
+/** An IPTV copy of the title on this page. */
+@Immutable
+data class IptvDetailsLink(
+    val movie: IptvMovie? = null,
+    val seriesId: Long? = null,
+    /** Saved IPTV position of [movie]; 0 = not started. */
+    val resumePositionMs: Long = 0L
 )
 
 /** Identifies a season uniquely (season numbers can repeat, see [DetailsUiState.selectedSeasonKey]). */
@@ -107,8 +123,11 @@ class DetailsViewModel @Inject constructor(
     private val catalogRepository: UnifiedCatalogRepository,
     private val playbackManager: JellyfinPlaybackManager,
     private val sessionPreferences: SessionPreferences,
+    private val iptvRepository: IptvRepository,
     @com.seerflix.tv.core.network.MediaClient val mediaHttpClient: okhttp3.OkHttpClient
 ) : ViewModel() {
+
+    private var iptvJob: Job? = null
 
     private val tmdbIdArg: Int? = savedStateHandle.get<String>("tmdbId")?.toIntOrNull()?.takeIf { it > 0 }
     private val jellyfinIdArg: String? = savedStateHandle.get<String>("jellyfinId")?.takeIf { it.isNotBlank() && it != "none" }
@@ -287,6 +306,8 @@ class DetailsViewModel @Inject constructor(
                         isRefining = false
                     )
                 }
+
+                findOnIptv(item, profile)
 
                 launch(Dispatchers.IO) {
                     val rating = runCatching { catalogRepository.ratingFor(activeUserId, item) }.getOrNull()
@@ -657,6 +678,64 @@ class DetailsViewModel @Inject constructor(
                     _uiState.update { it.copy(feedbackBanner = s.watchedUpdateFailed.format(err.message ?: s.commonUnknownError)) }
                 }
         }
+    }
+
+    /**
+     * Looks for this title on the user's IPTV provider (by TMDB id, else title + year) and keeps the
+     * IPTV resume point current. Not for restricted profiles, where IPTV is hidden.
+     */
+    private fun findOnIptv(item: UnifiedMediaItem, profile: UserProfile) {
+        iptvJob?.cancel()
+        if (profile.isRestricted || item.mediaType == MediaType.EPISODE) return
+        iptvJob = viewModelScope.launch(Dispatchers.IO) {
+            if (iptvRepository.currentAccount() == null) return@launch
+            val year = item.releaseYear?.take(4)?.toIntOrNull() ?: IptvTitles.yearOf(item.releaseDate)
+            val titles = listOf(item.title)
+            val saved = iptvRepository.resume.value
+            val link = runCatching {
+                when (item.mediaType) {
+                    MediaType.MOVIE -> {
+                        val copies = iptvRepository.findMovies(item.tmdbId, titles, year)
+                        val pick = copies.firstOrNull { c -> saved.any { it.key == "movies:${c.streamId}" } } ?: copies.firstOrNull()
+                        pick?.let { IptvDetailsLink(movie = it) }
+                    }
+                    MediaType.SERIES -> {
+                        val copies = iptvRepository.findSeries(item.tmdbId, titles, year)
+                        val pick = copies.firstOrNull { c -> saved.any { it.seriesId == c.seriesId } } ?: copies.firstOrNull()
+                        pick?.let { IptvDetailsLink(seriesId = it.seriesId) }
+                    }
+                    MediaType.EPISODE -> null
+                }
+            }.getOrNull() ?: return@launch
+            iptvRepository.resume.collect { entries ->
+                val pos = link.movie?.let { m -> entries.firstOrNull { it.key == "movies:${m.streamId}" }?.positionMs } ?: 0L
+                _uiState.update {
+                    if (it.item?.tmdbId != item.tmdbId || it.item?.mediaType != item.mediaType) it
+                    else it.copy(iptvLink = link.copy(resumePositionMs = pos))
+                }
+            }
+        }
+    }
+
+    /** Queues the IPTV copy of this movie for the IPTV player; false when there is none. */
+    suspend fun prepareIptvMovie(fromStart: Boolean): Boolean {
+        val state = _uiState.value
+        val link = state.iptvLink ?: return false
+        val movie = link.movie ?: return false
+        val item = state.item
+        // The list's container extension can be a guess; the movie's own info has the real one.
+        val extension = runCatching { iptvRepository.movieDetail(movie).movie.containerExtension }
+            .getOrDefault(movie.containerExtension)
+        val playable = IptvPlayable(
+            kind = IptvSection.MOVIES,
+            id = movie.streamId,
+            title = item?.title ?: movie.name,
+            subtitle = listOfNotNull(item?.releaseYear, item?.genres?.firstOrNull()).joinToString(" · ").ifBlank { null },
+            imageUrl = item?.posterUrl ?: movie.posterUrl,
+            containerExtension = extension
+        )
+        iptvRepository.setQueue(listOf(playable), 0, if (fromStart) 0L else link.resumePositionMs)
+        return true
     }
 
     fun openExternalPlayer(context: Context) {
