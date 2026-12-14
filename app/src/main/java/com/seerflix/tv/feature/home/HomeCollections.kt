@@ -32,7 +32,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
@@ -290,7 +290,7 @@ internal fun PlaylistsRowSection(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.PlaylistPlay,
+                                imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
                                 contentDescription = null,
                                 tint = colors.accent,
                                 modifier = Modifier.size(28.dp)

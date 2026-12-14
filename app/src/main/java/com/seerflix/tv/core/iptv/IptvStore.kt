@@ -20,10 +20,10 @@ private val Context.iptvDataStore: DataStore<Preferences> by preferencesDataStor
 
 /**
  * Device-level IPTV settings: the Xtream login (password encrypted with the app's Keystore key),
- * favourites, recently watched channels and movie / episode resume points.
+ * with separate favourites, recent channels, watch history and resume points for each profile.
  */
-internal class IptvStore(context: Context) {
-    private val dataStore = context.applicationContext.iptvDataStore
+internal class IptvStore(private val dataStore: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.applicationContext.iptvDataStore)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Serializable

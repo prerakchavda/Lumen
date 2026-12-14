@@ -2407,7 +2407,7 @@ fun PlayerScreen(
                                                 else if (focusedOsdActionLabel == strings.playerChannels) focusedOsdActionLabel = null
                                             }
                                         )
-                                        if (onOpenMultiview != null && session != null) {
+                                        if (onOpenMultiview != null) {
                                             PlayerControlIcon(
                                                 icon = Icons.Filled.GridView,
                                                 label = strings.liveMultiview,

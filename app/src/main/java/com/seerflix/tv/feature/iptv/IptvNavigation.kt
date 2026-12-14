@@ -31,10 +31,10 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -377,7 +377,7 @@ internal fun ContentHeader(
                 SmallButton(
                     label = S.iptvViewList,
                     primary = !state.showGuide,
-                    icon = Icons.Filled.ViewList
+                    icon = Icons.AutoMirrored.Filled.ViewList
                 ) { viewModel.setLiveView(IptvLiveView.LIST) }
                 Spacer(Modifier.width(6.dp))
                 SmallButton(
@@ -394,7 +394,7 @@ internal fun ContentHeader(
             }
             if (state.sortApplies && !state.showGuide) {
                 Spacer(Modifier.width(6.dp))
-                SmallButton(sortLabel(state.sort), primary = false, icon = Icons.Filled.Sort, onClick = viewModel::cycleSort)
+                SmallButton(sortLabel(state.sort), primary = false, icon = Icons.AutoMirrored.Filled.Sort, onClick = viewModel::cycleSort)
             }
             if (!state.showGuide) {
                 Spacer(Modifier.width(14.dp))

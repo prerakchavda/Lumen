@@ -46,6 +46,7 @@ class IptvProfileKeysTest {
         val prefs = mutablePreferencesOf(legacy to "old", first.resume to "movie",
             second.history to "show", setting to "true")
         IptvProfileKeys.clearProvider(prefs)
-        assertEquals(mapOf(setting to "true"), prefs.asMap())
+        assertEquals(1, prefs.asMap().size)
+        assertEquals("true", prefs[setting])
     }
 }
