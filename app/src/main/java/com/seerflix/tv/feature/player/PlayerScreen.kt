@@ -136,6 +136,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaSession
 import com.seerflix.tv.core.player.SyncPlayAction
 import com.seerflix.tv.core.model.PlayMethod
+import com.seerflix.tv.core.model.SeriesTrackChoice
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleEdgeStyle
 import com.seerflix.tv.core.model.SubtitlePosition
@@ -2595,6 +2596,7 @@ fun PlayerScreen(
                             activeSheet = null
                             viewModel.selectBurnInSubtitleTrack(null, currentPosMs, textSubtitleIndex = textIdx)
                         },
+                        onPickSubtitleLanguage = { lang -> viewModel.rememberSeriesTrackPick(subtitleLang = lang) },
                         onSearchRemoteSubtitles = viewModel::searchRemoteSubtitles,
                         onDownloadRemoteSubtitle = { subId ->
                             activeSheet = null
@@ -2617,6 +2619,7 @@ fun PlayerScreen(
                             activeSheet = null
                             viewModel.selectServerAudioTrack(idx, currentPosMs, forceHls = forceHls)
                         },
+                        onPickAudioLanguage = { lang -> viewModel.rememberSeriesTrackPick(audioLang = lang) },
                         onAdjustAudioOffset = viewModel::adjustAudioOffset,
                         onResetAudioOffset = viewModel::resetAudioOffset,
                         onToggleAudioPassthrough = {
@@ -3454,6 +3457,8 @@ private fun CaptionsSideSheet(
     onSelectBurnInSubtitle: (Int?) -> Unit,
     /** Stop burning in and show this Jellyfin subtitle (null: automatic choice) instead. */
     onLeaveBurnInForTextTrack: (Int?) -> Unit,
+    /** A subtitle language was picked by hand ("off" for none): remembered for the series. */
+    onPickSubtitleLanguage: (String?) -> Unit,
     onSearchRemoteSubtitles: (String) -> Unit,
     onDownloadRemoteSubtitle: (String) -> Unit,
     onClose: () -> Unit
@@ -3543,6 +3548,7 @@ private fun CaptionsSideSheet(
                         .buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build()
+                    onPickSubtitleLanguage(SeriesTrackChoice.SUBTITLES_OFF)
                     onSelectExternalAssTrack(null)
                     if (burnInSubtitleIndex != null) onSelectBurnInSubtitle(null)
                 },
@@ -3566,6 +3572,7 @@ private fun CaptionsSideSheet(
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
                             .build()
+                        if (!isForced) onPickSubtitleLanguage(format.language)
                         // The styled ASS overlay hides ExoPlayer's SubtitleView; drop it so the
                         // chosen track is actually visible.
                         if (activeAssSubtitleIndex != null) onSelectExternalAssTrack(null)
@@ -3594,7 +3601,10 @@ private fun CaptionsSideSheet(
                 TrackChoiceRow(
                     label = label,
                     selected = burnInSubtitleIndex == track.index,
-                    onClick = { onSelectBurnInSubtitle(track.index) }
+                    onClick = {
+                        if (!track.isForced) onPickSubtitleLanguage(track.language)
+                        onSelectBurnInSubtitle(track.index)
+                    }
                 )
             }
         }
@@ -3622,7 +3632,10 @@ private fun CaptionsSideSheet(
                 TrackChoiceRow(
                     label = label,
                     selected = activeAssSubtitleIndex == ext.index,
-                    onClick = { onSelectExternalAssTrack(ext) }
+                    onClick = {
+                        if (!ext.isForced) onPickSubtitleLanguage(ext.language)
+                        onSelectExternalAssTrack(ext)
+                    }
                 )
             }
         }
@@ -3770,6 +3783,8 @@ private fun AudioSideSheet(
     nightModeEnabled: Boolean,
     onToggleNightMode: () -> Unit,
     onSelectServerAudioTrack: (Int, Boolean) -> Unit,
+    /** An audio language was picked by hand: remembered for the series. */
+    onPickAudioLanguage: (String?) -> Unit,
     onAdjustAudioOffset: (Long) -> Unit,
     onResetAudioOffset: () -> Unit,
     onToggleAudioPassthrough: () -> Unit,
@@ -3822,6 +3837,7 @@ private fun AudioSideSheet(
                     selected = track.index == activeServerAudioIndex,
                     onClick = {
                         if (track.index != activeServerAudioIndex) {
+                            onPickAudioLanguage(track.language)
                             onSelectServerAudioTrack(track.index, false)
                         }
                     },
@@ -3844,6 +3860,7 @@ private fun AudioSideSheet(
                     label = label,
                     selected = group.isSelected,
                     onClick = {
+                        if (!group.isSelected) onPickAudioLanguage(format.language)
                         if (isSupportedLocally || isTrailer) {
                             player.trackSelectionParameters = player.trackSelectionParameters
                                 .buildUpon()

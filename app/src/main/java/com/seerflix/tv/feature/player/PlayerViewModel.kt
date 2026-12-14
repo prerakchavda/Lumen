@@ -19,6 +19,7 @@ import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.RemoteSubtitleOption
 import com.seerflix.tv.core.model.SeasonSummary
+import com.seerflix.tv.core.model.SeriesTrackChoice
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleSelectionMode
 import com.seerflix.tv.core.model.SyncPlayGroup
@@ -442,6 +443,53 @@ class PlayerViewModel @Inject constructor(
         }.getOrDefault(false)
     }
 
+    /** The audio track of [session] in [lang] (its default one first), or null when there is none. */
+    private fun seriesAudioTrackIndex(session: PlaybackSessionData, lang: String): Int? {
+        val active = session.audioTracks.firstOrNull { it.index == session.activeAudioStreamIndex }
+        if (active != null && SubtitleTrackSelector.languagesMatch(active.language, lang)) return active.index
+        val matches = session.audioTracks.filter { SubtitleTrackSelector.languagesMatch(it.language, lang) }
+        return (matches.firstOrNull { it.isDefault } ?: matches.firstOrNull())?.index
+    }
+
+    /**
+     * The subtitle to select on [session] for a remembered series language: off, a full (not
+     * forced) track in [lang] when there is one, else null so the profile's defaults decide.
+     */
+    private fun seriesSubtitleSelection(session: PlaybackSessionData, lang: String): Int? {
+        if (lang == SeriesTrackChoice.SUBTITLES_OFF) return PlayerTrackSelection.SUBTITLE_OFF
+        return session.subtitleTracks
+            .filter { SubtitleTrackSelector.languagesMatch(it.language, lang) }
+            // Picture-based subtitles on a converted stream need burning in: not picked by memory.
+            .filter { !session.isHls || !JellyfinPlaybackManager.isImageBasedSubtitle(it.codec) }
+            .sortedWith(compareBy({ it.isForced }, { !it.isDefault }))
+            .firstOrNull()?.index
+    }
+
+    /**
+     * The user picked an audio or subtitle language in the player ([subtitleLang] may be
+     * [SeriesTrackChoice.SUBTITLES_OFF]): later episodes of this series start with it.
+     */
+    fun rememberSeriesTrackPick(audioLang: String? = null, subtitleLang: String? = null) {
+        val session = _uiState.value.session ?: return
+        val seriesId = session.seriesId?.takeIf { it.isNotBlank() } ?: return
+        if (session.isTrailer || session.isLiveTv || session.isCinemaIntro) return
+        val audio = SubtitleTrackSelector.normalizeLanguage(audioLang)
+        val subtitle = if (subtitleLang == SeriesTrackChoice.SUBTITLES_OFF) {
+            SeriesTrackChoice.SUBTITLES_OFF
+        } else SubtitleTrackSelector.normalizeLanguage(subtitleLang)
+        if (audio == null && subtitle == null) return
+        viewModelScope.launch {
+            val profileId = authRepository.activeProfileFlow.first()?.id ?: return@launch
+            authRepository.updateProfile(profileId) {
+                it.copy(
+                    seriesTrackChoices = com.seerflix.tv.core.model.UserProfile.withSeriesTrackChoice(
+                        it.seriesTrackChoices, seriesId, audio, subtitle
+                    )
+                )
+            }
+        }
+    }
+
     fun loadItem(
         itemId: String,
         qualityOverride: QualityPreset = _uiState.value.selectedQuality,
@@ -745,8 +793,40 @@ class PlayerViewModel @Inject constructor(
                             return@onSuccess
                         }
                     }
+                    // Another episode of a series: start with the audio / subtitle language last
+                    // picked for that series, unless something was asked for explicitly.
+                    val seriesChoice = if (!isSameItem && versionTrackMatch == null && !isCinemaIntroClip &&
+                        !adjustedSession.isTrailer && !adjustedSession.isLiveTv
+                    ) {
+                        adjustedSession.seriesId?.takeIf { it.isNotBlank() }?.let { sid ->
+                            profile.seriesTrackChoices.firstOrNull { it.seriesId == sid }
+                        }
+                    } else null
+                    val seriesAudioIndex = if (resolvedAudioIndex == null && mappedAudio == null) {
+                        seriesChoice?.audioLang?.let { lang -> seriesAudioTrackIndex(adjustedSession, lang) }
+                    } else null
+                    if (adjustedSession.isHls && seriesAudioIndex != null &&
+                        seriesAudioIndex != adjustedSession.activeAudioStreamIndex
+                    ) {
+                        // The server mixes the audio into the stream: ask for that track instead.
+                        val autoplayCount = consecutiveAutoplayedEpisodes
+                        loadItem(
+                            itemId = adjustedSession.itemId,
+                            qualityOverride = quality,
+                            resumeOverrideMs = resumeOverrideMs,
+                            mediaSourceIdOverride = adjustedSession.mediaSourceId,
+                            burnInSubtitleOverride = resolvedBurnIn,
+                            audioStreamIndexOverride = seriesAudioIndex,
+                            forceHls = true,
+                            skipCinemaIntros = true,
+                            subtitleSelection = subtitleChoice
+                        )
+                        // Still the same episode as far as the "Still watching?" count goes.
+                        consecutiveAutoplayedEpisodes = autoplayCount
+                        return@onSuccess
+                    }
                     // Explicit / carried-over audio pick, applied to Direct Play once its tracks are known.
-                    val effectiveAudioIndex = resolvedAudioIndex ?: mappedAudio?.index
+                    val effectiveAudioIndex = resolvedAudioIndex ?: mappedAudio?.index ?: seriesAudioIndex
 
                     // Reloading the same item (quality / version / audio switch): keep the markers we
                     // already had until the fresh lookups complete.
@@ -762,6 +842,8 @@ class PlayerViewModel @Inject constructor(
                         added.firstOrNull { it.isExternal } ?: added.firstOrNull()
                     }
                     val effectiveSubtitleChoice = downloadedSubtitle?.index ?: mappedSubtitle?.index ?: subtitleChoice
+                        ?: seriesChoice?.subtitleLang?.takeIf { resolvedBurnIn == null }
+                            ?.let { lang -> seriesSubtitleSelection(adjustedSession, lang) }
                     // The episodes drawer belongs to the previous series: drop it before it can be opened.
                     if (!isSameItem && previousSession?.seriesId != adjustedSession.seriesId) {
                         drawerJob?.cancel()

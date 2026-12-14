@@ -133,6 +133,22 @@ data class LiveTvReminder(
     val endMs: Long = 0L
 )
 
+/**
+ * The audio and subtitle language last picked in the player for one series. [subtitleLang] is
+ * [SUBTITLES_OFF] when subtitles were switched off; null means no pick was made for that part.
+ */
+@Immutable
+@Serializable
+data class SeriesTrackChoice(
+    val seriesId: String,
+    val audioLang: String? = null,
+    val subtitleLang: String? = null
+) {
+    companion object {
+        const val SUBTITLES_OFF = "off"
+    }
+}
+
 @Immutable
 @Serializable
 data class UserProfile(
@@ -196,6 +212,11 @@ data class UserProfile(
     val liveTvReminders: List<LiveTvReminder> = emptyList(),
     /** Show scores of games on Live TV (guide, channel banner, Multiview). */
     val showLiveScores: Boolean = true,
+    /**
+     * Audio / subtitle languages picked in the player for a series, most recent first (at most
+     * [MAX_SERIES_TRACK_CHOICES]). The next episode starts with the same choice.
+     */
+    val seriesTrackChoices: List<SeriesTrackChoice> = emptyList(),
     val defaultStartupTab: HomeTabId = HomeTabId.HOME,
     val pinnedLibraryIds: List<String> = emptyList(),
     val hiddenHomeRowIds: List<String> = emptyList(),
@@ -243,6 +264,27 @@ data class UserProfile(
         }
 
         const val MAX_LIVE_REMINDERS = 50
+        const val MAX_SERIES_TRACK_CHOICES = 100
+
+        /**
+         * Records a pick for [seriesId]: a null [audioLang] / [subtitleLang] keeps what was stored
+         * for that part. The series moves to the front; the list is trimmed to the limit.
+         */
+        fun withSeriesTrackChoice(
+            current: List<SeriesTrackChoice>,
+            seriesId: String,
+            audioLang: String?,
+            subtitleLang: String?
+        ): List<SeriesTrackChoice> {
+            if (seriesId.isBlank() || (audioLang == null && subtitleLang == null)) return current
+            val existing = current.firstOrNull { it.seriesId == seriesId }
+            val merged = SeriesTrackChoice(
+                seriesId = seriesId,
+                audioLang = audioLang ?: existing?.audioLang,
+                subtitleLang = subtitleLang ?: existing?.subtitleLang
+            )
+            return (listOf(merged) + current.filterNot { it.seriesId == seriesId }).take(MAX_SERIES_TRACK_CHOICES)
+        }
 
         /** Adds [reminder] (replacing one for the same programme), drops ones already over. */
         fun withReminder(current: List<LiveTvReminder>, reminder: LiveTvReminder, nowMs: Long): List<LiveTvReminder> =
