@@ -1672,8 +1672,15 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setSleepTimer(option: SleepTimerOption) {
-        val endMs = option.minutes?.takeIf { it > 0 }?.let { mins ->
-            System.currentTimeMillis() + mins * 60_000L
+        val nowMs = System.currentTimeMillis()
+        val session = _uiState.value.session
+        val endMs = if (option == SleepTimerOption.END_OF_VIDEO && session?.isLiveTv == true) {
+            // Live TV never ends, so stop when the programme on now does (from the guide).
+            _uiState.value.liveTvChannels.firstOrNull { it.id == session.itemId }
+                ?.let { com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(it, nowMs).first }
+                ?.endMs?.takeIf { it > nowMs }
+        } else {
+            option.minutes?.takeIf { it > 0 }?.let { mins -> nowMs + mins * 60_000L }
         }
         _uiState.update { it.copy(sleepTimerOption = option, sleepTimerEndMs = endMs) }
     }

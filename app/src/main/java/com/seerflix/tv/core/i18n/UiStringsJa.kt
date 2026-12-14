@@ -1175,5 +1175,6 @@ UiStrings(
     watchGrantHint = "時間を延ばすには保護者のPINが必要です。"
     settingsNightModeAutoTitle = "夜間は自動でナイトモード"
     settingsNightModeAutoDesc = "%1\$sから%2\$sまでナイトモード (音量を均一に、セリフを聞きやすく) を自動でオンにします。"
+    sleepTimerEndOfProgramme = "番組の終わり"
 }
 }

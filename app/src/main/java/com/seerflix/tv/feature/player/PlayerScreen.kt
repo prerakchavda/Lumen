@@ -900,7 +900,7 @@ fun PlayerScreen(
             sleepTimerHudText = null
             return@LaunchedEffect
         }
-        val label = opt.localized(strings)
+        val label = opt.localized(strings, state.session?.isLiveTv == true)
         sleepTimerHudText = strings.sleepTimerHudSet.format(label)
         launch {
             delay(2500L)
@@ -2285,7 +2285,7 @@ fun PlayerScreen(
                                         val timerText = state.sleepTimerEndMs?.let { end ->
                                             val minsLeft = ((end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
                                             "${strings.playerSleepTimer}: ${strings.sleepTimerMinutesShort.format(minsLeft)}"
-                                        } ?: "${strings.playerSleepTimer}: ${state.sleepTimerOption.localized(strings)}"
+                                        } ?: "${strings.playerSleepTimer}: ${state.sleepTimerOption.localized(strings, state.session?.isLiveTv == true)}"
                                         Text(timerText, color = colors.white, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -2679,6 +2679,7 @@ fun PlayerScreen(
                     )
                     PlayerSheet.PLAYBACK -> PlaybackSettingsSideSheet(
                         session = session,
+                        isLiveTv = session?.isLiveTv == true,
                         isTrailer = session?.isTrailer == true,
                         selectedSpeed = state.selectedSpeed,
                         selectedQuality = state.selectedQuality,
@@ -4295,6 +4296,7 @@ private fun ChapterRow(
 private fun PlaybackSettingsSideSheet(
     session: PlaybackSessionData?,
     isTrailer: Boolean,
+    isLiveTv: Boolean = false,
     selectedSpeed: Float,
     selectedQuality: QualityPreset,
     selectedMediaSourceId: String?,
@@ -4400,7 +4402,7 @@ private fun PlaybackSettingsSideSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 sleepEntries.take(3).forEach { opt ->
                     SettingChip(
-                        label = opt.localized(strings),
+                        label = opt.localized(strings, isLiveTv),
                         selected = sleepTimerOption == opt,
                         onClick = { onSelectSleepTimer(opt) },
                         modifier = Modifier.weight(1f)
@@ -4410,7 +4412,7 @@ private fun PlaybackSettingsSideSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 sleepEntries.drop(3).forEach { opt ->
                     SettingChip(
-                        label = opt.localized(strings),
+                        label = opt.localized(strings, isLiveTv),
                         selected = sleepTimerOption == opt,
                         onClick = { onSelectSleepTimer(opt) },
                         modifier = Modifier.weight(1f)
@@ -4604,13 +4606,13 @@ private fun VideoResizeMode.localized(s: UiStrings): String = when (this) {
     VideoResizeMode.STRETCH -> s.resizeModeStretch
 }
 
-private fun SleepTimerOption.localized(s: UiStrings): String = when (this) {
+private fun SleepTimerOption.localized(s: UiStrings, isLiveTv: Boolean = false): String = when (this) {
     SleepTimerOption.OFF -> s.optionOff
     SleepTimerOption.MIN_15 -> s.sleepTimerMinutesShort.format(15)
     SleepTimerOption.MIN_30 -> s.sleepTimerMinutesShort.format(30)
     SleepTimerOption.MIN_45 -> s.sleepTimerMinutesShort.format(45)
     SleepTimerOption.MIN_60 -> s.sleepTimerMinutesShort.format(60)
-    SleepTimerOption.END_OF_VIDEO -> s.sleepTimerEndOfVideo
+    SleepTimerOption.END_OF_VIDEO -> if (isLiveTv) s.sleepTimerEndOfProgramme else s.sleepTimerEndOfVideo
 }
 
 internal fun formatMs(ms: Long): String {

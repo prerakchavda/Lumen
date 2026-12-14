@@ -2234,6 +2234,8 @@ class UiStrings(
         internal set
     var settingsNightModeAutoDesc: String = "Turns Night Mode (even volume, clearer dialogue) on by itself from %1\$s to %2\$s."
         internal set
+    var sleepTimerEndOfProgramme: String = "End of programme"
+        internal set
 }
 
 

@@ -1175,5 +1175,6 @@ UiStrings(
     watchGrantHint = "Mehr Zeit braucht die PIN eines Elternteils."
     settingsNightModeAutoTitle = "Nachtmodus nachts"
     settingsNightModeAutoDesc = "Schaltet den Nachtmodus (ausgeglichene Lautstärke, klarere Dialoge) von %1\$s bis %2\$s automatisch ein."
+    sleepTimerEndOfProgramme = "Ende der Sendung"
 }
 }
