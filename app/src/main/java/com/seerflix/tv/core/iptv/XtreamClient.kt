@@ -261,6 +261,23 @@ class XtreamClient(
             else -> s.toIntOrNull()?.let { it != 0 } ?: false
         }
 
+        /**
+         * The TMDB id a panel attaches to a movie / show: `tmdb` or `tmdb_id`, as a number, a string,
+         * or a themoviedb.org link. 0 / blank mean "none".
+         */
+        internal fun tmdbIdOf(o: JsonObject): Int? {
+            for (key in TMDB_KEYS) {
+                val raw = o[key].str() ?: continue
+                val id = raw.toIntOrNull() ?: raw.toDoubleOrNull()?.toInt()
+                    ?: TMDB_URL_ID.find(raw)?.groupValues?.get(1)?.toIntOrNull()
+                if (id != null && id > 0) return id
+            }
+            return null
+        }
+
+        private val TMDB_KEYS = listOf("tmdb", "tmdb_id", "tmdbId")
+        private val TMDB_URL_ID = Regex("""themoviedb\.org/(?:movie|tv)/(\d+)""")
+
         /** First non-blank string of a field that may be a string or an array of strings. */
         internal fun JsonElement?.firstUrl(): String? = when (this) {
             is JsonArray -> firstNotNullOfOrNull { it.str() }
@@ -315,7 +332,8 @@ class XtreamClient(
                 categoryId = o["category_id"].str(),
                 rating = o["rating"].double()?.takeIf { it > 0 } ?: o["rating_5based"].double()?.takeIf { it > 0 }?.times(2),
                 containerExtension = o["container_extension"].str() ?: "mp4",
-                addedEpochSec = o["added"].long()
+                addedEpochSec = o["added"].long(),
+                tmdbId = tmdbIdOf(o)
             )
         }
 
@@ -331,7 +349,8 @@ class XtreamClient(
                 releaseDate = (o["releaseDate"] ?: o["release_date"]).str(),
                 rating = o["rating"].double()?.takeIf { it > 0 },
                 backdropUrl = o["backdrop_path"].firstUrl(),
-                lastModifiedEpochSec = o["last_modified"].long()
+                lastModifiedEpochSec = o["last_modified"].long(),
+                tmdbId = tmdbIdOf(o)
             )
         }
 
@@ -343,7 +362,9 @@ class XtreamClient(
             return IptvMovieDetail(
                 movie = movie.copy(
                     containerExtension = ext,
-                    posterUrl = movie.posterUrl ?: info["movie_image"].firstUrl() ?: info["cover_big"].firstUrl()
+                    posterUrl = movie.posterUrl ?: info["movie_image"].firstUrl() ?: info["cover_big"].firstUrl(),
+                    rating = movie.rating ?: info["rating"].double()?.takeIf { it > 0 },
+                    tmdbId = movie.tmdbId ?: tmdbIdOf(info) ?: data?.let { tmdbIdOf(it) }
                 ),
                 plot = (info["plot"] ?: info["description"]).str(),
                 genre = info["genre"].str(),
@@ -378,7 +399,8 @@ class XtreamClient(
                     genre = series.genre ?: info["genre"].str(),
                     coverUrl = series.coverUrl ?: info["cover"].firstUrl(),
                     backdropUrl = series.backdropUrl ?: info["backdrop_path"].firstUrl(),
-                    releaseDate = series.releaseDate ?: (info["releaseDate"] ?: info["release_date"]).str()
+                    releaseDate = series.releaseDate ?: (info["releaseDate"] ?: info["release_date"]).str(),
+                    tmdbId = series.tmdbId ?: tmdbIdOf(info)
                 ),
                 cast = info["cast"].str(),
                 director = info["director"].str(),

@@ -1,6 +1,7 @@
 package com.seerflix.tv.feature.iptv
 
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.iptv.IptvAccountInfo
@@ -18,6 +19,7 @@ import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.IptvSeries
 import com.seerflix.tv.core.iptv.IptvSeriesDetail
 import com.seerflix.tv.core.iptv.IptvLiveView
+import com.seerflix.tv.core.iptv.IptvMetadataRepository
 import com.seerflix.tv.core.iptv.IptvSort
 import com.seerflix.tv.core.iptv.isAdultCategoryName
 import com.seerflix.tv.core.i18n.UiStrings
@@ -140,10 +142,23 @@ internal fun listKeyOf(section: IptvSection, categoryId: String, query: String):
 @HiltViewModel
 class IptvViewModel @Inject constructor(
     private val repository: IptvRepository,
+    private val metadata: IptvMetadataRepository,
     private val sessionPreferences: SessionPreferences,
     /** For the channel preview's player. */
-    @PlayerClient val playerHttpClient: OkHttpClient
+    @PlayerClient val playerHttpClient: OkHttpClient,
+    savedStateHandle: SavedStateHandle
 ) : ViewModel() {
+
+    /**
+     * Set when opened from a Lumen details page for one show (route `iptv/series/{seriesId}`): only
+     * that show's episodes are shown, and the hub's lists aren't loaded.
+     */
+    val linkedSeriesId: Long? = savedStateHandle.get<String>("seriesId")?.toLongOrNull()
+
+    /** Posters from TMDB for grid cards whose provider artwork is missing or broken ("movie:id" / "series:id"). */
+    private val _fallbackPosters = MutableStateFlow<Map<String, String>>(emptyMap())
+    val fallbackPosters: StateFlow<Map<String, String>> = _fallbackPosters.asStateFlow()
+    private val posterRequested = HashSet<String>()
 
     /** UI strings for the active profile's language, read when a message is produced. */
     private val strings: UiStrings
@@ -187,7 +202,9 @@ class IptvViewModel @Inject constructor(
                     formUserAgent = account?.userAgent.orEmpty()
                 )
             }
-            if (account != null) {
+            if (account != null && linkedSeriesId != null) {
+                openLinkedSeries(linkedSeriesId)
+            } else if (account != null) {
                 loadSection(IptvSection.LIVE)
                 launch { repository.refreshAccountInfo() }
             }
@@ -614,7 +631,7 @@ class IptvViewModel @Inject constructor(
         countsJob?.cancel()
         countsJob = viewModelScope.launch {
             val s = _state.value
-            if (!s.signedIn) return@launch
+            if (!s.signedIn || linkedSeriesId != null) return@launch
             val section = s.section
             val prefix = section.name.lowercase() + ":"
             val counts = HashMap<String, Int>()
@@ -764,7 +781,40 @@ class IptvViewModel @Inject constructor(
                 if (s.movieDetail?.movie?.streamId != movie.streamId) s
                 else s.copy(movieDetail = detail ?: s.movieDetail, detailLoading = false)
             }
+            // Then fill what the provider left out (plot, artwork, cast...) from TMDB.
+            val base = _state.value.movieDetail?.takeIf { it.movie.streamId == movie.streamId } ?: return@launch
+            val enriched = runCatching { metadata.enrich(base) }.getOrNull() ?: return@launch
+            if (enriched != base) {
+                _state.update { s -> if (s.movieDetail?.movie?.streamId != movie.streamId) s else s.copy(movieDetail = enriched) }
+            }
         }
+    }
+
+    /** Asks TMDB for a poster when a card's provider artwork is missing or didn't load. */
+    fun requestFallbackPoster(movie: IptvMovie) {
+        val key = "movie:${movie.streamId}"
+        if (!posterRequested.add(key)) return
+        viewModelScope.launch {
+            metadata.posterFor(movie)?.let { url -> _fallbackPosters.update { it + (key to url) } }
+        }
+    }
+
+    fun requestFallbackPoster(series: IptvSeries) {
+        val key = "series:${series.seriesId}"
+        if (!posterRequested.add(key)) return
+        viewModelScope.launch {
+            metadata.posterFor(series)?.let { url -> _fallbackPosters.update { it + (key to url) } }
+        }
+    }
+
+    /** Linked mode: opens the show from the details page. */
+    private suspend fun openLinkedSeries(seriesId: Long) {
+        val series = runCatching { repository.findSeries(seriesId) }.getOrNull()
+        if (series == null) {
+            _state.update { it.copy(error = strings.iptvErrGeneric) }
+            return
+        }
+        openSeries(series)
     }
 
     fun closeDetail() = _state.update { it.copy(movieDetail = null, seriesDetail = null, selectedSeason = null, detailLoading = false) }
@@ -798,6 +848,12 @@ class IptvViewModel @Inject constructor(
                     eps.any { it.id == (focusEpisodeId ?: lastWatched?.id) }
                 }?.key ?: d.seasons.firstOrNull()
                 s.copy(seriesDetail = d, selectedSeason = season, detailLoading = false)
+            }
+            // Then episode names / plots / stills and the show's artwork from TMDB where the provider
+            // has none. Same episodes and ids, so focus and the selected season stay put.
+            val enriched = detail?.let { runCatching { metadata.enrich(it) }.getOrNull() } ?: return@launch
+            if (enriched != detail) {
+                _state.update { s -> if (s.seriesDetail?.series?.seriesId != series.seriesId) s else s.copy(seriesDetail = enriched) }
             }
         }
     }

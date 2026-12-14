@@ -1149,5 +1149,8 @@ UiStrings(
     iptvPlayerMono = "Mono"
     iptvPlayerStereo = "Stereo"
     iptvPlayerTrack = "Spur %d"
+    detailsPlayOnIptv = "Auf IPTV abspielen"
+    detailsResumeOnIptv = "Auf IPTV fortsetzen"
+    detailsEpisodesOnIptv = "Folgen auf IPTV"
 }
 }

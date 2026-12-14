@@ -60,7 +60,9 @@ data class IptvMovie(
     val rating: Double?,
     val containerExtension: String,
     /** Epoch seconds the provider added it; used for "Recently added". */
-    val addedEpochSec: Long?
+    val addedEpochSec: Long?,
+    /** TMDB id when the panel sends one; links the title to Lumen's details pages and fills gaps. */
+    val tmdbId: Int? = null
 )
 
 @Immutable
@@ -88,7 +90,9 @@ data class IptvSeries(
     val releaseDate: String?,
     val rating: Double?,
     val backdropUrl: String?,
-    val lastModifiedEpochSec: Long?
+    val lastModifiedEpochSec: Long?,
+    /** TMDB id when the panel sends one. */
+    val tmdbId: Int? = null
 )
 
 @Immutable
