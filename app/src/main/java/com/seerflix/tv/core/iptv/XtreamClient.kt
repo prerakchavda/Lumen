@@ -77,6 +77,11 @@ class XtreamClient(
         parseEpg(root)
     }
 
+    /** The channel's whole guide the panel has, past shows included (for catch-up). */
+    suspend fun fullEpg(account: IptvAccount, streamId: Long): List<IptvProgramme> = withContext(Dispatchers.IO) {
+        parseEpg(getObject(account, "get_simple_data_table", mapOf("stream_id" to streamId.toString())))
+    }
+
     private fun categoryParams(categoryId: String?): Map<String, String> =
         if (categoryId.isNullOrBlank()) emptyMap() else mapOf("category_id" to categoryId)
 
@@ -178,8 +183,37 @@ class XtreamClient(
         fun episodeStreamUrl(account: IptvAccount, episodeId: Long, extension: String): String =
             "${account.serverUrl}/series/${enc(account.username)}/${enc(account.password)}/$episodeId.${extension.ifBlank { "mp4" }}"
 
+        /** `yyyy-MM-dd HH:mm:ss` (server time) -> `yyyy-MM-dd:HH-mm`, the form timeshift links use. */
+        internal fun timeshiftStart(serverStart: String): String? {
+            val m = Regex("""(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})""").find(serverStart) ?: return null
+            return "${m.groupValues[1]}:${m.groupValues[2]}-${m.groupValues[3]}"
+        }
+
+        /** Catch-up: the path form most panels serve. */
+        fun timeshiftUrl(account: IptvAccount, streamId: Long, serverStart: String, durationMin: Int): String? {
+            val start = timeshiftStart(serverStart) ?: return null
+            return "${account.serverUrl}/timeshift/${enc(account.username)}/${enc(account.password)}/" +
+                "${durationMin.coerceAtLeast(1)}/$start/$streamId.ts"
+        }
+
+        /** Catch-up: the older script form, for panels that don't serve the path form. */
+        fun timeshiftPhpUrl(account: IptvAccount, streamId: Long, serverStart: String, durationMin: Int): String? {
+            val start = timeshiftStart(serverStart) ?: return null
+            val base = "${account.serverUrl}/streaming/timeshift.php".toHttpUrlOrNull() ?: return null
+            return base.newBuilder()
+                .addQueryParameter("username", account.username)
+                .addQueryParameter("password", account.password)
+                .addQueryParameter("stream", streamId.toString())
+                .addQueryParameter("start", start)
+                .addQueryParameter("duration", durationMin.coerceAtLeast(1).toString())
+                .build()
+                .toString()
+        }
+
         fun streamUrl(account: IptvAccount, playable: IptvPlayable, liveFormat: String): String = when (playable.kind) {
-            IptvSection.LIVE -> liveStreamUrl(account, playable.id, liveFormat)
+            IptvSection.LIVE -> playable.catchupStart
+                ?.let { timeshiftUrl(account, playable.id, it, playable.catchupDurationMin) }
+                ?: liveStreamUrl(account, playable.id, liveFormat)
             IptvSection.MOVIES -> movieStreamUrl(account, playable.id, playable.containerExtension)
             IptvSection.SERIES -> episodeStreamUrl(account, playable.id, playable.containerExtension)
         }
@@ -379,9 +413,11 @@ class XtreamClient(
                     title = decodeMaybeBase64(o["title"].str()) ?: return@mapNotNull null,
                     description = decodeMaybeBase64(o["description"].str()),
                     startEpochSec = start,
-                    endEpochSec = end
+                    endEpochSec = end,
+                    hasArchive = o["has_archive"].bool(),
+                    serverStart = o["start"].str()
                 )
-            }.sortedBy { it.startEpochSec }
+            }.distinctBy { it.startEpochSec }.sortedBy { it.startEpochSec }
         }
 
         /** EPG titles / descriptions are base64 on most panels and plain text on a few. */

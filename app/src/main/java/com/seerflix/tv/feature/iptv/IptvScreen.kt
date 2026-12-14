@@ -23,15 +23,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tv
@@ -42,6 +48,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,10 +59,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -70,7 +83,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.seerflix.tv.core.i18n.LocalStrings
+import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.iptv.IptvChannel
+import com.seerflix.tv.core.iptv.IptvLiveView
+import com.seerflix.tv.core.iptv.IptvSort
 import com.seerflix.tv.core.iptv.IptvEpisode
 import com.seerflix.tv.core.iptv.IptvMovie
 import com.seerflix.tv.core.iptv.IptvMovieDetail
@@ -87,6 +104,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+
+/** UI strings for the profile's language. */
+internal val S: UiStrings
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalStrings.current
 
 /**
  * Key of the item that opened the player; when the hub comes back on screen that item takes focus
@@ -112,6 +135,7 @@ fun IptvScreen(
     BackHandler {
         when {
             state.showAccount && state.signedIn -> viewModel.showAccount(false)
+            state.signedIn && state.query.isNotEmpty() -> viewModel.clearSearch()
             else -> onBack()
         }
     }
@@ -133,6 +157,18 @@ fun IptvScreen(
 
     if (state.signedIn && state.showAccount) {
         AccountDialog(state, viewModel)
+    }
+    state.catchup?.let { catchup ->
+        CatchupDialog(
+            state = catchup,
+            onPlay = { programme ->
+                restoreState.value = "live:${catchup.channel.streamId}"
+                viewModel.playCatchup(catchup.channel, programme)
+                viewModel.closeCatchup()
+                onPlay()
+            },
+            onDismiss = viewModel::closeCatchup
+        )
     }
     state.movieDetail?.let { detail ->
         MovieDetailDialog(
@@ -176,28 +212,98 @@ fun IptvScreen(
 internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -> Unit) {
     val colors = SeerflixTokens.colors
     val sectionFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }
+    val firstResult = remember { FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // Set by the keyboard's Search key: focus the first result as soon as the results are on screen.
+    var focusResultsPending by remember { mutableStateOf(false) }
+    val showingCurrent = state.itemsKey == state.listKey && !state.loading
+    LaunchedEffect(focusResultsPending, showingCurrent) {
+        if (!focusResultsPending || !showingCurrent) return@LaunchedEffect
+        focusResultsPending = false
+        if (!isEmpty(state)) {
+            delay(60)
+            runCatching { firstResult.requestFocus() }
+        }
+    }
     // Only on first open: coming back from the player, focus stays where the user left it.
     var initialFocusDone by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val restore = LocalFocusRestore.current
+    val scope = rememberCoroutineScope()
+    val watchChannel: (IptvChannel) -> Unit = { channel ->
+        restore.value = "live:${channel.streamId}"
+        viewModel.playChannel(channel)
+        onPlay()
+    }
+    var programmeDialog by remember { mutableStateOf<Pair<IptvChannel, IptvProgramme>?>(null) }
+    programmeDialog?.let { (channel, programme) ->
+        val past = programme.endEpochSec <= System.currentTimeMillis() / 1000
+        ProgrammeDialog(
+            channel = channel,
+            programme = programme,
+            onWatchChannel = { programmeDialog = null; watchChannel(channel) },
+            onWatchCatchup = if (past && channel.hasArchive) {
+                {
+                    programmeDialog = null
+                    restore.value = "live:${channel.streamId}"
+                    viewModel.playCatchup(channel, programme)
+                    onPlay()
+                }
+            } else null,
+            onDismiss = { programmeDialog = null }
+        )
+    }
+    // Remote number keys on Live TV: type a channel number, it tunes after a short pause.
+    var searchEditing by remember { mutableStateOf(false) }
+    var typedNumber by remember { mutableStateOf("") }
+    var numberMessage by remember { mutableStateOf<String?>(null) }
+    val notFoundFormat = S.iptvChannelNotFound
+    LaunchedEffect(typedNumber) {
+        if (typedNumber.isEmpty()) return@LaunchedEffect
+        delay(NUMBER_SETTLE_MS)
+        val number = typedNumber.toIntOrNull()
+        typedNumber = ""
+        if (number == null) return@LaunchedEffect
+        if (viewModel.tuneNumber(number)) {
+            onPlay()
+        } else {
+            numberMessage = notFoundFormat.format(number)
+            delay(2_000)
+            numberMessage = null
+        }
+    }
+    // Back on screen (e.g. from the player): the preview may play again.
+    LaunchedEffect(Unit) { viewModel.resumePreview() }
     LaunchedEffect(Unit) {
         if (initialFocusDone || restore.value != null) return@LaunchedEffect
         delay(80)
         runCatching { sectionFocus.requestFocus() }
         initialFocusDone = true
     }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || state.section != IptvSection.LIVE || searchEditing) return@onPreviewKeyEvent false
+                val digit = digitOf(event.key) ?: return@onPreviewKeyEvent false
+                if (typedNumber.length < 5) typedNumber += digit
+                true
+            }
+    ) {
     Column(modifier = Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = 22.dp)) {
         // Top bar: sections, search, refresh, account.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().focusGroup()) {
             Icon(Icons.Filled.Tv, contentDescription = null, tint = colors.accent, modifier = Modifier.size(26.dp))
             Spacer(Modifier.width(8.dp))
-            Text("IPTV", color = colors.white, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            Text(S.iptvTitle, color = colors.white, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            SubscriptionWarning(state)
             Spacer(Modifier.width(22.dp))
             IptvSection.entries.forEach { section ->
                 Pill(
                     label = when (section) {
-                        IptvSection.LIVE -> "Live TV"
-                        IptvSection.MOVIES -> "Movies"
-                        IptvSection.SERIES -> "Series"
+                        IptvSection.LIVE -> S.iptvSectionLive
+                        IptvSection.MOVIES -> S.iptvSectionMovies
+                        IptvSection.SERIES -> S.iptvSectionSeries
                     },
                     selected = state.section == section,
                     onClick = { viewModel.selectSection(section) },
@@ -210,34 +316,138 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
                 value = state.query,
                 onValueChange = viewModel::updateQuery,
                 placeholder = when (state.section) {
-                    IptvSection.LIVE -> "Search channels"
-                    IptvSection.MOVIES -> "Search movies"
-                    IptvSection.SERIES -> "Search series"
+                    IptvSection.LIVE -> S.iptvSearchChannels
+                    IptvSection.MOVIES -> S.iptvSearchMovies
+                    IptvSection.SERIES -> S.iptvSearchSeries
                 },
+                onSearch = {
+                    keyboard?.hide()
+                    viewModel.submitSearch()
+                    focusResultsPending = state.query.isNotBlank()
+                },
+                focusRequester = searchFocus,
+                onEditingChanged = { searchEditing = it },
                 modifier = Modifier.weight(1f)
             )
+            if (state.query.isNotEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                IconPill(Icons.Filled.Close, S.iptvClearSearch, onClick = {
+                    viewModel.clearSearch()
+                    runCatching { searchFocus.requestFocus() }
+                })
+            }
             Spacer(Modifier.width(10.dp))
-            IconPill(Icons.Filled.Refresh, "Refresh", onClick = viewModel::refreshAll)
+            IconPill(Icons.Filled.Refresh, S.iptvRefresh, onClick = viewModel::refreshAll)
             Spacer(Modifier.width(6.dp))
-            IconPill(Icons.Filled.AccountCircle, "Account", onClick = { viewModel.showAccount(true) })
+            IconPill(Icons.Filled.AccountCircle, S.iptvAccount, onClick = { viewModel.showAccount(true) })
         }
         Spacer(Modifier.height(14.dp))
         Row(modifier = Modifier.fillMaxSize()) {
             CategoryList(state, viewModel, modifier = Modifier.width(230.dp).fillMaxHeight())
             Spacer(Modifier.width(18.dp))
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                when {
-                    state.error != null -> ErrorBox(state.error, onRetry = viewModel::refreshAll)
-                    state.loading && isEmpty(state) -> CenteredSpinner(label = loadingLabel(state))
-                    else -> when (state.section) {
-                        IptvSection.LIVE -> LiveContent(state, viewModel, onPlay)
-                        IptvSection.MOVIES -> MovieGrid(state, viewModel)
-                        IptvSection.SERIES -> SeriesGrid(state, viewModel, onPlay)
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                val stale = state.itemsKey != state.listKey
+                // While typing a search, keep the previous results up instead of flashing a spinner.
+                val searchToSearch = state.query.isNotBlank() && state.itemsKey?.contains("|q:") == true
+                val showSpinner = state.error == null && (state.itemsKey == null || (stale && !searchToSearch))
+                ContentHeader(state, viewModel, busy = state.loading && !showSpinner)
+                Spacer(Modifier.height(8.dp))
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        state.error != null -> ErrorBox(state.error, onRetry = viewModel::refreshAll)
+                        showSpinner -> CenteredSpinner(label = loadingLabel(state, S), delayMs = 150)
+                        else -> when (state.section) {
+                            IptvSection.LIVE -> if (state.showGuide) {
+                                IptvGuide(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    firstResult = firstResult,
+                                    onWatch = watchChannel,
+                                    onProgramme = { channel, programme -> programmeDialog = channel to programme }
+                                )
+                            } else {
+                                LiveContent(state, viewModel, onPlay, firstResult)
+                            }
+                            IptvSection.MOVIES -> MovieGrid(state, viewModel, firstResult)
+                            IptvSection.SERIES -> SeriesGrid(state, viewModel, onPlay, firstResult)
+                        }
                     }
                 }
             }
         }
     }
+        // Number being typed / not found.
+        val overlay = typedNumber.ifEmpty { null } ?: numberMessage
+        if (overlay != null) {
+            Text(
+                overlay,
+                color = colors.white,
+                fontSize = if (typedNumber.isNotEmpty()) 40.sp else 18.sp,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 80.dp, end = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.85f))
+                    .border(1.dp, colors.badgeBorder, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            )
+        }
+    }
+}
+
+private const val NUMBER_SETTLE_MS = 1_500L
+
+private fun digitOf(key: Key): Char? = when (key) {
+    Key.Zero, Key.NumPad0 -> '0'
+    Key.One, Key.NumPad1 -> '1'
+    Key.Two, Key.NumPad2 -> '2'
+    Key.Three, Key.NumPad3 -> '3'
+    Key.Four, Key.NumPad4 -> '4'
+    Key.Five, Key.NumPad5 -> '5'
+    Key.Six, Key.NumPad6 -> '6'
+    Key.Seven, Key.NumPad7 -> '7'
+    Key.Eight, Key.NumPad8 -> '8'
+    Key.Nine, Key.NumPad9 -> '9'
+    else -> null
+}
+
+/** Next to the title: the line is about to run out, or every connection is in use. */
+@Composable
+private fun SubscriptionWarning(state: IptvUiState) {
+    val colors = SeerflixTokens.colors
+    val info = state.accountInfo ?: return
+    val nowSec = System.currentTimeMillis() / 1000
+    val text = info.expiresAtEpochSec?.let { exp ->
+        // Calendar days, so "tomorrow" means tomorrow's date.
+        val zone = java.time.ZoneId.systemDefault()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(
+            java.time.LocalDate.now(zone),
+            java.time.Instant.ofEpochSecond(exp).atZone(zone).toLocalDate()
+        ).toInt()
+        when {
+            exp <= nowSec -> null
+            days >= 7 -> null
+            days <= 0 -> S.iptvExpiresToday
+            days == 1 -> S.iptvExpiresTomorrow
+            else -> S.iptvExpiresInDays.format(days)
+        }
+    } ?: info.maxConnections?.takeIf { max -> max > 0 && (info.activeConnections ?: 0) >= max }?.let { S.iptvConnectionsFull.format(it) }
+    ?: return
+    Spacer(Modifier.width(12.dp))
+    Text(
+        text,
+        color = colors.deepBlack,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .widthIn(max = 200.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.accent)
+            .padding(horizontal = 10.dp, vertical = 3.dp)
+    )
 }
 
 private fun isEmpty(state: IptvUiState): Boolean = when (state.section) {
@@ -246,26 +456,94 @@ private fun isEmpty(state: IptvUiState): Boolean = when (state.section) {
     IptvSection.SERIES -> state.series.isEmpty() && state.continueEpisodes.isEmpty()
 }
 
-private fun loadingLabel(state: IptvUiState): String =
-    if (state.selectedCategoryId == IptvVirtualCategory.ALL || state.query.isNotBlank() ||
-        state.selectedCategoryId == IptvVirtualCategory.NEWEST
-    ) "Loading the full list from your provider…" else "Loading…"
+private fun loadingLabel(state: IptvUiState, strings: UiStrings): String? = when {
+    !state.loadingFullList -> null
+    state.query.isNotBlank() -> strings.iptvLoadingFullListSearch
+    else -> strings.iptvLoadingFullList
+}
+
+private fun itemCount(state: IptvUiState): Int = when (state.section) {
+    IptvSection.LIVE -> state.channels.size
+    IptvSection.MOVIES -> state.movies.size
+    IptvSection.SERIES -> if (state.selectedCategoryId == IptvVirtualCategory.CONTINUE && state.query.isBlank()) {
+        state.continueEpisodes.size
+    } else state.series.size
+}
+
+/** Above the list: what's shown, how many, a small spinner while it updates, and the favourite hint. */
+@Composable
+private fun ContentHeader(state: IptvUiState, viewModel: IptvViewModel, busy: Boolean) {
+    val colors = SeerflixTokens.colors
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(32.dp).focusGroup()) {
+        Text(
+            if (state.query.isNotBlank()) S.iptvResultsFor.format(state.query.trim())
+            else state.categories.firstOrNull { it.id == state.selectedCategoryId }?.name.orEmpty(),
+            color = colors.white,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1.4f, fill = false)
+        )
+        if (state.itemsKey == state.listKey && state.error == null) {
+            Spacer(Modifier.width(10.dp))
+            Text(java.text.NumberFormat.getIntegerInstance().format(itemCount(state)), color = colors.textMuted, fontSize = 14.sp)
+        }
+        if (busy) {
+            Spacer(Modifier.width(10.dp))
+            CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        if (state.section == IptvSection.LIVE) {
+            Spacer(Modifier.width(12.dp))
+            SmallButton(S.iptvViewList, primary = !state.showGuide) { viewModel.setLiveView(IptvLiveView.LIST) }
+            Spacer(Modifier.width(6.dp))
+            SmallButton(S.iptvViewGuide, primary = state.showGuide) { viewModel.setLiveView(IptvLiveView.GUIDE) }
+        }
+        if (state.sortApplies && !state.showGuide) {
+            Spacer(Modifier.width(12.dp))
+            SmallButton(sortLabel(state.sort), primary = false, icon = Icons.Filled.Sort, onClick = viewModel::cycleSort)
+        }
+    }
+}
+
+@Composable
+private fun sortLabel(sort: IptvSort): String = when (sort) {
+    IptvSort.DEFAULT -> S.iptvSortDefault
+    IptvSort.NAME -> S.iptvSortName
+    IptvSort.NUMBER -> S.iptvSortNumber
+    IptvSort.ADDED -> S.iptvSortAdded
+    IptvSort.RATING -> S.iptvSortRating
+}
 
 @Composable
 private fun CategoryList(state: IptvUiState, viewModel: IptvViewModel, modifier: Modifier) {
     val colors = SeerflixTokens.colors
+    var menuFor by remember { mutableStateOf<IptvCategoryEntry?>(null) }
+    menuFor?.let { entry ->
+        val pinned = viewModel.isCategoryPinned(entry.id)
+        CategoryMenuDialog(
+            entry = entry,
+            pinned = pinned,
+            onTogglePin = { viewModel.setCategoryPinned(entry.id, !pinned) },
+            onHide = { viewModel.hideCategory(entry) },
+            onDismiss = { menuFor = null }
+        )
+    }
+    val countFormat = remember { java.text.NumberFormat.getIntegerInstance() }
+    Column(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(colors.surface)) {
     LazyColumn(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.surface)
-            .focusGroup(),
+        modifier = Modifier.weight(1f).fillMaxWidth().focusGroup(),
         contentPadding = PaddingValues(vertical = 8.dp)
     ) {
         items(state.categories, key = { it.id }) { cat ->
             val selected = cat.id == state.selectedCategoryId && state.query.isBlank()
+            val pinned = !cat.virtual && IptvRepository.categoryKey(state.section, cat.id) in state.pinnedCategories
             ListRow(
                 selected = selected,
-                onClick = { viewModel.selectCategory(cat.id) }
+                onClick = { viewModel.selectCategory(cat.id) },
+                // Provider categories: move to top / hide.
+                onLongClick = if (cat.virtual) null else ({ menuFor = cat })
             ) { focused ->
                 Text(
                     text = cat.name,
@@ -278,50 +556,93 @@ private fun CategoryList(state: IptvUiState, viewModel: IptvViewModel, modifier:
                     fontSize = 14.sp,
                     fontWeight = if (cat.virtual || selected) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                if (pinned) {
+                    Icon(Icons.Filled.PushPin, contentDescription = null, tint = if (focused) colors.deepBlack.copy(alpha = 0.6f) else colors.textMuted, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                state.categoryCounts[cat.id]?.let { n ->
+                    Text(countFormat.format(n), color = if (focused) colors.deepBlack.copy(alpha = 0.6f) else colors.textMuted, fontSize = 12.sp)
+                }
             }
             if (cat.id == IptvVirtualCategory.ALL) {
                 Spacer(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(1.dp).background(colors.badgeBorder))
             }
         }
     }
+        // How to favourite / remove, and how to manage categories.
+        Text(
+            (if (state.section == IptvSection.SERIES && state.selectedCategoryId == IptvVirtualCategory.CONTINUE && state.query.isBlank()) {
+                S.iptvHoldToRemove
+            } else S.iptvHoldToFavorite) + "\n" + S.iptvCategoryHint,
+            color = colors.textMuted,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+        )
+    }
 }
 
 // ---- Live -------------------------------------------------------------------------------------------
 
 @Composable
-private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -> Unit) {
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -> Unit, firstResult: FocusRequester) {
     val colors = SeerflixTokens.colors
-    val epg by viewModel.focusedEpg.collectAsStateWithLifecycle()
+    val epg by viewModel.epg.collectAsStateWithLifecycle()
+    val restore = LocalFocusRestore.current
+    // Set as soon as playback is requested so the preview lets go of its connection first.
+    val previewStopped by viewModel.previewSuspended.collectAsStateWithLifecycle()
+    val watch: (IptvChannel) -> Unit = { channel ->
+        restore.value = "live:${channel.streamId}"
+        viewModel.playChannel(channel)
+        onPlay()
+    }
     var focusedChannel by remember(state.channels) { mutableStateOf(state.channels.firstOrNull()) }
+    // A new category / search starts at the top; coming back from the player keeps the position.
+    val listState = androidx.compose.runtime.saveable.rememberSaveable(state.itemsKey, saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
+        androidx.compose.foundation.lazy.LazyListState()
+    }
+    // Clock for the progress bars and for dropping shows that have ended.
+    var nowSec by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            nowSec = System.currentTimeMillis() / 1000
+        }
+    }
     if (state.channels.isEmpty()) {
         EmptyBox(
             when (state.selectedCategoryId) {
-                IptvVirtualCategory.FAVORITES -> "No favourite channels yet. Long-press OK on a channel to add it."
-                IptvVirtualCategory.RECENT -> "Channels you watch show up here."
-                else -> if (state.query.isNotBlank()) "No channels match \"${state.query}\"." else "No channels in this category."
+                IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavChannels
+                IptvVirtualCategory.RECENT -> S.iptvEmptyRecentChannels
+                else -> if (state.query.isNotBlank()) S.iptvNoChannelsMatch.format(state.query.trim()) else S.iptvNoChannelsInCategory
             }
         )
         return
     }
     Row(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxHeight().focusGroup(),
+            state = listState,
+            // Coming back from the side panel lands on the channel that was focused, not the nearest row.
+            modifier = Modifier.weight(1f).fillMaxHeight().focusRestorer().focusGroup(),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            items(state.channels, key = { it.streamId }) { channel ->
+            itemsIndexed(state.channels, key = { _, it -> it.streamId }) { index, channel ->
                 val fav = IptvRepository.favoriteKey(IptvSection.LIVE, channel.streamId) in state.favorites
-                val programmes = epg?.takeIf { it.first == channel.streamId }?.second
-                val restore = LocalFocusRestore.current
+                val now = epg[channel.streamId]?.firstOrNull { it.endEpochSec > nowSec && it.startEpochSec <= nowSec }
+                // Fetch the row's guide once it has been on screen briefly (not while scrolling past).
+                LaunchedEffect(channel.streamId) {
+                    delay(450)
+                    viewModel.requestRowEpg(channel)
+                }
                 ListRow(
                     selected = false,
+                    modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                     restoreKey = "live:${channel.streamId}",
-                    onClick = {
-                        restore.value = "live:${channel.streamId}"
-                        viewModel.playChannel(channel)
-                        onPlay()
-                    },
+                    onClick = { watch(channel) },
                     onLongClick = { viewModel.toggleFavorite(IptvSection.LIVE, channel.streamId) },
                     onFocused = {
                         focusedChannel = channel
@@ -346,7 +667,7 @@ private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        programmes?.firstOrNull()?.let { now ->
+                        if (now != null) {
                             Text(
                                 now.title,
                                 color = if (focused) colors.deepBlack.copy(alpha = 0.7f) else colors.textSecondary,
@@ -354,10 +675,21 @@ private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(Modifier.height(3.dp))
+                            ProgressBar(
+                                now.progress(nowSec),
+                                Modifier.width(140.dp),
+                                track = if (focused) colors.deepBlack.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.18f),
+                                height = 3.dp
+                            )
                         }
                     }
+                    if (channel.hasArchive) {
+                        Icon(Icons.Filled.History, contentDescription = S.iptvCatchup, tint = if (focused) colors.deepBlack.copy(alpha = 0.6f) else colors.textMuted, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
                     if (fav) {
-                        Icon(Icons.Filled.Star, contentDescription = "Favourite", tint = if (focused) colors.deepBlack else colors.accent, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Star, contentDescription = S.iptvFavorite, tint = if (focused) colors.deepBlack else colors.accent, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -365,47 +697,85 @@ private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
         Spacer(Modifier.width(18.dp))
         ChannelPreview(
             channel = focusedChannel,
-            programmes = epg?.takeIf { it.first == focusedChannel?.streamId }?.second,
+            programmes = focusedChannel?.let { ch -> epg[ch.streamId]?.filter { it.endEpochSec > nowSec } },
             isFavorite = focusedChannel?.let { IptvRepository.favoriteKey(IptvSection.LIVE, it.streamId) in state.favorites } == true,
-            modifier = Modifier.width(300.dp).fillMaxHeight()
+            viewModel = viewModel,
+            previewEnabled = state.previewEnabled,
+            previewStopped = previewStopped,
+            onWatch = watch,
+            onCatchup = { viewModel.openCatchup(it) },
+            modifier = Modifier.width(320.dp).fillMaxHeight()
         )
     }
 }
 
 @Composable
-private fun ChannelPreview(channel: IptvChannel?, programmes: List<IptvProgramme>?, isFavorite: Boolean, modifier: Modifier) {
+private fun ChannelPreview(
+    channel: IptvChannel?,
+    programmes: List<IptvProgramme>?,
+    isFavorite: Boolean,
+    viewModel: IptvViewModel,
+    previewEnabled: Boolean,
+    previewStopped: Boolean,
+    onWatch: (IptvChannel) -> Unit,
+    onCatchup: (IptvChannel) -> Unit,
+    modifier: Modifier
+) {
     val colors = SeerflixTokens.colors
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(colors.surface)
-            .padding(18.dp)
+            .focusGroup()
             .verticalScroll(rememberScrollState())
+            .padding(18.dp)
     ) {
         if (channel == null) return@Column
-        ChannelLogo(channel.logoUrl, size = 72.dp)
-        Spacer(Modifier.height(10.dp))
+        if (previewEnabled) {
+            ChannelPreviewPlayer(
+                channel = channel,
+                viewModel = viewModel,
+                stopped = previewStopped,
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+            )
+            Spacer(Modifier.height(10.dp))
+        } else {
+            ChannelLogo(channel.logoUrl, size = 72.dp)
+            Spacer(Modifier.height(10.dp))
+        }
         Text(channel.name, color = colors.white, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         val tags = listOfNotNull(
-            "Favourite".takeIf { isFavorite },
-            "Catch-up ${channel.archiveDays}d".takeIf { channel.hasArchive && channel.archiveDays > 0 }
+            S.iptvFavorite.takeIf { isFavorite },
+            S.iptvCatchupDays.format(channel.archiveDays).takeIf { channel.hasArchive && channel.archiveDays > 0 }
         )
         if (tags.isNotEmpty()) Text(tags.joinToString(" · "), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(12.dp))
+        // Reached with D-pad Right from the channel list.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallButton(S.iptvWatch, primary = true) { onWatch(channel) }
+            if (channel.hasArchive) SmallButton(S.iptvCatchup, primary = false) { onCatchup(channel) }
+            SmallButton(
+                if (isFavorite) S.iptvRemoveFavorite else S.iptvAddFavorite,
+                primary = false,
+                icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder
+            ) { viewModel.toggleFavorite(IptvSection.LIVE, channel.streamId) }
+        }
         Spacer(Modifier.height(14.dp))
         when {
-            programmes == null -> Text("Loading guide…", color = colors.textMuted, fontSize = 13.sp)
-            programmes.isEmpty() -> Text("No guide data for this channel.", color = colors.textMuted, fontSize = 13.sp)
+            programmes == null -> Text(S.iptvLoadingGuide, color = colors.textMuted, fontSize = 13.sp)
+            programmes.isEmpty() -> Text(S.iptvNoGuide, color = colors.textMuted, fontSize = 13.sp)
             else -> {
                 val nowSec = System.currentTimeMillis() / 1000
-                programmes.take(3).forEachIndexed { i, p ->
+                programmes.take(4).forEachIndexed { i, p ->
+                    val onAir = p.isOnAir(nowSec)
                     Text(
-                        (if (i == 0 && p.startEpochSec <= nowSec) "NOW  " else "") + timeRange(p),
-                        color = if (i == 0) colors.accent else colors.textMuted,
+                        (if (onAir) S.iptvNow + "  " else "") + timeRange(p),
+                        color = if (onAir) colors.accent else colors.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(p.title, color = colors.white, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    if (i == 0 && p.startEpochSec <= nowSec) {
+                    if (onAir) {
                         Spacer(Modifier.height(4.dp))
                         ProgressBar(p.progress(nowSec), Modifier.fillMaxWidth())
                         p.description?.let {
@@ -417,29 +787,28 @@ private fun ChannelPreview(channel: IptvChannel?, programmes: List<IptvProgramme
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text("OK to watch · Hold OK to favourite", color = colors.textMuted, fontSize = 11.sp)
     }
 }
 
 // ---- Movies / Series ---------------------------------------------------------------------------------
 
 @Composable
-private fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel) {
+private fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult: FocusRequester) {
     if (state.movies.isEmpty()) {
         EmptyBox(
             when (state.selectedCategoryId) {
-                IptvVirtualCategory.CONTINUE -> "Movies you start show up here."
-                IptvVirtualCategory.FAVORITES -> "No favourite movies yet. Long-press OK on a poster to add it."
-                else -> if (state.query.isNotBlank()) "No movies match \"${state.query}\"." else "No movies in this category."
+                IptvVirtualCategory.CONTINUE -> S.iptvEmptyContinueMovies
+                IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavMovies
+                else -> if (state.query.isNotBlank()) S.iptvNoMoviesMatch.format(state.query.trim()) else S.iptvNoMoviesInCategory
             }
         )
         return
     }
-    PosterGrid {
-        items(state.movies, key = { it.streamId }) { movie ->
+    PosterGrid(state.itemsKey) {
+        itemsIndexed(state.movies, key = { _, it -> it.streamId }) { index, movie ->
             val resume = state.resumeByKey["movies:${movie.streamId}"]
             PosterCard(
+                modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                 title = movie.name,
                 imageUrl = movie.posterUrl,
                 caption = movie.rating?.let { "★ %.1f".format(it) },
@@ -454,17 +823,31 @@ private fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel) {
 }
 
 @Composable
-private fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -> Unit) {
+private fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -> Unit, firstResult: FocusRequester) {
     val scope = rememberCoroutineScope()
     val restore = LocalFocusRestore.current
+    var confirmRemove by remember { mutableStateOf<IptvResumeEntry?>(null) }
+    confirmRemove?.let { entry ->
+        ConfirmDialog(
+            title = S.iptvRemoveContinueTitle,
+            message = listOfNotNull(entry.title, entry.subtitle).joinToString(" · "),
+            confirmLabel = S.iptvRemove,
+            onConfirm = {
+                viewModel.removeResume(entry.key)
+                confirmRemove = null
+            },
+            onDismiss = { confirmRemove = null }
+        )
+    }
     if (state.selectedCategoryId == IptvVirtualCategory.CONTINUE && state.query.isBlank()) {
         if (state.continueEpisodes.isEmpty()) {
-            EmptyBox("Episodes you start show up here.")
+            EmptyBox(S.iptvEmptyContinueEpisodes)
             return
         }
-        PosterGrid {
-            items(state.continueEpisodes, key = { it.key }) { entry ->
+        PosterGrid(state.itemsKey) {
+            itemsIndexed(state.continueEpisodes, key = { _, it -> it.key }) { index, entry ->
                 PosterCard(
+                    modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                     title = entry.title,
                     imageUrl = entry.imageUrl,
                     caption = entry.subtitle,
@@ -478,7 +861,7 @@ private fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: () 
                             onPlay()
                         }
                     },
-                    onLongClick = { viewModel.removeResume(entry.key) }
+                    onLongClick = { confirmRemove = entry }
                 )
             }
         }
@@ -487,15 +870,16 @@ private fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: () 
     if (state.series.isEmpty()) {
         EmptyBox(
             when (state.selectedCategoryId) {
-                IptvVirtualCategory.FAVORITES -> "No favourite series yet. Long-press OK on a poster to add it."
-                else -> if (state.query.isNotBlank()) "No series match \"${state.query}\"." else "No series in this category."
+                IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavSeries
+                else -> if (state.query.isNotBlank()) S.iptvNoSeriesMatch.format(state.query.trim()) else S.iptvNoSeriesInCategory
             }
         )
         return
     }
-    PosterGrid {
-        items(state.series, key = { it.seriesId }) { series ->
+    PosterGrid(state.itemsKey) {
+        itemsIndexed(state.series, key = { _, it -> it.seriesId }) { index, series ->
             PosterCard(
+                modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                 title = series.name,
                 imageUrl = series.coverUrl,
                 caption = listOfNotNull(series.releaseDate?.take(4), series.rating?.let { "★ %.1f".format(it) }).joinToString("  ").ifBlank { null },
@@ -510,8 +894,13 @@ private fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: () 
 }
 
 @Composable
-private fun PosterGrid(content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
+private fun PosterGrid(listKey: String?, content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
+    // A new category / search starts at the top; coming back from the player keeps the position.
+    val gridState = androidx.compose.runtime.saveable.rememberSaveable(listKey, saver = androidx.compose.foundation.lazy.grid.LazyGridState.Saver) {
+        androidx.compose.foundation.lazy.grid.LazyGridState()
+    }
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(minSize = 128.dp),
         modifier = Modifier.fillMaxSize().focusGroup(),
         contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp, start = 4.dp, end = 4.dp),
@@ -523,6 +912,7 @@ private fun PosterGrid(content: androidx.compose.foundation.lazy.grid.LazyGridSc
 
 @Composable
 private fun PosterCard(
+    modifier: Modifier = Modifier,
     title: String,
     imageUrl: String?,
     caption: String?,
@@ -536,7 +926,7 @@ private fun PosterCard(
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
     Column(
-        modifier = Modifier
+        modifier = modifier
             .restoreFocus(restoreKey)
             .onFocusChanged { focused = it.isFocused }
             .tvClickable(onClick = onClick, onLongClick = onLongClick)
@@ -568,7 +958,7 @@ private fun PosterCard(
             if (isFavorite) {
                 Icon(
                     Icons.Filled.Star,
-                    contentDescription = "Favourite",
+                    contentDescription = S.iptvFavorite,
                     tint = colors.accent,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp)
                 )
@@ -636,13 +1026,13 @@ private fun MovieDetailDialog(
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (resume != null) {
-                        ActionButton("Resume ${formatDuration(resume.positionMs)}", primary = true, modifier = Modifier.focusRequester(playFocus)) { onPlay(true) }
-                        ActionButton("Play from start", primary = false) { onPlay(false) }
+                        ActionButton(S.iptvResumeAt.format(formatDuration(resume.positionMs)), primary = true, modifier = Modifier.focusRequester(playFocus)) { onPlay(true) }
+                        ActionButton(S.iptvPlayFromStart, primary = false) { onPlay(false) }
                     } else {
-                        ActionButton("Play", primary = true, modifier = Modifier.focusRequester(playFocus)) { onPlay(false) }
+                        ActionButton(S.iptvPlay, primary = true, modifier = Modifier.focusRequester(playFocus)) { onPlay(false) }
                     }
                     ActionButton(
-                        if (isFavorite) "Remove favourite" else "Add to favourites",
+                        if (isFavorite) S.iptvRemoveFavorite else S.iptvAddFavorite,
                         primary = false,
                         icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
                         onClick = onToggleFavorite
@@ -650,12 +1040,12 @@ private fun MovieDetailDialog(
                 }
                 Spacer(Modifier.height(18.dp))
                 if (loading) {
-                    Text("Loading details…", color = colors.textMuted, fontSize = 13.sp)
+                    Text(S.iptvLoadingDetails, color = colors.textMuted, fontSize = 13.sp)
                 }
                 detail.plot?.let { Text(it, color = colors.textPrimary, fontSize = 15.sp, lineHeight = 22.sp) }
                 Spacer(Modifier.height(12.dp))
-                detail.director?.let { Text("Director: $it", color = colors.textSecondary, fontSize = 13.sp) }
-                detail.cast?.let { Text("Cast: $it", color = colors.textSecondary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                detail.director?.let { Text(S.iptvDirector.format(it), color = colors.textSecondary, fontSize = 13.sp) }
+                detail.cast?.let { Text(S.iptvCast.format(it), color = colors.textSecondary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -703,14 +1093,14 @@ private fun SeriesDetailDialog(
                     ?: detail.episodesBySeason.values.firstOrNull()?.firstOrNull()
                 if (continueEp != null) {
                     ActionButton(
-                        if (lastWatched != null) "Continue S${continueEp.season} E${continueEp.episodeNumber}" else "Play S${continueEp.season} E${continueEp.episodeNumber}",
+                        if (lastWatched != null) S.iptvContinueEpisode.format(continueEp.season, continueEp.episodeNumber) else S.iptvPlayEpisode.format(continueEp.season, continueEp.episodeNumber),
                         primary = true,
                         modifier = Modifier.focusRequester(firstFocus)
                     ) { onPlayEpisode(continueEp) }
                     Spacer(Modifier.width(10.dp))
                 }
                 ActionButton(
-                    if (isFavorite) "Remove favourite" else "Add to favourites",
+                    if (isFavorite) S.iptvRemoveFavorite else S.iptvAddFavorite,
                     primary = false,
                     icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
                     modifier = if (continueEp == null) Modifier.focusRequester(firstFocus) else Modifier,
@@ -719,16 +1109,16 @@ private fun SeriesDetailDialog(
             }
             Spacer(Modifier.height(14.dp))
             if (loading) {
-                Text("Loading episodes…", color = colors.textMuted, fontSize = 13.sp)
+                Text(S.iptvLoadingEpisodes, color = colors.textMuted, fontSize = 13.sp)
                 return@Column
             }
             if (detail.seasons.isEmpty()) {
-                Text("Your provider has no episodes listed for this series.", color = colors.textMuted, fontSize = 14.sp)
+                Text(S.iptvNoEpisodes, color = colors.textMuted, fontSize = 14.sp)
                 return@Column
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.focusGroup()) {
                 items(detail.seasons) { season ->
-                    Pill(label = "Season $season", selected = season == selectedSeason, onClick = { onSelectSeason(season) })
+                    Pill(label = S.iptvSeason.format(season), selected = season == selectedSeason, onClick = { onSelectSeason(season) })
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -787,20 +1177,19 @@ private fun SignInForm(state: IptvUiState, viewModel: IptvViewModel, fullScreen:
             .widthIn(max = 760.dp)
             .verticalScroll(rememberScrollState())
     ) {
-        Text("Connect your IPTV", color = colors.white, fontSize = if (fullScreen) 30.sp else 22.sp, fontWeight = FontWeight.Bold)
+        Text(S.iptvConnectTitle, color = colors.white, fontSize = if (fullScreen) 30.sp else 22.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Enter the Xtream Codes details from your provider (server, username, password). " +
-                "You can also paste the whole M3U link that has username= and password= in it.",
+            S.iptvConnectDesc,
             color = colors.textSecondary,
             fontSize = 15.sp,
             lineHeight = 21.sp
         )
-        FormField(state.formServer, viewModel::updateServer, "Server address", "http://line.example.com:8080", KeyboardType.Uri, focusRequester = first)
-        FormField(state.formUsername, viewModel::updateUsername, "Username", "")
-        FormField(state.formPassword, viewModel::updatePassword, "Password", "", KeyboardType.Password, isPassword = true)
-        FormField(state.formUserAgent, viewModel::updateUserAgent, "User-Agent (optional)", "Only if your provider asks for one")
+        FormField(state.formServer, viewModel::updateServer, S.iptvServerAddress, "http://line.example.com:8080", KeyboardType.Uri, focusRequester = first)
+        FormField(state.formUsername, viewModel::updateUsername, S.iptvUsername, "")
+        FormField(state.formPassword, viewModel::updatePassword, S.iptvPassword, "", KeyboardType.Password, isPassword = true)
+        FormField(state.formUserAgent, viewModel::updateUserAgent, S.iptvUserAgent, S.iptvUserAgentHint)
         state.formError?.let { Text(it, color = colors.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-        ActionButton(if (state.signingIn) "Checking…" else "Sign in", primary = true, onClick = viewModel::signIn)
+        ActionButton(if (state.signingIn) S.iptvChecking else S.iptvSignIn, primary = true, onClick = viewModel::signIn)
     }
 }
 
@@ -808,7 +1197,15 @@ private fun SignInForm(state: IptvUiState, viewModel: IptvViewModel, fullScreen:
 private fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
     val colors = SeerflixTokens.colors
     var editing by remember { mutableStateOf(false) }
+    var showHidden by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
+    if (showHidden) {
+        HiddenCategoriesDialog(
+            hidden = state.hiddenCategories,
+            onUnhide = viewModel::unhideCategory,
+            onDismiss = { showHidden = false }
+        )
+    }
     Dialog(onDismissRequest = { viewModel.showAccount(false) }) {
         LaunchedEffect(editing) {
             delay(60)
@@ -825,29 +1222,39 @@ private fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
         ) {
             if (editing) {
                 SignInForm(state, viewModel, fullScreen = false)
-                ActionButton("Cancel", primary = false) { editing = false }
+                ActionButton(S.iptvCancel, primary = false) { editing = false }
                 return@Column
             }
-            Text("IPTV account", color = colors.white, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(S.iptvAccountTitle, color = colors.white, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(state.formServer, color = colors.textSecondary, fontSize = 14.sp)
-            Text("User: ${state.formUsername}", color = colors.textSecondary, fontSize = 14.sp)
+            Text(S.iptvUser.format(state.formUsername), color = colors.textSecondary, fontSize = 14.sp)
             state.accountInfo?.let { info ->
-                val expiry = info.expiresAtEpochSec?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000)) } ?: "Never"
-                Text("Status: ${info.status} · Expires: $expiry", color = colors.textPrimary, fontSize = 14.sp)
+                val expiry = info.expiresAtEpochSec?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000)) } ?: S.iptvNever
+                Text(S.iptvStatusExpires.format(info.status, expiry), color = colors.textPrimary, fontSize = 14.sp)
                 if (info.maxConnections != null) {
-                    Text("Connections: ${info.activeConnections ?: 0} of ${info.maxConnections} in use", color = colors.textPrimary, fontSize = 14.sp)
+                    Text(S.iptvConnections.format(info.activeConnections ?: 0, info.maxConnections), color = colors.textPrimary, fontSize = 14.sp)
                 }
             }
             Spacer(Modifier.height(4.dp))
             ToggleRow(
-                "Hide adult categories",
+                S.iptvHideAdult,
                 checked = state.hideAdult,
                 modifier = Modifier.focusRequester(first),
                 onToggle = { viewModel.setHideAdult(!state.hideAdult) }
             )
-            ActionButton("Change login", primary = false, modifier = Modifier.fillMaxWidth()) { editing = true }
-            ActionButton("Sign out of IPTV", primary = false, modifier = Modifier.fillMaxWidth()) { viewModel.signOut() }
-            ActionButton("Close", primary = true, modifier = Modifier.fillMaxWidth()) { viewModel.showAccount(false) }
+            ToggleRow(
+                S.iptvPreviewSetting,
+                checked = state.previewEnabled,
+                description = S.iptvPreviewSettingDesc,
+                onToggle = { viewModel.setPreviewEnabled(!state.previewEnabled) }
+            )
+            ActionButton(S.iptvHiddenCategories.format(state.hiddenCategories.size), primary = false, modifier = Modifier.fillMaxWidth()) {
+                showHidden = true
+            }
+            Text(S.iptvCategoryHint, color = colors.textMuted, fontSize = 12.sp)
+            ActionButton(S.iptvChangeLogin, primary = false, modifier = Modifier.fillMaxWidth()) { editing = true }
+            ActionButton(S.iptvSignOut, primary = false, modifier = Modifier.fillMaxWidth()) { viewModel.signOut() }
+            ActionButton(S.iptvClose, primary = true, modifier = Modifier.fillMaxWidth()) { viewModel.showAccount(false) }
         }
     }
 }
@@ -894,16 +1301,22 @@ internal fun ChannelLogo(url: String?, size: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-internal fun ProgressBar(progress: Float, modifier: Modifier) {
+internal fun ProgressBar(
+    progress: Float,
+    modifier: Modifier,
+    track: Color = Color.White.copy(alpha = 0.25f),
+    height: androidx.compose.ui.unit.Dp = 4.dp
+) {
     val colors = SeerflixTokens.colors
-    Box(modifier = modifier.height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
+    Box(modifier = modifier.height(height).clip(RoundedCornerShape(height / 2)).background(track)) {
         Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).background(colors.accent))
     }
 }
 
 @Composable
-private fun ListRow(
+internal fun ListRow(
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     onFocused: () -> Unit = {},
@@ -915,7 +1328,7 @@ private fun ListRow(
     var focused by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -939,7 +1352,7 @@ private fun ListRow(
 }
 
 @Composable
-private fun Pill(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun Pill(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(20.dp)
@@ -1015,7 +1428,7 @@ internal fun ActionButton(
 }
 
 @Composable
-private fun ToggleRow(title: String, checked: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+private fun ToggleRow(title: String, checked: Boolean, modifier: Modifier = Modifier, description: String? = null, onToggle: () -> Unit) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
@@ -1030,8 +1443,12 @@ private fun ToggleRow(title: String, checked: Boolean, modifier: Modifier = Modi
             .tvClickable(onClick = onToggle)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Text(title, color = colors.white, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Text(if (checked) "On" else "Off", color = if (checked) colors.matchGreen else colors.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = colors.white, fontSize = 15.sp)
+            description?.let { Text(it, color = colors.textMuted, fontSize = 12.sp, lineHeight = 16.sp) }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(if (checked) S.iptvOn else S.iptvOff, color = if (checked) colors.matchGreen else colors.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1073,41 +1490,95 @@ private fun FormField(
 }
 
 @Composable
-private fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier) {
+private fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    onSearch: () -> Unit,
+    focusRequester: FocusRequester,
+    onEditingChanged: (Boolean) -> Unit,
+    modifier: Modifier
+) {
     val colors = SeerflixTokens.colors
-    TvTextFieldContainer(modifier = modifier, focusRingColor = colors.focusBorder) { fieldModifier ->
+    TvTextFieldContainer(modifier = modifier, focusRingColor = colors.focusBorder, containerFocusRequester = focusRequester) { fieldModifier ->
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             placeholder = { Text(placeholder, fontSize = 13.sp) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp)) },
             singleLine = true,
             textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
+            // Without a handler the keyboard's Search key did nothing and the keyboard stayed up.
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onSearch = { onSearch() },
+                onDone = { onSearch() },
+                onGo = { onSearch() }
+            ),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = colors.white,
                 unfocusedTextColor = colors.textPrimary,
                 focusedBorderColor = colors.accent,
                 unfocusedBorderColor = colors.badgeBorder
             ),
-            modifier = fieldModifier.fillMaxWidth().height(50.dp)
+            modifier = fieldModifier.onFocusChanged { onEditingChanged(it.isFocused) }.fillMaxWidth().height(50.dp)
         )
     }
 }
 
 @Composable
-private fun CenteredSpinner(label: String? = null) {
+internal fun CenteredSpinner(label: String? = null, delayMs: Long = 0) {
     val colors = SeerflixTokens.colors
+    // Most loads are instant now (cached lists); a short delay avoids a spinner flash.
+    var visible by remember { mutableStateOf(delayMs == 0L) }
+    LaunchedEffect(Unit) {
+        if (delayMs > 0) {
+            delay(delayMs)
+            visible = true
+        }
+    }
+    if (!visible) return
     Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         CircularProgressIndicator(color = colors.accent, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
         label?.let {
             Spacer(Modifier.height(12.dp))
-            Text(it, color = colors.textSecondary, fontSize = 14.sp)
+            Text(it, color = colors.textSecondary, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(max = 460.dp))
         }
     }
 }
 
 @Composable
-private fun EmptyBox(text: String) {
+private fun ConfirmDialog(title: String, message: String, confirmLabel: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val colors = SeerflixTokens.colors
+    val cancelFocus = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        LaunchedEffect(Unit) {
+            delay(60)
+            runCatching { cancelFocus.requestFocus() }
+        }
+        Column(
+            modifier = Modifier
+                .width(460.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.dialogSurface)
+                .border(1.dp, colors.badgeBorder, RoundedCornerShape(14.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(title, color = colors.white, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            if (message.isNotBlank()) Text(message, color = colors.textSecondary, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Cancel is focused first so a stray OK press doesn't delete anything.
+                ActionButton(S.iptvCancel, primary = false, modifier = Modifier.focusRequester(cancelFocus), onClick = onDismiss)
+                ActionButton(confirmLabel, primary = true, onClick = onConfirm)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EmptyBox(text: String) {
     val colors = SeerflixTokens.colors
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(text, color = colors.textSecondary, fontSize = 15.sp, modifier = Modifier.widthIn(max = 480.dp))
@@ -1120,7 +1591,7 @@ private fun ErrorBox(text: String, onRetry: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(text, color = colors.textPrimary, fontSize = 15.sp, modifier = Modifier.widthIn(max = 480.dp))
         Spacer(Modifier.height(12.dp))
-        ActionButton("Try again", primary = true, onClick = onRetry)
+        ActionButton(S.iptvTryAgain, primary = true, onClick = onRetry)
     }
 }
 
