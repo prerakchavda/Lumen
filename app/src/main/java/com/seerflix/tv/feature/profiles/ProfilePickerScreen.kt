@@ -1206,6 +1206,24 @@ private fun NetflixAvatarTile(
             fontSize = 16.sp,
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal
         )
+        // Watch-time limits: what's left today, or that it's bedtime / time's up.
+        if (!isManageMode && WatchTimeRules.hasRules(profile)) {
+            val strings = AppStrings.current
+            val note = remember(profile) {
+                val now = java.time.LocalDateTime.now()
+                when (WatchTimeRules.block(profile, now)) {
+                    WatchTimeRules.Block.BEDTIME -> strings.profileBedtimeNow
+                    WatchTimeRules.Block.DAILY_LIMIT -> strings.profileTimeUpToday
+                    null -> WatchTimeRules.minutesLeftToday(profile, now)?.let { left ->
+                        strings.watchTimeLeftToday.format(WatchTimeRules.formatDuration(left, strings))
+                    }
+                }
+            }
+            note?.let {
+                Spacer(Modifier.height(2.dp))
+                Text(text = it, color = colors.textMuted, fontSize = 11.sp)
+            }
+        }
         if (isManageMode) {
             Spacer(Modifier.height(4.dp))
             Box(

@@ -1167,5 +1167,7 @@ UiStrings(
     playerEndsAt = "Endet um %s"
     librarySurpriseMe = "Überrasch mich"
     librarySurpriseNothing = "Nichts passt zu diesen Filtern"
+    profileBedtimeNow = "Schlafenszeit"
+    profileTimeUpToday = "Zeit für heute um"
 }
 }

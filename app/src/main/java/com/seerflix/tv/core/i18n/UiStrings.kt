@@ -2218,6 +2218,10 @@ class UiStrings(
         internal set
     var librarySurpriseNothing: String = "Nothing matches these filters"
         internal set
+    var profileBedtimeNow: String = "Bedtime"
+        internal set
+    var profileTimeUpToday: String = "Time's up today"
+        internal set
 }
 
 

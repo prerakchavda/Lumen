@@ -1167,5 +1167,7 @@ UiStrings(
     playerEndsAt = "%sに終了"
     librarySurpriseMe = "おまかせ"
     librarySurpriseNothing = "条件に合う作品がありません"
+    profileBedtimeNow = "就寝時間"
+    profileTimeUpToday = "今日の時間は終了"
 }
 }
