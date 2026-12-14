@@ -2214,6 +2214,10 @@ class UiStrings(
         internal set
     var playerEndsAt: String = "Ends at %s"
         internal set
+    var librarySurpriseMe: String = "Surprise Me"
+        internal set
+    var librarySurpriseNothing: String = "Nothing matches these filters"
+        internal set
 }
 
 

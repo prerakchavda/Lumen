@@ -1165,5 +1165,7 @@ UiStrings(
     settingsResumeRewindTitle = "Beim Fortsetzen zurückspulen"
     settingsSecondsShort = "%d s"
     playerEndsAt = "Endet um %s"
+    librarySurpriseMe = "Überrasch mich"
+    librarySurpriseNothing = "Nichts passt zu diesen Filtern"
 }
 }

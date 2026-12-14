@@ -9,6 +9,7 @@ import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.UnifiedMediaItem
+import com.seerflix.tv.core.player.runCatchingCancellable
 import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -74,7 +75,11 @@ data class LibraryUiState(
     /** After going back up a folder level: the folder card to land on (if it is on the first page). */
     val focusTargetId: String? = null,
     /** Folder navigation: move focus into the new grid (sort / filter / A–Z keep focus where it is). */
-    val refocusGrid: Boolean = false
+    val refocusGrid: Boolean = false,
+    /** "Surprise Me" is looking for a title. */
+    val surprisePicking: Boolean = false,
+    /** "Surprise Me" found nothing for the current filters. */
+    val surpriseMessage: String? = null
 ) {
     val canLoadMore: Boolean get() = nextServerIndex < totalCount
     val displayTitle: String
@@ -162,6 +167,58 @@ class LibraryViewModel @Inject constructor(
             _uiState.update { it.copy(genres = genres) }
         }
         reload()
+    }
+
+    private var surpriseJob: Job? = null
+
+    /**
+     * "Surprise Me": a random title from this library under the current genre / decade / filter
+     * (unwatched first when the filter is All), handed to [onPick] (opens its details).
+     */
+    fun surpriseMe(onPick: (UnifiedMediaItem) -> Unit) {
+        if (surpriseJob?.isActive == true) return
+        surpriseJob = viewModelScope.launch {
+            val state = _uiState.value
+            val profile = authRepository.activeProfileFlow.first() ?: return@launch
+            _uiState.update { it.copy(surprisePicking = true, surpriseMessage = null) }
+            suspend fun pick(filters: String?): UnifiedMediaItem? {
+                val page = runCatchingCancellable {
+                    catalogRepository.browseLibrary(
+                        userId = profile.jellyfinUserId,
+                        parentId = currentParentId(),
+                        includeItemTypes = baseIncludeTypes,
+                        sortBy = LibrarySort.RANDOM.sortBy,
+                        sortOrder = LibrarySort.RANDOM.defaultOrder,
+                        filters = filters,
+                        genre = state.genre,
+                        nameStartsWith = null,
+                        nameLessThan = null,
+                        maxOfficialRating = profile.effectiveRatingLimit.jellyfinMaxOfficialRating,
+                        startIndex = 0,
+                        limit = SURPRISE_BATCH,
+                        recursive = true,
+                        years = state.decade.jellyfinYears
+                    )
+                }.getOrNull() ?: return null
+                val deleted = catalogRepository.deletedItemIds.value
+                return page.items.firstOrNull {
+                    !it.isFolder && it.jellyfinId !in deleted && ContentRatingHelper.isAllowed(it, profile)
+                }
+            }
+            val choice = if (state.filter == LibraryFilter.ALL) {
+                pick(LibraryFilter.UNWATCHED.jellyfinFilter) ?: pick(null)
+            } else {
+                pick(state.filter.jellyfinFilter)
+            }
+            _uiState.update {
+                it.copy(surprisePicking = false, surpriseMessage = if (choice == null) strings.librarySurpriseNothing else null)
+            }
+            choice?.let(onPick)
+        }
+    }
+
+    fun clearSurpriseMessage() {
+        _uiState.update { it.copy(surpriseMessage = null) }
     }
 
     fun toggleFolderMode() {
@@ -345,6 +402,7 @@ class LibraryViewModel @Inject constructor(
 
     companion object {
         const val PAGE_SIZE = 60
+        private const val SURPRISE_BATCH = 12
         val LETTERS: List<String> = listOf("#") + ('A'..'Z').map { it.toString() }
 
         /** "#" means "before A" (digits and symbols); a letter is a prefix match. */

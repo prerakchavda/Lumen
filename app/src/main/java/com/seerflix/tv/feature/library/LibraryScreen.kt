@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -244,12 +245,27 @@ fun LibraryScreen(
                 )
                 Spacer(Modifier.width(10.dp))
             }
+            if (!state.folderMode) {
+                SortFilterButton(
+                    label = strings.librarySurpriseMe,
+                    summary = state.surpriseMessage.orEmpty(),
+                    onClick = { viewModel.surpriseMe(onOpenDetails) },
+                    icon = Icons.Filled.Shuffle
+                )
+                Spacer(Modifier.width(10.dp))
+            }
             SortFilterButton(
                 label = strings.librarySortFilter,
                 summary = summary,
                 onClick = { showFilterPanel = true },
                 modifier = Modifier.focusRequester(filterButtonFocus)
             )
+        }
+        state.surpriseMessage?.let {
+            LaunchedEffect(it) {
+                delay(3_000L)
+                viewModel.clearSurpriseMessage()
+            }
         }
 
         if (state.items.isNotEmpty()) {
@@ -462,7 +478,8 @@ private fun SortFilterButton(
     label: String,
     summary: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Filled.Tune
 ) {
     val colors = SeerflixTokens.colors
     val shape = RoundedCornerShape(22.dp)
@@ -478,7 +495,7 @@ private fun SortFilterButton(
             .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {
         val fg = if (focused) colors.deepBlack else colors.white
-        Icon(Icons.Filled.Tune, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         if (summary.isNotEmpty()) {

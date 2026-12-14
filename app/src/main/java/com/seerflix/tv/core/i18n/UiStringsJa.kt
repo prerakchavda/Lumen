@@ -1165,5 +1165,7 @@ UiStrings(
     settingsResumeRewindTitle = "再開時に巻き戻す"
     settingsSecondsShort = "%d秒"
     playerEndsAt = "%sに終了"
+    librarySurpriseMe = "おまかせ"
+    librarySurpriseNothing = "条件に合う作品がありません"
 }
 }

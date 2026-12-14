@@ -1165,5 +1165,7 @@ UiStrings(
     settingsResumeRewindTitle = "Retroceder al reanudar"
     settingsSecondsShort = "%d s"
     playerEndsAt = "Termina a las %s"
+    librarySurpriseMe = "Sorpréndeme"
+    librarySurpriseNothing = "Nada coincide con estos filtros"
 }
 }
