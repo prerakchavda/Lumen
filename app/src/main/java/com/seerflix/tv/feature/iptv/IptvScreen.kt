@@ -2088,6 +2088,11 @@ private fun SeriesDetailDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (ordered.isNotEmpty()) {
+                            val count = ordered.count { it.id in watchedIds }
+                            TechBadge(text = "✓ $count / ${ordered.size} · ${count * 100 / ordered.size}%",
+                                background = TiviPalette.cardElevated, textColor = TiviPalette.textPrimary)
+                        }
                         detail.series.rating?.let {
                             TechBadge(
                                 text = "★ %.1f".format(it),

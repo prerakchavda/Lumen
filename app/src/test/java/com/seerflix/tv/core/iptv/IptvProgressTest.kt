@@ -14,6 +14,17 @@ class IptvProgressTest {
     private val done = first.bookmark(92000L, 100000L, 1L)
     private val next = second.bookmark(0L, 0L, 2L)
 
+    @Test fun queueCrossesSeasonGapsAndDeduplicatesEpisodes() {
+        val series = IptvSeries(7L, "Show", null, null, null, null, null, null, null, null)
+        fun episode(id: Long, season: Int, number: Int) =
+            IptvEpisode(id, 7L, season, number, "Episode", null, null, null, "mp4")
+        val a = episode(1L, 1, 1)
+        val b = episode(2L, 1, 2)
+        val c = episode(3L, 3, 1)
+        val show = IptvSeriesDetail(series, null, null, mapOf(3 to listOf(c), 1 to listOf(b, a, b)))
+        assertEquals(listOf(a, b, c), show.orderedEpisodes())
+    }
+
     @Test fun completionKeepsHistoryAndQueuesNextOnce() {
         val progress = start.record(done, next).record(done, next)
         assertEquals(listOf(done), progress.history)
@@ -36,7 +47,7 @@ class IptvProgressTest {
     }
 
     @Test fun homeMergesWithoutLosingJellyfinOrDuplicatingShows() {
-        val local = UnifiedMediaItem(id = "5", title = "Movie", mediaType = MediaType.MOVIE)
+        val local = UnifiedMediaItem(id = "5", lastPlayedMs = 3L, title = "Movie", mediaType = MediaType.MOVIE)
         val row = CatalogRow("continue_watching", "Continue", RowStyle.CONTINUE_WATCHING, listOf(local))
         val merged = mergeContinue(listOf(row), listOf(done, next), "Continue").single()
         assertEquals(listOf("5", "xtream:series:6"), merged.items.map { it.id })

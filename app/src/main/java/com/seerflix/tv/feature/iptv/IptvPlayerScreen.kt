@@ -153,6 +153,16 @@ fun IptvPlayerScreen(
         return
     }
 
+    // An outage can outlast the bounded retries. Retry once when a default network returns.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(state.error, state.stream?.token) {
+        if (state.error == null || !viewModel.awaitingNetwork) return@LaunchedEffect
+        val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return@LaunchedEffect
+        if (manager.activeNetwork != null) return@LaunchedEffect
+        while (manager.activeNetwork == null) delay(2_000L)
+        if (viewModel.awaitingNetwork) viewModel.retry()
+    }
+
     val sharedPlayer = viewModel.sharedPlayer
     val player = remember(sharedPlayer) { sharedPlayer.acquire() }
 

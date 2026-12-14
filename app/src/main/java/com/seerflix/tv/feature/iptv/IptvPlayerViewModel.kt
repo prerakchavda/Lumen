@@ -96,6 +96,8 @@ class IptvPlayerViewModel @Inject constructor(
     private var lastPositionMs = 0L
     private var recovery: Job? = null
     private var preparation: Job? = null
+    var awaitingNetwork = false
+        private set
     private var failures = 0
     private var token = 0
     /** Live: which output format we're on; flips ts <-> m3u8 once when a channel won't play. */
@@ -173,6 +175,7 @@ class IptvPlayerViewModel @Inject constructor(
         val playable = _state.value.queue.getOrNull(index) ?: return
         recovery?.cancel()
         failures = 0
+        awaitingNetwork = false
         lastPositionMs = startPositionMs
         triedAlternateFormat = false
         triedCatchupFallback = false
@@ -414,7 +417,7 @@ class IptvPlayerViewModel @Inject constructor(
     fun playNext(): Boolean {
         val s = _state.value
         if (s.isLive || s.index + 1 >= s.queue.size) return false
-        load(s.index + 1, 0L)
+        load(s.index + 1, repository.resumePositionMs(s.queue[s.index + 1].resumeKey))
         return true
     }
 
@@ -451,6 +454,7 @@ class IptvPlayerViewModel @Inject constructor(
         }
         val wait = if (transient) recoveryDelayMs(failures) else null
         if (wait == null) {
+            awaitingNetwork = transient
             _state.update { it.copy(error = if (current.isCatchup) strings.iptvErrCatchup else friendly(message)) }
             return
         }
@@ -509,7 +513,7 @@ class IptvPlayerViewModel @Inject constructor(
             "404" in m -> strings.iptvErrNoStream
             "509" in m || "429" in m || "458" in m -> strings.iptvErrTooMany
             "timeout" in m.lowercase() -> strings.iptvErrStartTimeout
-            else -> strings.iptvErrCantPlay + if (m.isNotBlank()) " ($m)" else ""
+            else -> strings.iptvErrCantPlay
         }
     }
 }

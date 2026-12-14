@@ -68,7 +68,7 @@ internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry
                 mediaType = if (entry.seriesId == null) MediaType.MOVIE else MediaType.EPISODE,
                 episodeLabel = entry.subtitle, posterUrl = entry.imageUrl, backdropUrl = entry.imageUrl,
                 resumePositionTicks = entry.positionMs * 10_000L, runtimeTicks = entry.durationMs * 10_000L,
-                isNextUp = entry.positionMs == 0L
+                isNextUp = entry.positionMs == 0L, lastPlayedMs = entry.updatedAtMs
             )
         }
     val index = rows.indexOfFirst { it.id == "continue_watching" }
@@ -78,12 +78,7 @@ internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry
                 CatalogRow("continue_watching", label, RowStyle.CONTINUE_WATCHING, cards))
         } else {
             val original = get(index)
-            val combined = buildList {
-                repeat(maxOf(original.items.size, cards.size)) { i ->
-                    original.items.getOrNull(i)?.let { add(it) }
-                    cards.getOrNull(i)?.let { add(it) }
-                }
-            }
+            val combined = (original.items + cards).sortedByDescending { it.lastPlayedMs ?: 0L }
             set(index, original.copy(items = combined))
         }
     }

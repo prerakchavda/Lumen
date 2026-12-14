@@ -128,6 +128,8 @@ class SearchViewModel @Inject constructor(
                 val hits = try { loader() } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
                 ensureActive()
                 if (hits.isEmpty()) return
+                val active = authRepository.activeProfileFlow.first()
+                if (active == null || active.id != profile.id || active.isRestricted) return
                 _uiState.update { if (it.query == input) it.copy(sources = it.sources + (key to hits)) else it }
             }
             launch(Dispatchers.IO) {
@@ -152,6 +154,11 @@ class SearchViewModel @Inject constructor(
 
     init {
         loadTrendingSuggestions()
+        viewModelScope.launch {
+            authRepository.activeProfileFlow.map { it?.id to it?.isRestricted }.distinctUntilChanged().collect {
+                if (it.second != false) clearSources()
+            }
+        }
         viewModelScope.launch {
             authRepository.activeProfileFlow
                 .map { profile -> profile?.recentSearches.orEmpty() }

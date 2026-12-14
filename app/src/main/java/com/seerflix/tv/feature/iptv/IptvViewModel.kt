@@ -25,6 +25,7 @@ import com.seerflix.tv.core.iptv.isAdultCategoryName
 import com.seerflix.tv.core.iptv.orderedEpisodes
 import com.seerflix.tv.core.iptv.playable
 import com.seerflix.tv.core.iptv.bookmark
+import com.seerflix.tv.core.iptv.queueFor
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.network.PlayerClient
@@ -207,7 +208,14 @@ class IptvViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            repository.history.collect { entries -> _state.update { it.copy(history = entries) } }
+            repository.history.collect { entries ->
+                _state.update { it.copy(history = entries) }
+                val state = _state.value
+                if (state.signedIn && state.section != IptvSection.LIVE && linkedSeriesId == null) {
+                    refreshCounts()
+                    if (state.selectedCategoryId == IptvVirtualCategory.RECENT) reloadItems(silent = true)
+                }
+            }
         }
         viewModelScope.launch {
             val account = repository.currentAccount()
@@ -473,12 +481,14 @@ class IptvViewModel @Inject constructor(
                         }
                         IptvSection.MOVIES -> {
                             add(IptvCategoryEntry(IptvVirtualCategory.CONTINUE, strings.iptvCatContinue, true))
+                            add(IptvCategoryEntry(IptvVirtualCategory.RECENT, strings.iptvCatRecent, true))
                             add(IptvCategoryEntry(IptvVirtualCategory.FAVORITES, strings.iptvCatFavorites, true))
                             add(IptvCategoryEntry(IptvVirtualCategory.NEWEST, strings.iptvCatRecentlyAdded, true))
                             add(IptvCategoryEntry(IptvVirtualCategory.ALL, strings.iptvCatAllMovies, true))
                         }
                         IptvSection.SERIES -> {
                             add(IptvCategoryEntry(IptvVirtualCategory.CONTINUE, strings.iptvCatContinue, true))
+                            add(IptvCategoryEntry(IptvVirtualCategory.RECENT, strings.iptvCatRecent, true))
                             add(IptvCategoryEntry(IptvVirtualCategory.FAVORITES, strings.iptvCatFavorites, true))
                             add(IptvCategoryEntry(IptvVirtualCategory.NEWEST, strings.iptvCatRecentlyUpdated, true))
                             add(IptvCategoryEntry(IptvVirtualCategory.ALL, strings.iptvCatAllSeries, true))
@@ -546,6 +556,10 @@ class IptvViewModel @Inject constructor(
                         .filter { it.kind == IptvSection.MOVIES.name }
                         .sortedByDescending { it.updatedAtMs }
                         .map { IptvMovie(it.id, it.title, it.imageUrl, null, null, it.containerExtension, null) }
+                    IptvVirtualCategory.RECENT -> {
+                        val byId = repository.movies(null).associateBy { it.streamId }
+                        s.history.filter { it.kind == IptvSection.MOVIES.name }.mapNotNull { byId[it.id] }
+                    }
                     IptvVirtualCategory.FAVORITES -> repository.movies(null)
                         .filter { IptvRepository.favoriteKey(IptvSection.MOVIES, it.streamId) in s.favorites }
                     IptvVirtualCategory.NEWEST -> repository.movies(null)
@@ -561,6 +575,10 @@ class IptvViewModel @Inject constructor(
                 val list = when (categoryId) {
                     // Rendered from continueEpisodes instead.
                     IptvVirtualCategory.CONTINUE -> emptyList()
+                    IptvVirtualCategory.RECENT -> {
+                        val byId = repository.series(null).associateBy { it.seriesId }
+                        s.history.mapNotNull { it.seriesId }.distinct().mapNotNull { byId[it] }
+                    }
                     IptvVirtualCategory.FAVORITES -> repository.series(null)
                         .filter { IptvRepository.favoriteKey(IptvSection.SERIES, it.seriesId) in s.favorites }
                     IptvVirtualCategory.NEWEST -> repository.series(null)
@@ -655,7 +673,11 @@ class IptvViewModel @Inject constructor(
             val counts = HashMap<String, Int>()
             counts[IptvVirtualCategory.FAVORITES] = s.favorites.count { it.startsWith(prefix) }
             if (section == IptvSection.LIVE) counts[IptvVirtualCategory.RECENT] = repository.recentChannels.value.size
-            else counts[IptvVirtualCategory.CONTINUE] = s.resumeByKey.values.count { it.kind == section.name }
+            else {
+                counts[IptvVirtualCategory.CONTINUE] = s.resumeByKey.values.count { it.kind == section.name }
+                counts[IptvVirtualCategory.RECENT] = s.history.filter { it.kind == section.name }
+                    .distinctBy { it.seriesId ?: it.id }.size
+            }
             if (repository.hasFullList(section)) {
                 val isHidden = hiddenCategoryFilter(_state.value)
                 val categoryIds: List<String?> = runCatching {
@@ -859,9 +881,8 @@ class IptvViewModel @Inject constructor(
                 if (s.seriesDetail?.series?.seriesId != series.seriesId) return@update s
                 val d = detail ?: s.seriesDetail
                 // Open on the season of the last episode watched, else the first.
-                val lastWatched = s.resumeByKey.values
-                    .filter { it.seriesId == series.seriesId }
-                    .maxByOrNull { it.updatedAtMs }
+                val lastWatched = s.resumeByKey.values.filter { it.seriesId == series.seriesId }
+                    .maxByOrNull { it.updatedAtMs } ?: s.history.firstOrNull { it.seriesId == series.seriesId }
                 val season = d.episodesBySeason.entries.firstOrNull { (_, eps) ->
                     eps.any { it.id == (focusEpisodeId ?: lastWatched?.id) }
                 }?.key ?: d.seasons.firstOrNull()
@@ -888,20 +909,10 @@ class IptvViewModel @Inject constructor(
         repository.setQueue(queue, index, start)
     }
 
-    /** "Continue watching" episode: play straight away, with its season queued when we can get it. */
+    /** Home and the IPTV hub resume the same cross-season queue. */
     suspend fun prepareContinueEpisode(entry: IptvResumeEntry): Boolean {
-        val series = entry.seriesId?.let { runCatching { repository.findSeries(it) }.getOrNull() }
-        val detail = series?.let { runCatching { repository.seriesDetail(it) }.getOrNull() }
-        val episode = detail?.episodesBySeason?.values?.flatten()?.firstOrNull { it.id == entry.id }
-        if (detail != null && episode != null) {
-            playEpisode(detail, episode, resume = true)
-        } else {
-            val playable = IptvPlayable(
-                kind = IptvSection.SERIES, id = entry.id, title = entry.title, subtitle = entry.subtitle,
-                imageUrl = entry.imageUrl, containerExtension = entry.containerExtension, seriesId = entry.seriesId
-            )
-            repository.setQueue(listOf(playable), 0, entry.positionMs)
-        }
+        val (items, index) = withContext(Dispatchers.IO) { repository.queueFor(entry) }
+        repository.setQueue(items, index, entry.positionMs)
         return true
     }
 

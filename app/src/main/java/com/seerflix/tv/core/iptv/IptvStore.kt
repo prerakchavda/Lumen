@@ -9,6 +9,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.seerflix.tv.core.network.SecretCipher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -55,7 +56,10 @@ internal class IptvStore(context: Context) {
 
     suspend fun setAccount(account: IptvAccount?) {
         dataStore.edit { prefs ->
-            if (account == null) {
+            val previous = prefs[Keys.ACCOUNT]?.let { raw ->
+                runCatching { json.decodeFromString(StoredAccount.serializer(), raw) }.getOrNull()
+            }
+            if (account == null || previous?.serverUrl != account.serverUrl || previous?.username != account.username) {
                 prefs.remove(Keys.ACCOUNT)
                 // Another provider has other ids: its favourites / resume points would be wrong.
                 prefs.remove(Keys.FAVORITES)
@@ -64,7 +68,8 @@ internal class IptvStore(context: Context) {
                 prefs.remove(Keys.HISTORY)
                 prefs.remove(Keys.HIDDEN_CATEGORIES)
                 prefs.remove(Keys.PINNED_CATEGORIES)
-            } else {
+            }
+            if (account != null) {
                 prefs[Keys.ACCOUNT] = json.encodeToString(
                     StoredAccount.serializer(),
                     StoredAccount(account.serverUrl, account.username, SecretCipher.encrypt(account.password), account.userAgent)
@@ -107,7 +112,7 @@ internal class IptvStore(context: Context) {
         runCatching { json.decodeFromString(entries, it) }.getOrNull()
     }.orEmpty()
 
-    val history = dataStore.data.map { decodeEntries(it[Keys.HISTORY]) }
+    val history = dataStore.data.map { it[Keys.HISTORY] }.distinctUntilChanged().map { decodeEntries(it) }
 
     suspend fun saveResume(entry: IptvResumeEntry, next: IptvResumeEntry?, manual: Boolean?) {
         dataStore.edit { prefs ->
