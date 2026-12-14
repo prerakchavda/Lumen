@@ -67,6 +67,14 @@ class WatchTimeRulesTest {
     }
 
     @Test
+    fun `minutes until watching stops takes the earlier of limit and bedtime`() {
+        // 18:30, bedtime 19:00 (31 min incl. the current minute), 60 min limit with 50 used.
+        assertEquals(10L, WatchTimeRules.minutesUntilBlock(60, 19, 50 * 60_000L, evening))
+        assertEquals(31L, WatchTimeRules.minutesUntilBlock(120, 19, 0L, evening))
+        assertNull(WatchTimeRules.minutesUntilBlock(0, -1, 0L, evening))
+    }
+
+    @Test
     fun `durations read naturally`() {
         val strings = UiStrings()
         assertEquals("30 min", WatchTimeRules.formatDuration(30, strings))

@@ -1170,5 +1170,6 @@ UiStrings(
     profileBedtimeNow = "Schlafenszeit"
     profileTimeUpToday = "Zeit für heute um"
     actionShuffleSeries = "Alle Folgen zufällig"
+    watchTimeEndingSoon = "Bildschirmzeit endet in %s"
 }
 }

@@ -1070,7 +1070,13 @@ class PlayerViewModel @Inject constructor(
 
     /** [elapsedMs] more of playback (from the player while it plays); stops once time is up. */
     fun addWatchTime(elapsedMs: Long) {
-        val block = watchTime.add(elapsedMs) ?: return
+        val block = watchTime.add(elapsedMs)
+        if (block == null) {
+            watchTime.takeEndingSoonWarning()?.let { left ->
+                showFeedback(strings.watchTimeEndingSoon.format(WatchTimeRules.formatDuration(left, strings)), 8_000L)
+            }
+            return
+        }
         if (!_uiState.value.watchTimeBlocked) showWatchTimeBlock(block)
     }
 

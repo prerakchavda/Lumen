@@ -1170,5 +1170,6 @@ UiStrings(
     profileBedtimeNow = "就寝時間"
     profileTimeUpToday = "今日の時間は終了"
     actionShuffleSeries = "全エピソードをシャッフル"
+    watchTimeEndingSoon = "視聴時間はあと%sで終了"
 }
 }

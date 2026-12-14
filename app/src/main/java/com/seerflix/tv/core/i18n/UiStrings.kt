@@ -2224,6 +2224,8 @@ class UiStrings(
         internal set
     var actionShuffleSeries: String = "Shuffle All Episodes"
         internal set
+    var watchTimeEndingSoon: String = "Watch time ends in %s"
+        internal set
 }
 
 

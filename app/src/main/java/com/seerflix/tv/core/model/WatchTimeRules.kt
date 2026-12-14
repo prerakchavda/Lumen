@@ -69,6 +69,21 @@ object WatchTimeRules {
         else -> profile
     }
 
+    /**
+     * Minutes until watching stops (the daily limit runs out or bedtime starts, whichever is
+     * first), rounded up; null when neither applies today.
+     */
+    fun minutesUntilBlock(limitMinutes: Int, bedtimeHour: Int, usedTodayMs: Long, now: LocalDateTime): Long? {
+        val byLimit = if (limitMinutes > 0) {
+            ((limitMinutes * 60_000L - usedTodayMs).coerceAtLeast(0L) + 59_999L) / 60_000L
+        } else null
+        val byBedtime = if (bedtimeHour in BEDTIME_END_HOUR..23 && !isBedtime(bedtimeHour, now)) {
+            val bedtime = now.toLocalDate().atTime(bedtimeHour, 0)
+            java.time.Duration.between(now, bedtime).toMinutes().takeIf { it >= 0 }?.plus(1)
+        } else null
+        return listOfNotNull(byLimit, byBedtime).minOrNull()
+    }
+
     /** Minutes left today under the daily limit, or null without one. */
     fun minutesLeftToday(profile: UserProfile, now: LocalDateTime): Long? {
         if (profile.dailyWatchLimitMinutes <= 0) return null

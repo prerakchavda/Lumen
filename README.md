@@ -83,6 +83,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 - **Watch time limits & bedtime (new)** — profile settings → Kids tab → Watch Time:
   - **Daily limit**: 30 min, 1 h, 1.5 h, 2 h or 3 h of playback per day. Only time actually playing counts. When it runs out the player stops with "Today's watch time … is used up" and only a Back button. It resets at midnight, or a parent can **Reset today's time** in the same place. Starting something shows how much is left ("45 min left today").
   - **Bedtime**: 7, 8, 9 or 10 PM. Nothing plays from then until 6 AM.
+  - Five minutes before either one stops playback, the player shows "Watch time ends in 5 min".
   - "Who's Watching?" shows what's left under each limited profile ("45 min left today", "Bedtime", "Time's up today").
   - Applies everywhere Lumen plays video: movies, shows, Live TV, Multiview and IPTV.
   - A profile with a limit or bedtime can't change its own settings while a parent profile has a PIN (the parent's PIN unlocks them, like Kids Mode).

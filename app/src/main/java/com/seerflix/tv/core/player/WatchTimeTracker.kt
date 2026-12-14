@@ -35,12 +35,29 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
             ((limitMinutes * 60_000L - usedMs).coerceAtLeast(0L) + 59_999L) / 60_000L
         } else null
 
+    /** The "ends in a few minutes" heads-up was given (once per [start] while time remains). */
+    private var warned = false
+
+    /**
+     * Minutes left when it's time for the heads-up that watching is about to stop ([WARN_MINUTES]
+     * or less), once; null otherwise.
+     */
+    @Synchronized
+    fun takeEndingSoonWarning(now: LocalDateTime = LocalDateTime.now()): Long? {
+        if (warned || !hasRules) return null
+        val left = WatchTimeRules.minutesUntilBlock(limitMinutes, bedtimeHour, usedMs, now) ?: return null
+        if (left !in 1..WARN_MINUTES) return null
+        warned = true
+        return left
+    }
+
     /** Reads [profile]'s rules and today's total. Returns why it can't watch now, or null. */
     @Synchronized
     fun start(profile: UserProfile, now: LocalDateTime = LocalDateTime.now()): WatchTimeRules.Block? {
         if (profileId != profile.id) {
             flush()
             profileId = profile.id
+            warned = false
         }
         limitMinutes = profile.dailyWatchLimitMinutes
         bedtimeHour = profile.bedtimeHour
@@ -88,6 +105,9 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
     companion object {
         /** How often the players report time while playing. */
         const val TICK_MS = 15_000L
+
+        /** The heads-up comes this many minutes before watching stops. */
+        const val WARN_MINUTES = 5L
 
         fun message(block: WatchTimeRules.Block, strings: UiStrings): String = when (block) {
             WatchTimeRules.Block.BEDTIME ->
