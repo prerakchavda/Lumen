@@ -45,8 +45,12 @@ internal class IptvStore(context: Context) {
 
     private val stringMap = MapSerializer(String.serializer(), String.serializer())
 
-    val account: Flow<IptvAccount?> = dataStore.data.map { prefs ->
-        prefs[Keys.ACCOUNT]?.let { raw ->
+    // Progress writes should not re-decode unrelated preferences.
+    private fun observe(key: Preferences.Key<String>): Flow<String?> =
+        dataStore.data.map { it[key] }.distinctUntilChanged()
+
+    val account: Flow<IptvAccount?> = observe(Keys.ACCOUNT).map { stored ->
+        stored?.let { raw ->
             runCatching { json.decodeFromString(StoredAccount.serializer(), raw) }.getOrNull()?.let {
                 val password = SecretCipher.decrypt(it.password)
                 if (password.isEmpty()) null else IptvAccount(it.serverUrl, it.username, password, it.userAgent)
@@ -78,7 +82,7 @@ internal class IptvStore(context: Context) {
         }
     }
 
-    val favorites: Flow<Set<String>> = dataStore.data.map { prefs -> decodeStrings(prefs[Keys.FAVORITES]).toSet() }
+    val favorites: Flow<Set<String>> = observe(Keys.FAVORITES).map { decodeStrings(it).toSet() }
 
     suspend fun toggleFavorite(key: String) {
         dataStore.edit { prefs ->
@@ -88,8 +92,8 @@ internal class IptvStore(context: Context) {
         }
     }
 
-    val recentChannels: Flow<List<Long>> = dataStore.data.map { prefs ->
-        decodeStrings(prefs[Keys.RECENT_CHANNELS]).mapNotNull { it.toLongOrNull() }
+    val recentChannels: Flow<List<Long>> = observe(Keys.RECENT_CHANNELS).map { raw ->
+        decodeStrings(raw).mapNotNull { it.toLongOrNull() }
     }
 
     suspend fun markChannelWatched(streamId: Long) {
@@ -100,19 +104,14 @@ internal class IptvStore(context: Context) {
         }
     }
 
-    val resume: Flow<List<IptvResumeEntry>> = dataStore.data.map { prefs ->
-        prefs[Keys.RESUME]?.let { raw ->
-            runCatching { json.decodeFromString(ListSerializer(IptvResumeEntry.serializer()), raw) }.getOrNull()
-        }.orEmpty().sortedByDescending { it.updatedAtMs }
-    }
-
     private val entries = ListSerializer(IptvResumeEntry.serializer())
 
     private fun decodeEntries(raw: String?) = raw?.let {
         runCatching { json.decodeFromString(entries, it) }.getOrNull()
     }.orEmpty()
 
-    val history = dataStore.data.map { it[Keys.HISTORY] }.distinctUntilChanged().map { decodeEntries(it) }
+    val resume = observe(Keys.RESUME).map { raw -> decodeEntries(raw).sortedByDescending { it.updatedAtMs } }
+    val history = observe(Keys.HISTORY).map { decodeEntries(it) }
 
     suspend fun saveResume(entry: IptvResumeEntry, next: IptvResumeEntry?, manual: Boolean?) {
         dataStore.edit { prefs ->
@@ -126,9 +125,7 @@ internal class IptvStore(context: Context) {
 
     suspend fun removeResume(key: String) {
         dataStore.edit { prefs ->
-            val current = prefs[Keys.RESUME]?.let { raw ->
-                runCatching { json.decodeFromString(ListSerializer(IptvResumeEntry.serializer()), raw) }.getOrNull()
-            }.orEmpty()
+            val current = decodeEntries(prefs[Keys.RESUME])
             prefs[Keys.RESUME] = json.encodeToString(ListSerializer(IptvResumeEntry.serializer()), current.filter { it.key != key })
         }
     }
@@ -140,7 +137,7 @@ internal class IptvStore(context: Context) {
     }
 
     /** Hidden provider categories: "SECTION:id" -> name (the name is shown in the list to bring them back). */
-    val hiddenCategories: Flow<Map<String, String>> = dataStore.data.map { prefs -> decodeMap(prefs[Keys.HIDDEN_CATEGORIES]) }
+    val hiddenCategories: Flow<Map<String, String>> = observe(Keys.HIDDEN_CATEGORIES).map { decodeMap(it) }
 
     suspend fun setCategoryHidden(key: String, name: String, hidden: Boolean) {
         dataStore.edit { prefs ->
@@ -151,7 +148,7 @@ internal class IptvStore(context: Context) {
     }
 
     /** Categories moved to the top, first = top-most ("SECTION:id"). */
-    val pinnedCategories: Flow<List<String>> = dataStore.data.map { prefs -> decodeStrings(prefs[Keys.PINNED_CATEGORIES]) }
+    val pinnedCategories: Flow<List<String>> = observe(Keys.PINNED_CATEGORIES).map { decodeStrings(it) }
 
     suspend fun setCategoryPinned(key: String, pinned: Boolean) {
         dataStore.edit { prefs ->
@@ -162,8 +159,8 @@ internal class IptvStore(context: Context) {
     }
 
     /** Sort order per section name. */
-    val sorts: Flow<Map<IptvSection, IptvSort>> = dataStore.data.map { prefs ->
-        decodeMap(prefs[Keys.SORTS]).mapNotNull { (k, v) ->
+    val sorts: Flow<Map<IptvSection, IptvSort>> = observe(Keys.SORTS).map { raw ->
+        decodeMap(raw).mapNotNull { (k, v) ->
             val section = IptvSection.entries.firstOrNull { it.name == k } ?: return@mapNotNull null
             val sort = IptvSort.entries.firstOrNull { it.name == v } ?: return@mapNotNull null
             section to sort

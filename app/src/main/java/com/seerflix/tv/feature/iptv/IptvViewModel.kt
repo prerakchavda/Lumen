@@ -34,6 +34,7 @@ import com.seerflix.tv.core.network.SessionPreferences
 import okhttp3.OkHttpClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -676,7 +677,7 @@ class IptvViewModel @Inject constructor(
     /** Counts next to each category; provider categories need the full list, so they appear once it's loaded. */
     private fun refreshCounts() {
         countsJob?.cancel()
-        countsJob = viewModelScope.launch {
+        countsJob = viewModelScope.launch(Dispatchers.Default) {
             val s = _state.value
             if (!s.signedIn || linkedSeriesId != null) return@launch
             val section = s.section
@@ -690,20 +691,21 @@ class IptvViewModel @Inject constructor(
                     .distinctBy { it.seriesId ?: it.id }.size
             }
             if (repository.hasFullList(section)) {
-                val isHidden = hiddenCategoryFilter(_state.value)
-                val categoryIds: List<String?> = runCatching {
-                    when (section) {
-                        IptvSection.LIVE -> repository.channels(null).map { it.categoryId }
-                        IptvSection.MOVIES -> repository.movies(null).map { it.categoryId }
-                        IptvSection.SERIES -> repository.series(null).map { it.categoryId }
+                val isHidden = hiddenCategoryFilter(s)
+                try {
+                    val ids = when (section) {
+                        IptvSection.LIVE -> repository.channels(null).asSequence().map { it.categoryId }
+                        IptvSection.MOVIES -> repository.movies(null).asSequence().map { it.categoryId }
+                        IptvSection.SERIES -> repository.series(null).asSequence().map { it.categoryId }
                     }
-                }.getOrNull() ?: emptyList()
-                withContext(Dispatchers.Default) {
-                    val visible = categoryIds.filterNot(isHidden)
-                    counts[IptvVirtualCategory.ALL] = visible.size
-                    visible.groupingBy { it }.eachCount().forEach { (id, n) -> if (id != null) counts[id] = n }
+                    counts.putAll(visibleCategoryCounts(ids, isHidden))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Preserve virtual counts when the provider catalogue isn't available.
                 }
             }
+            ensureActive()
             _state.update { if (it.section == section) it.copy(categoryCounts = counts) else it }
         }
     }
