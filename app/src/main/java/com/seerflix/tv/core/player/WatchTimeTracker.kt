@@ -25,6 +25,12 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
     private var usedMs: Long = 0L
     /** Counted but not saved to the profile yet. */
     private var pendingMs: Long = 0L
+    /** Parent-granted extra time: nothing blocks until then (epoch ms). */
+    private var bonusUntilMs: Long = 0L
+
+    /** The profile being counted (after [start]). */
+    val currentProfileId: String?
+        get() = profileId
 
     val hasRules: Boolean
         get() = profileId != null && WatchTimeRules.hasRules(limitMinutes, bedtimeHour)
@@ -45,7 +51,12 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
     @Synchronized
     fun takeEndingSoonWarning(now: LocalDateTime = LocalDateTime.now()): Long? {
         if (warned || !hasRules) return null
-        val left = WatchTimeRules.minutesUntilBlock(limitMinutes, bedtimeHour, usedMs, now) ?: return null
+        val bonusLeftMs = bonusUntilMs - System.currentTimeMillis()
+        val left = if (bonusLeftMs > 0L) {
+            (bonusLeftMs + 59_999L) / 60_000L
+        } else {
+            WatchTimeRules.minutesUntilBlock(limitMinutes, bedtimeHour, usedMs, now) ?: return null
+        }
         if (left !in 1..WARN_MINUTES) return null
         warned = true
         return left
@@ -61,10 +72,15 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
         }
         limitMinutes = profile.dailyWatchLimitMinutes
         bedtimeHour = profile.bedtimeHour
+        if (profile.watchTimeBonusUntilMs != bonusUntilMs) {
+            // New extra time from a parent: warn again before it runs out.
+            bonusUntilMs = profile.watchTimeBonusUntilMs
+            warned = false
+        }
         day = WatchTimeRules.dayKey(now)
         // What is stored, plus what was counted here since the last save.
         usedMs = WatchTimeRules.usedTodayMs(profile, now) + pendingMs
-        return WatchTimeRules.block(limitMinutes, bedtimeHour, usedMs, now)
+        return blockNow(now)
     }
 
     /** [elapsedMs] more playback. Returns why playback must stop now, or null. */
@@ -82,10 +98,14 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
             usedMs += elapsedMs
             pendingMs += elapsedMs
         }
-        val block = WatchTimeRules.block(limitMinutes, bedtimeHour, usedMs, now)
+        val block = blockNow(now)
         if (pendingMs >= 60_000L || block != null) flush()
         return block
     }
+
+    private fun blockNow(now: LocalDateTime): WatchTimeRules.Block? =
+        if (System.currentTimeMillis() < bonusUntilMs) null
+        else WatchTimeRules.block(limitMinutes, bedtimeHour, usedMs, now)
 
     @Synchronized
     fun flush() {

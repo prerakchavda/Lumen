@@ -1171,5 +1171,7 @@ UiStrings(
     profileTimeUpToday = "Temps écoulé pour aujourd'hui"
     actionShuffleSeries = "Tous les épisodes en aléatoire"
     watchTimeEndingSoon = "Le temps de visionnage se termine dans %s"
+    watchGrantMore = "+%d min"
+    watchGrantHint = "Plus de temps nécessite le code PIN d'un parent."
 }
 }

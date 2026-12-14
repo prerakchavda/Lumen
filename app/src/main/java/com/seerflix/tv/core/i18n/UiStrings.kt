@@ -2226,6 +2226,10 @@ class UiStrings(
         internal set
     var watchTimeEndingSoon: String = "Watch time ends in %s"
         internal set
+    var watchGrantMore: String = "+%d min"
+        internal set
+    var watchGrantHint: String = "More time needs a parent's PIN."
+        internal set
 }
 
 

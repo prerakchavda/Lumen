@@ -106,7 +106,13 @@ fun IptvPlayerScreen(
     val colors = SeerflixTokens.colors
 
     state.watchTimeBlockedMessage?.let { message ->
-        com.seerflix.tv.ui.components.WatchTimeBlockedScreen(message = message, onBack = onBack)
+        com.seerflix.tv.ui.components.WatchTimeBlockedScreen(
+            message = message,
+            onBack = onBack,
+            onGrant = if (state.watchTimeCanGrant) {
+                { pin, minutes -> viewModel.grantMoreWatchTime(pin, minutes) }
+            } else null
+        )
         return
     }
 

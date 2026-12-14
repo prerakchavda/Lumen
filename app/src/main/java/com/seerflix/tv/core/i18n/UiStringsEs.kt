@@ -1171,5 +1171,7 @@ UiStrings(
     profileTimeUpToday = "Se acabó el tiempo de hoy"
     actionShuffleSeries = "Todos los episodios al azar"
     watchTimeEndingSoon = "El tiempo de visualización termina en %s"
+    watchGrantMore = "+%d min"
+    watchGrantHint = "Para más tiempo se necesita el PIN de un adulto."
 }
 }

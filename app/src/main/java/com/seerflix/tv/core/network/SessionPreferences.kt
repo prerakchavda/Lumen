@@ -733,6 +733,7 @@ class SessionPreferences private constructor(
                     bedtimeHour = existing.bedtimeHour,
                     watchTimeDay = existing.watchTimeDay,
                     watchTimeTodayMs = existing.watchTimeTodayMs,
+                    watchTimeBonusUntilMs = existing.watchTimeBonusUntilMs,
                     defaultStartupTab = existing.defaultStartupTab,
                     pinnedLibraryIds = existing.pinnedLibraryIds,
                     hiddenHomeRowIds = existing.hiddenHomeRowIds,
@@ -797,7 +798,8 @@ class SessionPreferences private constructor(
                         // Written by the player while the snapshot was open: not rolled back.
                         seriesTrackChoices = stored.seriesTrackChoices,
                         watchTimeDay = stored.watchTimeDay,
-                        watchTimeTodayMs = stored.watchTimeTodayMs
+                        watchTimeTodayMs = stored.watchTimeTodayMs,
+                        watchTimeBonusUntilMs = stored.watchTimeBonusUntilMs
                     )
                 } else stored
             }

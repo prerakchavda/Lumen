@@ -1171,5 +1171,7 @@ UiStrings(
     profileTimeUpToday = "今日の時間は終了"
     actionShuffleSeries = "全エピソードをシャッフル"
     watchTimeEndingSoon = "視聴時間はあと%sで終了"
+    watchGrantMore = "+%d分"
+    watchGrantHint = "時間を延ばすには保護者のPINが必要です。"
 }
 }

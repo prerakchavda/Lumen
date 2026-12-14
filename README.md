@@ -86,6 +86,7 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
   - Five minutes before either one stops playback, the player shows "Watch time ends in 5 min".
   - "Who's Watching?" shows what's left under each limited profile ("45 min left today", "Bedtime", "Time's up today").
   - Applies everywhere Lumen plays video: movies, shows, Live TV, Multiview and IPTV.
+  - **More time with a parent's PIN**: the time's-up screen offers **+15 min** and **+30 min**. A parent profile's PIN unlocks either one, and playback picks up where it stopped (main player and IPTV). Wrong PINs are throttled like the profile lock.
   - A profile with a limit or bedtime can't change its own settings while a parent profile has a PIN (the parent's PIN unlocks them, like Kids Mode).
 - **Shuffle a whole show (new)**: a TV show's **More** menu has **Shuffle All Episodes**, which plays every episode of every season in random order. Specials are left out, and a show split across servers is merged. The per-season Play All / Shuffle buttons are still there.
 - **Surprise Me (new)**: a button in the All Movies / All TV Shows grids that opens a random title. It follows the genre, decade and watched filters you've set, and picks unwatched titles first when the filter is All.

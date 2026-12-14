@@ -1171,5 +1171,7 @@ UiStrings(
     profileTimeUpToday = "Zeit für heute um"
     actionShuffleSeries = "Alle Folgen zufällig"
     watchTimeEndingSoon = "Bildschirmzeit endet in %s"
+    watchGrantMore = "+%d Min."
+    watchGrantHint = "Mehr Zeit braucht die PIN eines Elternteils."
 }
 }

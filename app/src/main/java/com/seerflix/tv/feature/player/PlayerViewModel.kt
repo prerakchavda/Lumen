@@ -151,6 +151,8 @@ data class PlayerUiState(
     val showStillWatchingPrompt: Boolean = false,
     /** The profile's daily watch time is used up or it's bedtime: [errorMessage] says which. */
     val watchTimeBlocked: Boolean = false,
+    /** A parent profile has a PIN, so the time's-up screen can offer more time. */
+    val watchTimeCanGrant: Boolean = false,
     val pendingStillWatchingNextId: String? = null,
     val pendingStillWatchingNextTitle: String? = null,
     val sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
@@ -199,6 +201,7 @@ data class PlayerUiState(
 class PlayerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val authRepository: AuthRepository,
+    private val watchTimeGrantor: com.seerflix.tv.core.player.WatchTimeGrantor,
     private val playbackManager: JellyfinPlaybackManager,
     private val catalogRepository: UnifiedCatalogRepository,
     private val trailerResolver: YouTubeTrailerResolver,
@@ -1066,6 +1069,19 @@ class PlayerViewModel @Inject constructor(
                 watchTimeBlocked = true
             )
         }
+        val profileId = watchTime.currentProfileId ?: return
+        viewModelScope.launch {
+            val canGrant = runCatching { watchTimeGrantor.canGrant(profileId) }.getOrDefault(false)
+            _uiState.update { it.copy(watchTimeCanGrant = canGrant) }
+        }
+    }
+
+    /** A parent's PIN on the time's-up screen: [minutes] more, then playback picks up again. */
+    suspend fun grantMoreWatchTime(pin: String, minutes: Int, positionMs: Long): com.seerflix.tv.core.player.WatchTimeGrantor.Result {
+        val profileId = watchTime.currentProfileId ?: return com.seerflix.tv.core.player.WatchTimeGrantor.Result.WrongPin
+        val result = watchTimeGrantor.grant(profileId, pin, minutes)
+        if (result == com.seerflix.tv.core.player.WatchTimeGrantor.Result.Granted) retryPlayback(positionMs)
+        return result
     }
 
     /** [elapsedMs] more of playback (from the player while it plays); stops once time is up. */

@@ -51,7 +51,8 @@ object WatchTimeRules {
     }
 
     fun block(profile: UserProfile, now: LocalDateTime): Block? =
-        block(profile.dailyWatchLimitMinutes, profile.bedtimeHour, usedTodayMs(profile, now), now)
+        if (System.currentTimeMillis() < profile.watchTimeBonusUntilMs) null
+        else block(profile.dailyWatchLimitMinutes, profile.bedtimeHour, usedTodayMs(profile, now), now)
 
     /** [profile] with [addMs] more watched on [now]'s day (an earlier day's total starts over). */
     fun withWatchTime(profile: UserProfile, addMs: Long, now: LocalDateTime): UserProfile =

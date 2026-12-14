@@ -1975,6 +1975,16 @@ fun PlayerScreen(
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
+            state.watchTimeBlocked && state.errorMessage != null -> {
+                // Time's up / bedtime: only Back, or more time with a parent's PIN.
+                com.seerflix.tv.ui.components.WatchTimeBlockedScreen(
+                    message = state.errorMessage!!,
+                    onBack = exitPlayer,
+                    onGrant = if (state.watchTimeCanGrant) {
+                        { pin, minutes -> viewModel.grantMoreWatchTime(pin, minutes, currentPosMs) }
+                    } else null
+                )
+            }
             state.errorMessage != null -> {
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black))
                 val errorRetryFocusRequester = remember { FocusRequester() }
@@ -1990,16 +2000,7 @@ fun PlayerScreen(
                 ) {
                     Text(state.errorMessage!!, color = colors.accent, fontSize = 16.sp)
                     Spacer(Modifier.height(16.dp))
-                    if (state.watchTimeBlocked) {
-                        // Time's up: only a way out (no retry or external player to get round it).
-                        HeroPillButton(
-                            text = strings.commonBack,
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
-                            isPrimary = true,
-                            onClick = exitPlayer,
-                            modifier = Modifier.focusRequester(errorRetryFocusRequester)
-                        )
-                    } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         HeroPillButton(
                             text = strings.commonRetry,
                             icon = Icons.Filled.Refresh,

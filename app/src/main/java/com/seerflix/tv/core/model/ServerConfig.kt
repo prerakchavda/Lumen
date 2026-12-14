@@ -227,6 +227,8 @@ data class UserProfile(
     val watchTimeDay: String = "",
     /** Time spent playing on [watchTimeDay] (only counted while a limit or bedtime is set). */
     val watchTimeTodayMs: Long = 0L,
+    /** A parent granted extra time: no limit or bedtime applies until this time (epoch ms). */
+    val watchTimeBonusUntilMs: Long = 0L,
     val defaultStartupTab: HomeTabId = HomeTabId.HOME,
     val pinnedLibraryIds: List<String> = emptyList(),
     val hiddenHomeRowIds: List<String> = emptyList(),
