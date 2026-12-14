@@ -141,6 +141,8 @@ import kotlinx.coroutines.launch
 data class DetailsExtraActions(
     val onPlayWithOptions: (itemId: String, mediaSourceId: String?, fromStart: Boolean, audioIndex: Int?, subtitleIndex: Int?) -> Unit = { _, _, _, _, _ -> },
     val onPlayQueue: (entries: List<QueueEntry>, shuffle: Boolean) -> Unit = { _, _ -> },
+    /** Series: every episode, shuffled. */
+    val onShuffleSeries: () -> Unit = {},
     val onSearchPerson: (name: String, personId: Int?, jellyfinPersonId: String?) -> Unit = { _, _, _ -> },
     val onOpenPlaylistDialog: () -> Unit = {},
     val onDismissPlaylistDialog: () -> Unit = {},
@@ -226,6 +228,7 @@ fun DetailsScreen(
             },
             onPlayWithOptions = onPlayWithOptions,
             onPlayQueue = onPlayQueue,
+            onShuffleSeries = { viewModel.shuffleSeries { queue -> onPlayQueue(queue, true) } },
             onSearchPerson = onSearchPerson,
             onOpenPlaylistDialog = viewModel::openPlaylistDialog,
             onDismissPlaylistDialog = viewModel::dismissPlaylistDialog,
@@ -455,6 +458,10 @@ fun DetailsContent(
                             onPlay = {
                                 focusMemory.lastPlayedEpisodeId = null
                                 resolvePlayTarget()?.let { (id, src) -> onPlayItem(id, src) }
+                            },
+                            onShuffleSeries = {
+                                focusMemory.lastPlayedEpisodeId = null
+                                extraActions.onShuffleSeries()
                             },
                             onPlayFromBeginning = {
                                 focusMemory.lastPlayedEpisodeId = null
@@ -1284,6 +1291,7 @@ private fun DetailsHeaderSection(
     onBack: () -> Unit,
     canDeleteItems: Boolean = true,
     onPlay: () -> Unit,
+    onShuffleSeries: () -> Unit = {},
     onPlayFromBeginning: () -> Unit = {},
     onRequestClick: () -> Unit,
     onWatchTrailer: () -> Unit,
@@ -1726,6 +1734,9 @@ private fun DetailsHeaderSection(
                         }
                         if (showTrackPicker) {
                             add(MoreAction(Icons.Filled.Subtitles, strings.actionTrackPicker, close(onOpenTrackPicker)))
+                        }
+                        if (canPlay && item.mediaType == MediaType.SERIES && item.jellyfinId != null) {
+                            add(MoreAction(Icons.Filled.Shuffle, strings.actionShuffleSeries, close(onShuffleSeries)))
                         }
                         if (showTrailer) add(MoreAction(Icons.Filled.Theaters, strings.actionTrailer, close(onWatchTrailer)))
                         if (canPlay) add(MoreAction(Icons.AutoMirrored.Filled.OpenInNew, strings.actionExternalPlayer, close(onOpenExternalPlayer)))

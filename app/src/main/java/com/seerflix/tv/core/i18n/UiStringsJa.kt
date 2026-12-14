@@ -1169,5 +1169,6 @@ UiStrings(
     librarySurpriseNothing = "条件に合う作品がありません"
     profileBedtimeNow = "就寝時間"
     profileTimeUpToday = "今日の時間は終了"
+    actionShuffleSeries = "全エピソードをシャッフル"
 }
 }

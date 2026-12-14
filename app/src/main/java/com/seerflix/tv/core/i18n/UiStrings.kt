@@ -2222,6 +2222,8 @@ class UiStrings(
         internal set
     var profileTimeUpToday: String = "Time's up today"
         internal set
+    var actionShuffleSeries: String = "Shuffle All Episodes"
+        internal set
 }
 
 

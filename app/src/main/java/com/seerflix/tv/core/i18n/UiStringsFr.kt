@@ -1169,5 +1169,6 @@ UiStrings(
     librarySurpriseNothing = "Rien ne correspond à ces filtres"
     profileBedtimeNow = "Heure du coucher"
     profileTimeUpToday = "Temps écoulé pour aujourd'hui"
+    actionShuffleSeries = "Tous les épisodes en aléatoire"
 }
 }
