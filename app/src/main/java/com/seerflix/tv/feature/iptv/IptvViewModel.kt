@@ -20,6 +20,7 @@ import com.seerflix.tv.core.iptv.IptvSeriesDetail
 import com.seerflix.tv.core.iptv.isAdultCategoryName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.Normalizer
 import javax.inject.Inject
 
 private data class PersonalData(
@@ -57,8 +60,12 @@ data class IptvUiState(
     val categories: List<IptvCategoryEntry> = emptyList(),
     val selectedCategoryId: String = IptvVirtualCategory.ALL,
     val loading: Boolean = false,
+    /** The current load needs the provider's whole list and it isn't saved yet (first time only). */
+    val loadingFullList: Boolean = false,
     val error: String? = null,
     val query: String = "",
+    /** Which list the items on screen are for ([listKey]); differs from the selection while it loads. */
+    val itemsKey: String? = null,
     val channels: List<IptvChannel> = emptyList(),
     val movies: List<IptvMovie> = emptyList(),
     val series: List<IptvSeries> = emptyList(),
@@ -81,7 +88,18 @@ data class IptvUiState(
     val seriesDetail: IptvSeriesDetail? = null,
     val selectedSeason: Int? = null,
     val detailLoading: Boolean = false
-)
+) {
+    /** What the items on screen should be for: section + category, or section + search. */
+    val listKey: String get() = listKeyOf(section, selectedCategoryId, query)
+
+    /** Name of what's listed: the category, or the search. */
+    val listTitle: String
+        get() = if (query.isNotBlank()) "Results for \"${query.trim()}\""
+        else categories.firstOrNull { it.id == selectedCategoryId }?.name.orEmpty()
+}
+
+internal fun listKeyOf(section: IptvSection, categoryId: String, query: String): String =
+    if (query.isNotBlank()) "${section.name}|q:${query.trim().lowercase()}" else "${section.name}|c:$categoryId"
 
 @HiltViewModel
 class IptvViewModel @Inject constructor(
@@ -92,9 +110,11 @@ class IptvViewModel @Inject constructor(
     val state: StateFlow<IptvUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
-    private val _focusedEpg = MutableStateFlow<Pair<Long, List<IptvProgramme>>?>(null)
-    val focusedEpg: StateFlow<Pair<Long, List<IptvProgramme>>?> = _focusedEpg.asStateFlow()
+    /** Now / next by channel stream id, for the rows on screen and the focused channel's panel. */
+    private val _epg = MutableStateFlow<Map<Long, List<IptvProgramme>>>(emptyMap())
+    val epg: StateFlow<Map<Long, List<IptvProgramme>>> = _epg.asStateFlow()
     private var epgJob: Job? = null
+    private val epgRequested = HashSet<Long>()
 
     init {
         viewModelScope.launch {
@@ -143,6 +163,19 @@ class IptvViewModel @Inject constructor(
         }
     }
 
+    init {
+        // A stale saved catalogue was shown and the provider's fresh copy just arrived.
+        viewModelScope.launch {
+            repository.catalogUpdates.collect { section ->
+                val s = _state.value
+                if (s.signedIn && s.section == section && s.categories.isNotEmpty() && !s.loading) {
+                    refreshCategoryList()
+                    reloadItems(silent = true)
+                }
+            }
+        }
+    }
+
     // ---- Sign-in ----------------------------------------------------------------------------------
 
     fun updateServer(v: String) = _state.update { it.copy(formServer = v, formError = null) }
@@ -178,10 +211,13 @@ class IptvViewModel @Inject constructor(
         viewModelScope.launch { repository.setHideAdult(hide) }
     }
 
+    /** Refresh button: drops the saved lists and asks the provider again. */
     fun refreshAll() {
-        repository.clearCaches()
+        repository.clearCaches(includeDisk = true)
+        synchronized(epgRequested) { epgRequested.clear() }
+        _epg.value = emptyMap()
         viewModelScope.launch { repository.refreshAccountInfo() }
-        loadSection(_state.value.section)
+        loadSection(_state.value.section, keepCategory = true)
     }
 
     // ---- Browsing ---------------------------------------------------------------------------------
@@ -198,22 +234,79 @@ class IptvViewModel @Inject constructor(
     }
 
     fun updateQuery(q: String) {
+        if (q == _state.value.query) return
         _state.update { it.copy(query = q) }
-        reloadItems(debounceMs = 300)
+        reloadItems(debounceMs = if (q.isBlank()) 0 else 350)
     }
 
-    private fun loadSection(section: IptvSection) {
+    /** The keyboard's Search key: run the search now instead of after the typing pause. */
+    fun submitSearch() {
+        if (_state.value.query.isBlank()) return
+        if (_state.value.itemsKey == _state.value.listKey && !_state.value.loading) return
+        reloadItems()
+    }
+
+    fun clearSearch() = updateQuery("")
+
+    private fun loadSection(section: IptvSection, keepCategory: Boolean = false) {
         loadJob?.cancel()
+        val previousCategory = _state.value.selectedCategoryId.takeIf { keepCategory }
         _state.update {
             it.copy(
                 section = section,
                 categories = emptyList(),
                 channels = emptyList(), movies = emptyList(), series = emptyList(),
+                itemsKey = null,
                 loading = true, error = null
             )
         }
         loadJob = viewModelScope.launch {
             try {
+                val (entries, provider) = buildCategoryEntries(section)
+                // Open on something with content: Continue watching / Favorites when there is any,
+                // otherwise the provider's first category (small, loads fast) rather than "All".
+                val s = _state.value
+                val fullReady = repository.hasFullList(section)
+                val initial = when {
+                    previousCategory != null && entries.any { it.id == previousCategory } -> previousCategory
+                    section != IptvSection.LIVE && s.resumeByKey.values.any { it.kind == section.name } -> IptvVirtualCategory.CONTINUE
+                    // Favorites / recents need the whole channel list: only open on them once it's saved
+                    // or for Live, where the list is small enough to be worth the wait.
+                    section == IptvSection.LIVE && s.favorites.any { it.startsWith("live:") } -> IptvVirtualCategory.FAVORITES
+                    section == IptvSection.LIVE && repository.recentChannels.value.isNotEmpty() -> IptvVirtualCategory.RECENT
+                    fullReady && section != IptvSection.LIVE && s.favorites.any { it.startsWith(section.name.lowercase() + ":") } ->
+                        IptvVirtualCategory.FAVORITES
+                    provider.isNotEmpty() -> provider.first().id
+                    else -> IptvVirtualCategory.ALL
+                }
+                _state.update { it.copy(categories = entries, selectedCategoryId = initial) }
+                // Search and Favorites read the whole list: start it now, in the background.
+                repository.prefetch(section)
+                loadItems()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(loading = false, error = friendlyError(e)) }
+            }
+        }
+    }
+
+    /** Re-reads the provider's categories (after a background refresh) without changing the selection. */
+    private fun refreshCategoryList() {
+        viewModelScope.launch {
+            val section = _state.value.section
+            val entries = runCatching { buildCategoryEntries(section).first }.getOrNull() ?: return@launch
+            _state.update { s ->
+                if (s.section != section) s
+                else s.copy(
+                    categories = entries,
+                    selectedCategoryId = s.selectedCategoryId.takeIf { id -> entries.any { it.id == id } } ?: s.selectedCategoryId
+                )
+            }
+        }
+    }
+
+    private suspend fun buildCategoryEntries(section: IptvSection): Pair<List<IptvCategoryEntry>, List<IptvCategory>> {
                 val hideAdult = _state.value.hideAdult
                 val provider = repository.categories(section)
                     .filterNot { hideAdult && isAdultCategoryName(it.name) }
@@ -238,26 +331,7 @@ class IptvViewModel @Inject constructor(
                         }
                     }
                 }
-                val entries = virtual + provider.map { IptvCategoryEntry(it.id, it.name, false) }
-                // Open on something with content: Continue watching / Favorites when there is any,
-                // otherwise the provider's first category (small, loads fast) rather than "All".
-                val s = _state.value
-                val initial = when {
-                    section != IptvSection.LIVE && s.resumeByKey.values.any { it.kind == section.name } -> IptvVirtualCategory.CONTINUE
-                    // Live only: Favorites in Movies / Series needs the provider's entire list first.
-                    section == IptvSection.LIVE && s.favorites.any { it.startsWith("live:") } -> IptvVirtualCategory.FAVORITES
-                    section == IptvSection.LIVE && repository.recentChannels.value.isNotEmpty() -> IptvVirtualCategory.RECENT
-                    provider.isNotEmpty() -> provider.first().id
-                    else -> IptvVirtualCategory.ALL
-                }
-                _state.update { it.copy(categories = entries, selectedCategoryId = initial) }
-                loadItems()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = friendlyError(e)) }
-            }
-        }
+        return (virtual + provider.map { IptvCategoryEntry(it.id, it.name, false) }) to provider
     }
 
     private fun reloadItems(debounceMs: Long = 0, silent: Boolean = false) {
@@ -277,10 +351,25 @@ class IptvViewModel @Inject constructor(
 
     private suspend fun loadItems() {
         val s = _state.value
+        val key = s.listKey
         val query = s.query.trim()
         // A search looks through the whole section, whatever category is selected.
         val categoryId = if (query.isNotEmpty()) IptvVirtualCategory.ALL else s.selectedCategoryId
         val isHidden = hiddenCategoryFilter(s)
+        val needsFull = categoryId == IptvVirtualCategory.ALL || categoryId == IptvVirtualCategory.FAVORITES ||
+            categoryId == IptvVirtualCategory.RECENT || categoryId == IptvVirtualCategory.NEWEST
+        val needsDownload = needsFull && !repository.hasFullList(s.section)
+        _state.update { it.copy(loadingFullList = needsDownload) }
+        withContext(Dispatchers.Default) { loadItemsFor(s, key, query, categoryId, isHidden) }
+    }
+
+    private suspend fun loadItemsFor(
+        s: IptvUiState,
+        key: String,
+        query: String,
+        categoryId: String,
+        isHidden: (String?) -> Boolean
+    ) {
         when (s.section) {
             IptvSection.LIVE -> {
                 val list = when (categoryId) {
@@ -293,7 +382,8 @@ class IptvViewModel @Inject constructor(
                     IptvVirtualCategory.ALL -> repository.channels(null)
                     else -> repository.channels(categoryId)
                 }.filterNot { isHidden(it.categoryId) }.matching(query) { it.name }
-                _state.update { it.copy(channels = list, loading = false, error = null) }
+                // Ignore a list the user has already moved away from.
+                _state.update { if (it.listKey != key) it else it.copy(channels = list, itemsKey = key, loading = false, loadingFullList = false, error = null) }
             }
             IptvSection.MOVIES -> {
                 val list = when (categoryId) {
@@ -308,7 +398,8 @@ class IptvViewModel @Inject constructor(
                     IptvVirtualCategory.ALL -> repository.movies(null)
                     else -> repository.movies(categoryId)
                 }.filterNot { isHidden(it.categoryId) }.matching(query) { it.name }
-                _state.update { it.copy(movies = list, loading = false, error = null) }
+                // Ignore a list the user has already moved away from.
+                _state.update { if (it.listKey != key) it else it.copy(movies = list, itemsKey = key, loading = false, loadingFullList = false, error = null) }
             }
             IptvSection.SERIES -> {
                 val list = when (categoryId) {
@@ -321,7 +412,8 @@ class IptvViewModel @Inject constructor(
                     IptvVirtualCategory.ALL -> repository.series(null)
                     else -> repository.series(categoryId)
                 }.filterNot { isHidden(it.categoryId) }.matching(query) { it.name }
-                _state.update { it.copy(series = list, loading = false, error = null) }
+                // Ignore a list the user has already moved away from.
+                _state.update { if (it.listKey != key) it else it.copy(series = list, itemsKey = key, loading = false, loadingFullList = false, error = null) }
             }
         }
     }
@@ -335,20 +427,38 @@ class IptvViewModel @Inject constructor(
         return { id -> id != null && id !in visible }
     }
 
+    /** Every word must appear in the name; accents and case are ignored ("cafe" finds "Café"). */
     private fun <T> List<T>.matching(query: String, name: (T) -> String): List<T> {
         if (query.isEmpty()) return this
-        val words = query.lowercase().split(' ').filter { it.isNotBlank() }
-        return filter { item -> val n = name(item).lowercase(); words.all { it in n } }
+        val words = searchForm(query).split(' ').filter { it.isNotBlank() }
+        return filter { item -> val n = searchForm(name(item)); words.all { it in n } }
     }
 
+    /** The focused channel's guide for the side panel; fetched once focus rests. */
     fun onChannelFocused(channel: IptvChannel) {
-        repository.cachedNowAndNext(channel.streamId)?.let { _focusedEpg.value = channel.streamId to it }
+        repository.cachedNowAndNext(channel.streamId)?.let { putEpg(channel.streamId, it) }
         epgJob?.cancel()
         epgJob = viewModelScope.launch {
             // Only fetch once focus rests, not for every channel scrolled past.
-            delay(350)
-            _focusedEpg.value = channel.streamId to repository.nowAndNext(channel.streamId)
+            delay(300)
+            putEpg(channel.streamId, repository.nowAndNext(channel.streamId))
         }
+    }
+
+    /** A channel row came on screen: fetch what's on now for it (once; the repository caches it). */
+    fun requestRowEpg(channel: IptvChannel) {
+        // No guide id: most panels have no listings for it, so don't spend a request.
+        if (channel.epgChannelId.isNullOrBlank()) return
+        repository.cachedNowAndNext(channel.streamId)?.let { putEpg(channel.streamId, it); return }
+        synchronized(epgRequested) { if (!epgRequested.add(channel.streamId)) return }
+        viewModelScope.launch {
+            putEpg(channel.streamId, repository.nowAndNext(channel.streamId))
+            synchronized(epgRequested) { epgRequested.remove(channel.streamId) }
+        }
+    }
+
+    private fun putEpg(streamId: Long, list: List<IptvProgramme>) {
+        _epg.update { it + (streamId to list) }
     }
 
     fun toggleFavorite(section: IptvSection, id: Long) = repository.toggleFavorite(IptvRepository.favoriteKey(section, id))
@@ -469,5 +579,9 @@ class IptvViewModel @Inject constructor(
 
     companion object {
         private const val NEWEST_LIMIT = 300
+        private val DIACRITICS = Regex("\\p{Mn}+")
+
+        internal fun searchForm(text: String): String =
+            DIACRITICS.replace(Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD), "")
     }
 }

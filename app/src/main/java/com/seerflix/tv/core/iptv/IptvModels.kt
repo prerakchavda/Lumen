@@ -32,9 +32,11 @@ data class IptvAccountInfo(
 
 enum class IptvSection { LIVE, MOVIES, SERIES }
 
+@Serializable
 @Immutable
 data class IptvCategory(val id: String, val name: String)
 
+@Serializable
 @Immutable
 data class IptvChannel(
     val streamId: Long,
@@ -48,6 +50,7 @@ data class IptvChannel(
     val archiveDays: Int
 )
 
+@Serializable
 @Immutable
 data class IptvMovie(
     val streamId: Long,
@@ -73,6 +76,7 @@ data class IptvMovieDetail(
     val youtubeTrailer: String?
 )
 
+@Serializable
 @Immutable
 data class IptvSeries(
     val seriesId: Long,
