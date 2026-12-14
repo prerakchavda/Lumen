@@ -1,6 +1,7 @@
 package com.seerflix.tv.core.iptv
 
 import com.seerflix.tv.core.player.BufferingWatchdog
+import com.seerflix.tv.core.data.BoundedCache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -30,7 +31,7 @@ class IptvReliabilityTest {
     }
 
     @Test fun readingAnEntryProtectsItFromEviction() {
-        val cache = IptvLru<String>(2)
+        val cache = BoundedCache<Long, String>(2)
         cache[1] = "one"
         cache[2] = "two"
         assertEquals("one", cache[1])

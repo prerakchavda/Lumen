@@ -35,6 +35,8 @@ import okhttp3.OkHttpClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -168,7 +170,7 @@ class IptvViewModel @Inject constructor(
     /** Posters from TMDB for grid cards whose provider artwork is missing or broken ("movie:id" / "series:id"). */
     private val _fallbackPosters = MutableStateFlow<Map<String, String>>(emptyMap())
     val fallbackPosters: StateFlow<Map<String, String>> = _fallbackPosters.asStateFlow()
-    private val posterRequested = HashSet<String>()
+    private val posterSlots = Semaphore(3)
 
     /** UI strings for the active profile's language, read when a message is produced. */
     private val strings: UiStrings
@@ -337,6 +339,7 @@ class IptvViewModel @Inject constructor(
         viewModelScope.launch {
             val result = repository.signIn(s.formServer, s.formUsername, s.formPassword, s.formUserAgent)
             result.onSuccess {
+                clearGuideRows()
                 _state.update { it.copy(signingIn = false, signedIn = true, showAccount = false, formPassword = "") }
                 loadSection(IptvSection.LIVE)
             }.onFailure { e ->
@@ -361,6 +364,7 @@ class IptvViewModel @Inject constructor(
 
     private fun clearGuideRows() {
         guideEpoch++
+        _fallbackPosters.value = emptyMap()
         epgJob?.cancel()
         epgRequested = HashSet()
         guideRequested = HashSet()
@@ -609,11 +613,11 @@ class IptvViewModel @Inject constructor(
 
     /** True when [categoryId] belongs to a category the adult filter hid. */
     private fun hiddenCategoryFilter(s: IptvUiState): (String?) -> Boolean {
-        if (!s.hideAdult) return { false }
-        // Provider categories were already filtered: anything not in the visible list is hidden.
         val visible = s.categories.filterNot { it.virtual }.map { it.id }.toSet()
-        if (visible.isEmpty()) return { false }
-        return { id -> id != null && id !in visible }
+        return { id ->
+            id != null && ((s.hideAdult && visible.isNotEmpty() && id !in visible) ||
+                (s.hiddenCategories.isNotEmpty() && IptvRepository.categoryKey(s.section, id) in s.hiddenCategories))
+        }
     }
 
     /** Every word must appear in the name; accents and case are ignored ("cafe" finds "Café"). */
@@ -728,11 +732,11 @@ class IptvViewModel @Inject constructor(
         }
         val all = runCatching { repository.channels(null) }.getOrNull() ?: return false
         val isHidden = hiddenCategoryFilter(_state.value)
-        val list = all.filterNot { isHidden(it.categoryId) }.sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }
-        val index = list.indexOfFirst { it.number == number }
-        if (index < 0) return false
+        val (queue, index) = withContext(Dispatchers.Default) {
+            all.numberedQueue(number) { !isHidden(it.categoryId) }
+        } ?: return false
         _previewSuspended.value = true
-        repository.setQueue(list.map { it.toPlayable() }, index)
+        repository.setQueue(queue, index)
         return true
     }
 
@@ -855,19 +859,28 @@ class IptvViewModel @Inject constructor(
     }
 
     /** Asks TMDB for a poster when a card's provider artwork is missing or didn't load. */
-    fun requestFallbackPoster(movie: IptvMovie) {
-        val key = "movie:${movie.streamId}"
-        if (!posterRequested.add(key)) return
-        viewModelScope.launch {
-            metadata.posterFor(movie)?.let { url -> _fallbackPosters.update { it + (key to url) } }
-        }
-    }
+    suspend fun requestFallbackPoster(movie: IptvMovie) =
+        requestPoster("movie:${movie.streamId}") { metadata.posterFor(movie) }
 
-    fun requestFallbackPoster(series: IptvSeries) {
-        val key = "series:${series.seriesId}"
-        if (!posterRequested.add(key)) return
-        viewModelScope.launch {
-            metadata.posterFor(series)?.let { url -> _fallbackPosters.update { it + (key to url) } }
+    suspend fun requestFallbackPoster(series: IptvSeries) =
+        requestPoster("series:${series.seriesId}") { metadata.posterFor(series) }
+
+    private suspend fun requestPoster(key: String, fetch: suspend () -> String?) {
+        if (key in _fallbackPosters.value) return
+        val epoch = guideEpoch
+        // The card owns the coroutine. Scrolling past cancels its wait and any pending request.
+        delay(180)
+        posterSlots.withPermit {
+            if (epoch != guideEpoch || key in _fallbackPosters.value) return@withPermit
+            val url = try {
+                fetch()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: return@withPermit
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (epoch == guideEpoch) _fallbackPosters.update { it.withIptvRow(key, url, limit = 256) }
         }
     }
 
@@ -940,14 +953,6 @@ class IptvViewModel @Inject constructor(
         return true
     }
 
-    private fun IptvChannel.toPlayable() = IptvPlayable(
-        kind = IptvSection.LIVE,
-        id = streamId,
-        title = name,
-        imageUrl = logoUrl,
-        channelNumber = number,
-        hasArchive = hasArchive
-    )
 
     private fun friendlyError(e: Throwable): String {
         val strings = strings

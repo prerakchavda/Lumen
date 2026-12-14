@@ -112,7 +112,9 @@ fun HomeScreen(
     val rowTitle = AppStrings.current.rowContinueWatching
     val profile = state.profile
     val includeIptv = showIptv && profile != null && !profile.isRestricted &&
-        state.activeTab == HomeTab.HOME && "continue_watching" !in profile.hiddenHomeRowIds
+        state.activeTab == HomeTab.HOME && "continue_watching" !in profile.hiddenHomeRowIds &&
+        state.availabilityFilter == AvailabilityFilter.ALL &&
+        state.selectedGenre.id == GenreFilterOption.ALL_GENRES.first().id
     val visibleRows = remember(state.rows, bookmarks, includeIptv, rowTitle) {
         if (includeIptv) mergeContinue(state.rows, bookmarks, rowTitle) else state.rows
     }

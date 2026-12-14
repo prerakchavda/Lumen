@@ -484,7 +484,7 @@ private fun PosterCard(
     /** Shown when [imageUrl] is missing or fails to load (a TMDB poster). */
     fallbackImageUrl: String? = null,
     /** Called once when [imageUrl] is missing or fails, to look up [fallbackImageUrl]. */
-    onNeedFallback: (() -> Unit)? = null,
+    onNeedFallback: (suspend () -> Unit)? = null,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit

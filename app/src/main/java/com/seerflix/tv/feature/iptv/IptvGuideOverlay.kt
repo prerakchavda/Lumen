@@ -112,6 +112,12 @@ internal fun TransparentEpgOverlay(
     }
 
     LaunchedEffect(state.queue, showGroups) {
+        if (!showGroups && state.queue.isNotEmpty()) {
+            val target = state.index.coerceAtLeast(0)
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+                listState.scrollToItem((target - 2).coerceAtLeast(0))
+            }
+        }
         delay(60)
         if (showGroups) {
             runCatching { groupsFocus.requestFocus() }

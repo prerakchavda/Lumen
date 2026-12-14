@@ -22,6 +22,9 @@ import kotlinx.coroutines.flow.first
 import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import com.seerflix.tv.core.iptv.bookmark
@@ -62,6 +65,7 @@ data class IptvPlayerState(
     val recentChannels: List<IptvPlayable> = emptyList(),
     /** Live TV groups for switching categories without leaving the player. */
     val liveGroups: List<IptvCategory> = emptyList(),
+    val browsedChannels: List<IptvPlayable>? = null,
     val activeGroupId: String? = null,
     val activeGroupName: String? = null,
     val favorites: Set<String> = emptySet(),
@@ -70,6 +74,13 @@ data class IptvPlayerState(
     /** A parent profile has a PIN, so the time's-up screen can offer more time. */
     val watchTimeCanGrant: Boolean = false
 ) {
+    /** A group is a preview until the viewer picks a channel. A missing match has no playing row. */
+    fun forChannelBrowser(): IptvPlayerState {
+        val channels = browsedChannels ?: return this
+        val playingId = current?.id
+        return copy(queue = channels, index = channels.indexOfFirst { it.id == playingId })
+    }
+
     val current: IptvPlayable? get() = queue.getOrNull(index)
     /** A live channel as it airs (zapping, no seeking). Catch-up of a past show plays like a recording. */
     val isLive: Boolean get() = current?.let { it.kind == IptvSection.LIVE && !it.isCatchup } == true
@@ -108,6 +119,12 @@ class IptvPlayerViewModel @Inject constructor(
     private var triedAlternateFormat = false
     /** Catch-up: switched to the panel's older timeshift link after the usual one failed. */
     private var triedCatchupFallback = false
+    private suspend fun channelVisibility(): ChannelVisibility {
+        val groups = runCatching { repository.categories(IptvSection.LIVE) }.getOrDefault(emptyList())
+        return ChannelVisibility(groups, repository.hiddenCategories.value.keys, repository.hideAdult.value)
+    }
+
+    private var groupJob: Job? = null
     private var epgJob: Job? = null
     private val rowEpgRequested = HashSet<Long>()
     private val guideEpgRequested = HashSet<Long>()
@@ -117,7 +134,7 @@ class IptvPlayerViewModel @Inject constructor(
         _state.update { it.copy(queue = queue, index = repository.queueStartIndex) }
         viewModelScope.launch { personal.favorites.collect { fav -> _state.update { it.copy(favorites = fav) } } }
         viewModelScope.launch {
-            personal.recentChannels.collect { recentIds ->
+            personal.recentChannels.collectLatest { recentIds ->
                 if (_state.value.current?.kind == IptvSection.LIVE) {
                     refreshRecentChannels(recentIds)
                 }
@@ -125,7 +142,7 @@ class IptvPlayerViewModel @Inject constructor(
         }
         viewModelScope.launch {
             if (queue.getOrNull(repository.queueStartIndex)?.kind == IptvSection.LIVE) {
-                val cats = runCatching { repository.categories(IptvSection.LIVE) }.getOrDefault(emptyList())
+                val cats = channelVisibility().groups
                 _state.update { it.copy(liveGroups = cats) }
             }
         }
@@ -253,22 +270,15 @@ class IptvPlayerViewModel @Inject constructor(
             load(inQueue, 0L)
             return true
         }
-        val all = runCatching { repository.channels(null) }.getOrNull() ?: return false
-        val sorted = all.sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }
-        val index = sorted.indexOfFirst { it.number == number }
-        if (index < 0) return false
-        val queue = sorted.map {
-            IptvPlayable(
-                kind = IptvSection.LIVE,
-                id = it.streamId,
-                title = it.name,
-                imageUrl = it.logoUrl,
-                channelNumber = it.number,
-                hasArchive = it.hasArchive
-            )
-        }
+        val (queue, index) = withContext(Dispatchers.Default) {
+            val visibility = channelVisibility()
+            val all = runCatching { repository.channels(null) }.getOrNull() ?: return@withContext null
+            all.numberedQueue(number, visibility::allows)
+        } ?: return false
+        if (_state.value.current != s.current) return false
+        groupJob?.cancel()
         repository.setQueue(queue, index)
-        _state.update { it.copy(queue = queue) }
+        _state.update { it.copy(queue = queue, index = index, browsedChannels = null, activeGroupId = null, activeGroupName = null) }
         load(index, 0L)
         return true
     }
@@ -335,32 +345,31 @@ class IptvPlayerViewModel @Inject constructor(
         load(0, 0L)
     }
 
-    private fun refreshRecentChannels(recentIds: List<Long>) {
-        if (recentIds.isEmpty()) {
-            _state.update { it.copy(recentChannels = emptyList()) }
-            return
-        }
-        viewModelScope.launch {
-            val byId = _state.value.queue.filter { !it.isCatchup }.associateBy { it.id }.toMutableMap()
-            if (recentIds.any { it !in byId }) {
+    private suspend fun refreshRecentChannels(recentIds: List<Long>) {
+        val ids = recentIds.take(12)
+        val queue = _state.value.queue
+        val resolved = withContext(Dispatchers.Default) {
+            val missing = ids.toMutableSet()
+            val matches = mutableMapOf<Long, IptvPlayable>()
+            for (item in queue) {
+                if (missing.isEmpty()) break
+                if (!item.isCatchup && missing.remove(item.id)) matches[item.id] = item
+            }
+            if (missing.isNotEmpty()) {
                 val all = runCatching { repository.channels(null) }.getOrDefault(emptyList())
-                all.forEach { ch ->
-                    byId.putIfAbsent(
-                        ch.streamId,
-                        IptvPlayable(
-                            kind = IptvSection.LIVE,
-                            id = ch.streamId,
-                            title = ch.name,
-                            imageUrl = ch.logoUrl,
-                            channelNumber = ch.number,
-                            hasArchive = ch.hasArchive
-                        )
-                    )
+                ensureActive()
+                val visibility = channelVisibility()
+                for (channel in all) {
+                    if (missing.isEmpty()) break
+                    if (channel.streamId in missing && visibility.allows(channel)) {
+                        missing.remove(channel.streamId)
+                        matches[channel.streamId] = channel.toPlayable()
+                    }
                 }
             }
-            val resolved = recentIds.mapNotNull { byId[it] }.take(12)
-            _state.update { it.copy(recentChannels = resolved) }
+            ids.mapNotNull { matches[it] }
         }
+        _state.update { it.copy(recentChannels = resolved) }
     }
 
     /** Tunes a channel picked from the TiviMate-style recent channels strip. */
@@ -377,34 +386,33 @@ class IptvPlayerViewModel @Inject constructor(
         load(0, 0L)
     }
 
-    /** Switches the active channel group right inside the player overlay without leaving video. */
     fun selectGroup(category: IptvCategory?) {
-        viewModelScope.launch {
-            val channels = runCatching { repository.channels(category?.id) }.getOrDefault(emptyList())
-            if (channels.isEmpty()) return@launch
-            val currentId = _state.value.current?.id
-            val queue = channels.map {
-                IptvPlayable(
-                    kind = IptvSection.LIVE,
-                    id = it.streamId,
-                    title = it.name,
-                    imageUrl = it.logoUrl,
-                    channelNumber = it.number,
-                    hasArchive = it.hasArchive
-                )
+        groupJob?.cancel()
+        groupJob = viewModelScope.launch {
+            val channels = withContext(Dispatchers.Default) {
+                val results = runCatching { repository.channels(category?.id) }.getOrDefault(emptyList())
+                ensureActive()
+                val visibility = channelVisibility()
+                results.asSequence().filter(visibility::allows).distinctBy { it.streamId }
+                    .map { it.toPlayable() }.toList()
             }
-            val existingIndex = queue.indexOfFirst { it.id == currentId }
-            val startIdx = if (existingIndex >= 0) existingIndex else 0
-            repository.setQueue(queue, startIdx)
-            _state.update {
-                it.copy(
-                    queue = queue,
-                    index = startIdx,
-                    activeGroupId = category?.id,
-                    activeGroupName = category?.name
-                )
+            if (channels.isNotEmpty() && _state.value.isLive) {
+                _state.update {
+                    it.copy(browsedChannels = channels, activeGroupId = category?.id, activeGroupName = category?.name)
+                }
             }
         }
+    }
+
+    fun tuneFromBrowser(channels: List<IptvPlayable>, index: Int) {
+        val channel = channels.getOrNull(index) ?: return
+        val state = _state.value
+        if (!state.isLive || state.watchTimeBlockedMessage != null) return
+        groupJob?.cancel()
+        val alreadyPlaying = state.current?.id == channel.id && state.error == null
+        repository.setQueue(channels, index)
+        _state.update { it.copy(queue = channels, index = index, browsedChannels = null) }
+        if (!alreadyPlaying) load(index, 0L)
     }
 
     /** VOD: next episode in the queue. Returns false when there is none. */

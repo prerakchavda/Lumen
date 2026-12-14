@@ -3,6 +3,7 @@ package com.seerflix.tv.feature.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AppUpdateChecker
+import com.seerflix.tv.core.data.homeCacheKeyFor
 import com.seerflix.tv.core.data.AppUpdateInstallState
 import com.seerflix.tv.core.data.AppUpdateInstaller
 import com.seerflix.tv.core.data.AuthRepository
@@ -21,6 +22,7 @@ import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.ReadyRequestAlert
+import com.seerflix.tv.core.iptv.IPTV_CARD
 import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.ServerConfig
 import com.seerflix.tv.core.model.UiPreset
@@ -158,7 +160,7 @@ class HomeViewModel @Inject constructor(
      * switching between tabs is a 0 ms same-frame swap with zero spinner flash and zero redundant
      * network re-fetches while data is still fresh.
      */
-    private val tabSnapshots = java.util.concurrent.ConcurrentHashMap<TabViewKey, TabSnapshot>()
+    private val tabSnapshots = com.seerflix.tv.core.data.BoundedCache<TabViewKey, TabSnapshot>(12)
 
     /**
      * Cache key of the row content currently in [HomeUiState.rows] plus the rows as they were
@@ -311,6 +313,9 @@ class HomeViewModel @Inject constructor(
                     val ratingChanged = previous.effectiveRatingLimit != active.effectiveRatingLimit ||
                         previous.kidsMode != active.kidsMode || previous.id != active.id
                     if (ratingChanged) {
+                        focusPreviewJob?.cancel()
+                        focusTargetId = null
+                        continueWatchingJob?.cancel()
                         lastLoadedTab = null
                         displayedContent = null
                         _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
@@ -966,6 +971,8 @@ class HomeViewModel @Inject constructor(
             } catch (e: Exception) {
                 return@launch
             }
+            ensureActive()
+            if (_uiState.value.profile?.id != profile.id || catalogGeneration != startGeneration) return@launch
             val cwItems = when (tab) {
                 HomeTab.MOVIES -> allCw.filter { it.mediaType == MediaType.MOVIE }
                 HomeTab.SHOWS -> allCw.filter { it.mediaType != MediaType.MOVIE }
@@ -981,47 +988,14 @@ class HomeViewModel @Inject constructor(
             var updatedRowsForCache: List<CatalogRow>? = null
             _uiState.update { s ->
                 // The page may have changed to a filtered / genre view (or another tab) meanwhile.
-                if (s.activeTab != tab || s.isLoading || lastLoadedTab != tab ||
+                if (s.profile?.id != profile.id || s.activeTab != tab || s.isLoading || lastLoadedTab != tab ||
                     catalogGeneration != startGeneration ||
                     s.availabilityFilter != AvailabilityFilter.ALL ||
                     s.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id
                 ) return@update s
-                val updated = s.rows.toMutableList()
-                val cwIdx = updated.indexOfFirst { it.id == "continue_watching" }
-                when {
-                    cwIdx >= 0 && (cwItems.isEmpty() || "continue_watching" in hiddenRows) -> updated.removeAt(cwIdx)
-                    cwIdx >= 0 -> updated[cwIdx] = updated[cwIdx].copy(title = cwTitle, items = cwItems)
-                    cwItems.isNotEmpty() && "continue_watching" !in hiddenRows -> {
-                        val insertAt = if (updated.firstOrNull()?.id == "ready_to_watch") 1 else 0
-                        updated.add(
-                            insertAt,
-                            CatalogRow(
-                                id = "continue_watching",
-                                title = cwTitle,
-                                style = RowStyle.CONTINUE_WATCHING,
-                                items = cwItems
-                            )
-                        )
-                    }
-                }
-                val nuIdx = updated.indexOfFirst { it.id == "next_up" }
-                when {
-                    nuIdx >= 0 && (nextUpItems.isEmpty() || "next_up" in hiddenRows) -> updated.removeAt(nuIdx)
-                    nuIdx >= 0 -> updated[nuIdx] = updated[nuIdx].copy(items = nextUpItems)
-                    nextUpItems.isNotEmpty() && "next_up" !in hiddenRows -> {
-                        val afterCw = updated.indexOfFirst { it.id == "continue_watching" }
-                        val insertAt = if (afterCw >= 0) afterCw + 1 else if (updated.firstOrNull()?.id == "ready_to_watch") 1 else 0
-                        updated.add(
-                            insertAt,
-                            CatalogRow(
-                                id = "next_up",
-                                title = "Next Up",
-                                style = RowStyle.CONTINUE_WATCHING,
-                                items = nextUpItems
-                            )
-                        )
-                    }
-                }
+                val updated = s.rows.withViewingProgress(
+                    cwItems, nextUpItems, hiddenRows, cwTitle, cwStrings.rowNextUp
+                )
                 // If the featured banner/header was showing an older episode of a series that just
                 // moved ahead on another device, swap it to the fresh episode too.
                 val liveFeatured = _featuredState.value.featuredItem ?: s.featuredItem
@@ -1037,13 +1011,15 @@ class HomeViewModel @Inject constructor(
                 if (updatedFeatured != liveFeatured) {
                     _featuredState.update { it.copy(featuredItem = updatedFeatured) }
                 }
-                if (updated == s.rows) {
+                if (updated === s.rows) {
                     s
                 } else {
                     updatedRowsForCache = updated
                     s.copy(rows = updated)
                 }
             }
+            ensureActive()
+            if (_uiState.value.profile?.id != profile.id || catalogGeneration != startGeneration) return@launch
             updatedRowsForCache?.let { rowsToCache ->
                 displayedContent?.first?.let { cacheKey ->
                     displayedContent = cacheKey to rowsToCache
@@ -1490,7 +1466,7 @@ class HomeViewModel @Inject constructor(
             // Only update _featuredState so Home rows, nav bar, and LazyColumn never recompose on focus moves.
             _featuredState.update { it.copy(featuredItem = item, previewStream = null) }
 
-            if (item.boxSetId != null) return@launch
+            if (item.boxSetId != null || item.id.startsWith(IPTV_CARD)) return@launch
             val profile = _uiState.value.profile ?: return@launch
 
             val needsMetadataEnrichment = item.overview.isBlank() ||
@@ -1513,6 +1489,7 @@ class HomeViewModel @Inject constructor(
                     mediaType = item.mediaType
                 ).getOrNull()
 
+                ensureActive()
                 enriched?.copy(
                     id = item.id,
                     jellyfinId = if (item.mediaType == MediaType.EPISODE && !item.jellyfinId.isNullOrBlank()) {
@@ -1542,6 +1519,7 @@ class HomeViewModel @Inject constructor(
                 localTrailerId = target.localTrailerItemId,
                 youtubeKey = target.youtubeTrailerKey
             )
+            ensureActive()
             if (stream != null) {
                 _featuredState.update { state ->
                     if (state.featuredItem?.id == item.id) {
@@ -1564,7 +1542,7 @@ class HomeViewModel @Inject constructor(
         val genre = GenreFilterOption.ALL_GENRES.first()
         val viewKey = TabViewKey(tab, genre.id, filter)
         if (tabSnapshots.containsKey(viewKey)) return
-        val cacheKey = homeCacheKeyFor(profile, tab, genre, filter, config) ?: return
+        val cacheKey = prefs.homeCacheKeyFor(profile, tab, genre, filter, config) ?: return
         if (homeContentCache.peekMemory(cacheKey, currentJellyfinBase()) != null) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { homeContentCache.read(cacheKey, currentJellyfinBase()) }
@@ -1589,7 +1567,7 @@ class HomeViewModel @Inject constructor(
             ).filter { it != excludeTab }
             val jfBase = currentJellyfinBase()
             tabsToWarm.forEach { tab ->
-                val key = homeCacheKeyFor(profile, tab, defaultGenre, AvailabilityFilter.ALL, config) ?: return@forEach
+                val key = prefs.homeCacheKeyFor(profile, tab, defaultGenre, AvailabilityFilter.ALL, config) ?: return@forEach
                 runCatching { homeContentCache.read(key, jfBase) }
             }
         }
@@ -1688,7 +1666,7 @@ class HomeViewModel @Inject constructor(
                 // Fast Path 2 (0 ms on Main): RAM-only lookup in HomeContentCache (e.g. warmed
                 // during startup or when focusing the tab in the top bar).
                 val cfg = latestServerConfig
-                val ramKey = if (cfg != null) homeCacheKeyFor(currentProfile, tab, genre, availabilityFilter, cfg) else null
+                val ramKey = if (cfg != null) prefs.homeCacheKeyFor(currentProfile, tab, genre, availabilityFilter, cfg) else null
                 val ramRows = ramKey?.let { homeContentCache.peekMemory(it, currentJellyfinBase()) }
                     ?.withoutDeleted()
                     ?.takeIf { it.isNotEmpty() }
@@ -1760,7 +1738,7 @@ class HomeViewModel @Inject constructor(
 
             // Stale-while-revalidate: paint the last good content for this exact view right away
             // (no spinner), then swap in the fresh rows below. A user-initiated Refresh skips it.
-            val cacheKey = homeCacheKeyFor(profile, tab, genre, availabilityFilter, serverConfig)
+            val cacheKey = prefs.homeCacheKeyFor(profile, tab, genre, availabilityFilter, serverConfig)
             editedContent?.let { (key, rows) ->
                 if (displayedContent?.first == key) displayedContent = key to rows
                 runCatching { homeContentCache.write(key, rows, currentJellyfinBase()) }
@@ -2055,28 +2033,6 @@ class HomeViewModel @Inject constructor(
         prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
 
     /** Only the row-based tabs are cached; Collections / Live TV load as before. */
-    private fun homeCacheKeyFor(
-        profile: UserProfile,
-        tab: HomeTab,
-        genre: GenreFilterOption,
-        availabilityFilter: AvailabilityFilter,
-        serverConfig: ServerConfig
-    ): HomeContentCache.Key? {
-        if (tab == HomeTab.COLLECTIONS || tab == HomeTab.LIVE_TV) return null
-        return HomeContentCache.keyFor(
-            profile = profile,
-            tab = tab.name,
-            genreId = genre.id,
-            availability = availabilityFilter.name,
-            seerrConfigured = serverConfig.isSeerrConfigured,
-            // The extra servers this profile is signed in to are part of what Home shows.
-            jellyfinServer = serverConfig.jellyfinUrl.ifBlank { serverConfig.jellyfinLocalUrl } +
-                prefs.extraServers.filter { prefs.userIdFor(it.id) != null }.joinToString("") { "+${it.id}" },
-            seerrServer = serverConfig.seerrUrl.ifBlank { serverConfig.seerrLocalUrl },
-            metadataLanguage = profile.metadataLanguage.ifBlank { "en" },
-            seasonKey = com.seerflix.tv.core.data.SeasonalCatalogEngine.activePlan(java.time.LocalDate.now()).seasonKey
-        )
-    }
 
     private data class CatalogLoadBundle(
         val rows: List<CatalogRow>,

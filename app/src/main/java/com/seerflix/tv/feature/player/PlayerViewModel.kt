@@ -46,6 +46,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -1426,6 +1427,7 @@ class PlayerViewModel @Inject constructor(
             jellyfinId = seriesId,
             mediaType = MediaType.SERIES
         ).getOrNull()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         // The queue / autoplay moved to another series while this loaded.
         if (_uiState.value.session?.seriesId != seriesId) return
         if (details == null) {
@@ -1458,6 +1460,7 @@ class PlayerViewModel @Inject constructor(
                 jellyfinSeasonId = season?.jellyfinSeasonId,
                 seasonNumber = seasonNumber
             )
+            ensureActive()
             // Another series started meanwhile: these episodes belong to the previous one.
             if (_uiState.value.session?.seriesId != seriesId) return@launch
             _uiState.update { it.copy(drawerEpisodes = eps, drawerEpisodesLoading = false) }
@@ -1710,6 +1713,7 @@ class PlayerViewModel @Inject constructor(
                 )
             }
             val result = playbackManager.searchRemoteSubtitles(session.itemId, language)
+            ensureActive()
             // The player moved on to another item meanwhile: these results are for the old one.
             if (_uiState.value.session?.itemId != session.itemId) return@launch
             result
@@ -1741,6 +1745,7 @@ class PlayerViewModel @Inject constructor(
         remoteSubtitleDownloadJob = viewModelScope.launch {
             _uiState.update { it.copy(downloadingSubtitleId = subtitleId, subtitleSearchMessage = null) }
             val result = playbackManager.downloadRemoteSubtitle(session.itemId, subtitleId)
+            ensureActive()
             // Autoplay / the drawer moved on meanwhile: don't reload the old episode.
             val current = _uiState.value.session
             if (current == null || current.itemId != session.itemId) return@launch

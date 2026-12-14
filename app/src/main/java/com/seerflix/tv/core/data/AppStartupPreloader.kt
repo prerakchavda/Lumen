@@ -93,12 +93,10 @@ class AppStartupPreloader @Inject constructor(
         screenWidthDp: Int,
         density: Float
     ): StartupResult = withContext(Dispatchers.IO) {
-        // Warm preferences and Coil off the main thread in parallel.
-        val imageLoaderDeferred = async { SingletonImageLoader.get(context) }
         authRepository.warmup()
         val config = authRepository.serverConfigFlow.first()
         val activeProfile = authRepository.activeProfileFlow.first()
-        val imageLoader = imageLoaderDeferred.await()
+        val imageLoader by lazy { SingletonImageLoader.get(context) }
 
         val route = when {
             !config.isConfigured -> StartRoute.SETUP
@@ -114,14 +112,18 @@ class AppStartupPreloader @Inject constructor(
                 val avatarPx = (132f * density).roundToInt().coerceAtLeast(1)
                 withTimeoutOrNull(PRELOAD_IMAGE_BUDGET_MS) {
                     coroutineScope {
+                        val gate = Semaphore(4)
                         profiles.mapNotNull { it.avatarUrl?.takeIf(String::isNotBlank) }
+                            .distinct()
                             .take(8)
                             .map { url ->
                                 async {
-                                    runCatching {
-                                        imageLoader.execute(
-                                            buildSizedImageRequest(context, url, avatarPx, avatarPx, maxRequestWidthPx = 240)
-                                        )
+                                    gate.withPermit {
+                                        runCatching {
+                                            imageLoader.execute(
+                                                buildSizedImageRequest(context, url, avatarPx, avatarPx, maxRequestWidthPx = 240)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -151,8 +153,8 @@ class AppStartupPreloader @Inject constructor(
         density: Float
     ): PreloadedHomeData? = coroutineScope {
         // Warm the library index from disk concurrently on backgroundScope (not this coroutineScope)
-        // so slow disk I/O can never block splash dismissal past the bounded join timeout below.
-        val indexWarmup = backgroundScope.launch {
+        // The index is optional. Do not extend the splash once visible content is ready.
+        backgroundScope.launch {
             runCatching { catalogRepository.warmLibraryIndexFromDisk(profile.jellyfinUserId) }
         }
 
@@ -162,22 +164,9 @@ class AppStartupPreloader @Inject constructor(
         } else {
             rawStartTab
         }
-        val cacheKey = if (startTab == HomeTab.COLLECTIONS || startTab == HomeTab.LIVE_TV) {
-            null
-        } else {
-            HomeContentCache.keyFor(
-                profile = profile,
-                tab = startTab.name,
-                genreId = GenreFilterOption.ALL_GENRES.first().id,
-                availability = AvailabilityFilter.ALL.name,
-                seerrConfigured = config.isSeerrConfigured,
-                jellyfinServer = config.jellyfinUrl.ifBlank { config.jellyfinLocalUrl } +
-                    prefs.extraServers.filter { prefs.userIdFor(it.id) != null }.joinToString("") { "+${it.id}" },
-                seerrServer = config.seerrUrl.ifBlank { config.seerrLocalUrl },
-                metadataLanguage = profile.metadataLanguage.ifBlank { "en" },
-                seasonKey = SeasonalCatalogEngine.activePlan(java.time.LocalDate.now()).seasonKey
-            )
-        }
+        val cacheKey = prefs.homeCacheKeyFor(
+            profile, startTab, GenreFilterOption.ALL_GENRES.first(), AvailabilityFilter.ALL, config
+        )
         val jfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
         val extraBases = prefs.extraServers.associate { it.id to prefs.resolvedUrlFor(it.id) }
 
@@ -223,10 +212,7 @@ class AppStartupPreloader @Inject constructor(
             }
         }
 
-        val resolvedRows = rows ?: run {
-            withTimeoutOrNull(400L) { indexWarmup.join() }
-            return@coroutineScope null
-        }
+        val resolvedRows = rows ?: return@coroutineScope null
 
         val featured = resolvedRows.firstOrNull { it.id != "continue_watching" }?.items?.firstOrNull()
             ?: resolvedRows.firstOrNull()?.items?.firstOrNull()
@@ -253,7 +239,6 @@ class AppStartupPreloader @Inject constructor(
                 density = density
             )
         }
-        withTimeoutOrNull(300L) { indexWarmup.join() }
         preloaded
     }
 

@@ -78,6 +78,12 @@ internal fun ChannelListPanel(
     }
 
     LaunchedEffect(state.queue, showGroups) {
+        if (!showGroups && state.queue.isNotEmpty()) {
+            val target = state.index.coerceAtLeast(0)
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+                listState.scrollToItem((target - 2).coerceAtLeast(0))
+            }
+        }
         delay(50)
         if (showGroups) {
             runCatching { groupsFocus.requestFocus() }
@@ -231,7 +237,7 @@ internal fun ChannelListPanel(
                     }
                     ListRow(
                         selected = playing,
-                        modifier = if (playing) Modifier.focusRequester(currentFocus) else Modifier,
+                        modifier = if (index == state.index.coerceAtLeast(0)) Modifier.focusRequester(currentFocus) else Modifier,
                         onClick = { onSelectChannel(index) },
                         onLongClick = if (playing) onToggleFavorite else null,
                         verticalPadding = 7.dp

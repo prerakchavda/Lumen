@@ -527,6 +527,8 @@ fun IptvPlayerScreen(
             )
         }
 
+        val browserState = remember(state) { state.forChannelBrowser() }
+
         // TiviMate-style translucent glass channel + group overlay.
         AnimatedVisibility(
             visible = showChannelList && state.isLive,
@@ -535,12 +537,12 @@ fun IptvPlayerScreen(
             modifier = Modifier.align(Alignment.CenterStart)
         ) {
             ChannelListPanel(
-                state = state,
+                state = browserState,
                 onRequestEpg = viewModel::requestChannelEpg,
                 onSelectChannel = { index ->
                     showChannelList = false
                     pendingZapIndex = null
-                    viewModel.playIndex(index)
+                    viewModel.tuneFromBrowser(browserState.queue, index)
                 },
                 onSelectGroup = { group -> viewModel.selectGroup(group) },
                 onToggleFavorite = viewModel::toggleFavorite,
@@ -559,12 +561,12 @@ fun IptvPlayerScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             TransparentEpgOverlay(
-                state = state,
+                state = browserState,
                 onRequestGuide = viewModel::requestGuideEpg,
                 onSelectChannel = { index ->
                     showEpgOverlay = false
                     pendingZapIndex = null
-                    viewModel.playIndex(index)
+                    viewModel.tuneFromBrowser(browserState.queue, index)
                 },
                 onPlayCatchup = { channel, programme ->
                     showEpgOverlay = false

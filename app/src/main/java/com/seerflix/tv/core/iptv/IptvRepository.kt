@@ -234,7 +234,9 @@ class IptvRepository internal constructor(
         serializer: KSerializer<T>?,
         load: suspend (IptvAccount) -> T
     ): T {
-        memory[key]?.let { return it as T }
+        // Full lists and category definitions have six fixed keys. Per-category results do not.
+        val partial = caches.categories
+        (if (serializer == null) partial[key] else memory[key])?.let { return it as T }
         val account = requireAccount()
         val gen = generation
         val job = inFlight[key]?.takeIf { it.isActive } ?: synchronized(inFlight) {
@@ -251,8 +253,11 @@ class IptvRepository internal constructor(
                 }
                 val data = load(account)
                 if (generation == gen) {
-                    memory[key] = data
-                    if (serializer != null) disk.write(account, key, serializer, data)
+                    if (serializer == null) partial[key] = data
+                    else {
+                        memory[key] = data
+                        disk.write(account, key, serializer, data)
+                    }
                 }
                 data
             }.also { d ->
@@ -341,9 +346,13 @@ class IptvRepository internal constructor(
 
     /** Finds a show by id (for "Continue watching" episodes), loading the full list if needed. */
     suspend fun findSeries(seriesId: Long): IptvSeries? =
-        memory.values.firstNotNullOfOrNull { list ->
-            (list as? List<*>)?.firstNotNullOfOrNull { (it as? IptvSeries)?.takeIf { s -> s.seriesId == seriesId } }
-        } ?: series(null).firstOrNull { it.seriesId == seriesId }
+        withContext(Dispatchers.Default) {
+            val full = memory[fullKey(IptvSection.SERIES)] as? List<*>
+            if (full != null) return@withContext full.firstOrNull { (it as? IptvSeries)?.seriesId == seriesId } as? IptvSeries
+            caches.categories.valuesSnapshot().firstNotNullOfOrNull { list ->
+                (list as? List<*>)?.firstNotNullOfOrNull { (it as? IptvSeries)?.takeIf { s -> s.seriesId == seriesId } }
+            } ?: series(null).firstOrNull { it.seriesId == seriesId }
+        }
 
     fun cachedNowAndNext(streamId: Long): List<IptvProgramme>? =
         caches.nowNext.fresh(streamId, System.currentTimeMillis() / 1000)
