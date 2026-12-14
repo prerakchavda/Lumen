@@ -1,6 +1,9 @@
 package com.seerflix.tv.feature.iptv
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -27,20 +30,29 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -148,7 +160,7 @@ fun IptvScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(TiviPalette.canvasBrush)
     ) {
         when {
             !state.accountChecked -> CenteredSpinner()
@@ -250,6 +262,7 @@ private fun LinkedSeriesScreen(state: IptvUiState, viewModel: IptvViewModel, onB
 internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -> Unit) {
     val colors = SeerflixTokens.colors
     val sectionFocus = remember { FocusRequester() }
+    val groupsFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
     val firstResult = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -291,8 +304,22 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
             onDismiss = { programmeDialog = null }
         )
     }
-    // Remote number keys on Live TV: type a channel number, it tunes after a short pause.
+    // Navigation rail & search state.
+    var railFocused by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
     var searchEditing by remember { mutableStateOf(false) }
+    var groupsCollapsedInGuide by remember { mutableStateOf(false) }
+    LaunchedEffect(state.showGuide) {
+        if (!state.showGuide) groupsCollapsedInGuide = false
+    }
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            delay(60)
+            runCatching { searchFocus.requestFocus() }
+        }
+    }
+
+    // Remote number keys on Live TV: type a channel number, it tunes after a short pause.
     var typedNumber by remember { mutableStateOf("") }
     var numberMessage by remember { mutableStateOf<String?>(null) }
     val notFoundFormat = S.iptvChannelNotFound
@@ -318,6 +345,14 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
         runCatching { sectionFocus.requestFocus() }
         initialFocusDone = true
     }
+
+    val showGroups = !state.showGuide || !groupsCollapsedInGuide || railFocused
+    val groupsWidth by animateDpAsState(
+        targetValue = if (showGroups) 212.dp else 0.dp,
+        animationSpec = tween(durationMillis = 180),
+        label = "groupsWidth"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -328,69 +363,77 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
                 true
             }
     ) {
-    Column(modifier = Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = 22.dp)) {
-        // Top bar: sections, search, refresh, account.
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().focusGroup()) {
-            Icon(Icons.Filled.Tv, contentDescription = null, tint = colors.accent, modifier = Modifier.size(26.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(S.iptvTitle, color = colors.white, fontSize = 22.sp, fontWeight = FontWeight.Black)
-            SubscriptionWarning(state)
-            Spacer(Modifier.width(22.dp))
-            IptvSection.entries.forEach { section ->
-                Pill(
-                    label = when (section) {
-                        IptvSection.LIVE -> S.iptvSectionLive
-                        IptvSection.MOVIES -> S.iptvSectionMovies
-                        IptvSection.SERIES -> S.iptvSectionSeries
-                    },
-                    selected = state.section == section,
-                    onClick = { viewModel.selectSection(section) },
-                    modifier = if (state.section == section) Modifier.focusRequester(sectionFocus) else Modifier
-                )
-                Spacer(Modifier.width(6.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            SearchField(
-                value = state.query,
-                onValueChange = viewModel::updateQuery,
-                placeholder = when (state.section) {
-                    IptvSection.LIVE -> S.iptvSearchChannels
-                    IptvSection.MOVIES -> S.iptvSearchMovies
-                    IptvSection.SERIES -> S.iptvSearchSeries
-                },
-                onSearch = {
-                    keyboard?.hide()
-                    viewModel.submitSearch()
-                    focusResultsPending = state.query.isNotBlank()
-                },
-                focusRequester = searchFocus,
-                onEditingChanged = { searchEditing = it },
-                modifier = Modifier.weight(1f)
-            )
-            if (state.query.isNotEmpty()) {
-                Spacer(Modifier.width(6.dp))
-                IconPill(Icons.Filled.Close, S.iptvClearSearch, onClick = {
-                    viewModel.clearSearch()
-                    runCatching { searchFocus.requestFocus() }
-                })
-            }
-            Spacer(Modifier.width(10.dp))
-            IconPill(Icons.Filled.Refresh, S.iptvRefresh, onClick = viewModel::refreshAll)
-            Spacer(Modifier.width(6.dp))
-            IconPill(Icons.Filled.AccountCircle, S.iptvAccount, onClick = { viewModel.showAccount(true) })
-        }
-        Spacer(Modifier.height(14.dp))
         Row(modifier = Modifier.fillMaxSize()) {
-            CategoryList(state, viewModel, modifier = Modifier.width(230.dp).fillMaxHeight())
-            Spacer(Modifier.width(18.dp))
-            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            // TiviMate-style collapsible left icon rail.
+            TiviMateNavRail(
+                state = state,
+                expanded = railFocused,
+                sectionFocus = sectionFocus,
+                onRailFocusChanged = { railFocused = it },
+                onSelectSection = { section ->
+                    groupsCollapsedInGuide = false
+                    viewModel.selectSection(section)
+                },
+                onOpenSearch = {
+                    searchOpen = true
+                    runCatching { searchFocus.requestFocus() }
+                },
+                onRefresh = viewModel::refreshAll,
+                onAccount = { viewModel.showAccount(true) }
+            )
+
+            // Slim collapsible groups drawer (hides automatically while navigating the full EPG grid).
+            if (groupsWidth > 4.dp) {
+                CategoryList(
+                    state = state,
+                    viewModel = viewModel,
+                    groupsFocus = groupsFocus,
+                    onCategoryFocused = { groupsCollapsedInGuide = false },
+                    modifier = Modifier
+                        .width(groupsWidth)
+                        .fillMaxHeight()
+                        .padding(top = 14.dp, bottom = 14.dp, start = 12.dp)
+                )
+            }
+
+            // Main content area: header + live list / EPG guide / movies / series.
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(start = 14.dp, end = 24.dp, top = 14.dp, bottom = 10.dp)
+            ) {
                 val stale = state.itemsKey != state.listKey
-                // While typing a search, keep the previous results up instead of flashing a spinner.
                 val searchToSearch = state.query.isNotBlank() && state.itemsKey?.contains("|q:") == true
                 val showSpinner = state.error == null && (state.itemsKey == null || (stale && !searchToSearch))
-                ContentHeader(state, viewModel, busy = state.loading && !showSpinner)
-                Spacer(Modifier.height(8.dp))
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                ContentHeader(
+                    state = state,
+                    viewModel = viewModel,
+                    busy = state.loading && !showSpinner,
+                    searchOpen = searchOpen || state.query.isNotEmpty(),
+                    searchFocus = searchFocus,
+                    onSearchSubmit = {
+                        keyboard?.hide()
+                        viewModel.submitSearch()
+                        focusResultsPending = state.query.isNotBlank()
+                    },
+                    onClearSearch = {
+                        viewModel.clearSearch()
+                        searchOpen = false
+                    },
+                    onSearchEditingChanged = { searchEditing = it }
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .onFocusChanged { focusState ->
+                            if (state.showGuide && focusState.hasFocus) {
+                                groupsCollapsedInGuide = true
+                            }
+                        }
+                ) {
                     when {
                         state.error != null -> ErrorBox(state.error, onRetry = viewModel::refreshAll)
                         showSpinner -> CenteredSpinner(label = loadingLabel(state, S), delayMs = 150)
@@ -400,6 +443,14 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
                                     state = state,
                                     viewModel = viewModel,
                                     firstResult = firstResult,
+                                    groupsCollapsed = groupsCollapsedInGuide,
+                                    onRequestGroups = {
+                                        groupsCollapsedInGuide = false
+                                        scope.launch {
+                                            delay(60)
+                                            runCatching { groupsFocus.requestFocus() }
+                                        }
+                                    },
                                     onWatch = watchChannel,
                                     onProgramme = { channel, programme -> programmeDialog = channel to programme }
                                 )
@@ -413,22 +464,217 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
                 }
             }
         }
-    }
+
         // Number being typed / not found.
         val overlay = typedNumber.ifEmpty { null } ?: numberMessage
         if (overlay != null) {
             Text(
                 overlay,
-                color = colors.white,
+                color = TiviPalette.textPrimary,
                 fontSize = if (typedNumber.isNotEmpty()) 40.sp else 18.sp,
                 fontWeight = FontWeight.Black,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 80.dp, end = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black.copy(alpha = 0.85f))
-                    .border(1.dp, colors.badgeBorder, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .padding(top = 64.dp, end = 36.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TiviPalette.panelBg)
+                    .border(1.5.dp, colors.accent, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 22.dp, vertical = 10.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TiviMateNavRail(
+    state: IptvUiState,
+    expanded: Boolean,
+    sectionFocus: FocusRequester,
+    onRailFocusChanged: (Boolean) -> Unit,
+    onSelectSection: (IptvSection) -> Unit,
+    onOpenSearch: () -> Unit,
+    onRefresh: () -> Unit,
+    onAccount: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    val railWidth by animateDpAsState(
+        targetValue = if (expanded) 192.dp else 64.dp,
+        animationSpec = tween(durationMillis = 160),
+        label = "railWidth"
+    )
+    val hasWarning = subscriptionWarningText(state) != null
+
+    Row(
+        modifier = Modifier
+            .width(railWidth)
+            .fillMaxHeight()
+            .background(TiviPalette.railBg)
+            .onFocusChanged { onRailFocusChanged(it.hasFocus) }
+            .focusGroup()
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(vertical = 18.dp, horizontal = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Brand header.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.accent.copy(alpha = 0.2f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                ) {
+                    Icon(Icons.Filled.LiveTv, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                }
+                if (expanded) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        S.iptvTitle,
+                        color = TiviPalette.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+
+            NavRailItem(
+                icon = Icons.Filled.Search,
+                label = when (state.section) {
+                    IptvSection.LIVE -> S.iptvSearchChannels
+                    IptvSection.MOVIES -> S.iptvSearchMovies
+                    IptvSection.SERIES -> S.iptvSearchSeries
+                },
+                selected = state.query.isNotEmpty(),
+                expanded = expanded,
+                onClick = onOpenSearch
+            )
+
+            Spacer(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).height(1.dp).background(TiviPalette.hairline))
+
+            IptvSection.entries.forEach { section ->
+                val icon = when (section) {
+                    IptvSection.LIVE -> Icons.Filled.Tv
+                    IptvSection.MOVIES -> Icons.Filled.Movie
+                    IptvSection.SERIES -> Icons.Filled.VideoLibrary
+                }
+                val label = when (section) {
+                    IptvSection.LIVE -> S.iptvSectionLive
+                    IptvSection.MOVIES -> S.iptvSectionMovies
+                    IptvSection.SERIES -> S.iptvSectionSeries
+                }
+                NavRailItem(
+                    icon = icon,
+                    label = label,
+                    selected = state.section == section,
+                    expanded = expanded,
+                    modifier = if (state.section == section) Modifier.focusRequester(sectionFocus) else Modifier,
+                    onClick = { onSelectSection(section) }
+                )
+            }
+
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).height(1.dp).background(TiviPalette.hairline))
+
+            NavRailItem(
+                icon = Icons.Filled.Refresh,
+                label = S.iptvRefresh,
+                selected = false,
+                expanded = expanded,
+                onClick = onRefresh
+            )
+            NavRailItem(
+                icon = Icons.Filled.Settings,
+                label = S.iptvAccount,
+                selected = false,
+                expanded = expanded,
+                badgeDot = hasWarning,
+                onClick = onAccount
+            )
+        }
+        // Subtle right hairline border separating the rail from groups/guide.
+        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(TiviPalette.hairline))
+    }
+}
+
+@Composable
+private fun NavRailItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    badgeDot: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(shape)
+            .background(
+                when {
+                    focused -> TiviPalette.rowFocused
+                    selected -> colors.accent.copy(alpha = 0.16f)
+                    else -> Color.Transparent
+                }
+            )
+            .border(
+                width = if (focused) 1.5.dp else 0.dp,
+                color = if (focused) colors.accent else Color.Transparent,
+                shape = shape
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .tvClickable(onClick = onClick)
+            .padding(horizontal = 10.dp)
+    ) {
+        Box {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = when {
+                    focused -> TiviPalette.textPrimary
+                    selected -> colors.accent
+                    else -> TiviPalette.textSecondary
+                },
+                modifier = Modifier.size(20.dp)
+            )
+            if (badgeDot) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(TiviPalette.liveRed)
+                )
+            }
+        }
+        if (expanded) {
+            Spacer(Modifier.width(12.dp))
+            Text(
+                label,
+                color = when {
+                    focused -> TiviPalette.textPrimary
+                    selected -> colors.accent
+                    else -> TiviPalette.textSecondary
+                },
+                fontSize = 14.sp,
+                fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -450,14 +696,11 @@ private fun digitOf(key: Key): Char? = when (key) {
     else -> null
 }
 
-/** Next to the title: the line is about to run out, or every connection is in use. */
 @Composable
-private fun SubscriptionWarning(state: IptvUiState) {
-    val colors = SeerflixTokens.colors
-    val info = state.accountInfo ?: return
+private fun subscriptionWarningText(state: IptvUiState): String? {
+    val info = state.accountInfo ?: return null
     val nowSec = System.currentTimeMillis() / 1000
-    val text = info.expiresAtEpochSec?.let { exp ->
-        // Calendar days, so "tomorrow" means tomorrow's date.
+    return info.expiresAtEpochSec?.let { exp ->
         val zone = java.time.ZoneId.systemDefault()
         val days = java.time.temporal.ChronoUnit.DAYS.between(
             java.time.LocalDate.now(zone),
@@ -471,20 +714,19 @@ private fun SubscriptionWarning(state: IptvUiState) {
             else -> S.iptvExpiresInDays.format(days)
         }
     } ?: info.maxConnections?.takeIf { max -> max > 0 && (info.activeConnections ?: 0) >= max }?.let { S.iptvConnectionsFull.format(it) }
-    ?: return
-    Spacer(Modifier.width(12.dp))
-    Text(
-        text,
-        color = colors.deepBlack,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .widthIn(max = 200.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.accent)
-            .padding(horizontal = 10.dp, vertical = 3.dp)
+}
+
+/** Next to the title: the line is about to run out, or every connection is in use. */
+@Composable
+private fun SubscriptionWarning(state: IptvUiState) {
+    val colors = SeerflixTokens.colors
+    val text = subscriptionWarningText(state) ?: return
+    Spacer(Modifier.width(10.dp))
+    TechBadge(
+        text = text,
+        background = colors.accent.copy(alpha = 0.22f),
+        textColor = TiviPalette.textPrimary,
+        borderColor = colors.accent.copy(alpha = 0.6f)
     )
 }
 
@@ -508,39 +750,96 @@ private fun itemCount(state: IptvUiState): Int = when (state.section) {
     } else state.series.size
 }
 
-/** Above the list: what's shown, how many, a small spinner while it updates, and the favourite hint. */
+/** Sleek TiviMate header bar above the list / guide: active group, count, inline search, view toggles, and clock. */
 @Composable
-private fun ContentHeader(state: IptvUiState, viewModel: IptvViewModel, busy: Boolean) {
+private fun ContentHeader(
+    state: IptvUiState,
+    viewModel: IptvViewModel,
+    busy: Boolean,
+    searchOpen: Boolean,
+    searchFocus: FocusRequester,
+    onSearchSubmit: () -> Unit,
+    onClearSearch: () -> Unit,
+    onSearchEditingChanged: (Boolean) -> Unit
+) {
     val colors = SeerflixTokens.colors
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(32.dp).focusGroup()) {
-        Text(
-            if (state.query.isNotBlank()) S.iptvResultsFor.format(state.query.trim())
-            else state.categories.firstOrNull { it.id == state.selectedCategoryId }?.name.orEmpty(),
-            color = colors.white,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1.4f, fill = false)
-        )
-        if (state.itemsKey == state.listKey && state.error == null) {
-            Spacer(Modifier.width(10.dp))
-            Text(java.text.NumberFormat.getIntegerInstance().format(itemCount(state)), color = colors.textMuted, fontSize = 14.sp)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().height(36.dp).focusGroup()
+        ) {
+            Text(
+                if (state.query.isNotBlank()) S.iptvResultsFor.format(state.query.trim())
+                else state.categories.firstOrNull { it.id == state.selectedCategoryId }?.name.orEmpty(),
+                color = TiviPalette.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1.2f, fill = false)
+            )
+            if (state.itemsKey == state.listKey && state.error == null) {
+                Spacer(Modifier.width(8.dp))
+                TechBadge(
+                    text = java.text.NumberFormat.getIntegerInstance().format(itemCount(state)),
+                    textColor = TiviPalette.textSecondary
+                )
+            }
+            SubscriptionWarning(state)
+            if (busy) {
+                Spacer(Modifier.width(10.dp))
+                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            if (state.section == IptvSection.LIVE) {
+                SmallButton(
+                    label = S.iptvViewList,
+                    primary = !state.showGuide,
+                    icon = Icons.Filled.ViewList
+                ) { viewModel.setLiveView(IptvLiveView.LIST) }
+                Spacer(Modifier.width(6.dp))
+                SmallButton(
+                    label = S.iptvViewGuide,
+                    primary = state.showGuide,
+                    icon = Icons.Filled.GridView
+                ) { viewModel.setLiveView(IptvLiveView.GUIDE) }
+                Spacer(Modifier.width(6.dp))
+                SmallButton(
+                    label = if (state.previewEnabled) "Preview" else "Preview Off",
+                    primary = state.previewEnabled,
+                    icon = if (state.previewEnabled) Icons.Filled.Visibility else Icons.Filled.VisibilityOff
+                ) { viewModel.setPreviewEnabled(!state.previewEnabled) }
+            }
+            if (state.sortApplies && !state.showGuide) {
+                Spacer(Modifier.width(6.dp))
+                SmallButton(sortLabel(state.sort), primary = false, icon = Icons.Filled.Sort, onClick = viewModel::cycleSort)
+            }
+            if (!state.showGuide) {
+                Spacer(Modifier.width(14.dp))
+                LiveClock(fontSize = 16.sp)
+            }
         }
-        if (busy) {
-            Spacer(Modifier.width(10.dp))
-            CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
-        }
-        Spacer(Modifier.weight(1f))
-        if (state.section == IptvSection.LIVE) {
-            Spacer(Modifier.width(12.dp))
-            SmallButton(S.iptvViewList, primary = !state.showGuide) { viewModel.setLiveView(IptvLiveView.LIST) }
-            Spacer(Modifier.width(6.dp))
-            SmallButton(S.iptvViewGuide, primary = state.showGuide) { viewModel.setLiveView(IptvLiveView.GUIDE) }
-        }
-        if (state.sortApplies && !state.showGuide) {
-            Spacer(Modifier.width(12.dp))
-            SmallButton(sortLabel(state.sort), primary = false, icon = Icons.Filled.Sort, onClick = viewModel::cycleSort)
+        AnimatedVisibility(visible = searchOpen) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                SearchField(
+                    value = state.query,
+                    onValueChange = viewModel::updateQuery,
+                    placeholder = when (state.section) {
+                        IptvSection.LIVE -> S.iptvSearchChannels
+                        IptvSection.MOVIES -> S.iptvSearchMovies
+                        IptvSection.SERIES -> S.iptvSearchSeries
+                    },
+                    onSearch = onSearchSubmit,
+                    focusRequester = searchFocus,
+                    onEditingChanged = onSearchEditingChanged,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                IconPill(Icons.Filled.Close, S.iptvClearSearch, onClick = onClearSearch)
+            }
         }
     }
 }
@@ -555,7 +854,13 @@ private fun sortLabel(sort: IptvSort): String = when (sort) {
 }
 
 @Composable
-private fun CategoryList(state: IptvUiState, viewModel: IptvViewModel, modifier: Modifier) {
+private fun CategoryList(
+    state: IptvUiState,
+    viewModel: IptvViewModel,
+    groupsFocus: FocusRequester,
+    onCategoryFocused: () -> Unit,
+    modifier: Modifier
+) {
     val colors = SeerflixTokens.colors
     var menuFor by remember { mutableStateOf<IptvCategoryEntry?>(null) }
     menuFor?.let { entry ->
@@ -569,56 +874,96 @@ private fun CategoryList(state: IptvUiState, viewModel: IptvViewModel, modifier:
         )
     }
     val countFormat = remember { java.text.NumberFormat.getIntegerInstance() }
-    Column(modifier = modifier.clip(RoundedCornerShape(10.dp)).background(colors.surface)) {
-    LazyColumn(
-        modifier = Modifier.weight(1f).fillMaxWidth().focusGroup(),
-        contentPadding = PaddingValues(vertical = 8.dp)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(TiviPalette.panelBg)
+            .border(1.dp, TiviPalette.hairline, RoundedCornerShape(12.dp))
     ) {
-        items(state.categories, key = { it.id }) { cat ->
-            val selected = cat.id == state.selectedCategoryId && state.query.isBlank()
-            val pinned = !cat.virtual && IptvRepository.categoryKey(state.section, cat.id) in state.pinnedCategories
-            ListRow(
-                selected = selected,
-                onClick = { viewModel.selectCategory(cat.id) },
-                // Provider categories: move to top / hide.
-                onLongClick = if (cat.virtual) null else ({ menuFor = cat })
-            ) { focused ->
-                Text(
-                    text = cat.name,
-                    color = when {
-                        focused -> colors.deepBlack
-                        selected -> colors.accent
-                        cat.virtual -> colors.white
-                        else -> colors.textPrimary
-                    },
-                    fontSize = 14.sp,
-                    fontWeight = if (cat.virtual || selected) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (pinned) {
-                    Icon(Icons.Filled.PushPin, contentDescription = null, tint = if (focused) colors.deepBlack.copy(alpha = 0.6f) else colors.textMuted, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(4.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text(
+                when (state.section) {
+                    IptvSection.LIVE -> S.iptvSectionLive
+                    IptvSection.MOVIES -> S.iptvSectionMovies
+                    IptvSection.SERIES -> S.iptvSectionSeries
+                }.uppercase(),
+                color = colors.accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                state.categories.size.toString(),
+                color = TiviPalette.textMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().focusGroup(),
+            contentPadding = PaddingValues(vertical = 6.dp)
+        ) {
+            items(state.categories, key = { it.id }) { cat ->
+                val selected = cat.id == state.selectedCategoryId && state.query.isBlank()
+                val pinned = !cat.virtual && IptvRepository.categoryKey(state.section, cat.id) in state.pinnedCategories
+                ListRow(
+                    selected = selected,
+                    modifier = if (selected) Modifier.focusRequester(groupsFocus) else Modifier,
+                    onClick = { viewModel.selectCategory(cat.id) },
+                    onLongClick = if (cat.virtual) null else ({ menuFor = cat }),
+                    onFocused = onCategoryFocused,
+                    verticalPadding = 8.dp
+                ) { focused ->
+                    Text(
+                        text = cat.name,
+                        color = when {
+                            focused -> TiviPalette.textPrimary
+                            selected -> colors.accent
+                            cat.virtual -> TiviPalette.textPrimary
+                            else -> TiviPalette.textSecondary
+                        },
+                        fontSize = 13.sp,
+                        fontWeight = if (cat.virtual || selected || focused) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (pinned) {
+                        Icon(
+                            Icons.Filled.PushPin,
+                            contentDescription = null,
+                            tint = if (focused) colors.accent else TiviPalette.textMuted,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    state.categoryCounts[cat.id]?.let { n ->
+                        Text(
+                            countFormat.format(n),
+                            color = if (focused) TiviPalette.textSecondary else TiviPalette.textMuted,
+                            fontSize = 11.sp
+                        )
+                    }
                 }
-                state.categoryCounts[cat.id]?.let { n ->
-                    Text(countFormat.format(n), color = if (focused) colors.deepBlack.copy(alpha = 0.6f) else colors.textMuted, fontSize = 12.sp)
+                if (cat.id == IptvVirtualCategory.ALL) {
+                    Spacer(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).height(1.dp).background(TiviPalette.hairline))
                 }
-            }
-            if (cat.id == IptvVirtualCategory.ALL) {
-                Spacer(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(1.dp).background(colors.badgeBorder))
             }
         }
-    }
-        // How to favourite / remove, and how to manage categories.
+        // Subtle footer hint.
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
         Text(
             (if (state.section == IptvSection.SERIES && state.selectedCategoryId == IptvVirtualCategory.CONTINUE && state.query.isBlank()) {
                 S.iptvHoldToRemove
             } else S.iptvHoldToFavorite) + "\n" + S.iptvCategoryHint,
-            color = colors.textMuted,
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            color = TiviPalette.textMuted,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
     }
 }
@@ -639,11 +984,9 @@ private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
         onPlay()
     }
     var focusedChannel by remember(state.channels) { mutableStateOf(state.channels.firstOrNull()) }
-    // A new category / search starts at the top; coming back from the player keeps the position.
     val listState = androidx.compose.runtime.saveable.rememberSaveable(state.itemsKey, saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
         androidx.compose.foundation.lazy.LazyListState()
     }
-    // Clock for the progress bars and for dropping shows that have ended.
     var nowSec by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -664,20 +1007,25 @@ private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
     Row(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            // Coming back from the side panel lands on the channel that was focused, not the nearest row.
-            modifier = Modifier.weight(1f).fillMaxHeight().focusRestorer().focusGroup(),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .background(TiviPalette.panelBg.copy(alpha = 0.65f))
+                .border(1.dp, TiviPalette.hairline, RoundedCornerShape(12.dp))
+                .focusRestorer()
+                .focusGroup(),
+            contentPadding = PaddingValues(vertical = 6.dp)
         ) {
             itemsIndexed(state.channels, key = { _, it -> it.streamId }) { index, channel ->
                 val fav = IptvRepository.favoriteKey(IptvSection.LIVE, channel.streamId) in state.favorites
                 val now = epg[channel.streamId]?.firstOrNull { it.endEpochSec > nowSec && it.startEpochSec <= nowSec }
-                // Fetch the row's guide once it has been on screen briefly (not while scrolling past).
                 LaunchedEffect(channel.streamId) {
-                    delay(450)
+                    delay(400)
                     viewModel.requestRowEpg(channel)
                 }
                 ListRow(
-                    selected = false,
+                    selected = focusedChannel?.streamId == channel.streamId,
                     modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                     restoreKey = "live:${channel.streamId}",
                     onClick = { watch(channel) },
@@ -686,53 +1034,72 @@ private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
                         focusedChannel = channel
                         viewModel.onChannelFocused(channel)
                     },
-                    verticalPadding = 6.dp
+                    verticalPadding = 7.dp
                 ) { focused ->
                     Text(
                         text = if (channel.number > 0) channel.number.toString() else "",
-                        color = if (focused) colors.deepBlack else colors.textMuted,
-                        fontSize = 13.sp,
-                        modifier = Modifier.width(44.dp)
+                        color = if (focused) colors.accent else TiviPalette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.width(40.dp)
                     )
-                    ChannelLogo(channel.logoUrl, size = 40.dp)
+                    ChannelLogo(channel.logoUrl, size = 38.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             channel.name,
-                            color = if (focused) colors.deepBlack else colors.white,
+                            color = TiviPalette.textPrimary,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (now != null) {
-                            Text(
-                                now.title,
-                                color = if (focused) colors.deepBlack.copy(alpha = 0.7f) else colors.textSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(1.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    now.title,
+                                    color = if (focused) TiviPalette.textPrimary.copy(alpha = 0.85f) else TiviPalette.textSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                remainingLabel(now.endEpochSec, nowSec)?.let { rem ->
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(rem, color = TiviPalette.textMuted, fontSize = 11.sp, maxLines = 1)
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
                             ProgressBar(
                                 now.progress(nowSec),
-                                Modifier.width(140.dp),
-                                track = if (focused) colors.deepBlack.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.18f),
+                                Modifier.width(160.dp),
+                                track = Color.White.copy(alpha = 0.12f),
                                 height = 3.dp
                             )
                         }
                     }
                     if (channel.hasArchive) {
-                        Icon(Icons.Filled.History, contentDescription = S.iptvCatchup, tint = if (focused) colors.deepBlack.copy(alpha = 0.6f) else colors.textMuted, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Filled.History,
+                            contentDescription = S.iptvCatchup,
+                            tint = if (focused) colors.accent else TiviPalette.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
                     }
                     if (fav) {
-                        Icon(Icons.Filled.Star, contentDescription = S.iptvFavorite, tint = if (focused) colors.deepBlack else colors.accent, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Filled.Star,
+                            contentDescription = S.iptvFavorite,
+                            tint = TiviPalette.gold,
+                            modifier = Modifier.size(17.dp)
+                        )
                     }
                 }
             }
         }
-        Spacer(Modifier.width(18.dp))
+        Spacer(Modifier.width(14.dp))
         ChannelPreview(
             channel = focusedChannel,
             programmes = focusedChannel?.let { ch -> epg[ch.streamId]?.filter { it.endEpochSec > nowSec } },
@@ -742,7 +1109,7 @@ private fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
             previewStopped = previewStopped,
             onWatch = watch,
             onCatchup = { viewModel.openCatchup(it) },
-            modifier = Modifier.width(320.dp).fillMaxHeight()
+            modifier = Modifier.width(340.dp).fillMaxHeight()
         )
     }
 }
@@ -762,36 +1129,61 @@ private fun ChannelPreview(
     val colors = SeerflixTokens.colors
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.surface)
+            .clip(RoundedCornerShape(12.dp))
+            .background(TiviPalette.panelBg)
+            .border(1.dp, TiviPalette.hairline, RoundedCornerShape(12.dp))
             .focusGroup()
             .verticalScroll(rememberScrollState())
-            .padding(18.dp)
+            .padding(16.dp)
     ) {
         if (channel == null) return@Column
+        val previewMod = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
         if (previewEnabled) {
             ChannelPreviewPlayer(
                 channel = channel,
                 viewModel = viewModel,
                 stopped = previewStopped,
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+                modifier = previewMod
             )
-            Spacer(Modifier.height(10.dp))
         } else {
-            ChannelLogo(channel.logoUrl, size = 72.dp)
-            Spacer(Modifier.height(10.dp))
+            ChannelPreviewPlate(channel = channel, modifier = previewMod)
         }
-        Text(channel.name, color = colors.white, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                channel.name,
+                color = TiviPalette.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (isFavorite) {
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Filled.Star, contentDescription = S.iptvFavorite, tint = TiviPalette.gold, modifier = Modifier.size(16.dp))
+            }
+        }
         val tags = listOfNotNull(
-            S.iptvFavorite.takeIf { isFavorite },
             S.iptvCatchupDays.format(channel.archiveDays).takeIf { channel.hasArchive && channel.archiveDays > 0 }
         )
-        if (tags.isNotEmpty()) Text(tags.joinToString(" · "), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        if (tags.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                tags.forEach { tag ->
+                    TechBadge(
+                        text = tag,
+                        background = colors.accent.copy(alpha = 0.16f),
+                        textColor = colors.accent,
+                        borderColor = colors.accent.copy(alpha = 0.4f)
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
-        // Reached with D-pad Right from the channel list.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallButton(S.iptvWatch, primary = true) { onWatch(channel) }
-            if (channel.hasArchive) SmallButton(S.iptvCatchup, primary = false) { onCatchup(channel) }
+            if (channel.hasArchive) SmallButton(S.iptvCatchup, primary = false, icon = Icons.Filled.History) { onCatchup(channel) }
             SmallButton(
                 if (isFavorite) S.iptvRemoveFavorite else S.iptvAddFavorite,
                 primary = false,
@@ -799,26 +1191,49 @@ private fun ChannelPreview(
             ) { viewModel.toggleFavorite(IptvSection.LIVE, channel.streamId) }
         }
         Spacer(Modifier.height(14.dp))
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
+        Spacer(Modifier.height(12.dp))
         when {
-            programmes == null -> Text(S.iptvLoadingGuide, color = colors.textMuted, fontSize = 13.sp)
-            programmes.isEmpty() -> Text(S.iptvNoGuide, color = colors.textMuted, fontSize = 13.sp)
+            programmes == null -> Text(S.iptvLoadingGuide, color = TiviPalette.textMuted, fontSize = 13.sp)
+            programmes.isEmpty() -> Text(S.iptvNoGuide, color = TiviPalette.textMuted, fontSize = 13.sp)
             else -> {
                 val nowSec = System.currentTimeMillis() / 1000
-                programmes.take(4).forEachIndexed { i, p ->
+                programmes.take(4).forEach { p ->
                     val onAir = p.isOnAir(nowSec)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (onAir) {
+                            TechBadge(
+                                text = S.iptvNow,
+                                background = colors.accent.copy(alpha = 0.22f),
+                                textColor = TiviPalette.textPrimary,
+                                borderColor = colors.accent.copy(alpha = 0.5f)
+                            )
+                        }
+                        Text(
+                            timeRange(p),
+                            color = if (onAir) colors.accent else TiviPalette.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (onAir) {
+                            remainingLabel(p.endEpochSec, nowSec)?.let { rem ->
+                                Text("· $rem", color = TiviPalette.textSecondary, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
                     Text(
-                        (if (onAir) S.iptvNow + "  " else "") + timeRange(p),
-                        color = if (onAir) colors.accent else colors.textMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        p.title,
+                        color = if (onAir) TiviPalette.textPrimary else TiviPalette.textSecondary,
+                        fontSize = if (onAir) 15.sp else 14.sp,
+                        fontWeight = if (onAir) FontWeight.Bold else FontWeight.Medium
                     )
-                    Text(p.title, color = colors.white, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     if (onAir) {
-                        Spacer(Modifier.height(4.dp))
-                        ProgressBar(p.progress(nowSec), Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(5.dp))
+                        ProgressBar(p.progress(nowSec), Modifier.fillMaxWidth(), track = Color.White.copy(alpha = 0.14f), height = 4.dp)
                         p.description?.let {
                             Spacer(Modifier.height(6.dp))
-                            Text(it, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                            Text(it, color = TiviPalette.textSecondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -1195,17 +1610,17 @@ private fun SeriesDetailDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "${ep.episodeNumber}. ${ep.title}",
-                                color = if (focused) colors.deepBlack else colors.white,
+                                color = TiviPalette.textPrimary,
                                 fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             ep.durationSec?.let {
-                                Text(formatDuration(it * 1000), color = if (focused) colors.deepBlack.copy(alpha = 0.7f) else colors.textMuted, fontSize = 12.sp)
+                                Text(formatDuration(it * 1000), color = if (focused) colors.accent else TiviPalette.textMuted, fontSize = 12.sp)
                             }
                             ep.plot?.let {
-                                Text(it, color = if (focused) colors.deepBlack.copy(alpha = 0.8f) else colors.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(it, color = TiviPalette.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -1261,36 +1676,42 @@ private fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
             onDismiss = { showHidden = false }
         )
     }
-    Dialog(onDismissRequest = { viewModel.showAccount(false) }) {
+    SideDrawerDialog(onDismiss = { viewModel.showAccount(false) }, width = 480.dp) {
         LaunchedEffect(editing) {
             delay(60)
             if (!editing) runCatching { first.requestFocus() }
         }
+        if (editing) {
+            SignInForm(state, viewModel, fullScreen = false)
+            ActionButton(S.iptvCancel, primary = false, modifier = Modifier.fillMaxWidth()) { editing = false }
+            return@SideDrawerDialog
+        }
+        Text("IPTV SETTINGS", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(S.iptvAccountTitle, color = TiviPalette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
         Column(
             modifier = Modifier
-                .width(520.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.dialogSurface)
-                .border(1.dp, colors.badgeBorder, RoundedCornerShape(14.dp))
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(TiviPalette.cardSurface)
+                .border(1.dp, TiviPalette.hairline, RoundedCornerShape(10.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (editing) {
-                SignInForm(state, viewModel, fullScreen = false)
-                ActionButton(S.iptvCancel, primary = false) { editing = false }
-                return@Column
-            }
-            Text(S.iptvAccountTitle, color = colors.white, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(state.formServer, color = colors.textSecondary, fontSize = 14.sp)
-            Text(S.iptvUser.format(state.formUsername), color = colors.textSecondary, fontSize = 14.sp)
+            Text(state.formServer, color = TiviPalette.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(S.iptvUser.format(state.formUsername), color = TiviPalette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             state.accountInfo?.let { info ->
                 val expiry = info.expiresAtEpochSec?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000)) } ?: S.iptvNever
-                Text(S.iptvStatusExpires.format(info.status, expiry), color = colors.textPrimary, fontSize = 14.sp)
+                Text(S.iptvStatusExpires.format(info.status, expiry), color = TiviPalette.textSecondary, fontSize = 13.sp)
                 if (info.maxConnections != null) {
-                    Text(S.iptvConnections.format(info.activeConnections ?: 0, info.maxConnections), color = colors.textPrimary, fontSize = 14.sp)
+                    Text(S.iptvConnections.format(info.activeConnections ?: 0, info.maxConnections), color = TiviPalette.textSecondary, fontSize = 13.sp)
                 }
             }
-            Spacer(Modifier.height(4.dp))
+        }
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             ToggleRow(
                 S.iptvHideAdult,
                 checked = state.hideAdult,
@@ -1306,11 +1727,11 @@ private fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
             ActionButton(S.iptvHiddenCategories.format(state.hiddenCategories.size), primary = false, modifier = Modifier.fillMaxWidth()) {
                 showHidden = true
             }
-            Text(S.iptvCategoryHint, color = colors.textMuted, fontSize = 12.sp)
+            Text(S.iptvCategoryHint, color = TiviPalette.textMuted, fontSize = 12.sp)
             ActionButton(S.iptvChangeLogin, primary = false, modifier = Modifier.fillMaxWidth()) { editing = true }
             ActionButton(S.iptvSignOut, primary = false, modifier = Modifier.fillMaxWidth()) { viewModel.signOut() }
-            ActionButton(S.iptvClose, primary = true, modifier = Modifier.fillMaxWidth()) { viewModel.showAccount(false) }
         }
+        ActionButton(S.iptvClose, primary = true, modifier = Modifier.fillMaxWidth()) { viewModel.showAccount(false) }
     }
 }
 
@@ -1318,21 +1739,19 @@ private fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
 
 @Composable
 private fun FullScreenDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val colors = SeerflixTokens.colors
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(modifier = Modifier.fillMaxSize().background(colors.background)) { content() }
+        Box(modifier = Modifier.fillMaxSize().background(TiviPalette.canvasBrush)) { content() }
     }
 }
 
 @Composable
 private fun Backdrop(url: String?) {
-    val colors = SeerflixTokens.colors
     if (url == null) return
     Box(modifier = Modifier.fillMaxSize()) {
         AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), alpha = 0.35f)
         Box(
             modifier = Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(listOf(colors.background, colors.background.copy(alpha = 0.75f), Color.Transparent))
+                Brush.horizontalGradient(listOf(TiviPalette.canvasBottom, TiviPalette.canvasBottom.copy(alpha = 0.78f), Color.Transparent))
             )
         )
     }
@@ -1340,17 +1759,18 @@ private fun Backdrop(url: String?) {
 
 @Composable
 internal fun ChannelLogo(url: String?, size: androidx.compose.ui.unit.Dp) {
-    val colors = SeerflixTokens.colors
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.surfaceElevated),
+            .clip(shape)
+            .background(TiviPalette.logoPlate)
+            .border(1.dp, TiviPalette.hairline, shape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Filled.Tv, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(size / 2))
+        Icon(Icons.Filled.Tv, contentDescription = null, tint = TiviPalette.textMuted, modifier = Modifier.size(size / 2))
         if (url != null) {
-            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(3.dp))
+            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(4.dp))
         }
     }
 }
@@ -1359,7 +1779,7 @@ internal fun ChannelLogo(url: String?, size: androidx.compose.ui.unit.Dp) {
 internal fun ProgressBar(
     progress: Float,
     modifier: Modifier,
-    track: Color = Color.White.copy(alpha = 0.25f),
+    track: Color = Color.White.copy(alpha = 0.16f),
     height: androidx.compose.ui.unit.Dp = 4.dp
 ) {
     val colors = SeerflixTokens.colors
@@ -1381,18 +1801,24 @@ internal fun ListRow(
 ) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .padding(horizontal = 6.dp, vertical = 1.5.dp)
+            .clip(shape)
             .background(
                 when {
-                    focused -> colors.white
-                    selected -> colors.accent.copy(alpha = 0.16f)
+                    focused -> TiviPalette.rowFocused
+                    selected -> colors.accent.copy(alpha = 0.14f)
                     else -> Color.Transparent
                 }
+            )
+            .border(
+                width = if (focused) 1.5.dp else 0.dp,
+                color = if (focused) colors.accent else Color.Transparent,
+                shape = shape
             )
             .restoreFocus(restoreKey)
             .onFocusChanged {
@@ -1410,22 +1836,33 @@ internal fun ListRow(
 internal fun Pill(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
             .clip(shape)
             .background(
                 when {
-                    focused -> colors.white
-                    selected -> colors.accent
-                    else -> colors.secondaryButtonBg
+                    focused && selected -> colors.accent
+                    focused -> TiviPalette.rowFocused
+                    selected -> colors.accent.copy(alpha = 0.24f)
+                    else -> TiviPalette.cardSurface
                 }
+            )
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = if (focused || selected) colors.accent else TiviPalette.hairline,
+                shape = shape
             )
             .onFocusChanged { focused = it.isFocused }
             .tvClickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 7.dp)
     ) {
-        Text(label, color = if (focused) colors.deepBlack else colors.white, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(
+            label,
+            color = if (focused || selected) TiviPalette.textPrimary else TiviPalette.textSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -1433,16 +1870,23 @@ internal fun Pill(label: String, selected: Boolean, onClick: () -> Unit, modifie
 private fun IconPill(icon: ImageVector, description: String, onClick: () -> Unit) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (focused) colors.white else colors.secondaryButtonBg)
+            .size(38.dp)
+            .clip(shape)
+            .background(if (focused) TiviPalette.rowFocused else TiviPalette.cardSurface)
+            .border(if (focused) 1.5.dp else 1.dp, if (focused) colors.accent else TiviPalette.hairline, shape)
             .onFocusChanged { focused = it.isFocused }
             .tvClickable(onClick = onClick)
     ) {
-        Icon(icon, contentDescription = description, tint = if (focused) colors.deepBlack else colors.white, modifier = Modifier.size(20.dp))
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = if (focused) TiviPalette.textPrimary else TiviPalette.textSecondary,
+            modifier = Modifier.size(19.dp)
+        )
     }
 }
 
@@ -1455,7 +1899,7 @@ internal fun ActionButton(
     onClick: () -> Unit
 ) {
     val colors = SeerflixTokens.colors
-    val shape = RoundedCornerShape(SeerflixTokens.spec.buttonCornerRadiusDp.dp)
+    val shape = RoundedCornerShape(10.dp)
     var focused by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1464,21 +1908,26 @@ internal fun ActionButton(
             .clip(shape)
             .background(
                 when {
-                    focused -> colors.white
-                    primary -> colors.accent
-                    else -> colors.secondaryButtonBg
+                    focused && primary -> colors.accent
+                    focused -> TiviPalette.rowFocused
+                    primary -> colors.accent.copy(alpha = 0.85f)
+                    else -> TiviPalette.cardSurface
                 }
             )
-            .border(2.dp, if (focused) colors.focusBorder else Color.Transparent, shape)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) TiviPalette.textPrimary else if (primary) colors.accent else TiviPalette.hairline,
+                shape = shape
+            )
             .onFocusChanged { focused = it.isFocused }
             .tvClickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = if (focused) colors.deepBlack else colors.white, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = TiviPalette.textPrimary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, color = if (focused) colors.deepBlack else colors.white, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = TiviPalette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1486,24 +1935,29 @@ internal fun ActionButton(
 private fun ToggleRow(title: String, checked: Boolean, modifier: Modifier = Modifier, description: String? = null, onToggle: () -> Unit) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(10.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (focused) colors.surfaceElevated else colors.surface)
-            .border(2.dp, if (focused) colors.focusBorder else Color.Transparent, shape)
+            .background(if (focused) TiviPalette.rowFocused else TiviPalette.cardSurface)
+            .border(if (focused) 1.5.dp else 1.dp, if (focused) colors.accent else TiviPalette.hairline, shape)
             .onFocusChanged { focused = it.isFocused }
             .tvClickable(onClick = onToggle)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = colors.white, fontSize = 15.sp)
-            description?.let { Text(it, color = colors.textMuted, fontSize = 12.sp, lineHeight = 16.sp) }
+            Text(title, color = TiviPalette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            description?.let { Text(it, color = TiviPalette.textMuted, fontSize = 12.sp, lineHeight = 16.sp) }
         }
         Spacer(Modifier.width(10.dp))
-        Text(if (checked) S.iptvOn else S.iptvOff, color = if (checked) colors.matchGreen else colors.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        TechBadge(
+            text = if (checked) S.iptvOn else S.iptvOff,
+            background = if (checked) colors.matchGreen.copy(alpha = 0.2f) else TiviPalette.badgeBg,
+            textColor = if (checked) colors.matchGreen else TiviPalette.textMuted,
+            borderColor = if (checked) colors.matchGreen.copy(alpha = 0.5f) else TiviPalette.hairline
+        )
     }
 }
 
