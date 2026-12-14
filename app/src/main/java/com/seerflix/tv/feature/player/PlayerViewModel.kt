@@ -20,6 +20,8 @@ import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.RemoteSubtitleOption
 import com.seerflix.tv.core.model.SeasonSummary
 import com.seerflix.tv.core.model.SeriesTrackChoice
+import com.seerflix.tv.core.model.WatchTimeRules
+import java.time.LocalDateTime
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleSelectionMode
 import com.seerflix.tv.core.model.SyncPlayGroup
@@ -147,6 +149,8 @@ data class PlayerUiState(
     val autoplayCancelled: Boolean = false,
     val bingeLimitEpisodes: Int = 0,
     val showStillWatchingPrompt: Boolean = false,
+    /** The profile's daily watch time is used up or it's bedtime: [errorMessage] says which. */
+    val watchTimeBlocked: Boolean = false,
     val pendingStillWatchingNextId: String? = null,
     val pendingStillWatchingNextTitle: String? = null,
     val sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
@@ -246,6 +250,16 @@ class PlayerViewModel @Inject constructor(
     private var activeUserId: String = ""
     private var activeSeriesTmdbId: Int? = null
     private var consecutiveAutoplayedEpisodes: Int = 0
+
+    // Watch-time limit / bedtime of the profile playing (see WatchTimeRules).
+    private var watchProfileId: String? = null
+    private var watchLimitMinutes: Int = 0
+    private var watchBedtimeHour: Int = -1
+    private var watchDay: String = ""
+    private var watchUsedMs: Long = 0L
+    /** Counted here but not saved to the profile yet. */
+    private var watchPendingMs: Long = 0L
+    private val watchTimeSaveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /** The in-flight item/trailer load; a newer load cancels it so a stale result can't win. */
     private var loadJob: Job? = null
@@ -605,6 +619,7 @@ class PlayerViewModel @Inject constructor(
                 return@launch
             }
             activeUserId = profile.jellyfinUserId
+            if (blockedByWatchTimeRules(profile, announceTimeLeft = !isSameItem && !isCinemaIntroClip)) return@launch
             // Restricted profiles: check the rating before anything plays, whatever opened the player.
             if (!isCinemaIntroClip && !catalogRepository.isPlayableForProfile(itemId, profile)) {
                 _uiState.update {
@@ -1018,6 +1033,82 @@ class PlayerViewModel @Inject constructor(
 
     private fun PlaybackSessionData.withNextEpisode(next: NextEpisodeInfo?): PlaybackSessionData =
         copy(nextEpisodeId = next?.id, nextEpisodeTitle = next?.title)
+
+    /**
+     * Reads [profile]'s watch-time limit and bedtime. True when it can't watch right now; the
+     * player then shows why instead of playing.
+     */
+    private fun blockedByWatchTimeRules(
+        profile: com.seerflix.tv.core.model.UserProfile,
+        announceTimeLeft: Boolean
+    ): Boolean {
+        if (watchProfileId != profile.id) {
+            flushWatchTime()
+            watchProfileId = profile.id
+        }
+        watchLimitMinutes = profile.dailyWatchLimitMinutes
+        watchBedtimeHour = profile.bedtimeHour
+        val now = LocalDateTime.now()
+        watchDay = WatchTimeRules.dayKey(now)
+        // What is stored, plus what this player counted since it last saved.
+        watchUsedMs = WatchTimeRules.usedTodayMs(profile, now) + watchPendingMs
+        val block = WatchTimeRules.block(watchLimitMinutes, watchBedtimeHour, watchUsedMs, now)
+        if (block == null) {
+            if (_uiState.value.watchTimeBlocked) _uiState.update { it.copy(watchTimeBlocked = false) }
+            if (announceTimeLeft && watchLimitMinutes > 0) {
+                val leftMinutes = ((watchLimitMinutes * 60_000L - watchUsedMs).coerceAtLeast(0L) + 59_999L) / 60_000L
+                showFeedback(strings.watchTimeLeftToday.format(WatchTimeRules.formatDuration(leftMinutes, strings)), 6_000L)
+            }
+            return false
+        }
+        showWatchTimeBlock(block)
+        return true
+    }
+
+    private fun showWatchTimeBlock(block: WatchTimeRules.Block) {
+        flushWatchTime()
+        val message = when (block) {
+            WatchTimeRules.Block.BEDTIME ->
+                strings.watchBedtimeReached.format(WatchTimeRules.formatHour(WatchTimeRules.BEDTIME_END_HOUR))
+            WatchTimeRules.Block.DAILY_LIMIT -> strings.watchLimitReached
+        }
+        cancelAutoplayNext()
+        _uiState.update { it.copy(isLoading = false, errorMessage = message, watchTimeBlocked = true) }
+    }
+
+    /**
+     * [elapsedMs] more of playback (called by the player while it plays). Saved to the profile
+     * about once a minute; playback stops once the daily limit or bedtime is reached.
+     */
+    fun addWatchTime(elapsedMs: Long) {
+        if (elapsedMs <= 0L || watchProfileId == null || !WatchTimeRules.hasRules(watchLimitMinutes, watchBedtimeHour)) return
+        val now = LocalDateTime.now()
+        val today = WatchTimeRules.dayKey(now)
+        if (today != watchDay) {
+            // Past midnight: today's count starts over.
+            flushWatchTime()
+            watchDay = today
+            watchUsedMs = 0L
+        }
+        watchUsedMs += elapsedMs
+        watchPendingMs += elapsedMs
+        if (watchPendingMs >= 60_000L) flushWatchTime()
+        if (_uiState.value.watchTimeBlocked) return
+        WatchTimeRules.block(watchLimitMinutes, watchBedtimeHour, watchUsedMs, now)?.let(::showWatchTimeBlock)
+    }
+
+    private fun flushWatchTime() {
+        val profileId = watchProfileId ?: return
+        val pending = watchPendingMs
+        if (pending <= 0L) return
+        watchPendingMs = 0L
+        // Not viewModelScope: the last minute is also saved when the player closes.
+        watchTimeSaveScope.launch {
+            runCatching {
+                authRepository.updateProfile(profileId) { WatchTimeRules.withWatchTime(it, pending, LocalDateTime.now()) }
+            }
+        }
+    }
 
     fun retryPlayback(currentPosMs: Long = 0L) {
         val currentSession = _uiState.value.session
@@ -1441,6 +1532,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        flushWatchTime()
         // Safety net: a live stream still open for the current session is closed (no-op when its
         // stop was already reported, which is the normal exit path).
         _uiState.value.session?.let { playbackManager.releaseUnusedPlaySession(it.playSessionId) }

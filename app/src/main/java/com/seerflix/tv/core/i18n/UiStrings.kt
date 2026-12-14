@@ -2188,6 +2188,26 @@ class UiStrings(
         internal set
     var detailsEpisodesOnIptv: String = "Episodes on IPTV"
         internal set
+    var profileWatchTimeSection: String = "Watch Time"
+        internal set
+    var profileDailyLimit: String = "Daily limit"
+        internal set
+    var profileBedtime: String = "Bedtime (no watching until %s)"
+        internal set
+    var profileWatchedToday: String = "Watched today: %s"
+        internal set
+    var profileResetWatchToday: String = "Reset today's time"
+        internal set
+    var watchMinutesShort: String = "%d min"
+        internal set
+    var watchHoursShort: String = "%s h"
+        internal set
+    var watchLimitReached: String = "Today's watch time for this profile is used up. It resets tomorrow."
+        internal set
+    var watchBedtimeReached: String = "It's bedtime. Watching on this profile is paused until %s."
+        internal set
+    var watchTimeLeftToday: String = "%s left today"
+        internal set
 }
 
 

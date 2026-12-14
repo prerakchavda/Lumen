@@ -217,6 +217,14 @@ data class UserProfile(
      * [MAX_SERIES_TRACK_CHOICES]). The next episode starts with the same choice.
      */
     val seriesTrackChoices: List<SeriesTrackChoice> = emptyList(),
+    /** Daily watch time allowed on this profile, in minutes (0 = no limit). See [WatchTimeRules]. */
+    val dailyWatchLimitMinutes: Int = 0,
+    /** Local hour from which watching stops until [WatchTimeRules.BEDTIME_END_HOUR]; -1 = no bedtime. */
+    val bedtimeHour: Int = -1,
+    /** Local date (yyyy-MM-dd) that [watchTimeTodayMs] was counted on. */
+    val watchTimeDay: String = "",
+    /** Time spent playing on [watchTimeDay] (only counted while a limit or bedtime is set). */
+    val watchTimeTodayMs: Long = 0L,
     val defaultStartupTab: HomeTabId = HomeTabId.HOME,
     val pinnedLibraryIds: List<String> = emptyList(),
     val hiddenHomeRowIds: List<String> = emptyList(),

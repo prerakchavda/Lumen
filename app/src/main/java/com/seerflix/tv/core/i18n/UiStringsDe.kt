@@ -1152,5 +1152,15 @@ UiStrings(
     detailsPlayOnIptv = "Auf IPTV abspielen"
     detailsResumeOnIptv = "Auf IPTV fortsetzen"
     detailsEpisodesOnIptv = "Folgen auf IPTV"
+    profileWatchTimeSection = "Bildschirmzeit"
+    profileDailyLimit = "Tageslimit"
+    profileBedtime = "Schlafenszeit (kein Fernsehen bis %s)"
+    profileWatchedToday = "Heute geschaut: %s"
+    profileResetWatchToday = "Heutige Zeit zurücksetzen"
+    watchMinutesShort = "%d Min."
+    watchHoursShort = "%s Std."
+    watchLimitReached = "Die heutige Bildschirmzeit für dieses Profil ist aufgebraucht. Sie wird morgen zurückgesetzt."
+    watchBedtimeReached = "Schlafenszeit! Auf diesem Profil ist Fernsehen bis %s pausiert."
+    watchTimeLeftToday = "Heute noch %s"
 }
 }

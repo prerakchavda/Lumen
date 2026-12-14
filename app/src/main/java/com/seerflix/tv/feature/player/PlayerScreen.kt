@@ -1259,6 +1259,25 @@ fun PlayerScreen(
         }
     }
 
+    // Watch-time limit / bedtime: count time while playing; stop when the VM says time is up.
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var last = android.os.SystemClock.elapsedRealtime()
+        try {
+            while (true) {
+                delay(15_000L)
+                val now = android.os.SystemClock.elapsedRealtime()
+                viewModel.addWatchTime(now - last)
+                last = now
+            }
+        } finally {
+            viewModel.addWatchTime(android.os.SystemClock.elapsedRealtime() - last)
+        }
+    }
+    LaunchedEffect(player, state.watchTimeBlocked) {
+        if (state.watchTimeBlocked && player.playWhenReady) player.pause()
+    }
+
     // Pause playback if the "Are you still watching?" binge prompt opens.
     LaunchedEffect(player, state.showStillWatchingPrompt) {
         if (state.showStillWatchingPrompt && player.playWhenReady) {
@@ -1970,7 +1989,16 @@ fun PlayerScreen(
                 ) {
                     Text(state.errorMessage!!, color = colors.accent, fontSize = 16.sp)
                     Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (state.watchTimeBlocked) {
+                        // Time's up: only a way out (no retry or external player to get round it).
+                        HeroPillButton(
+                            text = strings.commonBack,
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            isPrimary = true,
+                            onClick = exitPlayer,
+                            modifier = Modifier.focusRequester(errorRetryFocusRequester)
+                        )
+                    } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         HeroPillButton(
                             text = strings.commonRetry,
                             icon = Icons.Filled.Refresh,

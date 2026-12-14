@@ -1152,5 +1152,15 @@ UiStrings(
     detailsPlayOnIptv = "IPTVで再生"
     detailsResumeOnIptv = "IPTVで続きを再生"
     detailsEpisodesOnIptv = "IPTVのエピソード"
+    profileWatchTimeSection = "視聴時間"
+    profileDailyLimit = "1日の上限"
+    profileBedtime = "就寝時間 (%sまで視聴不可)"
+    profileWatchedToday = "今日の視聴: %s"
+    profileResetWatchToday = "今日の時間をリセット"
+    watchMinutesShort = "%d分"
+    watchHoursShort = "%s時間"
+    watchLimitReached = "このプロフィールの今日の視聴時間は終了しました。明日リセットされます。"
+    watchBedtimeReached = "就寝時間です。このプロフィールは%sまで視聴できません。"
+    watchTimeLeftToday = "今日の残り %s"
 }
 }

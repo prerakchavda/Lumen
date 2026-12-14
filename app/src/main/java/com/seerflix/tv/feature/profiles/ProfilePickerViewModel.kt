@@ -251,7 +251,8 @@ class ProfilePickerViewModel @Inject constructor(
     fun saveProfilePreferences(
         updated: UserProfile,
         newPin: String,
-        clearPin: Boolean
+        clearPin: Boolean,
+        resetWatchTimeToday: Boolean = false
     ) {
         val finalHash = when {
             clearPin -> null
@@ -261,6 +262,9 @@ class ProfilePickerViewModel @Inject constructor(
         val toSave = updated.copy(pinHash = finalHash)
         viewModelScope.launch {
             authRepository.updateProfilePreferences(toSave)
+            if (resetWatchTimeToday) {
+                authRepository.updateProfile(toSave.id) { it.copy(watchTimeTodayMs = 0L) }
+            }
             _uiState.update { it.copy(editingProfile = null) }
         }
     }

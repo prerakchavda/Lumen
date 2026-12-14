@@ -80,6 +80,11 @@ A native **Google TV / Android TV** app built with **Kotlin**, **Jetpack Compose
 > *Note: UI screenshots above are rendered from the real Jetpack Compose TV layouts via CashApp Paparazzi (`./gradlew testDebugUnitTest`) using synthetic poster/backdrop preview artwork.*
 
 ## Key Features
+- **Watch time limits & bedtime (new)** — profile settings → Kids tab → Watch Time:
+  - **Daily limit**: 30 min, 1 h, 1.5 h, 2 h or 3 h of playback per day. Only time actually playing counts. When it runs out the player stops with "Today's watch time … is used up" and only a Back button. It resets at midnight, or a parent can **Reset today's time** in the same place. Starting something shows how much is left ("45 min left today").
+  - **Bedtime**: 7, 8, 9 or 10 PM. Nothing plays from then until 6 AM.
+  - Applies to the main player (movies, shows, Live TV). Multiview and the IPTV player aren't limited.
+- **Audio & subtitles remembered per series (new)**: switch a show to Japanese audio, English subtitles or subtitles off, and the next episodes of that show start the same way. Other shows keep following the profile's language settings.
 - **IPTV (Xtream Codes) built in (new)**: sign in with your provider's server, username and password (or paste the `get.php?username=…&password=…` link) from the profile menu → **IPTV**. Once signed in, **IPTV** appears in the top bar. No Jellyfin tuner needed.
   - **Live TV**: the provider's categories plus Favorites, Recently watched and All channels; now / next with progress for the highlighted channel. In the player, **Up / Down** (or CH+ / CH−) change channel, **OK / Left** opens the channel list, **Right** shows the info banner. A channel that won't play in TS is retried in HLS automatically.
   - **Movies & Series**: poster grids by category, Recently added, Favorites and **Continue watching**; details with plot, cast, rating and backdrop; seasons and episodes; resume points; the next episode plays on its own. **Left / Right** seek (hold to go faster), **Down** or **Menu** for audio & subtitle tracks.

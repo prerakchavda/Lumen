@@ -1152,5 +1152,15 @@ UiStrings(
     detailsPlayOnIptv = "Ver en IPTV"
     detailsResumeOnIptv = "Reanudar en IPTV"
     detailsEpisodesOnIptv = "Episodios en IPTV"
+    profileWatchTimeSection = "Tiempo de visualización"
+    profileDailyLimit = "Límite diario"
+    profileBedtime = "Hora de dormir (sin ver hasta las %s)"
+    profileWatchedToday = "Visto hoy: %s"
+    profileResetWatchToday = "Reiniciar el tiempo de hoy"
+    watchMinutesShort = "%d min"
+    watchHoursShort = "%s h"
+    watchLimitReached = "Se agotó el tiempo de visualización de hoy para este perfil. Se reinicia mañana."
+    watchBedtimeReached = "Es hora de dormir. Este perfil no puede ver nada hasta las %s."
+    watchTimeLeftToday = "Quedan %s hoy"
 }
 }

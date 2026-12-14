@@ -728,6 +728,10 @@ class SessionPreferences private constructor(
                     liveTvReminders = existing.liveTvReminders,
                     showLiveScores = existing.showLiveScores,
                     seriesTrackChoices = existing.seriesTrackChoices,
+                    dailyWatchLimitMinutes = existing.dailyWatchLimitMinutes,
+                    bedtimeHour = existing.bedtimeHour,
+                    watchTimeDay = existing.watchTimeDay,
+                    watchTimeTodayMs = existing.watchTimeTodayMs,
                     defaultStartupTab = existing.defaultStartupTab,
                     pinnedLibraryIds = existing.pinnedLibraryIds,
                     hiddenHomeRowIds = existing.hiddenHomeRowIds,
@@ -788,7 +792,11 @@ class SessionPreferences private constructor(
                         jellyfinUserId = stored.jellyfinUserId,
                         jellyfinToken = stored.jellyfinToken,
                         seerrCookie = stored.seerrCookie,
-                        serverCredentials = stored.serverCredentials
+                        serverCredentials = stored.serverCredentials,
+                        // Written by the player while the snapshot was open: not rolled back.
+                        seriesTrackChoices = stored.seriesTrackChoices,
+                        watchTimeDay = stored.watchTimeDay,
+                        watchTimeTodayMs = stored.watchTimeTodayMs
                     )
                 } else stored
             }
