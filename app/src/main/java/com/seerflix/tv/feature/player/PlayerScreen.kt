@@ -654,7 +654,7 @@ fun PlayerScreen(
             delay(SUBTITLE_OFFSET_RELOAD_DEBOUNCE_MS)
             if (!state.isLoading && state.session?.playSessionId == activeSession.playSessionId) {
                 player.currentMediaItem?.let { item ->
-                    player.setMediaItem(item, /* resetPosition = */ false)
+                    player.setMediaItem(item, false)
                     if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 }
             }

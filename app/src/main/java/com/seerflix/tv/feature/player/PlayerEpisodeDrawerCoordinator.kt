@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 /** Loads series/episode drawer content separately from the critical playback startup path. */
 internal class PlayerEpisodeDrawerCoordinator(
     private val scope: CoroutineScope,
-    private val _uiState: MutableStateFlow<PlayerUiState>,
+    private val uiStateFlow: MutableStateFlow<PlayerUiState>,
     private val catalogRepository: UnifiedCatalogRepository,
     private val activeUserId: () -> String
 ) {
@@ -56,7 +56,7 @@ internal class PlayerEpisodeDrawerCoordinator(
     private suspend fun loadPendingDrawer() {
         val (seriesId, currentSeasonId) = pendingDrawerRequest ?: return
         pendingDrawerRequest = null
-        _uiState.update { it.copy(drawerEpisodesLoading = true) }
+        uiStateFlow.update { it.copy(drawerEpisodesLoading = true) }
         val details = catalogRepository.loadFullDetails(
             userId = activeUserId(),
             tmdbId = null,
@@ -65,16 +65,16 @@ internal class PlayerEpisodeDrawerCoordinator(
         ).getOrNull()
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         // The queue / autoplay moved to another series while this loaded.
-        if (_uiState.value.session?.seriesId != seriesId) return
+        if (uiStateFlow.value.session?.seriesId != seriesId) return
         if (details == null) {
-            _uiState.update { it.copy(drawerEpisodesLoading = false) }
+            uiStateFlow.update { it.copy(drawerEpisodesLoading = false) }
             return
         }
         seriesTmdbId = details.tmdbId
         val targetSeason = details.seasons.firstOrNull { it.jellyfinSeasonId == currentSeasonId }?.seasonNumber
             ?: details.seasons.firstOrNull()?.seasonNumber
             ?: 1
-        _uiState.update {
+        uiStateFlow.update {
             it.copy(
                 drawerSeasons = details.seasons,
                 drawerSelectedSeason = targetSeason
@@ -84,11 +84,11 @@ internal class PlayerEpisodeDrawerCoordinator(
     }
 
     fun selectDrawerSeason(seasonNumber: Int) {
-        val seriesId = _uiState.value.session?.seriesId ?: return
-        val season = _uiState.value.drawerSeasons.firstOrNull { it.seasonNumber == seasonNumber }
+        val seriesId = uiStateFlow.value.session?.seriesId ?: return
+        val season = uiStateFlow.value.drawerSeasons.firstOrNull { it.seasonNumber == seasonNumber }
         drawerSeasonJob?.cancel()
         drawerSeasonJob = scope.launch {
-            _uiState.update { it.copy(drawerSelectedSeason = seasonNumber, drawerEpisodesLoading = true) }
+            uiStateFlow.update { it.copy(drawerSelectedSeason = seasonNumber, drawerEpisodesLoading = true) }
             val eps = catalogRepository.loadSeasonEpisodes(
                 userId = activeUserId(),
                 tmdbId = seriesTmdbId,
@@ -98,8 +98,8 @@ internal class PlayerEpisodeDrawerCoordinator(
             )
             ensureActive()
             // Another series started meanwhile: these episodes belong to the previous one.
-            if (_uiState.value.session?.seriesId != seriesId) return@launch
-            _uiState.update { it.copy(drawerEpisodes = eps, drawerEpisodesLoading = false) }
+            if (uiStateFlow.value.session?.seriesId != seriesId) return@launch
+            uiStateFlow.update { it.copy(drawerEpisodes = eps, drawerEpisodesLoading = false) }
         }
     }
 

@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 /** Owns remote subtitle operations; a changed item cancels any in-flight work. */
 internal class PlayerRemoteSubtitleCoordinator(
     private val scope: CoroutineScope,
-    private val _uiState: MutableStateFlow<PlayerUiState>,
+    private val uiStateFlow: MutableStateFlow<PlayerUiState>,
     private val playbackManager: JellyfinPlaybackManager,
     private val localizedStrings: () -> UiStrings,
     private val reloadWithSubtitle: (String, Long, Set<Int>) -> Unit
@@ -27,12 +27,12 @@ internal class PlayerRemoteSubtitleCoordinator(
         remoteSubtitleDownloadJob?.cancel()
     }
 
-    fun searchRemoteSubtitles(language: String = _uiState.value.remoteSubtitleLanguage) {
-        val session = _uiState.value.session ?: return
+    fun searchRemoteSubtitles(language: String = uiStateFlow.value.remoteSubtitleLanguage) {
+        val session = uiStateFlow.value.session ?: return
         if (session.isTrailer) return
         remoteSubtitleSearchJob?.cancel()
         remoteSubtitleSearchJob = scope.launch {
-            _uiState.update {
+            uiStateFlow.update {
                 it.copy(
                     remoteSubtitleLanguage = language,
                     remoteSubtitlesLoading = true,
@@ -42,10 +42,10 @@ internal class PlayerRemoteSubtitleCoordinator(
             val result = playbackManager.searchRemoteSubtitles(session.itemId, language)
             ensureActive()
             // The player moved on to another item meanwhile: these results are for the old one.
-            if (_uiState.value.session?.itemId != session.itemId) return@launch
+            if (uiStateFlow.value.session?.itemId != session.itemId) return@launch
             result
                 .onSuccess { results ->
-                    _uiState.update {
+                    uiStateFlow.update {
                         it.copy(
                             remoteSubtitles = results,
                             remoteSubtitlesLoading = false,
@@ -54,7 +54,7 @@ internal class PlayerRemoteSubtitleCoordinator(
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update {
+                    uiStateFlow.update {
                         it.copy(
                             remoteSubtitlesLoading = false,
                             subtitleSearchMessage = strings.playerSubtitleSearchFailed.format(err.message ?: strings.commonUnknownError)
@@ -65,20 +65,20 @@ internal class PlayerRemoteSubtitleCoordinator(
     }
 
     fun downloadRemoteSubtitle(subtitleId: String, currentPosMs: Long) {
-        val session = _uiState.value.session ?: return
+        val session = uiStateFlow.value.session ?: return
         if (session.isTrailer) return
-        val searchLang = _uiState.value.remoteSubtitleLanguage
+        val searchLang = uiStateFlow.value.remoteSubtitleLanguage
         remoteSubtitleDownloadJob?.cancel()
         remoteSubtitleDownloadJob = scope.launch {
-            _uiState.update { it.copy(downloadingSubtitleId = subtitleId, subtitleSearchMessage = null) }
+            uiStateFlow.update { it.copy(downloadingSubtitleId = subtitleId, subtitleSearchMessage = null) }
             val result = playbackManager.downloadRemoteSubtitle(session.itemId, subtitleId)
             ensureActive()
             // Autoplay / the drawer moved on meanwhile: don't reload the old episode.
-            val current = _uiState.value.session
+            val current = uiStateFlow.value.session
             if (current == null || current.itemId != session.itemId) return@launch
             result
                 .onSuccess {
-                    _uiState.update {
+                    uiStateFlow.update {
                         it.copy(
                             downloadingSubtitleId = null,
                             preferredSubtitleLang = searchLang,
@@ -88,7 +88,7 @@ internal class PlayerRemoteSubtitleCoordinator(
                     reloadWithSubtitle(session.itemId, currentPosMs, current.subtitleTracks.mapTo(HashSet()) { it.index })
                 }
                 .onFailure { err ->
-                    _uiState.update {
+                    uiStateFlow.update {
                         it.copy(
                             downloadingSubtitleId = null,
                             subtitleSearchMessage = strings.playerSubtitleDownloadFailed.format(err.message ?: strings.commonUnknownError)

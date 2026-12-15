@@ -130,7 +130,7 @@ internal fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult
             Spacer(Modifier.height(10.dp))
         }
         PosterGrid(state.itemsKey, modifier = Modifier.weight(1f)) {
-            itemsIndexed(state.movies, key = { _, it -> it.streamId }) { index, movie ->
+            itemsIndexed(state.movies, key = { _, item -> item.streamId }) { index, movie ->
                 val resume = state.resumeByKey["movies:${movie.streamId}"]
                 PosterCard(
                     modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
@@ -204,7 +204,7 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
                 Spacer(Modifier.height(10.dp))
             }
             PosterGrid(state.itemsKey, modifier = Modifier.weight(1f)) {
-                itemsIndexed(state.continueEpisodes, key = { _, it -> it.key }) { index, entry ->
+                itemsIndexed(state.continueEpisodes, key = { _, item -> item.key }) { index, entry ->
                     PosterCard(
                         modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                         title = entry.title,
@@ -281,7 +281,7 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
             Spacer(Modifier.height(10.dp))
         }
         PosterGrid(state.itemsKey, modifier = Modifier.weight(1f)) {
-            itemsIndexed(state.series, key = { _, it -> it.seriesId }) { index, series ->
+            itemsIndexed(state.series, key = { _, item -> item.seriesId }) { index, series ->
                 PosterCard(
                     modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                     title = series.name,

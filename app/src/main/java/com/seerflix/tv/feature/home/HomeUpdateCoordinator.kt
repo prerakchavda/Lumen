@@ -22,7 +22,7 @@ import java.io.File
 /** Coordinates update checks, download lifecycle, and installer prompts within Home's scope. */
 internal class HomeUpdateCoordinator(
     private val scope: CoroutineScope,
-    private val _uiState: MutableStateFlow<HomeUiState>,
+    private val uiStateFlow: MutableStateFlow<HomeUiState>,
     private val prefs: SessionPreferences,
     private val appUpdateChecker: AppUpdateChecker,
     private val appUpdateInstaller: AppUpdateInstaller,
@@ -41,7 +41,7 @@ internal class HomeUpdateCoordinator(
     fun start() {
         scope.launch {
             prefs.autoUpdateEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(autoUpdateEnabled = enabled) }
+                uiStateFlow.update { it.copy(autoUpdateEnabled = enabled) }
             }
         }
         scope.launch(Dispatchers.IO) {
@@ -49,7 +49,7 @@ internal class HomeUpdateCoordinator(
             delay(4_500L)
             val upd = runCatchingCancellable { appUpdateChecker.checkForUpdate() }.getOrNull()
             if (upd != null) {
-                _uiState.update { it.copy(updateInfo = upd) }
+                uiStateFlow.update { it.copy(updateInfo = upd) }
                 val autoEnabled = runCatchingCancellable { prefs.autoUpdateEnabledFlow.first() }.getOrDefault(false)
                 if (autoEnabled && !upd.downloadUrl.isNullOrBlank()) {
                     withContext(Dispatchers.Main) {
@@ -71,10 +71,10 @@ internal class HomeUpdateCoordinator(
 
     private fun maybeTriggerAutoUpdate(upd: AppUpdateInfo) {
         if (autoUpdateTriggeredForVersion == upd.latestVersion) return
-        if (_uiState.value.profile?.isRestricted == true) return
+        if (uiStateFlow.value.profile?.isRestricted == true) return
         autoUpdateTriggeredForVersion = upd.latestVersion
         if (isScreenVisible) {
-            _uiState.update { it.copy(showUpdateDialog = true) }
+            uiStateFlow.update { it.copy(showUpdateDialog = true) }
             startAppUpdate(silentBackground = false)
         } else {
             // User already navigated away (e.g. straight into a video): silently pre-download
@@ -85,17 +85,17 @@ internal class HomeUpdateCoordinator(
 
     fun openUpdateDialog() {
         pendingAutoUpdateReady = false
-        _uiState.update { it.copy(showUpdateDialog = true) }
+        uiStateFlow.update { it.copy(showUpdateDialog = true) }
     }
 
     fun dismissUpdateDialog() {
         pendingAutoUpdateReady = false
-        val currentState = _uiState.value.updateInstallState
+        val currentState = uiStateFlow.value.updateInstallState
         if (currentState is AppUpdateInstallState.Downloading) {
             appUpdateJob?.cancel()
             appUpdateJob = null
         }
-        _uiState.update {
+        uiStateFlow.update {
             it.copy(
                 showUpdateDialog = false,
                 updateInstallState = when (currentState) {
@@ -110,7 +110,7 @@ internal class HomeUpdateCoordinator(
     fun startAppUpdate() = startAppUpdate(silentBackground = false)
 
     private fun startAppUpdate(silentBackground: Boolean) {
-        val currentState = _uiState.value.updateInstallState
+        val currentState = uiStateFlow.value.updateInstallState
         if (currentState is AppUpdateInstallState.Downloading) return
 
         val existingPath = when (currentState) {
@@ -127,13 +127,13 @@ internal class HomeUpdateCoordinator(
             return
         }
 
-        val info = _uiState.value.updateInfo ?: return
+        val info = uiStateFlow.value.updateInfo ?: return
         appUpdateJob?.cancel()
-        _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.Downloading(0L, -1L)) }
+        uiStateFlow.update { it.copy(updateInstallState = AppUpdateInstallState.Downloading(0L, -1L)) }
         appUpdateJob = scope.launch(Dispatchers.IO) {
             try {
                 val apkFile = appUpdateInstaller.downloadApk(info) { bytesRead, totalBytes ->
-                    _uiState.update {
+                    uiStateFlow.update {
                         it.copy(
                             updateInstallState = AppUpdateInstallState.Downloading(
                                 bytesRead = bytesRead,
@@ -144,18 +144,18 @@ internal class HomeUpdateCoordinator(
                 }
                 withContext(Dispatchers.Main) {
                     val canPromptNow = isScreenVisible &&
-                        (!silentBackground || (_uiState.value.autoUpdateEnabled && _uiState.value.profile?.isRestricted != true))
+                        (!silentBackground || (uiStateFlow.value.autoUpdateEnabled && uiStateFlow.value.profile?.isRestricted != true))
                     if (canPromptNow) {
-                        if (!_uiState.value.showUpdateDialog) {
-                            _uiState.update { it.copy(showUpdateDialog = true) }
+                        if (!uiStateFlow.value.showUpdateDialog) {
+                            uiStateFlow.update { it.copy(showUpdateDialog = true) }
                         }
                         triggerInstallOrPermission(apkFile.absolutePath)
                     } else {
                         // Don't interrupt playback on another screen; keep cached APK ready for Home.
-                        _uiState.update {
+                        uiStateFlow.update {
                             it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkFile.absolutePath))
                         }
-                        if (_uiState.value.autoUpdateEnabled) {
+                        if (uiStateFlow.value.autoUpdateEnabled) {
                             pendingAutoUpdateReady = true
                         }
                     }
@@ -163,7 +163,7 @@ internal class HomeUpdateCoordinator(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                _uiState.update {
+                uiStateFlow.update {
                     it.copy(
                         updateInstallState = if (silentBackground && !it.showUpdateDialog) {
                             AppUpdateInstallState.Idle
@@ -182,11 +182,11 @@ internal class HomeUpdateCoordinator(
         pendingAutoUpdateReady = false
         appUpdateJob?.cancel()
         appUpdateJob = null
-        _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.Idle) }
+        uiStateFlow.update { it.copy(updateInstallState = AppUpdateInstallState.Idle) }
     }
 
     fun onResumeAppUpdateDialog() {
-        val state = _uiState.value.updateInstallState
+        val state = uiStateFlow.value.updateInstallState
         if (state is AppUpdateInstallState.NeedsInstallPermission &&
             appUpdateInstaller.canRequestPackageInstalls()
         ) {
@@ -197,34 +197,34 @@ internal class HomeUpdateCoordinator(
     private fun triggerInstallOrPermission(apkPath: String) {
         if (appUpdateInstaller.canRequestPackageInstalls()) {
             if (appUpdateInstaller.launchInstaller(apkPath)) {
-                _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
+                uiStateFlow.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
             } else {
-                _uiState.update {
+                uiStateFlow.update {
                     it.copy(updateInstallState = AppUpdateInstallState.Failed(strings.updateInstallerUnavailable))
                 }
             }
             return
         }
         if (appUpdateInstaller.openUnknownAppSourcesSettings()) {
-            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
+            uiStateFlow.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
         } else if (appUpdateInstaller.launchInstaller(apkPath)) {
             // Some Android TV / Fire TV boxes omit ACTION_MANAGE_UNKNOWN_APP_SOURCES and prompt
             // for unknown-sources permission inline when the package installer launches.
-            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
+            uiStateFlow.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
         } else {
-            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
+            uiStateFlow.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
         }
     }
 
     fun onScreenResumed() {
         if (pendingAutoUpdateReady &&
-            _uiState.value.autoUpdateEnabled &&
-            _uiState.value.profile?.isRestricted != true
+            uiStateFlow.value.autoUpdateEnabled &&
+            uiStateFlow.value.profile?.isRestricted != true
         ) {
-            val ready = _uiState.value.updateInstallState as? AppUpdateInstallState.ReadyToInstall
+            val ready = uiStateFlow.value.updateInstallState as? AppUpdateInstallState.ReadyToInstall
             if (ready != null && File(ready.apkPath).isFile) {
                 pendingAutoUpdateReady = false
-                _uiState.update { it.copy(showUpdateDialog = true) }
+                uiStateFlow.update { it.copy(showUpdateDialog = true) }
                 triggerInstallOrPermission(ready.apkPath)
             } else {
                 pendingAutoUpdateReady = false

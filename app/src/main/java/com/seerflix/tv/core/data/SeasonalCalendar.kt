@@ -9,11 +9,21 @@ internal object SeasonalCalendar {
     private const val VALENTINES_END = 16
     private const val CHRISTMAS_END = 26
     private const val EASTER_LEAD_DAYS = 14L
-    private val stPatricksDays = 10..19
+    private const val ST_PATRICKS_START = 10
+    private const val ST_PATRICKS_END = 19
+    private val stPatricksDays = ST_PATRICKS_START..ST_PATRICKS_END
 
     fun plan(date: LocalDate, region: String): SeasonalPlan = when (date.month) {
-        Month.JANUARY -> if (date.dayOfMonth <= FIRST_WEEK_END) WinterSpringPlans.newYear() else WinterSpringPlans.winter()
-        Month.FEBRUARY -> if (date.dayOfMonth <= VALENTINES_END) WinterSpringPlans.valentines() else WinterSpringPlans.awards()
+        Month.JANUARY -> if (date.dayOfMonth <= FIRST_WEEK_END) {
+            WinterSpringPlans.newYear()
+        } else {
+            WinterSpringPlans.winter()
+        }
+        Month.FEBRUARY -> if (date.dayOfMonth <= VALENTINES_END) {
+            WinterSpringPlans.valentines()
+        } else {
+            WinterSpringPlans.awards()
+        }
         Month.MARCH, Month.APRIL, Month.MAY -> spring(date)
         Month.JUNE -> SummerAutumnPlans.summer(date.weekEndingOn(SeasonalCatalogEngine.fathersDay(date.year)))
         Month.JULY -> july(date, region)
@@ -27,7 +37,11 @@ internal object SeasonalCalendar {
         } else {
             WinterSpringPlans.christmas()
         }
-        Month.DECEMBER -> if (date.dayOfMonth <= CHRISTMAS_END) WinterSpringPlans.christmas() else WinterSpringPlans.newYear()
+        Month.DECEMBER -> if (date.dayOfMonth <= CHRISTMAS_END) {
+            WinterSpringPlans.christmas()
+        } else {
+            WinterSpringPlans.newYear()
+        }
     }
 
     private fun july(date: LocalDate, region: String): SeasonalPlan =

@@ -6,13 +6,6 @@ import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import kotlinx.coroutines.CancellationException
 
-data class SourceHit(
-    val title: String,
-    val channelId: String? = null,
-    val seriesId: Long? = null,
-    val playable: IptvPlayable? = null
-)
-
 internal suspend fun IptvRepository.lookup(section: IptvSection, query: String): List<SourceHit> {
     if (currentAccount() == null) return emptyList()
     val hidden = hiddenCategories.value

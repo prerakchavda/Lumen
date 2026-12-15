@@ -38,8 +38,6 @@ import com.seerflix.tv.core.player.TrickplayThumbnailLoader
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 
-private fun Modifier.wrapAlignEnd(): Modifier = this
-
 /**
  * Seek bar + trickplay preview. Reads the playback position through lambdas so only this
  * composable recomposes on position ticks / scrub steps.

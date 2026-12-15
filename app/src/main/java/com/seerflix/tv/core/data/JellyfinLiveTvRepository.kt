@@ -73,10 +73,11 @@ internal class JellyfinLiveTvRepository(
                 if (end > first.items.size) {
                     // The rest in parallel, a few requests at a time.
                     val gate = Semaphore(LIVE_TV_PROGRAM_PARALLEL_PAGES)
-                    (first.items.size until end step LIVE_TV_PROGRAM_PAGE)
-                        .map { start -> async { gate.withPermit { page(start, withTotal = false)?.items.orEmpty() } } }
-                        .awaitAll()
-                        .forEach { collected += it }
+                    val starts = first.items.size until end step LIVE_TV_PROGRAM_PAGE
+                    val requests = starts.map { start ->
+                        async { gate.withPermit { page(start, withTotal = false)?.items.orEmpty() } }
+                    }
+                    for (items in requests.awaitAll()) collected.addAll(items)
                 } else {
                     // No usable total: page on one by one, as before.
                     var startIndex = first.items.size

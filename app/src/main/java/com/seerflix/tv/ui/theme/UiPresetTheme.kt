@@ -77,90 +77,6 @@ data class SeerflixUiSpec(
     val showPosterTitleBelow: Boolean = true
 )
 
-val NetflixPresetColors = SeerflixColors(
-    background = Color(0xFF000000),
-    backgroundGlow = Color(0xFF1F0A0D),
-    deepBlack = Color(0xFF000000),
-    surface = Color(0xFF161616),
-    surfaceElevated = Color(0xFF262626),
-    dialogSurface = Color(0xF0141414),
-    accent = Color(0xFFE50914),
-    accentDark = Color(0xFFB20710),
-    primaryButtonBg = Color(0xFFFFFFFF),
-    primaryButtonFg = Color(0xFF0A0A0A),
-    primaryButtonFocusBorder = Color(0xFFE50914),
-    secondaryButtonBg = Color(0x8C3D3D3D),
-    secondaryButtonFocusedBg = Color(0xCC5C5C5C),
-    white = Color(0xFFFFFFFF),
-    textPrimary = Color(0xFFF5F5F5),
-    textSecondary = Color(0xFFB3B3B3),
-    textMuted = Color(0xFF808080),
-    matchGreen = Color(0xFF46D369),
-    downloadingBlue = Color(0xFF2B8AFF),
-    pendingAmber = Color(0xFFF5A623),
-    badgeBorder = Color(0x55FFFFFF),
-    navBarBackground = Color(0xEB050505),
-    navBarBorder = Color(0x22FFFFFF),
-    focusBorder = Color(0xFFFFFFFF),
-    progressFill = Color(0xFFE50914)
-)
-
-val AppleTvPresetColors = SeerflixColors(
-    background = Color(0xFF050507),
-    backgroundGlow = Color(0xFF131824),
-    deepBlack = Color(0xFF000000),
-    surface = Color(0xFF141418),
-    surfaceElevated = Color(0xFF222228),
-    dialogSurface = Color(0xEE18181D),
-    accent = Color(0xFF0A84FF),
-    accentDark = Color(0xFF0060DF),
-    primaryButtonBg = Color(0xFFF5F5F7),
-    primaryButtonFg = Color(0xFF050507),
-    primaryButtonFocusBorder = Color(0xFF0A84FF),
-    secondaryButtonBg = Color(0x662C2C32),
-    secondaryButtonFocusedBg = Color(0xB3464652),
-    white = Color(0xFFFFFFFF),
-    textPrimary = Color(0xFFF5F5F7),
-    textSecondary = Color(0xFFA1A1AA),
-    textMuted = Color(0xFF6E6E73),
-    matchGreen = Color(0xFF30D158),
-    downloadingBlue = Color(0xFF0A84FF),
-    pendingAmber = Color(0xFFFFD60A),
-    badgeBorder = Color(0x44FFFFFF),
-    navBarBackground = Color(0xCC16161B),
-    navBarBorder = Color(0x38FFFFFF),
-    focusBorder = Color(0xFFF5F5F7),
-    progressFill = Color(0xFFF5F5F7)
-)
-
-val DisneyPlusPresetColors = SeerflixColors(
-    background = Color(0xFF0B0D17),
-    backgroundGlow = Color(0xFF102454),
-    deepBlack = Color(0xFF06080F),
-    surface = Color(0xFF141827),
-    surfaceElevated = Color(0xFF1F263D),
-    dialogSurface = Color(0xF0121626),
-    accent = Color(0xFF0063E5),
-    accentDark = Color(0xFF004BB5),
-    primaryButtonBg = Color(0xFF0063E5),
-    primaryButtonFg = Color(0xFFFFFFFF),
-    primaryButtonFocusBorder = Color(0xFF00D2FF),
-    secondaryButtonBg = Color(0x991E2438),
-    secondaryButtonFocusedBg = Color(0xCC2C3654),
-    white = Color(0xFFFFFFFF),
-    textPrimary = Color(0xFFF9FAFB),
-    textSecondary = Color(0xFFA8B3CF),
-    textMuted = Color(0xFF6C7896),
-    matchGreen = Color(0xFF34D399),
-    downloadingBlue = Color(0xFF00D2FF),
-    pendingAmber = Color(0xFFFBBF24),
-    badgeBorder = Color(0x5575A8FF),
-    navBarBackground = Color(0xEB0B0E1A),
-    navBarBorder = Color(0x3360A5FA),
-    focusBorder = Color(0xFF67E8F9),
-    progressFill = Color(0xFF00D2FF)
-)
-
 fun colorsForPreset(preset: UiPreset): SeerflixColors = when (preset) {
     UiPreset.NETFLIX -> NetflixPresetColors
     UiPreset.APPLE_TV -> AppleTvPresetColors
@@ -249,11 +165,20 @@ data class AccessibilityPrefs(
 
 val LocalAccessibilityPrefs = staticCompositionLocalOf { AccessibilityPrefs() }
 
+private const val HIGH_CONTRAST_RING_SCALE = 1.6f
+private const val MIN_TEXT_SCALE = 0.8f
+private const val MAX_TEXT_SCALE = 1.6f
+private const val FOCUS_YELLOW = 0xFFFFE000
+
 /** The focus ring width to draw: [base], or wider with high-contrast focus on. */
 @Composable
 @ReadOnlyComposable
 fun focusRing(base: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
-    if (LocalAccessibilityPrefs.current.highContrastFocus) maxOf(base * 1.6f, 4.dp) else base
+    if (LocalAccessibilityPrefs.current.highContrastFocus) {
+        maxOf(base * HIGH_CONTRAST_RING_SCALE, 4.dp)
+    } else {
+        base
+    }
 
 /** [focusedScale] when focused, unless reduce motion is on. */
 @Composable
@@ -262,7 +187,7 @@ fun focusScale(focused: Boolean, focusedScale: Float): Float =
     if (focused && !LocalAccessibilityPrefs.current.reduceMotion) focusedScale else 1f
 
 /** High-visibility focus colour used with high-contrast focus. */
-private val HIGH_CONTRAST_FOCUS = Color(0xFFFFE000)
+private val HIGH_CONTRAST_FOCUS = Color(FOCUS_YELLOW)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -282,7 +207,7 @@ fun SeerflixPresetTheme(
     val density = remember(systemDensity, textScale) {
         androidx.compose.ui.unit.Density(
             systemDensity.density,
-            systemDensity.fontScale * textScale.coerceIn(0.8f, 1.6f)
+            systemDensity.fontScale * textScale.coerceIn(MIN_TEXT_SCALE, MAX_TEXT_SCALE)
         )
     }
     // Avoid re-allocating spec / strings / color scheme on every root recomposition.

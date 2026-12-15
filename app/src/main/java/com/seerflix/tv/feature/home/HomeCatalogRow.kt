@@ -130,7 +130,7 @@ internal fun CatalogRowSection(
                     RowStyle.CONTINUE_WATCHING -> {
                         itemsIndexed(
                             items = rowItems,
-                            key = { _, it -> "${row.id}_${it.id}" },
+                            key = { _, item -> "${row.id}_${item.id}" },
                             contentType = { _, _ -> "cw_card" }
                         ) { idx, item ->
                             val cardKey = "${row.id}_${item.id}"
@@ -149,7 +149,7 @@ internal fun CatalogRowSection(
                     RowStyle.TOP_10 -> {
                         itemsIndexed(
                             items = rowItems,
-                            key = { _, it -> "${row.id}_${it.id}" },
+                            key = { _, item -> "${row.id}_${item.id}" },
                             contentType = { _, _ -> "top10_card" }
                         ) { idx, item ->
                             val cardKey = "${row.id}_${item.id}"
@@ -169,7 +169,7 @@ internal fun CatalogRowSection(
                     else -> {
                         itemsIndexed(
                             items = rowItems,
-                            key = { _, it -> "${row.id}_${it.id}" },
+                            key = { _, item -> "${row.id}_${item.id}" },
                             contentType = { _, _ -> "poster_card" }
                         ) { idx, item ->
                             val cardKey = "${row.id}_${item.id}"

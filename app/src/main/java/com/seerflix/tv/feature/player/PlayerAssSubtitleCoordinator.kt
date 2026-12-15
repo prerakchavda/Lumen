@@ -14,7 +14,7 @@ import okhttp3.OkHttpClient
 /** Downloads bounded ASS/SSA subtitle data within the player lifecycle. */
 internal class PlayerAssSubtitleCoordinator(
     private val scope: CoroutineScope,
-    private val _uiState: MutableStateFlow<PlayerUiState>,
+    private val uiStateFlow: MutableStateFlow<PlayerUiState>,
     mediaHttpClient: OkHttpClient
 ) {
     private val loader = AssSubtitleLoader(mediaHttpClient)
@@ -44,7 +44,7 @@ internal class PlayerAssSubtitleCoordinator(
         assLoadJob = scope.launch {
             val cues = loader.load(extFile.url)
             ensureActive()
-            _uiState.update {
+            uiStateFlow.update {
                 it.copy(
                     activeAssCues = cues,
                     activeAssSubtitleIndex = if (cues.isNotEmpty()) extFile.index else null

@@ -17,8 +17,8 @@ import kotlinx.coroutines.launch
 /** Owns focus dwell, metadata enrichment, and cancellable trailer preview work for Home. */
 internal class HomeHeroPreviewCoordinator(
     private val scope: CoroutineScope,
-    private val _uiState: MutableStateFlow<HomeUiState>,
-    private val _featuredState: MutableStateFlow<FeaturedHeroState>,
+    private val uiStateFlow: MutableStateFlow<HomeUiState>,
+    private val featuredStateFlow: MutableStateFlow<FeaturedHeroState>,
     private val catalogRepository: UnifiedCatalogRepository,
     private val trailerResolver: YouTubeTrailerResolver
 ) {
@@ -35,9 +35,9 @@ internal class HomeHeroPreviewCoordinator(
         heroVisible = visible
         if (visible) {
             // Back at the top: resolve the trailer that was skipped while scrolled away.
-            val featured = _featuredState.value.featuredItem ?: _uiState.value.featuredItem ?: return
-            val state = _uiState.value
-            if (_featuredState.value.previewStream == null && state.profile?.let {
+            val featured = featuredStateFlow.value.featuredItem ?: uiStateFlow.value.featuredItem ?: return
+            val state = uiStateFlow.value
+            if (featuredStateFlow.value.previewStream == null && state.profile?.let {
                     it.autoplayPreviews && !it.reduceMotion
                 } == true
             ) {
@@ -55,7 +55,7 @@ internal class HomeHeroPreviewCoordinator(
     fun onItemFocused(item: UnifiedMediaItem, force: Boolean = false) {
         if (!force) {
             if (focusTargetId == item.id) return
-            if (_featuredState.value.featuredItem?.id == item.id) {
+            if (featuredStateFlow.value.featuredItem?.id == item.id) {
                 // Back on the featured card (A -> B -> A) before B's delayed switch fired:
                 // cancel it, or the hero would change to B while A is focused.
                 focusPreviewJob?.cancel()
@@ -69,11 +69,11 @@ internal class HomeHeroPreviewCoordinator(
             if (!force) {
                 delay(160L)
             }
-            // Only update _featuredState so Home rows, nav bar, and LazyColumn never recompose on focus moves.
-            _featuredState.update { it.copy(featuredItem = item, previewStream = null) }
+            // Only update featuredStateFlow so Home rows, nav bar, and LazyColumn never recompose on focus moves.
+            featuredStateFlow.update { it.copy(featuredItem = item, previewStream = null) }
 
             if (item.boxSetId != null || item.id.startsWith(IPTV_CARD)) return@launch
-            val profile = _uiState.value.profile ?: return@launch
+            val profile = uiStateFlow.value.profile ?: return@launch
 
             val needsMetadataEnrichment = item.overview.isBlank() ||
                 (item.backdropUrl == null && item.posterUrl == null)
@@ -106,7 +106,7 @@ internal class HomeHeroPreviewCoordinator(
                     episodeLabel = item.episodeLabel ?: enriched.episodeLabel,
                     resumePositionTicks = if (item.resumePositionTicks > 0L) item.resumePositionTicks else enriched.resumePositionTicks
                 )?.also { merged ->
-                    _featuredState.update { state ->
+                    featuredStateFlow.update { state ->
                         if (state.featuredItem?.id == item.id) {
                             state.copy(featuredItem = merged)
                         } else {
@@ -129,7 +129,7 @@ internal class HomeHeroPreviewCoordinator(
             )
             ensureActive()
             if (stream != null) {
-                _featuredState.update { state ->
+                featuredStateFlow.update { state ->
                     if (state.featuredItem?.id == item.id) {
                         state.copy(previewStream = stream)
                     } else {

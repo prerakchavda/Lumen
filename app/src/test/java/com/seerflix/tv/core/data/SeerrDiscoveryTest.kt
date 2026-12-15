@@ -29,7 +29,13 @@ class SeerrDiscoveryTest {
     @Test
     fun `streaming pages respect date language region and expiration`() = runTest {
         suspend fun load(date: LocalDate = today, language: String = "en", region: String = "US") =
-            discovery.streaming(StreamingService.NETFLIX, MediaType.MOVIE, 1, date, language, region).single().id
+            discovery.streaming(
+                StreamingService.NETFLIX,
+                MediaType.MOVIE,
+                1,
+                date,
+                DiscoveryLocale(language, region)
+            ).single().id
 
         assertEquals(1, load())
         assertEquals(1, load())

@@ -128,7 +128,7 @@ internal fun LiveContent(
                 .focusGroup(),
             contentPadding = PaddingValues(vertical = 6.dp)
         ) {
-            itemsIndexed(state.channels, key = { _, it -> it.streamId }) { index, channel ->
+            itemsIndexed(state.channels, key = { _, item -> item.streamId }) { index, channel ->
                 val fav = IptvRepository.favoriteKey(IptvSection.LIVE, channel.streamId) in state.favorites
                 val now = epg[channel.streamId]?.firstOrNull { it.endEpochSec > nowSec && it.startEpochSec <= nowSec }
                 LaunchedEffect(channel.streamId) {

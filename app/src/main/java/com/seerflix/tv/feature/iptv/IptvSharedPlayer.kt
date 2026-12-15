@@ -104,7 +104,7 @@ class IptvSharedPlayer @Inject constructor(
         val http = OkHttpDataSource.Factory(httpClient).setUserAgent(userAgent)
         val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).createMediaSource(item)
         _activeLiveStreamId.value = liveStreamId
-        player.setMediaSource(source, /* resetPosition = */ true)
+        player.setMediaSource(source, true)
         if (startPositionMs > 0) player.seekTo(startPositionMs)
         player.prepare()
         player.playWhenReady = true

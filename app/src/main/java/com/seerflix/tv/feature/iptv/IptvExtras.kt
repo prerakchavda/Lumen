@@ -789,7 +789,7 @@ internal fun IptvGuide(
                 },
             contentPadding = PaddingValues(top = 3.dp, bottom = 24.dp)
         ) {
-            itemsIndexed(state.channels, key = { _, it -> it.streamId }) { index, channel ->
+            itemsIndexed(state.channels, key = { _, item -> item.streamId }) { index, channel ->
                 LaunchedEffect(channel.streamId, nowSec / 60L) {
                     delay(250)
                     viewModel.requestGuide(channel)

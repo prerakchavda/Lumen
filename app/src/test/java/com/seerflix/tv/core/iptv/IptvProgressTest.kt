@@ -4,7 +4,8 @@ import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.UnifiedMediaItem
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IptvProgressTest {

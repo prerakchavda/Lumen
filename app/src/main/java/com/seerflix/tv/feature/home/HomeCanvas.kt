@@ -90,11 +90,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
-/** Set by the page under the nav: moves focus into it (D-pad Down from a floating nav bar). */
-internal class HomeContentEntry {
-    var focusContent: () -> Boolean = { false }
-}
-
 /** D-pad Down (key down) anywhere in a nav bar runs [onMoveDown]; consumed only if it moved focus. */
 internal fun Modifier.onNavDown(onMoveDown: () -> Boolean): Modifier = onKeyEvent { event ->
     event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && onMoveDown()
@@ -489,7 +484,6 @@ internal fun HomeMainCanvas(
                     channels = state.liveTvChannels,
                     onTuneChannel = onPlayDirect,
                     onOpenChannelMenu = extraActions.onOpenLiveTvMenu,
-                    onToggleChannelFavorite = extraActions.onToggleLiveTvFavorite,
                     recentChannelIds = state.profile?.recentLiveChannelIds.orEmpty(),
                     hiddenChannelIds = state.profile?.hiddenLiveChannelIds.orEmpty(),
                     reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },

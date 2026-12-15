@@ -70,7 +70,7 @@ class MultiServerRepositoryTest {
             arrayOf(JellyfinApi::class.java)
         ) { _, method, args ->
             if (failing && method.name !in setOf("toString", "hashCode", "equals")) {
-                throw IllegalStateException("$label is down")
+                error("$label is down")
             }
             when (method.name) {
                 "getLibraryItems" -> {

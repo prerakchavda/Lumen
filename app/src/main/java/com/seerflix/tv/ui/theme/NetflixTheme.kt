@@ -1,7 +1,6 @@
 package com.seerflix.tv.ui.theme
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -9,24 +8,6 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Typography
 import com.seerflix.tv.core.model.UiPreset
-
-object NetflixColors {
-    val Background = Color(0xFF141414)
-    val DeepBlack = Color(0xFF0A0A0A)
-    val Surface = Color(0xFF1F1F1F)
-    val SurfaceElevated = Color(0xFF2B2B2B)
-    val NetflixRed = Color(0xFFE50914)
-    val NetflixRedDark = Color(0xFFB20710)
-    val White = Color(0xFFFFFFFF)
-    val TextPrimary = Color(0xFFF5F5F5)
-    val TextSecondary = Color(0xFFB3B3B3)
-    val TextMuted = Color(0xFF808080)
-    val MatchGreen = Color(0xFF46D369)
-    val DownloadingBlue = Color(0xFF2B8AFF)
-    val PendingAmber = Color(0xFFF5A623)
-    val BadgeBorder = Color(0x55FFFFFF)
-    val RailBackground = Color(0xE60B0B0B)
-}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 val SeerflixTypography = Typography(

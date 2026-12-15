@@ -183,9 +183,9 @@ object DiscoveryEngine {
                 prev.copy(weight = prev.weight + boosted * 0.5, reason = minOf(prev.reason, effReason))
             }
         }
-        resume.forEachIndexed { i, it -> add(it, 1.6 * decay(i), SeedReason.WATCHING) }
-        played.forEachIndexed { i, it -> add(it, 1.3 * decay(i), SeedReason.WATCHED) }
-        favorites.forEachIndexed { i, it -> add(it, 1.2 * decay(i, 0.96), SeedReason.FAVORITE) }
+        resume.forEachIndexed { i, item -> add(item, 1.6 * decay(i), SeedReason.WATCHING) }
+        played.forEachIndexed { i, item -> add(item, 1.3 * decay(i), SeedReason.WATCHED) }
+        favorites.forEachIndexed { i, item -> add(item, 1.2 * decay(i, 0.96), SeedReason.FAVORITE) }
         // Rated titles that aren't in recent history still steer recommendations.
         taste.ratings.asReversed()
             .filter { it.rating == TasteRating.LIKE || it.rating == TasteRating.LOVE }

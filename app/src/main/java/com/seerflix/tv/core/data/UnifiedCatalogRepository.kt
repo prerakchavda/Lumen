@@ -1826,16 +1826,17 @@ class UnifiedCatalogRepository @Inject constructor(
         today: LocalDate,
         availabilityFilter: AvailabilityFilter
     ): List<UnifiedMediaItem> {
+        val locale = DiscoveryLocale(metaLang, watchRegion)
         if (filterType == MediaType.MOVIE) {
             return fetchTop10Matching(availabilityFilter) { page ->
-                discoveryApi.streaming(service, MediaType.MOVIE, page, today, metaLang, watchRegion)
+                discoveryApi.streaming(service, MediaType.MOVIE, page, today, locale)
                     .filter { isReleasedOnOrBefore(it.releaseDate, today) }
                     .map { mapSeerrResult(it, MediaType.MOVIE, today) }
             }
         }
         if (filterType == MediaType.SERIES) {
             return fetchTop10Matching(availabilityFilter) { page ->
-                discoveryApi.streaming(service, MediaType.SERIES, page, today, metaLang, watchRegion)
+                discoveryApi.streaming(service, MediaType.SERIES, page, today, locale)
                     .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
                     .map { mapSeerrResult(it, MediaType.SERIES, today) }
             }
@@ -1846,7 +1847,7 @@ class UnifiedCatalogRepository @Inject constructor(
             val maxPages = if (availabilityFilter == AvailabilityFilter.ALL) 1 else 2
             val moviesDeferred = async {
                 (1..maxPages).flatMap { page ->
-                    discoveryApi.streaming(service, MediaType.MOVIE, page, today, metaLang, watchRegion)
+                    discoveryApi.streaming(service, MediaType.MOVIE, page, today, locale)
                 }
                     .filter { isReleasedOnOrBefore(it.releaseDate, today) }
                     .map { dto -> dto.popularity to mapSeerrResult(dto, MediaType.MOVIE, today) }
@@ -1854,7 +1855,7 @@ class UnifiedCatalogRepository @Inject constructor(
             }
             val tvDeferred = async {
                 (1..maxPages).flatMap { page ->
-                    discoveryApi.streaming(service, MediaType.SERIES, page, today, metaLang, watchRegion)
+                    discoveryApi.streaming(service, MediaType.SERIES, page, today, locale)
                 }
                     .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
                     .map { dto -> dto.popularity to mapSeerrResult(dto, MediaType.SERIES, today) }

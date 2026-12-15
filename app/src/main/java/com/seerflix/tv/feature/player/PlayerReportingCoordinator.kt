@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 
 /** Owns per-session reporting state and Trakt scrobbling; stop reports survive screen disposal. */
 internal class PlayerReportingCoordinator(
-    private val _uiState: StateFlow<PlayerUiState>,
+    private val uiStateFlow: StateFlow<PlayerUiState>,
     private val playbackManager: JellyfinPlaybackManager,
     private val traktAccount: TraktAccount,
     private val activeUserId: () -> String,
@@ -75,7 +75,7 @@ internal class PlayerReportingCoordinator(
     }
 
     private fun buildDefaultReportState(override: PlaybackReportState?): PlaybackReportState {
-        val state = _uiState.value
+        val state = uiStateFlow.value
         val session = state.session
         return PlaybackReportState(
             playMethod = override?.playMethod ?: session?.playMethod?.jellyfinValue,
@@ -88,7 +88,7 @@ internal class PlayerReportingCoordinator(
     }
 
     fun reportStart(positionMs: Long, reportState: PlaybackReportState? = null) {
-        val session = _uiState.value.session ?: return
+        val session = uiStateFlow.value.session ?: return
         if (session.isTrailer || session.isCinemaIntro) return
         // Already reported stopped (e.g. the next channel was tuned before this one's stream was
         // set up): a start now would bring it back on the server with nothing left to stop it.
@@ -102,7 +102,7 @@ internal class PlayerReportingCoordinator(
     }
 
     fun reportProgress(positionMs: Long, isPaused: Boolean, reportState: PlaybackReportState? = null) {
-        val state = _uiState.value
+        val state = uiStateFlow.value
         val session = state.session ?: return
         // While a new item/version is loading the old session has already been reported as stopped;
         // a late progress report would resurrect it on the server. (The "Still watching?" prompt
@@ -141,7 +141,7 @@ internal class PlayerReportingCoordinator(
      * unpauses.
      */
     fun reportBackgroundStopped(positionMs: Long, reportState: PlaybackReportState? = null) {
-        val session = _uiState.value.session ?: return
+        val session = uiStateFlow.value.session ?: return
         if (session.isTrailer || session.isCinemaIntro) return
         if (session.playSessionId == stoppedPlaySessionId) return
         backgroundStoppedPlaySessionId = session.playSessionId
@@ -149,7 +149,7 @@ internal class PlayerReportingCoordinator(
     }
 
     fun reportStopped(positionMs: Long, reportState: PlaybackReportState? = null) {
-        val session = _uiState.value.session ?: return
+        val session = uiStateFlow.value.session ?: return
         if (session.isTrailer || session.isCinemaIntro) return
         // Once per play session (e.g. a channel change while the previous one is still loading).
         if (session.playSessionId == stoppedPlaySessionId) return

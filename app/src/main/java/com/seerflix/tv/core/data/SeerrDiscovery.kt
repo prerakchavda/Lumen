@@ -13,6 +13,8 @@ private const val MOVIE_VOTES = 25
 private const val TV_VOTES = 10
 private const val STREAMING_VOTES = 10
 
+internal data class DiscoveryLocale(val language: String, val region: String)
+
 internal data class DiscoveryFilters(
     val genre: String? = null,
     val sortBy: String = "popularity.desc",
@@ -61,11 +63,11 @@ internal class SeerrDiscovery(
         type: MediaType,
         page: Int,
         today: LocalDate,
-        language: String,
-        region: String
+        locale: DiscoveryLocale
     ): List<SeerrMediaResultDto> {
         val filters = DiscoveryFilters(voteCountGte = STREAMING_VOTES)
-        return load(Page(type, page, language, today, filters, Market(region, service.providerIds)))
+        val market = Market(locale.region, service.providerIds)
+        return load(Page(type, page, locale.language, today, filters, market))
     }
 
     suspend fun curated(

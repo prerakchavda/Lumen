@@ -122,7 +122,6 @@ internal fun LiveTvGuideContent(
     channels: List<LiveTvChannel>,
     onTuneChannel: (String) -> Unit,
     onOpenChannelMenu: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram?) -> Unit = { _, _ -> },
-    onToggleChannelFavorite: (LiveTvChannel) -> Unit = {},
     recentChannelIds: List<String> = emptyList(),
     hiddenChannelIds: List<String> = emptyList(),
     reminderProgramIds: Set<String> = emptySet(),

@@ -38,43 +38,6 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
-/**
- * TiviMate-inspired deep midnight slate & translucent glass tokens for the IPTV experience.
- * Uses Lumen's active [SeerflixTokens.colors.accent] for focus highlights and live indicators
- * so the IPTV hub feels cohesive with the user's chosen preset while keeping a sleek broadcast-TV aesthetic.
- */
-internal object TiviPalette {
-    val canvasTop = Color(0xFF0D1320)
-    val canvasBottom = Color(0xFF070A11)
-    val railBg = Color(0xF20A0F1A)
-    val panelBg = Color(0xE6101726)
-    val panelGlass = Color(0xD90E1522)
-    val cardSurface = Color(0xFF131C2C)
-    val cardElevated = Color(0xFF1A2538)
-    val rowFocused = Color(0xFF21314A)
-    val guideOnAir = Color(0xFF182438)
-    val guidePast = Color(0xFF0E1522)
-    val guideFuture = Color(0xFF131B2A)
-    val epgOverlayBg = Color(0xCC090F1B)
-    val epgOverlayHeader = Color(0xD90D1524)
-    val epgBlockOnAir = Color(0xB818263C)
-    val epgBlockPast = Color(0x990D1420)
-    val epgBlockFuture = Color(0xA6131D2E)
-    val epgBlockFocused = Color(0xE6223552)
-    val hairline = Color(0x1AFFFFFF)
-    val hairlineStrong = Color(0x30FFFFFF)
-    val logoPlate = Color(0xFF182234)
-    val textPrimary = Color(0xFFF3F6FC)
-    val textSecondary = Color(0xFF9FB0C8)
-    val textMuted = Color(0xFF6B7D96)
-    val liveRed = Color(0xFFEF4444)
-    val gold = Color(0xFFF5B82E)
-    val badgeBg = Color(0x22FFFFFF)
-
-    val canvasBrush: Brush
-        get() = Brush.verticalGradient(listOf(canvasTop, canvasBottom))
-}
-
 /** Live wall clock shown in the top-right corner of the guide and player overlays. */
 @Composable
 internal fun LiveClock(
