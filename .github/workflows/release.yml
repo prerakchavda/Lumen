@@ -20,6 +20,37 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Stable releases must be built from code already integrated into main.
+      # Never rewrite main or publish an APK from an unmerged release branch.
+      - name: Verify release source is integrated into main
+        env:
+          REQUESTED_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+            echo '::error::Invalid release tag'
+            exit 1
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+              echo '::error::Merge the release commit into main before publishing a stable release.'
+              exit 1
+            fi
+          fi
+          if git ls-remote --exit-code --refs origin "refs/tags/$REQUESTED_TAG" >/dev/null; then
+            git fetch origin "refs/tags/$REQUESTED_TAG:refs/tags/$REQUESTED_TAG"
+            if [[ "$(git rev-parse "refs/tags/$REQUESTED_TAG^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+              echo '::error::The requested tag points to a different commit than the build.'
+              exit 1
+            fi
+          else
+            status=$?
+            if [[ "$status" != 2 ]]; then exit "$status"; fi
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
