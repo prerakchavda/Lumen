@@ -23,8 +23,10 @@ internal class HomeHeroPreviewCoordinator(
     private val trailerResolver: YouTubeTrailerResolver
 ) {
     @Volatile private var focusPreviewJob: Job? = null
+
     /** The item the hero is showing or about to show (the target of [focusPreviewJob]). */
     @Volatile private var focusTargetId: String? = null
+
     /** False while Home is scrolled into the rows (the hero, and so its trailer, is off screen). */
     @Volatile private var heroVisible = true
 
@@ -35,11 +37,14 @@ internal class HomeHeroPreviewCoordinator(
             // Back at the top: resolve the trailer that was skipped while scrolled away.
             val featured = _featuredState.value.featuredItem ?: _uiState.value.featuredItem ?: return
             val state = _uiState.value
-            if (_featuredState.value.previewStream == null && state.profile?.let { it.autoplayPreviews && !it.reduceMotion } == true) {
+            if (_featuredState.value.previewStream == null && state.profile?.let {
+                    it.autoplayPreviews && !it.reduceMotion
+                } == true) {
                 onItemFocused(featured, force = true)
             }
         }
     }
+
     /** Cancel outstanding work before changing profile or parental constraints. */
     fun reset() {
         focusPreviewJob?.cancel()
@@ -103,7 +108,9 @@ internal class HomeHeroPreviewCoordinator(
                     _featuredState.update { state ->
                         if (state.featuredItem?.id == item.id) {
                             state.copy(featuredItem = merged)
-                        } else state
+                        } else {
+                            state
+                        }
                     }
                 }
             } else {
@@ -124,10 +131,11 @@ internal class HomeHeroPreviewCoordinator(
                 _featuredState.update { state ->
                     if (state.featuredItem?.id == item.id) {
                         state.copy(previewStream = stream)
-                    } else state
+                    } else {
+                        state
+                    }
                 }
             }
         }
     }
-
 }

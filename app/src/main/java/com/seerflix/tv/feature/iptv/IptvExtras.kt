@@ -330,7 +330,13 @@ internal fun CatchupDialog(state: IptvCatchupState, onPlay: (IptvProgramme) -> U
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
         val nowSec = System.currentTimeMillis() / 1000
         // Panels that flag recorded shows: list only those. Others don't flag any: list the archive window.
-        val shows = state.programmes.let { all -> if (all.any { it.hasArchive }) all.filter { it.hasArchive || it.isOnAir(nowSec) } else all }
+        val shows = state.programmes.let { all -> if (all.any {
+                it.hasArchive
+            }) {
+            all.filter { it.hasArchive || it.isOnAir(nowSec) }
+        } else {
+            all
+        } }
         when {
             state.loading -> Text(S.iptvCatchupLoading, color = TiviPalette.textMuted, fontSize = 14.sp)
             state.failed -> Text(S.iptvCatchupFailed, color = TiviPalette.textSecondary, fontSize = 14.sp)
@@ -351,7 +357,11 @@ internal fun CatchupDialog(state: IptvCatchupState, onPlay: (IptvProgramme) -> U
                                 color = colors.accent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 10.dp, top = if (index == 0) 0.dp else 12.dp, bottom = 4.dp)
+                                modifier = Modifier.padding(
+                                    start = 10.dp,
+                                    top = if (index == 0) 0.dp else 12.dp,
+                                    bottom = 4.dp
+                                )
                             )
                         }
                         val onAir = p.isOnAir(nowSec)
@@ -406,7 +416,12 @@ internal fun CatchupDialog(state: IptvCatchupState, onPlay: (IptvProgramme) -> U
                 runCatching { first.requestFocus() }
             }
             Spacer(Modifier.weight(1f))
-            ActionButton(S.iptvClose, primary = true, modifier = Modifier.fillMaxWidth().focusRequester(first), onClick = onDismiss)
+            ActionButton(
+                S.iptvClose,
+                primary = true,
+                modifier = Modifier.fillMaxWidth().focusRequester(first),
+                onClick = onDismiss
+            )
         }
     }
 }
@@ -414,7 +429,10 @@ internal fun CatchupDialog(state: IptvCatchupState, onPlay: (IptvProgramme) -> U
 private fun dayLabel(epochSec: Long, today: String, yesterday: String): String {
     val cal = Calendar.getInstance()
     val todayStart = cal.apply {
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
     }.timeInMillis / 1000
     return when {
         epochSec >= todayStart -> today
@@ -456,9 +474,13 @@ internal fun CategoryMenuDialog(
             primary = true,
             modifier = Modifier.fillMaxWidth().focusRequester(first)
         ) {
-            onTogglePin(); onDismiss()
+            onTogglePin()
+            onDismiss()
         }
-        ActionButton(S.iptvHideCategory, primary = false, modifier = Modifier.fillMaxWidth()) { onHide(); onDismiss() }
+        ActionButton(S.iptvHideCategory, primary = false, modifier = Modifier.fillMaxWidth()) {
+            onHide()
+            onDismiss()
+        }
         Spacer(Modifier.weight(1f))
         ActionButton(S.iptvCancel, primary = false, modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
     }
@@ -479,7 +501,12 @@ internal fun HiddenCategoriesDialog(hidden: Map<String, String>, onUnhide: (Stri
         if (hidden.isEmpty()) {
             Text(S.iptvHiddenEmpty, color = TiviPalette.textSecondary, fontSize = 14.sp)
             Spacer(Modifier.weight(1f))
-            ActionButton(S.iptvClose, primary = true, modifier = Modifier.fillMaxWidth().focusRequester(first), onClick = onDismiss)
+            ActionButton(
+                S.iptvClose,
+                primary = true,
+                modifier = Modifier.fillMaxWidth().focusRequester(first),
+                onClick = onDismiss
+            )
             return@SideDrawerDialog
         }
         Text(S.iptvHiddenHint, color = TiviPalette.textMuted, fontSize = 13.sp)
@@ -539,7 +566,12 @@ internal fun ProgrammeDialog(
             ChannelLogo(channel.logoUrl, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(channel.name, color = TiviPalette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    channel.name,
+                    color = TiviPalette.textSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Text(
                     dayLabel(programme.startEpochSec, S.iptvToday, S.iptvYesterday) + " · " + timeRange(programme),
                     color = colors.accent,
@@ -633,7 +665,13 @@ internal fun IptvGuide(
             when (state.selectedCategoryId) {
                 IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavChannels
                 IptvVirtualCategory.RECENT -> S.iptvEmptyRecentChannels
-                else -> if (state.query.isNotBlank()) S.iptvNoChannelsMatch.format(state.query.trim()) else S.iptvNoChannelsInCategory
+                else -> if (state.query.isNotBlank()) {
+                    S.iptvNoChannelsMatch.format(
+                        state.query.trim()
+                    )
+                } else {
+                    S.iptvNoChannelsInCategory
+                }
             }
         )
         return
@@ -862,9 +900,26 @@ internal fun IptvGuide(
                                         modifier = Modifier
                                             .offset(x = x)
                                             .width(w)
-                                            .then(if (index == 0 && i == firstOnAir) Modifier.focusRequester(firstResult) else Modifier),
+                                            .then(
+                                                if (index == 0 && i == firstOnAir) {
+                                                    Modifier.focusRequester(
+                                                        firstResult
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            ),
                                         onFocus = { focused = channel to p },
-                                        onClick = { if (p.isOnAir(System.currentTimeMillis() / 1000)) onWatch(channel) else onProgramme(channel, p) },
+                                        onClick = {
+                                            if (p.isOnAir(
+                                                    System.currentTimeMillis() / 1000
+                                                )
+                                            ) {
+                                                onWatch(channel)
+                                            } else {
+                                                onProgramme(channel, p)
+                                            }
+                                        },
                                         onLongClick = { viewModel.toggleFavorite(IptvSection.LIVE, channel.streamId) }
                                     )
                                 }
@@ -936,12 +991,23 @@ private fun TiviMateGuideHero(
                 )
                 if (isFavorite) {
                     Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Filled.Star, contentDescription = S.iptvFavorite, tint = TiviPalette.gold, modifier = Modifier.size(15.dp))
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = S.iptvFavorite,
+                        tint = TiviPalette.gold,
+                        modifier = Modifier.size(15.dp)
+                    )
                 }
                 if (channel.hasArchive) {
                     Spacer(Modifier.width(8.dp))
                     TechBadge(
-                        text = if (channel.archiveDays > 0) S.iptvCatchupDays.format(channel.archiveDays) else S.iptvCatchup,
+                        text = if (channel.archiveDays > 0) {
+                            S.iptvCatchupDays.format(
+                                channel.archiveDays
+                            )
+                        } else {
+                            S.iptvCatchup
+                        },
                         background = colors.accent.copy(alpha = 0.16f),
                         textColor = colors.accent,
                         borderColor = colors.accent.copy(alpha = 0.4f)
@@ -963,7 +1029,10 @@ private fun TiviMateGuideHero(
                 if (programme != null) {
                     Spacer(Modifier.height(4.dp))
                     val onAir = programme.isOnAir(nowSec)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
                             timeRange(programme),
                             color = if (onAir) colors.accent else TiviPalette.textSecondary,

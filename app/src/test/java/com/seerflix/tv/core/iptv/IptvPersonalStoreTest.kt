@@ -33,8 +33,13 @@ class IptvPersonalStoreTest {
     }
 
     private val movie = IptvResumeEntry(
-        key = "movies:42", kind = "MOVIES", id = 42, title = "Feature",
-        positionMs = 75_000, durationMs = 300_000, updatedAtMs = 100
+        key = "movies:42",
+        kind = "MOVIES",
+        id = 42,
+        title = "Feature",
+        positionMs = 75_000,
+        durationMs = 300_000,
+        updatedAtMs = 100
     )
 
     @Test fun sameTitleCanBeCompleteForOneViewerAndInProgressForAnother() = withStore { store ->

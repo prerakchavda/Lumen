@@ -22,6 +22,7 @@ internal class PlayerReportingCoordinator(
 
     /** Play session handed to an external player (reporting restarts if playback resumes here). */
     private var externalHandoffPlaySessionId: String? = null
+
     /** Play session stopped when the app moved to the background (restarts only if explicitly unpaused). */
     private var backgroundStoppedPlaySessionId: String? = null
     fun restartAfterFailedHandoff(sessionId: String, positionMs: Long) {

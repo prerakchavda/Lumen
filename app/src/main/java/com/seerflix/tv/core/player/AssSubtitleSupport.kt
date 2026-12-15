@@ -244,16 +244,18 @@ object AssSubtitleParser {
         val list = spans.toMutableList()
         while (list.isNotEmpty()) {
             val trimmed = list.first().text.trimStart()
-            if (trimmed.isEmpty()) list.removeAt(0)
-            else {
+            if (trimmed.isEmpty()) {
+                list.removeAt(0)
+            } else {
                 list[0] = list.first().copy(text = trimmed)
                 break
             }
         }
         while (list.isNotEmpty()) {
             val trimmed = list.last().text.trimEnd()
-            if (trimmed.isEmpty()) list.removeAt(list.lastIndex)
-            else {
+            if (trimmed.isEmpty()) {
+                list.removeAt(list.lastIndex)
+            } else {
                 list[list.lastIndex] = list.last().copy(text = trimmed)
                 break
             }

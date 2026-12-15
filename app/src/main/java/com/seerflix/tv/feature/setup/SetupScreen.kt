@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.setup
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,13 +29,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import com.seerflix.tv.ui.components.TvTextFieldContainer
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -56,10 +53,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.DiscoveredServer
 import com.seerflix.tv.core.network.QrCodeGenerator
+import com.seerflix.tv.ui.components.TvTextFieldContainer
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -272,7 +272,13 @@ fun SetupContent(
                         .height(48.dp)
                         .clip(buttonCorner)
                         .background(if (btnFocused) colors.accentDark else colors.accent)
-                        .then(if (btnFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, buttonCorner) else Modifier)
+                        .then(
+                            if (btnFocused) Modifier.border(
+                                focusRing(2.dp),
+                                colors.focusBorder,
+                                buttonCorner
+                            ) else Modifier
+                        )
                         .focusRequester(connectButtonFocusRequester)
                         .onFocusChanged { btnFocused = it.isFocused }
                         // Stay focusable while testing (a disabled clickable drops D-pad focus).
@@ -436,31 +442,31 @@ private fun SetupUrlField(
         modifier = Modifier.fillMaxWidth(),
         focusRingColor = colors.accent
     ) { fieldModifier ->
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label, fontSize = 12.sp) },
-        placeholder = { Text(placeholder, fontSize = 12.sp) },
-        singleLine = true,
-        // URL keyboard + "Next" so the TV IME's action key advances to the next field instead of
-        // doing nothing (the default action for a single-line field).
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
-        // The Seerr API key is an admin credential: don't show it on the TV screen.
-        visualTransformation = if (keyboardType == KeyboardType.Password) {
-            androidx.compose.ui.text.input.PasswordVisualTransformation()
-        } else {
-            androidx.compose.ui.text.input.VisualTransformation.None
-        },
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = colors.white,
-            unfocusedTextColor = colors.textPrimary,
-            focusedBorderColor = colors.accent,
-            unfocusedBorderColor = colors.badgeBorder,
-            focusedLabelColor = colors.white,
-            unfocusedLabelColor = colors.textSecondary
-        ),
-        modifier = fieldModifier.fillMaxWidth()
-    )
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label, fontSize = 12.sp) },
+            placeholder = { Text(placeholder, fontSize = 12.sp) },
+            singleLine = true,
+            // URL keyboard + "Next" so the TV IME's action key advances to the next field instead of
+            // doing nothing (the default action for a single-line field).
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
+            // The Seerr API key is an admin credential: don't show it on the TV screen.
+            visualTransformation = if (keyboardType == KeyboardType.Password) {
+                androidx.compose.ui.text.input.PasswordVisualTransformation()
+            } else {
+                androidx.compose.ui.text.input.VisualTransformation.None
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colors.white,
+                unfocusedTextColor = colors.textPrimary,
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = colors.badgeBorder,
+                focusedLabelColor = colors.white,
+                unfocusedLabelColor = colors.textSecondary
+            ),
+            modifier = fieldModifier.fillMaxWidth()
+        )
     }
 }
 
@@ -481,7 +487,13 @@ private fun SetupSwitchTile(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
+            .then(
+                if (focused) Modifier.border(
+                    focusRing(2.dp),
+                    colors.focusBorder,
+                    RoundedCornerShape(8.dp)
+                ) else Modifier
+            )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -580,4 +592,3 @@ private fun DiscoveredServerChip(
         Text(server.address, color = colors.textSecondary, fontSize = 11.sp)
     }
 }
-

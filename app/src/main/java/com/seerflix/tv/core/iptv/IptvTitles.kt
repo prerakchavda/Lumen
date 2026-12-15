@@ -31,10 +31,12 @@ object IptvTitles {
     )
 
     private val TAG_ALT = TAGS.joinToString("|") { Regex.escape(it) }
+
     /** `EN - `, `EN: `, `|EN| `, `[EN] `, `(EN) `, `EN| ` at the start. */
     private val LEADING_TAG = Regex(
         """^\s*(?:[\[(|]\s*(?:$TAG_ALT)(?:[\s/+-]+(?:$TAG_ALT))*\s*[\])|]\s*[-:|]?|(?:$TAG_ALT)(?:[\s/+-]+(?:$TAG_ALT))*\s*[-:|])\s*"""
     )
+
     /** Tags at the end: `[4K]`, `(MULTI)`, ` 4K`, ` - FHD`, `|EN|`. */
     private val TRAILING_TAG = Regex(
         """\s*(?:[\[(|]\s*(?:$TAG_ALT)(?:[\s/+-]+(?:$TAG_ALT))*\s*[\])|]|[-|]?\s+(?:$TAG_ALT))\s*$"""

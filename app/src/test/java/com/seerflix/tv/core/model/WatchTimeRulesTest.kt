@@ -60,7 +60,11 @@ class WatchTimeRulesTest {
 
     @Test
     fun `minutes left rounds up and stops at zero`() {
-        val limited = profile.copy(dailyWatchLimitMinutes = 30, watchTimeDay = "2026-03-10", watchTimeTodayMs = 10 * 60_000L + 1)
+        val limited = profile.copy(
+            dailyWatchLimitMinutes = 30,
+            watchTimeDay = "2026-03-10",
+            watchTimeTodayMs = 10 * 60_000L + 1
+        )
         assertEquals(20L, WatchTimeRules.minutesLeftToday(limited, evening))
         assertEquals(0L, WatchTimeRules.minutesLeftToday(limited.copy(watchTimeTodayMs = 40 * 60_000L), evening))
         assertNull(WatchTimeRules.minutesLeftToday(profile, evening))

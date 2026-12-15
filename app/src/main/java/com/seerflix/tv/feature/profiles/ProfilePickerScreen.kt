@@ -1,9 +1,6 @@
 package com.seerflix.tv.feature.profiles
 
-import com.seerflix.tv.ui.components.tvFocusScale
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,16 +32,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import com.seerflix.tv.ui.components.TvTextFieldContainer
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,13 +49,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -72,7 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil3.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.AssSubtitleMode
@@ -82,7 +75,10 @@ import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.model.WatchTimeRules
+import com.seerflix.tv.ui.components.TvTextFieldContainer
+import com.seerflix.tv.ui.components.tvFocusScale
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 
 @Composable
 fun ProfilePickerScreen(
@@ -151,7 +147,9 @@ fun ProfilePickerContent(
             // instead); retry for a few frames until the request sticks.
             repeat(5) {
                 androidx.compose.runtime.withFrameNanos { }
-                if (runCatching { firstTileFocusRequester.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return@LaunchedEffect
+                if (runCatching {
+                        firstTileFocusRequester.requestFocus(FocusDirection.Enter)
+                    }.getOrDefault(false)) return@LaunchedEffect
             }
         }
     }
@@ -225,7 +223,9 @@ fun ProfilePickerContent(
 
                 AddProfileTile(
                     onClick = onOpenAddProfile,
-                    modifier = if (state.profiles.isEmpty()) Modifier.focusRequester(firstTileFocusRequester) else Modifier
+                    modifier = if (state.profiles.isEmpty()) Modifier.focusRequester(
+                        firstTileFocusRequester
+                    ) else Modifier
                 )
             }
         }
@@ -336,43 +336,49 @@ fun ProfilePickerContent(
                             }
                         }
                     }
-                    TvTextFieldContainer(modifier = Modifier.fillMaxWidth(), focusRingColor = colors.accent) { fieldModifier ->
-                    OutlinedTextField(
-                        value = state.username,
-                        onValueChange = onUpdateUsername,
-                        label = { Text(strings.profileUsername) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = colors.white,
-                            unfocusedTextColor = colors.textPrimary,
-                            focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.badgeBorder
-                        ),
-                        modifier = fieldModifier.fillMaxWidth()
-                    )
+                    TvTextFieldContainer(
+                        modifier = Modifier.fillMaxWidth(),
+                        focusRingColor = colors.accent
+                    ) { fieldModifier ->
+                        OutlinedTextField(
+                            value = state.username,
+                            onValueChange = onUpdateUsername,
+                            label = { Text(strings.profileUsername) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = colors.white,
+                                unfocusedTextColor = colors.textPrimary,
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.badgeBorder
+                            ),
+                            modifier = fieldModifier.fillMaxWidth()
+                        )
                     }
-                    TvTextFieldContainer(modifier = Modifier.fillMaxWidth(), focusRingColor = colors.accent) { fieldModifier ->
-                    OutlinedTextField(
-                        value = state.password,
-                        onValueChange = onUpdatePassword,
-                        label = { Text(strings.profilePassword) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        // Password keyboard (no suggestions) and "Done" submits straight from the IME.
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { onSignInWithPassword() }),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = colors.white,
-                            unfocusedTextColor = colors.textPrimary,
-                            focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.badgeBorder
-                        ),
-                        modifier = fieldModifier.fillMaxWidth()
-                    )
+                    TvTextFieldContainer(
+                        modifier = Modifier.fillMaxWidth(),
+                        focusRingColor = colors.accent
+                    ) { fieldModifier ->
+                        OutlinedTextField(
+                            value = state.password,
+                            onValueChange = onUpdatePassword,
+                            label = { Text(strings.profilePassword) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            // Password keyboard (no suggestions) and "Done" submits straight from the IME.
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { onSignInWithPassword() }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = colors.white,
+                                unfocusedTextColor = colors.textPrimary,
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.badgeBorder
+                            ),
+                            modifier = fieldModifier.fillMaxWidth()
+                        )
                     }
                     DialogButton(
                         text = if (state.isAuthenticating) strings.profileSigningIn else strings.profileSignIn,
@@ -531,7 +537,12 @@ fun PinEntryCard(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Icon(Icons.Filled.Lock, contentDescription = null, tint = colors.accent, modifier = Modifier.size(28.dp))
-        Text(strings.profileEnterPin.format(profileName), color = colors.white, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(
+            strings.profileEnterPin.format(profileName),
+            color = colors.white,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
 
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             repeat(4) { idx ->
@@ -669,7 +680,11 @@ private fun ProfileSettingsDialog(
 
             // Section tabs
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(strings.profileTabAppearance, strings.profileTabTheater, strings.profileTabKids).forEachIndexed { idx, title ->
+                listOf(
+                    strings.profileTabAppearance,
+                    strings.profileTabTheater,
+                    strings.profileTabKids
+                ).forEachIndexed { idx, title ->
                     PrefChip(
                         label = title,
                         selected = activeSection == idx,
@@ -681,7 +696,12 @@ private fun ProfileSettingsDialog(
 
             when (activeSection) {
                 0 -> {
-                    Text(strings.profileUiPreset, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.profileUiPreset,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         UiPreset.entries.forEach { preset ->
                             PrefChip(
@@ -698,7 +718,12 @@ private fun ProfileSettingsDialog(
                         fontSize = 11.sp
                     )
 
-                    Text(strings.profileAppLanguage, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.profileAppLanguage,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         com.seerflix.tv.core.i18n.SupportedLanguages.forEach { (code, label) ->
                             PrefChip(
@@ -710,7 +735,12 @@ private fun ProfileSettingsDialog(
                         }
                     }
 
-                    Text(strings.profileMetadataLanguage, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.profileMetadataLanguage,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         com.seerflix.tv.core.i18n.SupportedLanguages.forEach { (code, label) ->
                             PrefChip(
@@ -722,7 +752,12 @@ private fun ProfileSettingsDialog(
                         }
                     }
 
-                    Text(strings.customizeStartupTab, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.customizeStartupTab,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     val tabList = com.seerflix.tv.core.model.HomeTabId.entries
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         tabList.take(4).forEach { tab ->
@@ -778,7 +813,12 @@ private fun ProfileSettingsDialog(
                         onToggle = { stereoDownmix = !stereoDownmix }
                     )
 
-                    Text(strings.profileAssSubtitles, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.profileAssSubtitles,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         com.seerflix.tv.core.model.AssSubtitleMode.entries.forEach { mode ->
                             PrefChip(
@@ -790,7 +830,12 @@ private fun ProfileSettingsDialog(
                         }
                     }
 
-                    Text(strings.settingsFrameRateTitle, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.settingsFrameRateTitle,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         com.seerflix.tv.core.model.FrameRateMatchMode.entries.forEach { mode ->
                             PrefChip(
@@ -802,9 +847,21 @@ private fun ProfileSettingsDialog(
                         }
                     }
 
-                    Text(strings.profilePreferredLanguage, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.profilePreferredLanguage,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(null to strings.commonDefault, "eng" to "Eng", "spa" to "Spa", "fra" to "Fra", "deu" to "Deu", "jpn" to "Jpn").forEach { (code, label) ->
+                        listOf(
+                            null to strings.commonDefault,
+                            "eng" to "Eng",
+                            "spa" to "Spa",
+                            "fra" to "Fra",
+                            "deu" to "Deu",
+                            "jpn" to "Jpn"
+                        ).forEach { (code, label) ->
                             PrefChip(
                                 label = strings.profileAudioChip.format(label),
                                 selected = audioLang == code,
@@ -814,7 +871,15 @@ private fun ProfileSettingsDialog(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(null to strings.commonDefault, "off" to strings.optionOff, "eng" to "Eng", "spa" to "Spa", "fra" to "Fra", "deu" to "Deu", "jpn" to "Jpn").forEach { (code, label) ->
+                        listOf(
+                            null to strings.commonDefault,
+                            "off" to strings.optionOff,
+                            "eng" to "Eng",
+                            "spa" to "Spa",
+                            "fra" to "Fra",
+                            "deu" to "Deu",
+                            "jpn" to "Jpn"
+                        ).forEach { (code, label) ->
                             PrefChip(
                                 label = strings.profileSubtitleChip.format(label),
                                 selected = subLang == code,
@@ -824,7 +889,12 @@ private fun ProfileSettingsDialog(
                         }
                     }
 
-                    Text(strings.settingsSubtitleModeTitle, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.settingsSubtitleModeTitle,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         com.seerflix.tv.core.model.SubtitleSelectionMode.entries.forEach { mode ->
                             PrefChip(
@@ -856,7 +926,12 @@ private fun ProfileSettingsDialog(
                         )
                     }
 
-                    Text(strings.profileMaxRating, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.profileMaxRating,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         com.seerflix.tv.core.model.ContentRatingLimit.entries.forEach { limit ->
                             PrefChip(
@@ -868,12 +943,20 @@ private fun ProfileSettingsDialog(
                         }
                     }
 
-                    Text(strings.profileWatchTimeSection, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.profileWatchTimeSection,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Text(strings.profileDailyLimit, color = colors.textMuted, fontSize = 11.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         WatchTimeRules.LIMIT_CHOICES_MINUTES.forEach { minutes ->
                             PrefChip(
-                                label = if (minutes == 0) strings.optionOff else WatchTimeRules.formatDuration(minutes.toLong(), strings),
+                                label = if (minutes == 0) strings.optionOff else WatchTimeRules.formatDuration(
+                                    minutes.toLong(),
+                                    strings
+                                ),
                                 selected = dailyWatchLimit == minutes,
                                 onClick = { dailyWatchLimit = minutes },
                                 modifier = Modifier.weight(1f)
@@ -905,7 +988,10 @@ private fun ProfileSettingsDialog(
                         ) {
                             Text(
                                 text = strings.profileWatchedToday.format(
-                                    WatchTimeRules.formatDuration(if (resetWatchToday) 0L else usedTodayMinutes, strings)
+                                    WatchTimeRules.formatDuration(
+                                        if (resetWatchToday) 0L else usedTodayMinutes,
+                                        strings
+                                    )
                                 ),
                                 color = colors.textSecondary,
                                 fontSize = 12.sp,
@@ -935,30 +1021,37 @@ private fun ProfileSettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TvTextFieldContainer(modifier = Modifier.weight(1f), focusRingColor = colors.accent) { fieldModifier ->
-                        OutlinedTextField(
-                            value = pinCode,
-                            onValueChange = { raw ->
-                                val digits = raw.filter { it.isDigit() }.take(4)
-                                pinCode = digits
-                                pinValidationError = null
-                                if (digits.isNotEmpty()) clearPin = false
-                            },
-                            placeholder = { Text(if (profile.hasPin && !clearPin) strings.profilePinNewPlaceholder else strings.profilePinPlaceholder) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.NumberPassword,
-                                imeAction = ImeAction.Done
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = colors.white,
-                                unfocusedTextColor = colors.textPrimary,
-                                focusedBorderColor = colors.accent,
-                                unfocusedBorderColor = colors.badgeBorder
-                            ),
-                            modifier = fieldModifier.fillMaxWidth()
-                        )
+                        TvTextFieldContainer(
+                            modifier = Modifier.weight(1f),
+                            focusRingColor = colors.accent
+                        ) { fieldModifier ->
+                            OutlinedTextField(
+                                value = pinCode,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }.take(4)
+                                    pinCode = digits
+                                    pinValidationError = null
+                                    if (digits.isNotEmpty()) clearPin = false
+                                },
+                                placeholder = {
+                                    Text(
+                                        if (profile.hasPin && !clearPin) strings.profilePinNewPlaceholder else strings.profilePinPlaceholder
+                                    )
+                                },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.NumberPassword,
+                                    imeAction = ImeAction.Done
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = colors.white,
+                                    unfocusedTextColor = colors.textPrimary,
+                                    focusedBorderColor = colors.accent,
+                                    unfocusedBorderColor = colors.badgeBorder
+                                ),
+                                modifier = fieldModifier.fillMaxWidth()
+                            )
                         }
                         if (profile.hasPin && !clearPin) {
                             DialogButton(
@@ -1064,7 +1157,13 @@ private fun PreferenceSwitchRow(
             }
             .clip(RoundedCornerShape(6.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+            .then(
+                if (focused) Modifier.border(
+                    focusRing(2.dp),
+                    colors.focusBorder,
+                    RoundedCornerShape(6.dp)
+                ) else Modifier
+            )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onToggle)
             .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1140,8 +1239,11 @@ private fun NetflixAvatarTile(
                 .clip(shape)
                 .background(Color(profile.avatarColorHex))
                 .then(
-                    if (focused) Modifier.border(focusRing(3.dp), colors.focusBorder, shape)
-                    else Modifier
+                    if (focused) {
+                        Modifier.border(focusRing(3.dp), colors.focusBorder, shape)
+                    } else {
+                        Modifier
+                    }
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1196,7 +1298,12 @@ private fun NetflixAvatarTile(
                         .background(colors.background.copy(alpha = 0.8f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Lock, contentDescription = AppStrings.current.profilePinProtected, tint = colors.white, modifier = Modifier.size(14.dp))
+                    Icon(
+                        Icons.Filled.Lock,
+                        contentDescription = AppStrings.current.profilePinProtected,
+                        tint = colors.white,
+                        modifier = Modifier.size(14.dp)
+                    )
                 }
             }
         }
@@ -1278,8 +1385,11 @@ private fun AddProfileTile(
                 .clip(shape)
                 .background(if (focused) colors.surfaceElevated else colors.surface)
                 .then(
-                    if (focused) Modifier.border(focusRing(3.dp), colors.focusBorder, shape)
-                    else Modifier.border(1.dp, colors.badgeBorder, shape)
+                    if (focused) {
+                        Modifier.border(focusRing(3.dp), colors.focusBorder, shape)
+                    } else {
+                        Modifier.border(1.dp, colors.badgeBorder, shape)
+                    }
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1319,7 +1429,13 @@ private fun DialogButton(
                     else -> colors.surface
                 }
             )
-            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+            .then(
+                if (focused) Modifier.border(
+                    focusRing(2.dp),
+                    colors.focusBorder,
+                    RoundedCornerShape(6.dp)
+                ) else Modifier
+            )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

@@ -8,8 +8,12 @@ import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.isAdultCategoryName
 
 internal fun IptvChannel.toPlayable() = IptvPlayable(
-    kind = IptvSection.LIVE, id = streamId, title = name,
-    imageUrl = logoUrl, channelNumber = number, hasArchive = hasArchive
+    kind = IptvSection.LIVE,
+    id = streamId,
+    title = name,
+    imageUrl = logoUrl,
+    channelNumber = number,
+    hasArchive = hasArchive
 )
 
 internal class ChannelVisibility(
@@ -26,8 +30,13 @@ internal class ChannelVisibility(
 
     fun allows(channel: IptvChannel): Boolean {
         val id = channel.categoryId
-        if (id != null && (id in excluded ||
-                (hidden.isNotEmpty() && IptvRepository.categoryKey(IptvSection.LIVE, id) in hidden))) return false
+        if (id != null && (
+                id in excluded ||
+                    (hidden.isNotEmpty() && IptvRepository.categoryKey(IptvSection.LIVE, id) in hidden)
+                )
+        ) {
+            return false
+        }
         return !hideAdult || !isAdultCategoryName(channel.name)
     }
 }

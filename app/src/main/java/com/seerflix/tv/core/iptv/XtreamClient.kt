@@ -42,7 +42,9 @@ class XtreamClient(
         parseAccountInfo(root)
     }
 
-    suspend fun categories(account: IptvAccount, section: IptvSection): List<IptvCategory> = withContext(Dispatchers.IO) {
+    suspend fun categories(account: IptvAccount, section: IptvSection): List<IptvCategory> = withContext(
+        Dispatchers.IO
+    ) {
         val action = when (section) {
             IptvSection.LIVE -> "get_live_categories"
             IptvSection.MOVIES -> "get_vod_categories"
@@ -51,16 +53,30 @@ class XtreamClient(
         streamArray(account, action, emptyMap()) { parseCategory(it) }.distinctBy { it.id }
     }
 
-    suspend fun liveStreams(account: IptvAccount, categoryId: String? = null): List<IptvChannel> = withContext(Dispatchers.IO) {
+    suspend fun liveStreams(account: IptvAccount, categoryId: String? = null): List<IptvChannel> = withContext(
+        Dispatchers.IO
+    ) {
         // Some panels list a stream twice; ids must be unique for the lists on screen.
-        streamArray(account, "get_live_streams", categoryParams(categoryId)) { parseChannel(it) }.distinctBy { it.streamId }
+        streamArray(
+            account,
+            "get_live_streams",
+            categoryParams(categoryId)
+        ) { parseChannel(it) }.distinctBy { it.streamId }
     }
 
-    suspend fun vodStreams(account: IptvAccount, categoryId: String? = null): List<IptvMovie> = withContext(Dispatchers.IO) {
-        streamArray(account, "get_vod_streams", categoryParams(categoryId)) { parseMovie(it) }.distinctBy { it.streamId }
+    suspend fun vodStreams(account: IptvAccount, categoryId: String? = null): List<IptvMovie> = withContext(
+        Dispatchers.IO
+    ) {
+        streamArray(
+            account,
+            "get_vod_streams",
+            categoryParams(categoryId)
+        ) { parseMovie(it) }.distinctBy { it.streamId }
     }
 
-    suspend fun series(account: IptvAccount, categoryId: String? = null): List<IptvSeries> = withContext(Dispatchers.IO) {
+    suspend fun series(account: IptvAccount, categoryId: String? = null): List<IptvSeries> = withContext(
+        Dispatchers.IO
+    ) {
         streamArray(account, "get_series", categoryParams(categoryId)) { parseSeries(it) }.distinctBy { it.seriesId }
     }
 
@@ -69,11 +85,17 @@ class XtreamClient(
     }
 
     suspend fun seriesInfo(account: IptvAccount, series: IptvSeries): IptvSeriesDetail = withContext(Dispatchers.IO) {
-        parseSeriesDetail(getObject(account, "get_series_info", mapOf("series_id" to series.seriesId.toString())), series)
+        parseSeriesDetail(
+            getObject(account, "get_series_info", mapOf("series_id" to series.seriesId.toString())),
+            series
+        )
     }
 
-    suspend fun shortEpg(account: IptvAccount, streamId: Long, limit: Int = 4): List<IptvProgramme> = withContext(Dispatchers.IO) {
-        val root = getObject(account, "get_short_epg", mapOf("stream_id" to streamId.toString(), "limit" to limit.toString()))
+    suspend fun shortEpg(account: IptvAccount, streamId: Long, limit: Int = 4): List<IptvProgramme> = withContext(
+        Dispatchers.IO
+    ) {
+        val root =
+            getObject(account, "get_short_epg", mapOf("stream_id" to streamId.toString(), "limit" to limit.toString()))
         parseEpg(root)
     }
 
@@ -97,7 +119,9 @@ class XtreamClient(
     @OptIn(ExperimentalSerializationApi::class)
     private fun getObject(account: IptvAccount, action: String?, params: Map<String, String> = emptyMap()): JsonObject {
         http.newCall(request(account, action, params)).execute().use { response ->
-            if (response.code == 401 || response.code == 403) throw IptvAuthException("Login rejected (HTTP ${response.code})")
+            if (response.code == 401 || response.code == 403) throw IptvAuthException(
+                "Login rejected (HTTP ${response.code})"
+            )
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body ?: throw IOException("Empty response")
             val element = runCatching { json.decodeFromStream<JsonElement>(body.byteStream()) }
@@ -115,7 +139,9 @@ class XtreamClient(
         map: (JsonObject) -> T?
     ): List<T> {
         http.newCall(request(account, action, params)).execute().use { response ->
-            if (response.code == 401 || response.code == 403) throw IptvAuthException("Login rejected (HTTP ${response.code})")
+            if (response.code == 401 || response.code == 403) throw IptvAuthException(
+                "Login rejected (HTTP ${response.code})"
+            )
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body ?: return emptyList()
             return decodeObjects(BufferedInputStream(body.byteStream()), json, map)
@@ -178,10 +204,14 @@ class XtreamClient(
             "${account.serverUrl}/live/${enc(account.username)}/${enc(account.password)}/$streamId.$format"
 
         fun movieStreamUrl(account: IptvAccount, streamId: Long, extension: String): String =
-            "${account.serverUrl}/movie/${enc(account.username)}/${enc(account.password)}/$streamId.${extension.ifBlank { "mp4" }}"
+            "${account.serverUrl}/movie/${enc(
+                account.username
+            )}/${enc(account.password)}/$streamId.${extension.ifBlank { "mp4" }}"
 
         fun episodeStreamUrl(account: IptvAccount, episodeId: Long, extension: String): String =
-            "${account.serverUrl}/series/${enc(account.username)}/${enc(account.password)}/$episodeId.${extension.ifBlank { "mp4" }}"
+            "${account.serverUrl}/series/${enc(
+                account.username
+            )}/${enc(account.password)}/$episodeId.${extension.ifBlank { "mp4" }}"
 
         /** `yyyy-MM-dd HH:mm:ss` (server time) -> `yyyy-MM-dd:HH-mm`, the form timeshift links use. */
         internal fun timeshiftStart(serverStart: String): String? {
@@ -211,9 +241,10 @@ class XtreamClient(
         }
 
         fun streamUrl(account: IptvAccount, playable: IptvPlayable, liveFormat: String): String = when (playable.kind) {
-            IptvSection.LIVE -> playable.catchupStart
-                ?.let { timeshiftUrl(account, playable.id, it, playable.catchupDurationMin) }
-                ?: liveStreamUrl(account, playable.id, liveFormat)
+            IptvSection.LIVE ->
+                playable.catchupStart
+                    ?.let { timeshiftUrl(account, playable.id, it, playable.catchupDurationMin) }
+                    ?: liveStreamUrl(account, playable.id, liveFormat)
             IptvSection.MOVIES -> movieStreamUrl(account, playable.id, playable.containerExtension)
             IptvSection.SERIES -> episodeStreamUrl(account, playable.id, playable.containerExtension)
         }
@@ -238,7 +269,9 @@ class XtreamClient(
                     .toList()
                 '{' -> {
                     val obj = runCatching { json.decodeFromStream<JsonElement>(input) }.getOrNull() as? JsonObject
-                    obj?.values?.mapNotNull { (it as? JsonObject)?.let { o -> runCatching { map(o) }.getOrNull() } }.orEmpty()
+                    obj?.values?.mapNotNull { (it as? JsonObject)?.let { o -> runCatching { map(
+                        o
+                    ) }.getOrNull() } }.orEmpty()
                 }
                 else -> emptyList()
             }
@@ -386,7 +419,10 @@ class XtreamClient(
                 else -> emptyList()
             }
             val episodes = buckets.flatMap { bucket ->
-                (bucket as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> parseEpisode(o, series.seriesId) } }.orEmpty()
+                (bucket as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> parseEpisode(
+                    o,
+                    series.seriesId
+                ) } }.orEmpty()
             }
             val bySeason = episodes
                 .distinctBy { it.id }
@@ -449,7 +485,9 @@ class XtreamClient(
             if (!looksBase64) return value
             return runCatching { String(Base64.getDecoder().decode(value), Charsets.UTF_8) }
                 .getOrNull()
-                ?.takeIf { decoded -> decoded.isNotBlank() && decoded.none { it.isISOControl() && it != '\n' && it != '\r' && it != '\t' } }
+                ?.takeIf { decoded -> decoded.isNotBlank() && decoded.none {
+                    it.isISOControl() && it != '\n' && it != '\r' && it != '\t'
+                } }
                 ?: value
         }
 
@@ -467,7 +505,10 @@ class XtreamClient(
             val parts = value.split(':').mapNotNull { it.trim().toLongOrNull() }
             if (parts.size == 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
             if (parts.size == 2) return parts[0] * 60 + parts[1]
-            return Regex("""(\d+)\s*min""", RegexOption.IGNORE_CASE).find(value)?.groupValues?.get(1)?.toLongOrNull()?.times(60)
+            return Regex(
+                """(\d+)\s*min""",
+                RegexOption.IGNORE_CASE
+            ).find(value)?.groupValues?.get(1)?.toLongOrNull()?.times(60)
         }
     }
 }

@@ -1,13 +1,15 @@
 package com.seerflix.tv.feature.home
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,8 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -29,7 +29,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
@@ -41,18 +43,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.input.key.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,7 +62,6 @@ import androidx.compose.ui.window.Dialog
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.GenreFilterOption
-import androidx.compose.material.icons.filled.GridView
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.ui.components.tvFocusScale
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -154,7 +154,12 @@ private fun FilterChip(
             Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         } else if (selected && trailingIcon == null) {
-            Icon(imageVector = Icons.Filled.Check, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(14.dp)
+            )
             Spacer(Modifier.width(5.dp))
         }
         // Constant FontWeight avoids horizontal layout shift across sibling filter chips on focus.
@@ -194,68 +199,74 @@ internal fun GenreFilterBar(
     val categoriesLabel = if (isGenreActive) selectedGenre.localizedLabel(strings) else strings.homeCategories
 
     WithBringIntoViewSpec(bringIntoViewSpec) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = spec.contentStartPaddingDp.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        item(key = "categories_picker", contentType = "action_chip") {
-            FilterChip(
-                label = categoriesLabel,
-                selected = isGenreActive,
-                trailingIcon = Icons.Filled.KeyboardArrowDown,
-                onClick = { showCategoriesDialog = true }
-            )
-        }
-        if (onBrowseAll != null && browseAllLabel != null) {
-            item(key = "browse_all", contentType = "action_chip") {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = spec.contentStartPaddingDp.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            item(key = "categories_picker", contentType = "action_chip") {
                 FilterChip(
-                    label = browseAllLabel,
-                    selected = false,
-                    emphasized = true,
-                    icon = Icons.Filled.GridView,
-                    onClick = onBrowseAll
+                    label = categoriesLabel,
+                    selected = isGenreActive,
+                    trailingIcon = Icons.Filled.KeyboardArrowDown,
+                    onClick = { showCategoriesDialog = true }
                 )
             }
-        }
-        if (onOpenLibraries != null) {
-            item(key = "libraries", contentType = "action_chip") {
-                FilterChip(
-                    label = strings.actionLibraries,
-                    selected = false,
-                    icon = Icons.Filled.Folder,
-                    onClick = onOpenLibraries
-                )
-            }
-        }
-        if (onOpenCollections != null) {
-            item(key = "collections", contentType = "action_chip") {
-                FilterChip(
-                    label = strings.navCollections,
-                    selected = false,
-                    icon = Icons.Filled.VideoLibrary,
-                    onClick = onOpenCollections
-                )
-            }
-        }
-        // Availability is one chip that cycles All -> Watch Now -> Requestable, instead of its own row.
-        item(key = "availability", contentType = "action_chip") {
-            val options = if (isSeerrConfigured) {
-                AvailabilityFilter.entries
-            } else {
-                listOf(AvailabilityFilter.ALL, AvailabilityFilter.WATCH_NOW)
-            }
-            FilterChip(
-                label = if (selectedFilter == AvailabilityFilter.ALL) strings.homeFilterAllTitles else selectedFilter.localized(strings),
-                selected = selectedFilter != AvailabilityFilter.ALL,
-                icon = Icons.Filled.FilterList,
-                onClick = {
-                    val next = options[(options.indexOf(selectedFilter) + 1) % options.size]
-                    onSelectFilter(next)
+            if (onBrowseAll != null && browseAllLabel != null) {
+                item(key = "browse_all", contentType = "action_chip") {
+                    FilterChip(
+                        label = browseAllLabel,
+                        selected = false,
+                        emphasized = true,
+                        icon = Icons.Filled.GridView,
+                        onClick = onBrowseAll
+                    )
                 }
-            )
+            }
+            if (onOpenLibraries != null) {
+                item(key = "libraries", contentType = "action_chip") {
+                    FilterChip(
+                        label = strings.actionLibraries,
+                        selected = false,
+                        icon = Icons.Filled.Folder,
+                        onClick = onOpenLibraries
+                    )
+                }
+            }
+            if (onOpenCollections != null) {
+                item(key = "collections", contentType = "action_chip") {
+                    FilterChip(
+                        label = strings.navCollections,
+                        selected = false,
+                        icon = Icons.Filled.VideoLibrary,
+                        onClick = onOpenCollections
+                    )
+                }
+            }
+            // Availability is one chip that cycles All -> Watch Now -> Requestable, instead of its own row.
+            item(key = "availability", contentType = "action_chip") {
+                val options = if (isSeerrConfigured) {
+                    AvailabilityFilter.entries
+                } else {
+                    listOf(AvailabilityFilter.ALL, AvailabilityFilter.WATCH_NOW)
+                }
+                FilterChip(
+                    label = if (selectedFilter == AvailabilityFilter.ALL) {
+                        strings.homeFilterAllTitles
+                    } else {
+                        selectedFilter.localized(
+                            strings
+                        )
+                    },
+                    selected = selectedFilter != AvailabilityFilter.ALL,
+                    icon = Icons.Filled.FilterList,
+                    onClick = {
+                        val next = options[(options.indexOf(selectedFilter) + 1) % options.size]
+                        onSelectFilter(next)
+                    }
+                )
+            }
         }
-    }
     }
 
     if (showCategoriesDialog) {
@@ -337,7 +348,9 @@ private fun CategoriesPickerDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (idx == selectedIndex) Modifier.focusRequester(selectedFocusRequester) else Modifier)
+                            .then(
+                                if (idx == selectedIndex) Modifier.focusRequester(selectedFocusRequester) else Modifier
+                            )
                             .clip(itemShape)
                             .background(
                                 when {
@@ -347,8 +360,11 @@ private fun CategoriesPickerDialog(
                                 }
                             )
                             .then(
-                                if (isSelected && !focused) Modifier.border(1.dp, colors.badgeBorder, itemShape)
-                                else Modifier
+                                if (isSelected && !focused) {
+                                    Modifier.border(1.dp, colors.badgeBorder, itemShape)
+                                } else {
+                                    Modifier
+                                }
                             )
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
                             .clickable { onSelect(genre) }

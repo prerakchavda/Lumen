@@ -94,13 +94,31 @@ class MultiServerRepositoryTest {
                 "getSpecialFeatures", "getLocalTrailers" -> emptyList<JellyfinItemDto>()
                 "getPlaybackInfo" -> {
                     calls += "playbackInfo:${args[0]}"
-                    JellyfinPlaybackInfoResponse(mediaSources = item(args[0] as String).mediaSources, playSessionId = "ps-$label")
+                    JellyfinPlaybackInfoResponse(
+                        mediaSources = item(args[0] as String).mediaSources,
+                        playSessionId = "ps-$label"
+                    )
                 }
-                "markPlayed" -> { calls += "markPlayed:${args[0]}:${args[1]}"; Unit }
-                "markUnplayed" -> { calls += "markUnplayed:${args[0]}:${args[1]}"; Unit }
-                "reportPlaybackStart" -> { calls += "start:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"; Unit }
-                "reportPlaybackProgress" -> { calls += "progress:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"; Unit }
-                "reportPlaybackStopped" -> { calls += "stopped:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"; Unit }
+                "markPlayed" -> {
+                    calls += "markPlayed:${args[0]}:${args[1]}";
+                    Unit
+                }
+                "markUnplayed" -> {
+                    calls += "markUnplayed:${args[0]}:${args[1]}";
+                    Unit
+                }
+                "reportPlaybackStart" -> {
+                    calls += "start:${(args[0] as JellyfinPlaybackProgressRequest).itemId}";
+                    Unit
+                }
+                "reportPlaybackProgress" -> {
+                    calls += "progress:${(args[0] as JellyfinPlaybackProgressRequest).itemId}";
+                    Unit
+                }
+                "reportPlaybackStopped" -> {
+                    calls += "stopped:${(args[0] as JellyfinPlaybackProgressRequest).itemId}";
+                    Unit
+                }
                 "toString" -> "FakeJellyfin($label)"
                 "hashCode" -> label.hashCode()
                 "equals" -> false
@@ -224,7 +242,10 @@ class MultiServerRepositoryTest {
     @Test
     fun `Kids filtering applies to titles from every server`() = runBlocking {
         val kid = UserProfile(
-            id = homeUser, name = "Kid", jellyfinUserId = homeUser, jellyfinToken = "home-token",
+            id = homeUser,
+            name = "Kid",
+            jellyfinUserId = homeUser,
+            jellyfinToken = "home-token",
             kidsMode = true,
             serverCredentials = mapOf(friendId to ServerCredentials(friendUser, "friend-token"))
         )
@@ -248,7 +269,12 @@ class MultiServerRepositoryTest {
         repo.refreshLibraryIndex(homeUser)
 
         // Asking for the friend's copy opens the title as the home copy.
-        val details = repo.loadFullDetails(homeUser, tmdbId = null, jellyfinId = "s1a2b3~matrix", mediaType = MediaType.MOVIE).getOrThrow()
+        val details = repo.loadFullDetails(
+            homeUser,
+            tmdbId = null,
+            jellyfinId = "s1a2b3~matrix",
+            mediaType = MediaType.MOVIE
+        ).getOrThrow()
         assertEquals("matrix", details.jellyfinId)
         assertEquals(9_000L, details.resumePositionTicks)
         assertEquals(listOf("src-matrix", "s1a2b3~src-matrix"), details.mediaVersions.map { it.id })
@@ -258,12 +284,23 @@ class MultiServerRepositoryTest {
         assertTrue(details.mediaVersions[1].displayLabel.startsWith("Friend"))
 
         // A title only the friend has: one version, labelled with its server.
-        val dune = repo.loadFullDetails(homeUser, tmdbId = null, jellyfinId = "s1a2b3~dune", mediaType = MediaType.MOVIE).getOrThrow()
+        val dune = repo.loadFullDetails(
+            homeUser,
+            tmdbId = null,
+            jellyfinId = "s1a2b3~dune",
+            mediaType = MediaType.MOVIE
+        ).getOrThrow()
         assertEquals("s1a2b3~dune", dune.jellyfinId)
         assertEquals(listOf("Friend"), dune.mediaVersions.map { it.serverName })
 
         // Episodes: 1 and 2 from home, 3 only at the friend's; 2 resumes from the friend's progress.
-        val episodes = repo.loadSeasonEpisodes(homeUser, tmdbId = null, jellyfinSeriesId = "show", jellyfinSeasonId = null, seasonNumber = 1)
+        val episodes = repo.loadSeasonEpisodes(
+            homeUser,
+            tmdbId = null,
+            jellyfinSeriesId = "show",
+            jellyfinSeasonId = null,
+            seasonNumber = 1
+        )
         assertEquals(listOf("h-e1", "h-e2", "s1a2b3~f-e3"), episodes.map { it.id })
         assertEquals(4_000L, episodes[1].resumePositionTicks)
     }
@@ -297,8 +334,13 @@ class MultiServerRepositoryTest {
         playback.reportStart(session, 9_000L)
         playback.reportProgress(session, 9_500L, isPaused = false)
         playback.reportStopped(session, 9_900L)
-        assertEquals(listOf("start:matrix", "progress:matrix", "stopped:matrix"), home.calls.filter { it.substringBefore(":") in setOf("start", "progress", "stopped") })
-        assertTrue(friend.calls.none { it.startsWith("start") || it.startsWith("progress") || it.startsWith("stopped") })
+        assertEquals(
+            listOf("start:matrix", "progress:matrix", "stopped:matrix"),
+            home.calls.filter { it.substringBefore(":") in setOf("start", "progress", "stopped") }
+        )
+        assertTrue(
+            friend.calls.none { it.startsWith("start") || it.startsWith("progress") || it.startsWith("stopped") }
+        )
     }
 
     @Test
@@ -335,7 +377,11 @@ class MultiServerRepositoryTest {
         assertTrue(dune.streamUrl.startsWith("https://friend.test/Videos/dune/"))
 
         // Episode 2 is at home; episode 3 only exists at the friend's.
-        val prepared = playback.preparePlaybackWithExtras(extrasScope = this, userId = homeUser, itemId = "h-e2").getOrThrow()
+        val prepared = playback.preparePlaybackWithExtras(
+            extrasScope = this,
+            userId = homeUser,
+            itemId = "h-e2"
+        ).getOrThrow()
         assertEquals("h-e2", prepared.session.itemId)
         assertEquals(4_000L, prepared.session.resumeTicks)
         val next = prepared.nextEpisode!!.await()
@@ -354,6 +400,9 @@ class MultiServerRepositoryTest {
         assertEquals(20_000_000L, prefs.serverById(friendId)?.maxStreamingBitrateBps)
         // Uncapped (home) profile vs capped (friend) profile sent with PlaybackInfo.
         assertEquals(120_000_000L, JellyfinPlaybackManager.buildDeviceProfile(maxBitrateBps = null).maxStreamingBitrate)
-        assertEquals(20_000_000L, JellyfinPlaybackManager.buildDeviceProfile(maxBitrateBps = 20_000_000L).maxStreamingBitrate)
+        assertEquals(
+            20_000_000L,
+            JellyfinPlaybackManager.buildDeviceProfile(maxBitrateBps = 20_000_000L).maxStreamingBitrate
+        )
     }
 }

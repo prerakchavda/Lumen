@@ -26,10 +26,13 @@ import javax.inject.Inject
 enum class AddServerStep {
     /** Where is the server: address fields, LAN discovery, phone companion. */
     ADDRESS,
+
     /** Username (the profile's, pre-filled) + password. */
     SIGN_IN,
+
     /** A Quick Connect code to approve on the other server. */
     QUICK_CONNECT,
+
     /** Signed in; pulling the library into the merged index. */
     SYNCING,
     DONE
@@ -185,8 +188,11 @@ class AddServerViewModel @Inject constructor(
                         it.copy(
                             isBusy = false,
                             password = "",
-                            errorMessage = if (rejected) "credentials"
-                            else UnifiedCatalogRepository.formatHttpError(err, "Sign-in failed")
+                            errorMessage = if (rejected) {
+                                "credentials"
+                            } else {
+                                UnifiedCatalogRepository.formatHttpError(err, "Sign-in failed")
+                            }
                         )
                     }
                 }
@@ -241,7 +247,13 @@ class AddServerViewModel @Inject constructor(
 
     private suspend fun finishSignIn() {
         _uiState.update {
-            it.copy(step = AddServerStep.SYNCING, isBusy = false, password = "", quickConnectCode = null, errorMessage = null)
+            it.copy(
+                step = AddServerStep.SYNCING,
+                isBusy = false,
+                password = "",
+                quickConnectCode = null,
+                errorMessage = null
+            )
         }
         accounts.syncLibrary()
         _uiState.update { it.copy(step = AddServerStep.DONE) }

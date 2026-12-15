@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.home
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,17 +18,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -54,11 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.seerflix.tv.core.i18n.AppStrings
-import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.iptv.IPTV_CARD
+import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 
 @Composable
 internal fun PosterOptionsDialog(
@@ -138,7 +138,12 @@ internal fun PosterOptionsDialog(
                 )
             }
             if (item.canRequestHd && canSubmitRequests) {
-                ContextActionRow(Icons.Filled.CloudDownload, strings.actionRequestHd, onRequestHd, modifier = firstModifier())
+                ContextActionRow(
+                    Icons.Filled.CloudDownload,
+                    strings.actionRequestHd,
+                    onRequestHd,
+                    modifier = firstModifier()
+                )
             }
             if (item.canRequest4k && has4kServer && canSubmitRequests) {
                 ContextActionRow(Icons.Filled.Hd, strings.actionRequest4k, onRequest4k, modifier = firstModifier())
@@ -148,7 +153,12 @@ internal fun PosterOptionsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                 ) {
-                    Icon(Icons.Filled.Lock, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(Modifier.width(8.dp))
                     Text(strings.labelKidsLocked, color = colors.textMuted, fontSize = 12.sp)
                 }
@@ -161,9 +171,21 @@ internal fun PosterOptionsDialog(
             )
             ContextActionRow(Icons.Filled.Info, strings.homeDetailsCastTrailers, onViewDetails)
             // Netflix-style ratings: they steer Top Picks and "Because you watched".
-            ContextActionRow(Icons.Filled.ThumbUp, strings.rateLike, { onRate(com.seerflix.tv.core.data.TasteRating.LIKE) })
-            ContextActionRow(Icons.Filled.Favorite, strings.rateLove, { onRate(com.seerflix.tv.core.data.TasteRating.LOVE) })
-            ContextActionRow(Icons.Filled.ThumbDown, strings.rateNotForMe, { onRate(com.seerflix.tv.core.data.TasteRating.DISLIKE) })
+            ContextActionRow(
+                Icons.Filled.ThumbUp,
+                strings.rateLike,
+                { onRate(com.seerflix.tv.core.data.TasteRating.LIKE) }
+            )
+            ContextActionRow(
+                Icons.Filled.Favorite,
+                strings.rateLove,
+                { onRate(com.seerflix.tv.core.data.TasteRating.LOVE) }
+            )
+            ContextActionRow(
+                Icons.Filled.ThumbDown,
+                strings.rateNotForMe,
+                { onRate(com.seerflix.tv.core.data.TasteRating.DISLIKE) }
+            )
             ContextActionRow(Icons.Filled.Block, strings.actionNotInterested, onNotInterested)
         }
     }
@@ -217,7 +239,12 @@ internal fun ContinueWatchingOptionsDialog(
                 onClick = onResume,
                 modifier = Modifier.focusRequester(firstActionFocusRequester)
             )
-            if (!item.id.startsWith(IPTV_CARD)) ContextActionRow(Icons.Filled.Info, strings.actionMoreInfo, onViewDetails)
+            if (!item.id.startsWith(
+                    IPTV_CARD
+                )
+            ) {
+                ContextActionRow(Icons.Filled.Info, strings.actionMoreInfo, onViewDetails)
+            }
             if (!isUnstartedNextUp || item.id.startsWith(IPTV_CARD)) {
                 ContextActionRow(Icons.Filled.DeleteOutline, strings.homeRemoveFromContinue, onRemove)
             }
@@ -247,7 +274,17 @@ internal fun ContextActionRow(
                     else -> colors.surface
                 }
             )
-            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+            .then(
+                if (focused) {
+                    Modifier.border(
+                        focusRing(2.dp),
+                        colors.focusBorder,
+                        RoundedCornerShape(6.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)

@@ -1,9 +1,6 @@
 package com.seerflix.tv.core.data
 
-import com.seerflix.tv.core.model.ContentRatingLimit
 import com.seerflix.tv.core.model.MediaType
-import com.seerflix.tv.core.model.ServerConfig
-import com.seerflix.tv.core.model.ServerScopedId
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.CrossServerLinks
 import com.seerflix.tv.core.network.JellyfinApi
@@ -98,10 +95,19 @@ class Phase2LibraryAndQueueTest {
         assertFalse(UnifiedCatalogRepository.isVideoCapableLibrary("audiobooks"))
 
         assertEquals("Movie", UnifiedCatalogRepository.includeTypesForCollectionType("movies", folderMode = false))
-        assertEquals("Movie,Video,Folder", UnifiedCatalogRepository.includeTypesForCollectionType("movies", folderMode = true))
+        assertEquals(
+            "Movie,Video,Folder",
+            UnifiedCatalogRepository.includeTypesForCollectionType("movies", folderMode = true)
+        )
         assertEquals("Series", UnifiedCatalogRepository.includeTypesForCollectionType("tvshows", folderMode = false))
-        assertEquals("Video,Movie,MusicVideo", UnifiedCatalogRepository.includeTypesForCollectionType("homevideos", folderMode = false))
-        assertEquals("Video,Movie,Series,MusicVideo,Folder", UnifiedCatalogRepository.includeTypesForCollectionType(null, folderMode = true))
+        assertEquals(
+            "Video,Movie,MusicVideo",
+            UnifiedCatalogRepository.includeTypesForCollectionType("homevideos", folderMode = false)
+        )
+        assertEquals(
+            "Video,Movie,Series,MusicVideo,Folder",
+            UnifiedCatalogRepository.includeTypesForCollectionType(null, folderMode = true)
+        )
     }
 
     @Test
@@ -165,11 +171,38 @@ class Phase2LibraryAndQueueTest {
         val deletedIds = mutableListOf<String>()
         val createdPlaylists = mutableListOf<String>()
         val resumeDtos = listOf(
-            JellyfinItemDto(id = "ep-1", name = "Ep 1", type = "Episode", seriesId = "ser-1", seriesName = "Show A", parentIndexNumber = 1, indexNumber = 1, officialRating = "TV-PG")
+            JellyfinItemDto(
+                id = "ep-1",
+                name = "Ep 1",
+                type = "Episode",
+                seriesId = "ser-1",
+                seriesName = "Show A",
+                parentIndexNumber = 1,
+                indexNumber = 1,
+                officialRating = "TV-PG"
+            )
         )
         val nextUpDtos = listOf(
-            JellyfinItemDto(id = "ep-2", name = "Ep 2", type = "Episode", seriesId = "ser-1", seriesName = "Show A", parentIndexNumber = 1, indexNumber = 2, officialRating = "TV-PG"),
-            JellyfinItemDto(id = "ep-9", name = "Ep 5", type = "Episode", seriesId = "ser-2", seriesName = "Show B", parentIndexNumber = 2, indexNumber = 5, officialRating = "TV-PG")
+            JellyfinItemDto(
+                id = "ep-2",
+                name = "Ep 2",
+                type = "Episode",
+                seriesId = "ser-1",
+                seriesName = "Show A",
+                parentIndexNumber = 1,
+                indexNumber = 2,
+                officialRating = "TV-PG"
+            ),
+            JellyfinItemDto(
+                id = "ep-9",
+                name = "Ep 5",
+                type = "Episode",
+                seriesId = "ser-2",
+                seriesName = "Show B",
+                parentIndexNumber = 2,
+                indexNumber = 5,
+                officialRating = "TV-PG"
+            )
         )
         val personDtos = listOf(
             JellyfinItemDto(id = "person-keanu", name = "Keanu Reeves", type = "Person")
@@ -188,7 +221,10 @@ class Phase2LibraryAndQueueTest {
                 "getPersons" -> JellyfinItemsResponse(personDtos, personDtos.size)
                 "getItemsByPerson" -> JellyfinItemsResponse(personCredits, personCredits.size)
                 "searchItems" -> JellyfinItemsResponse()
-                "getPlaylists" -> JellyfinItemsResponse(listOf(JellyfinItemDto(id = "pl-1", name = "Weekend", type = "Playlist", childCount = 3)), 1)
+                "getPlaylists" -> JellyfinItemsResponse(
+                    listOf(JellyfinItemDto(id = "pl-1", name = "Weekend", type = "Playlist", childCount = 3)),
+                    1
+                )
                 "createPlaylist" -> {
                     createdPlaylists += "ok"
                     JellyfinCreatePlaylistResponse("pl-new")
@@ -245,7 +281,10 @@ class Phase2LibraryAndQueueTest {
         assertTrue(splitNextUp.isEmpty())
 
         // Separate Next Up mode
-        val (onlyCw, separateNu) = repo.loadContinueWatchingAndNextUp("u1", profile.copy(mergeNextUpIntoContinueWatching = false))
+        val (onlyCw, separateNu) = repo.loadContinueWatchingAndNextUp(
+            "u1",
+            profile.copy(mergeNextUpIntoContinueWatching = false)
+        )
         assertEquals(1, onlyCw.size)
         assertEquals(1, separateNu.size)
         assertEquals("jf_ep-9", separateNu.first().id)
@@ -255,7 +294,12 @@ class Phase2LibraryAndQueueTest {
         assertEquals(1, people.size)
         assertEquals("person-keanu", people.first().jellyfinPersonId)
 
-        val credits = repo.loadPersonCredits("u1", jellyfinPersonId = "person-keanu", personName = "Keanu Reeves", activeProfile = profile)
+        val credits = repo.loadPersonCredits(
+            "u1",
+            jellyfinPersonId = "person-keanu",
+            personName = "Keanu Reeves",
+            activeProfile = profile
+        )
         assertEquals(1, credits.size)
         assertEquals("The Matrix", credits.first().title)
         assertEquals(MediaType.MOVIE, credits.first().mediaType)

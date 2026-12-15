@@ -15,10 +15,13 @@ object LiveRecovery {
     enum class Action {
         /** Seek to the live edge and prepare the same URL again. */
         RECONNECT,
+
         /** Close this play session and open the channel again from scratch. */
         FRESH_SESSION,
+
         /** Stop playing the provider URL; stream the channel through Jellyfin. */
         FALLBACK_TO_SERVER,
+
         /** Show the error screen (Retry / Back). */
         GIVE_UP
     }

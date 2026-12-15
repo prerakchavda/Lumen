@@ -3,18 +3,18 @@ package com.seerflix.tv.feature.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AppUpdateChecker
-import com.seerflix.tv.core.data.homeCacheKeyFor
 import com.seerflix.tv.core.data.AppUpdateInstaller
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.HomeContentCache
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
+import com.seerflix.tv.core.data.homeCacheKeyFor
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.AvailabilityTier
-import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.CollectionSummary
+import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.LiveTvChannel
@@ -25,21 +25,17 @@ import com.seerflix.tv.core.model.ServerConfig
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
+import com.seerflix.tv.core.network.JellyfinSocketClient
 import com.seerflix.tv.core.network.MediaClient
+import com.seerflix.tv.core.network.ServerEvent
 import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.player.SyncPlayManager
-import com.seerflix.tv.core.network.JellyfinSocketClient
-import com.seerflix.tv.core.network.ServerEvent
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filterIsInstance
 import com.seerflix.tv.core.player.YouTubeTrailerResolver
 import com.seerflix.tv.core.tv.TvChannelSyncManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -48,13 +44,16 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 
@@ -155,6 +154,7 @@ class HomeViewModel @Inject constructor(
     /** Tab whose content is currently held in [HomeUiState.rows]/collections/live TV. */
     @Volatile
     private var lastLoadedTab: HomeTab? = initialPreload?.tab
+
     /** When the current tab's data last came from the network ([android.os.SystemClock.elapsedRealtime]). */
     private var lastNetworkLoadAtMs: Long =
         if (initialPreload?.fromNetwork == true) android.os.SystemClock.elapsedRealtime() else 0L
@@ -172,8 +172,10 @@ class HomeViewModel @Inject constructor(
     @Volatile
     private var pendingLibraryRefresh = false
 
-    private val heroPreview = HomeHeroPreviewCoordinator(viewModelScope, _uiState, _featuredState, catalogRepository, trailerResolver)
-    private val updates = HomeUpdateCoordinator(viewModelScope, _uiState, prefs, appUpdateChecker, appUpdateInstaller) { isScreenVisible }
+    private val heroPreview =
+        HomeHeroPreviewCoordinator(viewModelScope, _uiState, _featuredState, catalogRepository, trailerResolver)
+    private val updates =
+        HomeUpdateCoordinator(viewModelScope, _uiState, prefs, appUpdateChecker, appUpdateInstaller) { isScreenVisible }
 
     init {
         // Live scores while the Live TV tab is on screen (and the profile wants them).
@@ -214,8 +216,11 @@ class HomeViewModel @Inject constructor(
                     val featuredGone = before?.isDeletedBy(deleted) == true
                     state.copy(
                         rows = rows,
-                        featuredItem = if (!featuredGone) state.featuredItem
-                            else rows.firstOrNull()?.items?.firstOrNull(),
+                        featuredItem = if (!featuredGone) {
+                            state.featuredItem
+                        } else {
+                            rows.firstOrNull()?.items?.firstOrNull()
+                        },
                         // The deleted title's trailer must not keep playing under the new hero.
                         previewStream = if (featuredGone) null else state.previewStream
                     )
@@ -269,8 +274,10 @@ class HomeViewModel @Inject constructor(
                 _uiState.update { it.copy(profile = active) }
                 // The launcher's Watch Next row is shared by every profile: "Ready" promotions made
                 // while an adult profile was active must not stay there for this one.
-                if (active.isRestricted && (previous == null || previous.id != active.id ||
-                        previous.effectiveRatingLimit != active.effectiveRatingLimit || previous.kidsMode != active.kidsMode)
+                if (active.isRestricted && (
+                        previous == null || previous.id != active.id ||
+                            previous.effectiveRatingLimit != active.effectiveRatingLimit || previous.kidsMode != active.kidsMode
+                        )
                 ) {
                     // removeReadyPromotions() swallows provider errors itself.
                     viewModelScope.launch {
@@ -329,7 +336,11 @@ class HomeViewModel @Inject constructor(
             val rawStartTab = initialProfile?.defaultStartupTab?.toHomeTab() ?: HomeTab.HOME
             val startTab = if (initialProfile?.isRestricted == true &&
                 (rawStartTab == HomeTab.LIVE_TV || rawStartTab == HomeTab.COLLECTIONS)
-            ) HomeTab.HOME else rawStartTab
+            ) {
+                HomeTab.HOME
+            } else {
+                rawStartTab
+            }
             val preloaded = initialProfile?.let { startupPreloader.consumePreloadedHome(it.id, startTab) }
             if (preloaded != null && preloaded.rows.isNotEmpty()) {
                 val filteredRows = preloaded.rows.withoutDeleted()
@@ -571,7 +582,11 @@ class HomeViewModel @Inject constructor(
         val state = _uiState.value
         val effectiveTab = if (state.profile?.isRestricted == true &&
             (tab == HomeTab.LIVE_TV || tab == HomeTab.COLLECTIONS)
-        ) HomeTab.HOME else tab
+        ) {
+            HomeTab.HOME
+        } else {
+            tab
+        }
         if (state.activeTab == effectiveTab) {
             // Re-selecting the tab that is already loading: don't restart the same request.
             if (state.isLoading && catalogJob?.isActive == true) return
@@ -627,11 +642,18 @@ class HomeViewModel @Inject constructor(
         val hide = channel.id !in profile.hiddenLiveChannelIds
         val transform: (UserProfile) -> UserProfile = { p ->
             p.copy(
-                hiddenLiveChannelIds = if (hide) (p.hiddenLiveChannelIds - channel.id) + channel.id
-                else p.hiddenLiveChannelIds - channel.id
+                hiddenLiveChannelIds = if (hide) {
+                    (p.hiddenLiveChannelIds - channel.id) + channel.id
+                } else {
+                    p.hiddenLiveChannelIds - channel.id
+                }
             )
         }
-        _uiState.update { it.copy(profile = it.profile?.let(transform), liveTvMenuChannel = null, liveTvMenuProgram = null) }
+        _uiState.update { it.copy(
+            profile = it.profile?.let(transform),
+            liveTvMenuChannel = null,
+            liveTvMenuProgram = null
+        ) }
         viewModelScope.launch(Dispatchers.IO) {
             com.seerflix.tv.core.player.runCatchingCancellable { authRepository.updateProfile(profile.id, transform) }
         }
@@ -654,8 +676,11 @@ class HomeViewModel @Inject constructor(
         )
         val transform: (UserProfile) -> UserProfile = { p ->
             p.copy(
-                liveTvReminders = if (exists) p.liveTvReminders.filterNot { it.programId == program.id }
-                else UserProfile.withReminder(p.liveTvReminders, reminder, now)
+                liveTvReminders = if (exists) {
+                    p.liveTvReminders.filterNot { it.programId == program.id }
+                } else {
+                    UserProfile.withReminder(p.liveTvReminders, reminder, now)
+                }
             )
         }
         _uiState.update { it.copy(profile = it.profile?.let(transform)) }
@@ -753,7 +778,9 @@ class HomeViewModel @Inject constructor(
             state.availabilityFilter != AvailabilityFilter.ALL ||
             // A genre page has no Continue Watching row; don't inject an unfiltered one.
             state.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id
-        ) return
+        ) {
+            return
+        }
         if (lastLoadedTab != tab || state.isLoading || catalogJob?.isActive == true) return
         val profile = state.profile ?: return
         val startGeneration = catalogGeneration
@@ -789,7 +816,9 @@ class HomeViewModel @Inject constructor(
                     catalogGeneration != startGeneration ||
                     s.availabilityFilter != AvailabilityFilter.ALL ||
                     s.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id
-                ) return@update s
+                ) {
+                    return@update s
+                }
                 val updated = s.rows.withViewingProgress(
                     cwItems, nextUpItems, hiddenRows, cwTitle, cwStrings.rowNextUp
                 )
@@ -857,13 +886,18 @@ class HomeViewModel @Inject constructor(
             catalogRepository.markWatched(profile.jellyfinUserId, jfId, nextWatched)
                 .onSuccess {
                     _featuredState.update { fs ->
-                        if (fs.featuredItem?.id == item.id) fs.copy(featuredItem = fs.featuredItem.copy(isWatched = nextWatched))
-                        else fs
+                        if (fs.featuredItem?.id == item.id) {
+                            fs.copy(featuredItem = fs.featuredItem.copy(isWatched = nextWatched))
+                        } else {
+                            fs
+                        }
                     }
                     _uiState.update { state ->
                         val updatedFeatured = if (state.featuredItem?.id == item.id) {
                             state.featuredItem.copy(isWatched = nextWatched)
-                        } else state.featuredItem
+                        } else {
+                            state.featuredItem
+                        }
                         val updatedRows = state.rows.map { row ->
                             row.copy(
                                 items = row.items.map {
@@ -875,8 +909,11 @@ class HomeViewModel @Inject constructor(
                     }
                     val s = strings
                     showActionFeedback(
-                        if (nextWatched) s.homeMarkedWatched.format(item.title)
-                        else s.homeMarkedUnwatched.format(item.title)
+                        if (nextWatched) {
+                            s.homeMarkedWatched.format(item.title)
+                        } else {
+                            s.homeMarkedUnwatched.format(item.title)
+                        }
                     )
                 }
                 .onFailure { err ->
@@ -892,13 +929,18 @@ class HomeViewModel @Inject constructor(
             catalogRepository.toggleMyList(profile.jellyfinUserId, target)
                 .onSuccess { inList ->
                     _featuredState.update { fs ->
-                        if (fs.featuredItem?.id == target.id) fs.copy(featuredItem = fs.featuredItem.copy(isInMyList = inList))
-                        else fs
+                        if (fs.featuredItem?.id == target.id) {
+                            fs.copy(featuredItem = fs.featuredItem.copy(isInMyList = inList))
+                        } else {
+                            fs
+                        }
                     }
                     _uiState.update { state ->
                         val updatedFeatured = if (state.featuredItem?.id == target.id) {
                             state.featuredItem.copy(isInMyList = inList)
-                        } else state.featuredItem
+                        } else {
+                            state.featuredItem
+                        }
 
                         val updatedRows = state.rows.map { row ->
                             if (row.id == "my_list" || row.id == "my_list_page") {
@@ -924,8 +966,11 @@ class HomeViewModel @Inject constructor(
                     }
                     val s = strings
                     showActionFeedback(
-                        if (inList) s.homeAddedToMyList.format(target.title)
-                        else s.homeRemovedFromMyList.format(target.title)
+                        if (inList) {
+                            s.homeAddedToMyList.format(target.title)
+                        } else {
+                            s.homeRemovedFromMyList.format(target.title)
+                        }
                     )
                 }
                 .onFailure { err ->
@@ -989,12 +1034,26 @@ class HomeViewModel @Inject constructor(
     /** Takes a title out of every discovery row on screen (personal rows like My List keep it). */
     private fun removeFromDiscoveryRows(item: UnifiedMediaItem) {
         val key = com.seerflix.tv.core.data.DiscoveryEngine.identity(item)
-        val keep = setOf("continue_watching", "next_up", "my_list", "my_list_page", "my_list_shows", "my_list_movies", "watch_it_again")
+        val keep =
+            setOf(
+                "continue_watching",
+                "next_up",
+                "my_list",
+                "my_list_page",
+                "my_list_shows",
+                "my_list_movies",
+                "watch_it_again"
+            )
         _uiState.update { state ->
             state.copy(
                 rows = state.rows.map { row ->
-                    if (row.id in keep) row
-                    else row.copy(items = row.items.filterNot { com.seerflix.tv.core.data.DiscoveryEngine.identity(it) == key })
+                    if (row.id in keep) {
+                        row
+                    } else {
+                        row.copy(
+                            items = row.items.filterNot { com.seerflix.tv.core.data.DiscoveryEngine.identity(it) == key }
+                        )
+                    }
                 }.filter { it.items.isNotEmpty() }
             )
         }
@@ -1036,7 +1095,9 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val seasons = if (item.mediaType == MediaType.SERIES) {
                 item.seasons.map { it.seasonNumber }.filter { it > 0 }.ifEmpty { null }
-            } else null
+            } else {
+                null
+            }
 
             catalogRepository.submitRequest(
                 tmdbId = tmdbId,
@@ -1046,9 +1107,14 @@ class HomeViewModel @Inject constructor(
             ).onSuccess {
                 val applyStatus: (UnifiedMediaItem) -> UnifiedMediaItem = { current ->
                     if (current.id == item.id || (current.tmdbId == tmdbId && current.mediaType == item.mediaType)) {
-                        if (is4k) current.copy(uhdStatus = AvailabilityTier.PENDING)
-                        else current.copy(hdStatus = AvailabilityTier.PENDING)
-                    } else current
+                        if (is4k) {
+                            current.copy(uhdStatus = AvailabilityTier.PENDING)
+                        } else {
+                            current.copy(hdStatus = AvailabilityTier.PENDING)
+                        }
+                    } else {
+                        current
+                    }
                 }
                 _featuredState.update { fs -> fs.copy(featuredItem = fs.featuredItem?.let(applyStatus)) }
                 _uiState.update { state ->
@@ -1087,7 +1153,9 @@ class HomeViewModel @Inject constructor(
                             if (row.id == "continue_watching") {
                                 val filtered = row.items.filterNot { it.id == item.id }
                                 if (filtered.isEmpty()) null else row.copy(items = filtered)
-                            } else row
+                            } else {
+                                row
+                            }
                         }
                         state.copy(rows = nextRows)
                     }
@@ -1123,7 +1191,9 @@ class HomeViewModel @Inject constructor(
                 )?.let { col ->
                     // Same parental filter as every row: a collection can mix ratings.
                     val allowed = ContentRatingHelper.filterForProfile(col.items, profile)
-                    col.copy(items = allowed, ownedCount = allowed.count { it.isPlayable }, totalCount = col.totalCount?.let { allowed.size })
+                    col.copy(items = allowed, ownedCount = allowed.count {
+                        it.isPlayable
+                    }, totalCount = col.totalCount?.let { allowed.size })
                 }
             } catch (e: CancellationException) {
                 ensureActive() // rethrow if the dialog was dismissed / superseded
@@ -1133,11 +1203,14 @@ class HomeViewModel @Inject constructor(
                 null
             }
             _uiState.update { state ->
-                if (state.activeCollectionDetails?.id != boxSetId) state
-                else state.copy(
-                    activeCollectionDetails = details ?: state.activeCollectionDetails,
-                    collectionDetailsLoading = false
-                )
+                if (state.activeCollectionDetails?.id != boxSetId) {
+                    state
+                } else {
+                    state.copy(
+                        activeCollectionDetails = details ?: state.activeCollectionDetails,
+                        collectionDetailsLoading = false
+                    )
+                }
             }
         }
     }
@@ -1166,9 +1239,14 @@ class HomeViewModel @Inject constructor(
                             col.copy(
                                 items = col.items.map { part ->
                                     if (part.tmdbId == tmdbId) {
-                                        if (is4k) part.copy(uhdStatus = AvailabilityTier.PENDING)
-                                        else part.copy(hdStatus = AvailabilityTier.PENDING)
-                                    } else part
+                                        if (is4k) {
+                                            part.copy(uhdStatus = AvailabilityTier.PENDING)
+                                        } else {
+                                            part.copy(hdStatus = AvailabilityTier.PENDING)
+                                        }
+                                    } else {
+                                        part
+                                    }
                                 }
                             )
                         }
@@ -1220,9 +1298,14 @@ class HomeViewModel @Inject constructor(
                         cur.copy(
                             items = cur.items.map { part ->
                                 if (part.tmdbId in requestedTmdbIds) {
-                                    if (is4k) part.copy(uhdStatus = AvailabilityTier.PENDING)
-                                    else part.copy(hdStatus = AvailabilityTier.PENDING)
-                                } else part
+                                    if (is4k) {
+                                        part.copy(uhdStatus = AvailabilityTier.PENDING)
+                                    } else {
+                                        part.copy(hdStatus = AvailabilityTier.PENDING)
+                                    }
+                                } else {
+                                    part
+                                }
                             }
                         )
                     }
@@ -1318,7 +1401,8 @@ class HomeViewModel @Inject constructor(
             currentState.rows.takeIf { it !== original && it.isNotEmpty() }?.let { key to it }
         }
         if (editedContent != null && lastLoadedTab != null && currentSignature != null) {
-            val prevKey = TabViewKey(currentState.activeTab, currentState.selectedGenre.id, currentState.availabilityFilter)
+            val prevKey =
+                TabViewKey(currentState.activeTab, currentState.selectedGenre.id, currentState.availabilityFilter)
             tabSnapshots[prevKey]?.let { prevSnap ->
                 tabSnapshots[prevKey] = prevSnap.copy(
                     bundle = prevSnap.bundle.copy(rows = editedContent.second)
@@ -1364,7 +1448,11 @@ class HomeViewModel @Inject constructor(
                 // Persist edits from the previous tab asynchronously.
                 if (editedContent != null) {
                     viewModelScope.launch(Dispatchers.IO) {
-                        runCatching { homeContentCache.write(editedContent.first, editedContent.second, currentJellyfinBase()) }
+                        runCatching { homeContentCache.write(
+                            editedContent.first,
+                            editedContent.second,
+                            currentJellyfinBase()
+                        ) }
                     }
                 }
 
@@ -1379,7 +1467,13 @@ class HomeViewModel @Inject constructor(
                 // Fast Path 2 (0 ms on Main): RAM-only lookup in HomeContentCache (e.g. warmed
                 // during startup or when focusing the tab in the top bar).
                 val cfg = latestServerConfig
-                val ramKey = if (cfg != null) prefs.homeCacheKeyFor(currentProfile, tab, genre, availabilityFilter, cfg) else null
+                val ramKey = if (cfg != null) prefs.homeCacheKeyFor(
+                    currentProfile,
+                    tab,
+                    genre,
+                    availabilityFilter,
+                    cfg
+                ) else null
                 val ramRows = ramKey?.let { homeContentCache.peekMemory(it, currentJellyfinBase()) }
                     ?.withoutDeleted()
                     ?.takeIf { it.isNotEmpty() }
@@ -1495,80 +1589,88 @@ class HomeViewModel @Inject constructor(
             }
 
             val result: Result<CatalogLoadBundle> = try {
-                Result.success(coroutineScope {
-                    val collectionsDeferred = async {
-                        // Collections carry no rating of their own, so restricted profiles don't get
-                        // the hub at all (an adult saga's poster and name would otherwise show).
-                        if (tab == HomeTab.COLLECTIONS && !profile.isRestricted) {
-                            catalogRepository.loadBoxSetCollections(profile.jellyfinUserId)
-                        } else emptyList()
-                    }
-                    val liveTvChannelsDeferred = async {
-                        if (tab == HomeTab.LIVE_TV && !profile.isRestricted) {
-                            catalogRepository.loadLiveTvChannelsAndPrograms(profile.jellyfinUserId)
-                        } else emptyList()
-                    }
-                    val playlistsDeferred = async {
-                        if (tab == HomeTab.MY_LIST) {
-                            catalogRepository.loadPlaylists(profile.jellyfinUserId)
-                        } else emptyList()
-                    }
-                    val rowsDeferred = async {
-                        when (tab) {
-                            HomeTab.COLLECTIONS, HomeTab.LIVE_TV -> emptyList()
-                            HomeTab.NEW_AND_POPULAR -> catalogRepository.loadNewAndPopular(
-                                userId = profile.jellyfinUserId,
-                                availabilityFilter = availabilityFilter,
-                                activeProfile = profile,
-                                forceRefresh = forceRefresh
-                            )
-                            HomeTab.MY_LIST -> {
-                                val listItems = catalogRepository.loadMyList(profile.jellyfinUserId)
-                                if (listItems.isEmpty()) {
-                                    emptyList()
-                                } else {
-                                    val movies = listItems.filter { it.mediaType == MediaType.MOVIE }
-                                    val shows = listItems.filter { it.mediaType != MediaType.MOVIE }
-                                    buildList {
-                                        add(
-                                            CatalogRow(
-                                                id = "my_list_page",
-                                                title = "My List",
-                                                style = RowStyle.POSTER,
-                                                items = listItems
-                                            )
-                                        )
-                                        if (shows.isNotEmpty() && movies.isNotEmpty()) {
-                                            add(CatalogRow("my_list_shows", "Saved TV Shows", RowStyle.POSTER, shows))
-                                            add(CatalogRow("my_list_movies", "Saved Movies", RowStyle.POSTER, movies))
-                                        }
-                                    }
-                                }
+                Result.success(
+                    coroutineScope {
+                        val collectionsDeferred = async {
+                            // Collections carry no rating of their own, so restricted profiles don't get
+                            // the hub at all (an adult saga's poster and name would otherwise show).
+                            if (tab == HomeTab.COLLECTIONS && !profile.isRestricted) {
+                                catalogRepository.loadBoxSetCollections(profile.jellyfinUserId)
+                            } else {
+                                emptyList()
                             }
-                            HomeTab.HOME, HomeTab.SHOWS, HomeTab.MOVIES -> {
-                                val activeGenre = if (genre.movieGenreId == null && genre.tvGenreId == null) null else genre
-                                catalogRepository.loadHomeRows(
+                        }
+                        val liveTvChannelsDeferred = async {
+                            if (tab == HomeTab.LIVE_TV && !profile.isRestricted) {
+                                catalogRepository.loadLiveTvChannelsAndPrograms(profile.jellyfinUserId)
+                            } else {
+                                emptyList()
+                            }
+                        }
+                        val playlistsDeferred = async {
+                            if (tab == HomeTab.MY_LIST) {
+                                catalogRepository.loadPlaylists(profile.jellyfinUserId)
+                            } else {
+                                emptyList()
+                            }
+                        }
+                        val rowsDeferred = async {
+                            when (tab) {
+                                HomeTab.COLLECTIONS, HomeTab.LIVE_TV -> emptyList()
+                                HomeTab.NEW_AND_POPULAR -> catalogRepository.loadNewAndPopular(
                                     userId = profile.jellyfinUserId,
-                                    filterType = tab.filter,
-                                    genreFilter = activeGenre,
                                     availabilityFilter = availabilityFilter,
                                     activeProfile = profile,
                                     forceRefresh = forceRefresh
                                 )
+                                HomeTab.MY_LIST -> {
+                                    val listItems = catalogRepository.loadMyList(profile.jellyfinUserId)
+                                    if (listItems.isEmpty()) {
+                                        emptyList()
+                                    } else {
+                                        val movies = listItems.filter { it.mediaType == MediaType.MOVIE }
+                                        val shows = listItems.filter { it.mediaType != MediaType.MOVIE }
+                                        buildList {
+                                            add(
+                                                CatalogRow(
+                                                    id = "my_list_page",
+                                                    title = "My List",
+                                                    style = RowStyle.POSTER,
+                                                    items = listItems
+                                                )
+                                            )
+                                            if (shows.isNotEmpty() && movies.isNotEmpty()) {
+                                                add(CatalogRow("my_list_shows", "Saved TV Shows", RowStyle.POSTER, shows))
+                                                add(CatalogRow("my_list_movies", "Saved Movies", RowStyle.POSTER, movies))
+                                            }
+                                        }
+                                    }
+                                }
+                                HomeTab.HOME, HomeTab.SHOWS, HomeTab.MOVIES -> {
+                                    val activeGenre = if (genre.movieGenreId == null && genre.tvGenreId == null) null else genre
+                                    catalogRepository.loadHomeRows(
+                                        userId = profile.jellyfinUserId,
+                                        filterType = tab.filter,
+                                        genreFilter = activeGenre,
+                                        availabilityFilter = availabilityFilter,
+                                        activeProfile = profile,
+                                        forceRefresh = forceRefresh
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    // The library index can lag a deletion: never bring a deleted title back.
-                    val rows = rowsDeferred.await().withoutDeleted()
-                    CatalogLoadBundle(
-                        rows = rows,
-                        collections = collectionsDeferred.await(),
-                        playlists = playlistsDeferred.await(),
-                        liveChannels = liveTvChannelsDeferred.await(),
-                        featured = pickInitialFeatured(rows)
-                    )
-                })
+                        // The library index can lag a deletion: never bring a deleted title back.
+                        val rows = rowsDeferred.await().withoutDeleted()
+                        CatalogLoadBundle(
+                            rows = rows,
+                            collections = collectionsDeferred.await(),
+                            playlists = playlistsDeferred.await(),
+                            liveChannels = liveTvChannelsDeferred.await(),
+                            featured = pickInitialFeatured(rows)
+                        )
+                    }
+                )
             } catch (e: CancellationException) {
                 // Superseded by a newer load (or ViewModel cleared): rethrow, never surface as an
                 // error. A stray CancellationException from a child (e.g. a timeout) while this job
@@ -1695,7 +1797,9 @@ class HomeViewModel @Inject constructor(
                     val libraryViewsDeferred = async {
                         if (_uiState.value.libraryViews.isEmpty()) {
                             catalogRepository.loadUserLibraryViews(profile.jellyfinUserId)
-                        } else _uiState.value.libraryViews
+                        } else {
+                            _uiState.value.libraryViews
+                        }
                     }
                     val downloads = downloadsDeferred.await()
                     val has4kMovie = has4kMovieDeferred.await()
@@ -1740,7 +1844,6 @@ class HomeViewModel @Inject constructor(
 
     private fun currentJellyfinBase(): String =
         prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
-
 }
 
 private const val LIBRARY_CHANGE_DEBOUNCE_MS = 8_000L

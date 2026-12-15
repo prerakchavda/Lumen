@@ -7,9 +7,13 @@ internal class BoundedCache<K : Any, V : Any>(private val limit: Int) {
     init { require(limit > 0) }
 
     @Synchronized operator fun get(key: K): V? = entries[key]
+
     @Synchronized fun containsKey(key: K): Boolean = entries.containsKey(key)
+
     @Synchronized fun clear() = entries.clear()
+
     @Synchronized fun remove(key: K): V? = entries.remove(key)
+
     @Synchronized fun valuesSnapshot(): List<V> = entries.values.toList()
 
     @Synchronized operator fun set(key: K, value: V) {

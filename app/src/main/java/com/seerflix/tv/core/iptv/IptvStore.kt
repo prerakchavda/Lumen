@@ -8,8 +8,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.seerflix.tv.core.network.SecretCipher
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -24,10 +24,18 @@ private val Context.iptvDataStore: DataStore<Preferences> by preferencesDataStor
  */
 internal class IptvStore(private val dataStore: DataStore<Preferences>) {
     constructor(context: Context) : this(context.applicationContext.iptvDataStore)
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     @Serializable
-    private data class StoredAccount(val serverUrl: String, val username: String, val password: String, val userAgent: String = "")
+    private data class StoredAccount(
+        val serverUrl: String,
+        val username: String,
+        val password: String,
+        val userAgent: String = ""
+    )
 
     private object Keys {
         val ACCOUNT = stringPreferencesKey("account")
@@ -99,7 +107,9 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
             dataStore.edit { prefs ->
                 if (prefs[Keys.ACCOUNT] == null) return@edit
                 val current = decodeStrings(prefs[keys.recents])
-                val next = (listOf(streamId.toString()) + current.filter { it != streamId.toString() }).take(MAX_RECENT_CHANNELS)
+                val next = (listOf(streamId.toString()) + current.filter { it != streamId.toString() }).take(
+                    MAX_RECENT_CHANNELS
+                )
                 prefs[keys.recents] = json.encodeToString(ListSerializer(String.serializer()), next)
             }
         }
@@ -194,7 +204,10 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
         raw?.let { runCatching { json.decodeFromString(stringMap, it) }.getOrNull() }.orEmpty()
 
     private fun decodeStrings(raw: String?): List<String> =
-        raw?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull() }.orEmpty()
+        raw?.let { runCatching { json.decodeFromString(
+            ListSerializer(String.serializer()),
+            it
+        ) }.getOrNull() }.orEmpty()
 
     companion object {
         const val MAX_RECENT_CHANNELS = 20

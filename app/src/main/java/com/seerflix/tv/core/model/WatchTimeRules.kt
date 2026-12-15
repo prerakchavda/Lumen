@@ -60,8 +60,11 @@ object WatchTimeRules {
     }
 
     fun block(profile: UserProfile, now: LocalDateTime): Block? =
-        if (System.currentTimeMillis() < profile.watchTimeBonusUntilMs) null
-        else block(profile.dailyWatchLimitMinutes, profile.bedtimeHour, usedTodayMs(profile, now), now)
+        if (System.currentTimeMillis() < profile.watchTimeBonusUntilMs) {
+            null
+        } else {
+            block(profile.dailyWatchLimitMinutes, profile.bedtimeHour, usedTodayMs(profile, now), now)
+        }
 
     /** [profile] with [addMs] more watched on [now]'s day (an earlier day's total starts over). */
     fun withWatchTime(profile: UserProfile, addMs: Long, now: LocalDateTime): UserProfile =
@@ -86,11 +89,15 @@ object WatchTimeRules {
     fun minutesUntilBlock(limitMinutes: Int, bedtimeHour: Int, usedTodayMs: Long, now: LocalDateTime): Long? {
         val byLimit = if (limitMinutes > 0) {
             ((limitMinutes * 60_000L - usedTodayMs).coerceAtLeast(0L) + 59_999L) / 60_000L
-        } else null
+        } else {
+            null
+        }
         val byBedtime = if (bedtimeHour in BEDTIME_END_HOUR..23 && !isBedtime(bedtimeHour, now)) {
             val bedtime = now.toLocalDate().atTime(bedtimeHour, 0)
             java.time.Duration.between(now, bedtime).toMinutes().takeIf { it >= 0 }?.plus(1)
-        } else null
+        } else {
+            null
+        }
         return listOfNotNull(byLimit, byBedtime).minOrNull()
     }
 
@@ -117,5 +124,8 @@ object WatchTimeRules {
 
     /** "8:00 PM" / "20:00" for [hour] in the device's locale. */
     fun formatHour(hour: Int, locale: Locale = Locale.getDefault()): String =
-        LocalTime.of(hour.coerceIn(0, 23), 0).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+        LocalTime.of(
+            hour.coerceIn(0, 23),
+            0
+        ).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
 }

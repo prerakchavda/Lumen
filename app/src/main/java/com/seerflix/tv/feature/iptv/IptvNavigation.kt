@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LiveTv
@@ -31,10 +33,8 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,9 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.iptv.IptvLiveView
-import com.seerflix.tv.core.iptv.IptvSort
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.iptv.IptvSort
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 
@@ -114,7 +114,12 @@ internal fun TiviMateNavRail(
                         .background(colors.accent.copy(alpha = 0.2f))
                         .border(1.dp, colors.accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                 ) {
-                    Icon(Icons.Filled.LiveTv, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Filled.LiveTv,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 if (expanded) {
                     Spacer(Modifier.width(10.dp))
@@ -141,7 +146,12 @@ internal fun TiviMateNavRail(
                 onClick = onOpenSearch
             )
 
-            Spacer(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).height(1.dp).background(TiviPalette.hairline))
+            Spacer(
+                Modifier.fillMaxWidth().padding(
+                    horizontal = 6.dp,
+                    vertical = 2.dp
+                ).height(1.dp).background(TiviPalette.hairline)
+            )
 
             IptvSection.entries.forEach { section ->
                 val icon = when (section) {
@@ -165,7 +175,12 @@ internal fun TiviMateNavRail(
             }
 
             Spacer(Modifier.weight(1f))
-            Spacer(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).height(1.dp).background(TiviPalette.hairline))
+            Spacer(
+                Modifier.fillMaxWidth().padding(
+                    horizontal = 6.dp,
+                    vertical = 2.dp
+                ).height(1.dp).background(TiviPalette.hairline)
+            )
 
             NavRailItem(
                 icon = Icons.Filled.Refresh,
@@ -295,7 +310,9 @@ private fun subscriptionWarningText(state: IptvUiState): String? {
             days == 1 -> S.iptvExpiresTomorrow
             else -> S.iptvExpiresInDays.format(days)
         }
-    } ?: info.maxConnections?.takeIf { max -> max > 0 && (info.activeConnections ?: 0) >= max }?.let { S.iptvConnectionsFull.format(it) }
+    } ?: info.maxConnections?.takeIf { max -> max > 0 && (info.activeConnections ?: 0) >= max }?.let {
+        S.iptvConnectionsFull.format(it)
+    }
 }
 
 /** Next to the title: the line is about to run out, or every connection is in use. */
@@ -329,7 +346,9 @@ private fun itemCount(state: IptvUiState): Int = when (state.section) {
     IptvSection.MOVIES -> state.movies.size
     IptvSection.SERIES -> if (state.selectedCategoryId == IptvVirtualCategory.CONTINUE && state.query.isBlank()) {
         state.continueEpisodes.size
-    } else state.series.size
+    } else {
+        state.series.size
+    }
 }
 
 /** Sleek TiviMate header bar above the list / guide: active group, count, inline search, view toggles, and clock. */
@@ -351,8 +370,11 @@ internal fun ContentHeader(
             modifier = Modifier.fillMaxWidth().height(36.dp).focusGroup()
         ) {
             Text(
-                if (state.query.isNotBlank()) S.iptvResultsFor.format(state.query.trim())
-                else state.categories.firstOrNull { it.id == state.selectedCategoryId }?.name.orEmpty(),
+                if (state.query.isNotBlank()) {
+                    S.iptvResultsFor.format(state.query.trim())
+                } else {
+                    state.categories.firstOrNull { it.id == state.selectedCategoryId }?.name.orEmpty()
+                },
                 color = TiviPalette.textPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -394,7 +416,12 @@ internal fun ContentHeader(
             }
             if (state.sortApplies && !state.showGuide) {
                 Spacer(Modifier.width(6.dp))
-                SmallButton(sortLabel(state.sort), primary = false, icon = Icons.AutoMirrored.Filled.Sort, onClick = viewModel::cycleSort)
+                SmallButton(
+                    sortLabel(state.sort),
+                    primary = false,
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    onClick = viewModel::cycleSort
+                )
             }
             if (!state.showGuide) {
                 Spacer(Modifier.width(14.dp))
@@ -532,16 +559,25 @@ internal fun CategoryList(
                     }
                 }
                 if (cat.id == IptvVirtualCategory.ALL) {
-                    Spacer(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).height(1.dp).background(TiviPalette.hairline))
+                    Spacer(
+                        Modifier.fillMaxWidth().padding(
+                            horizontal = 12.dp,
+                            vertical = 5.dp
+                        ).height(1.dp).background(TiviPalette.hairline)
+                    )
                 }
             }
         }
         // Subtle footer hint.
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
         Text(
-            (if (state.section == IptvSection.SERIES && state.selectedCategoryId == IptvVirtualCategory.CONTINUE && state.query.isBlank()) {
-                S.iptvHoldToRemove
-            } else S.iptvHoldToFavorite) + "\n" + S.iptvCategoryHint,
+            (
+                if (state.section == IptvSection.SERIES && state.selectedCategoryId == IptvVirtualCategory.CONTINUE && state.query.isBlank()) {
+                    S.iptvHoldToRemove
+                } else {
+                    S.iptvHoldToFavorite
+                }
+                ) + "\n" + S.iptvCategoryHint,
             color = TiviPalette.textMuted,
             fontSize = 10.sp,
             lineHeight = 14.sp,

@@ -9,8 +9,8 @@ import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.UnifiedMediaItem
-import com.seerflix.tv.core.player.runCatchingCancellable
 import com.seerflix.tv.core.network.SessionPreferences
+import com.seerflix.tv.core.player.runCatchingCancellable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -332,7 +332,13 @@ class LibraryViewModel @Inject constructor(
         val state = _uiState.value
         val profile = authRepository.activeProfileFlow.first()
         if (profile == null) {
-            _uiState.update { it.copy(isLoading = false, isLoadingMore = false, errorMessage = strings.commonNoActiveProfile) }
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isLoadingMore = false,
+                    errorMessage = strings.commonNoActiveProfile
+                )
+            }
             return
         }
         val (startsWith, lessThan) = letterQuery(state.letter)

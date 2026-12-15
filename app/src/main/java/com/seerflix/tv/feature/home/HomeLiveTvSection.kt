@@ -1,30 +1,9 @@
 package com.seerflix.tv.feature.home
 
-import com.seerflix.tv.ui.theme.focusRing
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.ExperimentalFoundationApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.withContext
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,157 +20,65 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Hd
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.flow.distinctUntilChanged
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.offset
-import androidx.compose.material.icons.filled.SwitchAccount
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.seerflix.tv.core.data.AppUpdateInstallState
-import com.seerflix.tv.core.data.StreamingService
-import com.seerflix.tv.core.data.UpcomingDateFormatter
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
-import com.seerflix.tv.core.model.AppUpdateInfo
-import com.seerflix.tv.core.model.AvailabilityFilter
-import com.seerflix.tv.core.model.AvailabilityTier
-import com.seerflix.tv.core.model.CatalogRow
-import com.seerflix.tv.core.model.CollectionSummary
-import com.seerflix.tv.core.model.GenreFilterOption
-import com.seerflix.tv.core.model.HomeTabId
-import com.seerflix.tv.core.model.JellyfinLibraryView
 import com.seerflix.tv.core.model.LiveTvChannel
-import androidx.compose.material.icons.filled.GridView
-import com.seerflix.tv.core.model.MediaType
-import com.seerflix.tv.core.model.ReadyRequestAlert
-import com.seerflix.tv.core.model.RowStyle
-import com.seerflix.tv.core.model.SyncPlayGroup
-import com.seerflix.tv.core.model.UiPreset
-import com.seerflix.tv.core.model.UnifiedMediaItem
-import com.seerflix.tv.core.model.UserProfile
-import com.seerflix.tv.ui.components.ContinueWatchingCard
-import com.seerflix.tv.ui.components.HeroBillboard
-import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.components.SizedAsyncImage
-import com.seerflix.tv.ui.components.TabularNumbers
-import com.seerflix.tv.ui.components.Top10PosterCard
-import com.seerflix.tv.ui.components.TitleMetaLine
-import com.seerflix.tv.ui.components.UiPresetPickerDialog
 import com.seerflix.tv.ui.components.tvClickable
-import com.seerflix.tv.ui.components.tvFocusBorder
-import com.seerflix.tv.ui.components.tvFocusScale
 import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
-import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-
+import kotlinx.coroutines.delay
 
 /** The two pages of the Live TV tab. */
 internal enum class LiveTvView { GUIDE, ON_NOW }
@@ -321,7 +208,14 @@ internal fun LiveTvGuideContent(
     // Rows shown under the current filter stay until the filter changes: un-favouriting the
     // focused channel under "Favorites" must not pull the row (and focus) out from under the user.
     val shownUnderFilter = remember(selectedFilter, selectedGroup, showHidden) { mutableSetOf<String>() }
-    val filteredChannels = remember(channels, visibleChannels, selectedFilter, selectedGroup, recentChannelIds, showHidden) {
+    val filteredChannels = remember(
+        channels,
+        visibleChannels,
+        selectedFilter,
+        selectedGroup,
+        recentChannelIds,
+        showHidden
+    ) {
         val base = if (showHidden) {
             // Hiding / showing a channel here keeps its row until the filter changes (same as favourites).
             channels.filter { it.id in hiddenChannelIds || it.id in shownUnderFilter }
@@ -331,8 +225,10 @@ internal fun LiveTvGuideContent(
                 channels.filter { it.id in shownUnderFilter && it.id !in recentChannelIds }
         } else {
             channels.filter {
-                (it.id !in hiddenChannelIds && selectedFilter.matches(it, recentChannelIds) &&
-                    (selectedGroup == null || selectedGroup in it.groups)) || it.id in shownUnderFilter
+                (
+                    it.id !in hiddenChannelIds && selectedFilter.matches(it, recentChannelIds) &&
+                        (selectedGroup == null || selectedGroup in it.groups)
+                    ) || it.id in shownUnderFilter
             }
         }
         base.also { list -> list.forEach { shownUnderFilter += it.id } }
@@ -349,7 +245,10 @@ internal fun LiveTvGuideContent(
         LiveTvFocusTarget(ch, com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(ch, nowMs).first)
     }
     val onFocusTarget: (LiveTvChannel, com.seerflix.tv.core.model.LiveTvProgram?) -> Unit = remember {
-        { ch, prog -> focusTarget = LiveTvFocusTarget(ch, prog) }
+        {
+                ch, prog ->
+            focusTarget = LiveTvFocusTarget(ch, prog)
+        }
     }
 
     val baseWindowStartMs = com.seerflix.tv.core.data.LiveTvEpgHelper.floorToHalfHour(nowMs)
@@ -391,8 +290,11 @@ internal fun LiveTvGuideContent(
             onPick = { hit ->
                 showSearch = false
                 val prog = hit.program
-                if (prog == null || prog.startMs <= System.currentTimeMillis()) onTuneChannel(hit.channel.id)
-                else onOpenChannelMenu(hit.channel, prog)
+                if (prog == null || prog.startMs <= System.currentTimeMillis()) {
+                    onTuneChannel(hit.channel.id)
+                } else {
+                    onOpenChannelMenu(hit.channel, prog)
+                }
             },
             onDismiss = { showSearch = false }
         )
@@ -428,8 +330,11 @@ internal fun LiveTvGuideContent(
                 showJumps = view == LiveTvView.GUIDE,
                 windowOffsetSlots = windowOffsetSlots,
                 onJump = { targetMs ->
-                    windowOffsetSlots = if (targetMs == null) 0
-                    else com.seerflix.tv.core.data.LiveTvEpgHelper.slotOffsetFor(baseWindowStartMs, targetMs)
+                    windowOffsetSlots = if (targetMs == null) {
+                        0
+                    } else {
+                        com.seerflix.tv.core.data.LiveTvEpgHelper.slotOffsetFor(baseWindowStartMs, targetMs)
+                    }
                 },
                 nowMs = nowMs,
                 clockFmt = slotTimeFmt,
@@ -536,7 +441,13 @@ private fun LiveTvTopBar(
                 icon = labelIcon.second,
                 selected = view == v,
                 onClick = { onSelectView(v) },
-                modifier = if (idx == 0 && entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier,
+                modifier = if (idx == 0 && entryFocusRequester != null) {
+                    Modifier.focusRequester(
+                        entryFocusRequester
+                    )
+                } else {
+                    Modifier
+                },
                 large = true
             )
         }
@@ -558,7 +469,9 @@ private fun LiveTvTopBar(
         }
         Spacer(Modifier.weight(1f))
         if (showJumps) {
-            val primeTime = remember(nowMs / 60_000L) { com.seerflix.tv.core.data.LiveTvEpgHelper.nextLocalHour(nowMs, 20) }
+            val primeTime = remember(
+                nowMs / 60_000L
+            ) { com.seerflix.tv.core.data.LiveTvEpgHelper.nextLocalHour(nowMs, 20) }
             val tomorrow = remember(nowMs / 60_000L) { com.seerflix.tv.core.data.LiveTvEpgHelper.tomorrowAt(nowMs, 8) }
             val base = com.seerflix.tv.core.data.LiveTvEpgHelper.floorToHalfHour(nowMs)
             val primeSlot = com.seerflix.tv.core.data.LiveTvEpgHelper.slotOffsetFor(base, primeTime)
@@ -648,7 +561,12 @@ internal fun LiveTvHeroPanel(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (channel.isFavorite) {
-                    Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(13.dp))
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFFFD54F),
+                        modifier = Modifier.size(13.dp)
+                    )
                 }
             }
             Text(
@@ -675,7 +593,10 @@ internal fun LiveTvHeroPanel(
                         LiveBadge(label, tint, outlined = true)
                     }
                     val meta = listOfNotNull(
-                        listOfNotNull(program.seasonEpisodeLabel, program.episodeTitle).joinToString(" · ").takeIf { it.isNotBlank() },
+                        listOfNotNull(
+                            program.seasonEpisodeLabel,
+                            program.episodeTitle
+                        ).joinToString(" · ").takeIf { it.isNotBlank() },
                         program.productionYear?.takeIf { program.isMovie }?.toString(),
                         program.officialRating,
                         program.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }
@@ -705,7 +626,10 @@ internal fun LiveTvHeroPanel(
                     }
                     else -> null
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         listOfNotNull(range, timing).joinToString("  •  "),
                         color = if (airingNow) colors.matchGreen else colors.textSecondary,
@@ -790,8 +714,11 @@ private fun LiveBadge(label: String, color: Color, outlined: Boolean = false) {
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .then(
-                if (outlined) Modifier.border(1.dp, color, RoundedCornerShape(4.dp))
-                else Modifier.background(color)
+                if (outlined) {
+                    Modifier.border(1.dp, color, RoundedCornerShape(4.dp))
+                } else {
+                    Modifier.background(color)
+                }
             )
             .padding(horizontal = 6.dp, vertical = 1.dp)
     ) {
@@ -806,7 +733,12 @@ private fun LiveBadge(label: String, color: Color, outlined: Boolean = false) {
 }
 
 @Composable
-internal fun LiveProgressBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 4.dp) {
+internal fun LiveProgressBar(
+    fraction: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+    height: androidx.compose.ui.unit.Dp = 4.dp
+) {
     val colors = SeerflixTokens.colors
     Box(
         modifier = modifier
@@ -895,7 +827,13 @@ private fun LiveTvGuideGrid(
                             java.time.Instant.ofEpochMilli(slotMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() !=
                             java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
                         Text(
-                            text = if (withDay) "${dayFmt.format(java.time.Instant.ofEpochMilli(slotMs))} $label" else label,
+                            text = if (withDay) {
+                                "${dayFmt.format(
+                                    java.time.Instant.ofEpochMilli(slotMs)
+                                )} $label"
+                            } else {
+                                label
+                            },
                             color = colors.textSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -940,11 +878,20 @@ private fun LiveTvGuideGrid(
                         channel = ch,
                         onClick = { onTuneChannel(ch.id) },
                         onLongClick = {
-                            val (cur, nxt) = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(ch, System.currentTimeMillis())
+                            val (cur, nxt) = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(
+                                ch,
+                                System.currentTimeMillis()
+                            )
                             onOpenChannelMenu(ch.copy(currentProgram = cur, nextProgram = nxt), cur)
                         },
                         onFocused = {
-                            onFocusTarget(ch, com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(ch, System.currentTimeMillis()).first)
+                            onFocusTarget(
+                                ch,
+                                com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(
+                                    ch,
+                                    System.currentTimeMillis()
+                                ).first
+                            )
                         }
                     )
 
@@ -986,7 +933,13 @@ private fun LiveTvGuideGrid(
                                         val prog = cell.program
                                         val airing = prog != null && nowMs >= prog.startMs && nowMs < prog.endMs
                                         // OK on what's on now watches it; on a later show it opens its details.
-                                        if (prog == null || airing) onTuneChannel(ch.id) else onOpenChannelMenu(ch, prog)
+                                        if (prog == null || airing) {
+                                            onTuneChannel(
+                                                ch.id
+                                            )
+                                        } else {
+                                            onOpenChannelMenu(ch, prog)
+                                        }
                                     },
                                     onLongClick = { onOpenChannelMenu(ch, cell.program) },
                                     onFocused = { onFocusTarget(ch, cell.program) },
@@ -1241,8 +1194,13 @@ private fun OnNowTile(
                     .padding(7.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (score != null) com.seerflix.tv.ui.components.LiveScoreChip(score, fontSize = 10.sp, showDetail = false)
-                else if (program?.isLive == true) LiveBadge(strings.liveBadgeLive, LiveRed)
+                if (score != null) {
+                    com.seerflix.tv.ui.components.LiveScoreChip(
+                        score,
+                        fontSize = 10.sp,
+                        showDetail = false
+                    )
+                } else if (program?.isLive == true) LiveBadge(strings.liveBadgeLive, LiveRed)
             }
             if (program != null && program.endMs > program.startMs) {
                 Column(
@@ -1253,12 +1211,19 @@ private fun OnNowTile(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        strings.liveMinutesLeft.format(((program.endMs - nowMs + 59_999L) / 60_000L).toInt().coerceAtLeast(0)),
+                        strings.liveMinutesLeft.format(
+                            ((program.endMs - nowMs + 59_999L) / 60_000L).toInt().coerceAtLeast(0)
+                        ),
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    LiveProgressBar(program.progressFraction(nowMs), colors.accent, Modifier.fillMaxWidth(), height = 3.dp)
+                    LiveProgressBar(
+                        program.progressFraction(nowMs),
+                        colors.accent,
+                        Modifier.fillMaxWidth(),
+                        height = 3.dp
+                    )
                 }
             }
         }
@@ -1273,7 +1238,13 @@ private fun OnNowTile(
         )
         val next = channel.nextProgram
         if (next != null) {
-            val at = if (next.startMs > 0L) timeFmt.format(java.time.Instant.ofEpochMilli(next.startMs)) else next.timeRangeLabel
+            val at = if (next.startMs > 0L) {
+                timeFmt.format(
+                    java.time.Instant.ofEpochMilli(next.startMs)
+                )
+            } else {
+                next.timeRangeLabel
+            }
             Text(
                 text = strings.liveNextAt.format(next.title, at),
                 color = colors.textMuted,
@@ -1301,7 +1272,10 @@ private fun LiveTvFilterPicker(
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val firstFocus = remember { FocusRequester() }
-    Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         LaunchedEffect(Unit) {
             repeat(5) {
                 withFrameNanos { }
@@ -1377,7 +1351,12 @@ private fun LiveTvNumberOverlay(
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         if (notFound) {
-            Text(strings.liveNoChannelNumber.format(digits), color = colors.white, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                strings.liveNoChannelNumber.format(digits),
+                color = colors.white,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
         } else {
             Text("CH $digits", color = colors.white, fontSize = 22.sp, fontWeight = FontWeight.Black)
             if (channel != null) {
@@ -1398,7 +1377,14 @@ private fun LiveTvNumberOverlay(
                         maxLines = 1
                     )
                     channel.currentProgram?.title?.let {
-                        Text(it, color = colors.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+                        Text(
+                            it,
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 220.dp)
+                        )
                     }
                 }
             }
@@ -1507,7 +1493,10 @@ internal fun LiveTvProgramDialog(
     // Hold-OK on a channel also says what's on after the current show.
     val upNext = if (selectedProgram == null && headline == channel.currentProgram) channel.nextProgram else null
 
-    Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         // Inside the Dialog: requested from the parent, focus could fire before the dialog
         // window's content is attached and silently fail on slow sticks.
         LaunchedEffect(Unit) {
@@ -1626,7 +1615,14 @@ private fun LiveMenuButton(
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
         }
-        Text(label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            label,
+            color = fg,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1721,10 +1717,12 @@ private fun EpgProgramCell(
                 val sub = if (score != null) {
                     // The score says more than the time slot while a game is on.
                     listOf(score.scoreLine, score.detail).filter { it.isNotBlank() }.joinToString("  ·  ")
-                } else listOfNotNull(
-                    com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(prog, timeFmt).takeIf { it.isNotBlank() },
-                    prog.episodeTitle ?: prog.seasonEpisodeLabel
-                ).joinToString("  ·  ")
+                } else {
+                    listOfNotNull(
+                        com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(prog, timeFmt).takeIf { it.isNotBlank() },
+                        prog.episodeTitle ?: prog.seasonEpisodeLabel
+                    ).joinToString("  ·  ")
+                }
                 if (sub.isNotBlank()) {
                     Text(
                         text = sub,
@@ -1742,7 +1740,10 @@ private fun EpgProgramCell(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth(
-                        ((nowMs - cell.startMs).toFloat() / (cell.endMs - cell.startMs).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                        ((nowMs - cell.startMs).toFloat() / (cell.endMs - cell.startMs).coerceAtLeast(1L).toFloat()).coerceIn(
+                            0f,
+                            1f
+                        )
                     )
                     .height(2.dp)
                     .background(colors.accent)

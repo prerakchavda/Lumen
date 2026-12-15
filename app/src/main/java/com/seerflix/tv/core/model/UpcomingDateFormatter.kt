@@ -157,8 +157,11 @@ object UpcomingDateFormatter {
 
     /** "3 of 5 in Library" / "3 in Library" for a collection, in the UI language. */
     fun collectionCompletionLabel(owned: Int, total: Int?, strings: UiStrings): String =
-        if (total != null && total > 0) strings.collectionOwnedOfTotal.format(owned, total)
-        else strings.collectionOwnedCount.format(owned)
+        if (total != null && total > 0) {
+            strings.collectionOwnedOfTotal.format(owned, total)
+        } else {
+            strings.collectionOwnedCount.format(owned)
+        }
 
     /** A stored badge label in the UI language; unknown labels are returned unchanged. */
     fun localizeBadge(label: String, strings: UiStrings): String {
@@ -177,7 +180,10 @@ object UpcomingDateFormatter {
             When.IN_DAYS -> strings.upcomingInDays.format(date.days)
             When.DATE -> runCatching {
                 date.monthDay!!.format(
-                    DateTimeFormatter.ofPattern(strings.upcomingDatePattern, Locale.forLanguageTag(strings.languageCode))
+                    DateTimeFormatter.ofPattern(
+                        strings.upcomingDatePattern,
+                        Locale.forLanguageTag(strings.languageCode)
+                    )
                 )
             }.getOrDefault(label.substringAfterLast(SEPARATOR))
         }

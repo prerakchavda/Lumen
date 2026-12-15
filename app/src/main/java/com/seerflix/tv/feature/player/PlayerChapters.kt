@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.player
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +49,7 @@ import com.seerflix.tv.core.model.ChapterMarker
 import com.seerflix.tv.core.model.TrickplayInfo
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
 
 @Composable
@@ -150,9 +150,13 @@ private fun ChapterRow(
                 }
             )
             .then(
-                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
-                else if (selected) Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
-                else Modifier
+                if (focused) {
+                    Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
+                } else if (selected) {
+                    Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
+                } else {
+                    Modifier
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)

@@ -1,6 +1,5 @@
 package com.seerflix.tv.ui.components
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +43,7 @@ import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 
 @Composable
 fun UiPresetPickerDialog(
@@ -128,7 +128,9 @@ fun UiPresetPickerCard(
                 preset = preset,
                 selected = preset == currentPreset,
                 onClick = { onSelectPreset(preset) },
-                modifier = if (preset == currentPreset) Modifier.focusRequester(selectedPresetFocusRequester) else Modifier
+                modifier = if (preset == currentPreset) Modifier.focusRequester(
+                    selectedPresetFocusRequester
+                ) else Modifier
             )
         }
 
@@ -142,8 +144,15 @@ fun UiPresetPickerCard(
                 .clip(RoundedCornerShape(spec.buttonCornerRadiusDp.dp))
                 .background(if (closeFocused) colors.secondaryButtonFocusedBg else colors.surfaceElevated)
                 .then(
-                    if (closeFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(spec.buttonCornerRadiusDp.dp))
-                    else Modifier
+                    if (closeFocused) {
+                        Modifier.border(
+                            focusRing(2.dp),
+                            colors.focusBorder,
+                            RoundedCornerShape(spec.buttonCornerRadiusDp.dp)
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
                 .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
                 .clickable(onClick = onDismiss),
@@ -303,7 +312,10 @@ private fun UiPresetMiniPreview(preset: UiPreset) {
                 }
             }
             UiPreset.APPLE_TV -> {
-                Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
@@ -333,7 +345,10 @@ private fun UiPresetMiniPreview(preset: UiPreset) {
                 }
             }
             UiPreset.DISNEY_PLUS -> {
-                Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -54,10 +54,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.seerflix.tv.core.iptv.IptvEpisode
-import com.seerflix.tv.core.iptv.orderedEpisodes
 import com.seerflix.tv.core.iptv.IptvMovieDetail
 import com.seerflix.tv.core.iptv.IptvResumeEntry
 import com.seerflix.tv.core.iptv.IptvSeriesDetail
+import com.seerflix.tv.core.iptv.orderedEpisodes
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
@@ -102,9 +102,19 @@ internal fun MovieDetailDialog(
                     .background(TiviPalette.cardSurface)
                     .border(1.dp, TiviPalette.hairlineStrong, RoundedCornerShape(12.dp))
             ) {
-                Icon(Icons.Filled.Movie, contentDescription = null, tint = TiviPalette.textMuted, modifier = Modifier.size(44.dp))
+                Icon(
+                    Icons.Filled.Movie,
+                    contentDescription = null,
+                    tint = TiviPalette.textMuted,
+                    modifier = Modifier.size(44.dp)
+                )
                 detail.movie.posterUrl?.let {
-                    AsyncImage(model = it, contentDescription = detail.movie.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    AsyncImage(
+                        model = it,
+                        contentDescription = detail.movie.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
             Spacer(Modifier.width(34.dp))
@@ -137,7 +147,11 @@ internal fun MovieDetailDialog(
                         TechBadge(text = it, background = TiviPalette.cardElevated, textColor = TiviPalette.textPrimary)
                     }
                     detail.durationSec?.takeIf { it > 0L }?.let {
-                        TechBadge(text = formatDuration(it * 1000L), background = TiviPalette.cardElevated, textColor = TiviPalette.textPrimary)
+                        TechBadge(
+                            text = formatDuration(it * 1000L),
+                            background = TiviPalette.cardElevated,
+                            textColor = TiviPalette.textPrimary
+                        )
                     }
                     detail.movie.containerExtension.takeIf { it.isNotBlank() }?.uppercase()?.let {
                         TechBadge(
@@ -183,7 +197,12 @@ internal fun MovieDetailDialog(
                                 )
                             }
                         }
-                        ProgressBar(resume.progress, Modifier.fillMaxWidth(), track = Color.White.copy(alpha = 0.14f), height = 4.dp)
+                        ProgressBar(
+                            resume.progress,
+                            Modifier.fillMaxWidth(),
+                            track = Color.White.copy(alpha = 0.14f),
+                            height = 4.dp
+                        )
                     }
                 }
                 Spacer(Modifier.height(18.dp))
@@ -241,7 +260,13 @@ internal fun MovieDetailDialog(
                             Text(S.iptvDirector.format(it), color = TiviPalette.textSecondary, fontSize = 13.sp)
                         }
                         detail.cast?.takeIf { it.isNotBlank() }?.let {
-                            Text(S.iptvCast.format(it), color = TiviPalette.textSecondary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                S.iptvCast.format(it),
+                                color = TiviPalette.textSecondary,
+                                fontSize = 13.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -323,8 +348,11 @@ internal fun SeriesDetailDialog(
                     ) {
                         if (ordered.isNotEmpty()) {
                             val count = ordered.count { it.id in watchedIds }
-                            TechBadge(text = "✓ $count / ${ordered.size} · ${count * 100 / ordered.size}%",
-                                background = TiviPalette.cardElevated, textColor = TiviPalette.textPrimary)
+                            TechBadge(
+                                text = "✓ $count / ${ordered.size} · ${count * 100 / ordered.size}%",
+                                background = TiviPalette.cardElevated,
+                                textColor = TiviPalette.textPrimary
+                            )
                         }
                         detail.series.rating?.let {
                             TechBadge(
@@ -335,7 +363,11 @@ internal fun SeriesDetailDialog(
                             )
                         }
                         detail.series.releaseDate?.take(4)?.takeIf { it.isNotBlank() }?.let {
-                            TechBadge(text = it, background = TiviPalette.cardElevated, textColor = TiviPalette.textPrimary)
+                            TechBadge(
+                                text = it,
+                                background = TiviPalette.cardElevated,
+                                textColor = TiviPalette.textPrimary
+                            )
                         }
                         detail.seasons.size.takeIf { it > 0 }?.let { count ->
                             TechBadge(
@@ -346,7 +378,11 @@ internal fun SeriesDetailDialog(
                             )
                         }
                         genres.forEach { g ->
-                            TechBadge(text = g, background = TiviPalette.panelGlass, textColor = TiviPalette.textSecondary)
+                            TechBadge(
+                                text = g,
+                                background = TiviPalette.panelGlass,
+                                textColor = TiviPalette.textSecondary
+                            )
                         }
                     }
                     detail.series.plot?.takeIf { it.isNotBlank() }?.let {
@@ -362,12 +398,18 @@ internal fun SeriesDetailDialog(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         val continueEp = lastWatched?.let { lw -> detail.episodesBySeason.values.flatten().firstOrNull { it.id == lw.id } }
                             ?: ordered.firstOrNull { it.id !in watchedIds } ?: ordered.firstOrNull()
                         if (continueEp != null) {
                             ActionButton(
-                                if (lastWatched != null) S.iptvContinueEpisode.format(continueEp.season, continueEp.episodeNumber) else S.iptvPlayEpisode.format(continueEp.season, continueEp.episodeNumber),
+                                if (lastWatched != null) S.iptvContinueEpisode.format(
+                                    continueEp.season,
+                                    continueEp.episodeNumber
+                                ) else S.iptvPlayEpisode.format(continueEp.season, continueEp.episodeNumber),
                                 primary = true,
                                 icon = Icons.Filled.PlayArrow,
                                 modifier = Modifier.focusRequester(firstFocus)
@@ -403,7 +445,11 @@ internal fun SeriesDetailDialog(
                     modifier = Modifier.weight(1f).focusGroup()
                 ) {
                     items(detail.seasons) { season ->
-                        Pill(label = S.iptvSeason.format(season), selected = season == selectedSeason, onClick = { onSelectSeason(season) })
+                        Pill(
+                            label = S.iptvSeason.format(season),
+                            selected = season == selectedSeason,
+                            onClick = { onSelectSeason(season) }
+                        )
                     }
                 }
                 Spacer(Modifier.width(12.dp))
@@ -472,10 +518,20 @@ private fun EpisodeGlassRow(
                 .background(TiviPalette.cardSurface)
                 .border(1.dp, if (focused) colors.accent.copy(alpha = 0.6f) else TiviPalette.hairline, thumbShape)
         ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TiviPalette.textMuted, modifier = Modifier.size(28.dp))
+            Icon(
+                Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = TiviPalette.textMuted,
+                modifier = Modifier.size(28.dp)
+            )
             val thumb = episode.imageUrl ?: fallbackBackdrop
             if (thumb != null) {
-                AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(
+                    model = thumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
             Text(
                 text = (if (watched) "✓ " else "") + "E%02d".format(episode.episodeNumber),
@@ -497,7 +553,12 @@ private fun EpisodeGlassRow(
                         .clip(CircleShape)
                         .background(colors.accent.copy(alpha = 0.9f))
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TiviPalette.textPrimary, modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = TiviPalette.textPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
             if (resume != null && resume.progress > 0f) {
@@ -508,7 +569,12 @@ private fun EpisodeGlassRow(
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))))
                         .padding(horizontal = 5.dp, vertical = 5.dp)
                 ) {
-                    ProgressBar(resume.progress, Modifier.fillMaxWidth(), track = Color.White.copy(alpha = 0.22f), height = 3.5.dp)
+                    ProgressBar(
+                        resume.progress,
+                        Modifier.fillMaxWidth(),
+                        track = Color.White.copy(alpha = 0.22f),
+                        height = 3.5.dp
+                    )
                 }
             }
         }

@@ -67,7 +67,9 @@ object MovieReleaseClassifier {
         val preferred = byCountry.filter { it.countryCode.equals(country, ignoreCase = true) }
         val us = if (!country.equals("US", ignoreCase = true)) {
             byCountry.filter { it.countryCode.equals("US", ignoreCase = true) }
-        } else emptyList()
+        } else {
+            emptyList()
+        }
         val others = byCountry.filterNot {
             it.countryCode.equals(country, ignoreCase = true) || it.countryCode.equals("US", ignoreCase = true)
         }

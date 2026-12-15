@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -90,19 +88,17 @@ fun IptvScreen(
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalFocusRestore provides restoreState) {
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(TiviPalette.canvasBrush)
-    ) {
-        when {
-            !state.accountChecked -> CenteredSpinner()
-            !state.signedIn -> SignInForm(state, viewModel, fullScreen = true)
-            else -> Browser(state, viewModel, onPlay)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(TiviPalette.canvasBrush)
+        ) {
+            when {
+                !state.accountChecked -> CenteredSpinner()
+                !state.signedIn -> SignInForm(state, viewModel, fullScreen = true)
+                else -> Browser(state, viewModel, onPlay)
+            }
         }
-    }
-
     }
 
     if (state.signedIn && state.showAccount) {
@@ -170,7 +166,12 @@ private fun LinkedSeriesScreen(state: IptvUiState, viewModel: IptvViewModel, onB
         val detail = state.seriesDetail
         when {
             detail != null -> Unit
-            state.error != null -> Text(state.error, color = colors.textSecondary, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
+            state.error != null -> Text(
+                state.error,
+                color = colors.textSecondary,
+                fontSize = 16.sp,
+                modifier = Modifier.align(Alignment.Center)
+            )
             else -> CenteredSpinner()
         }
     }
@@ -230,7 +231,10 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
         ProgrammeDialog(
             channel = channel,
             programme = programme,
-            onWatchChannel = { programmeDialog = null; watchChannel(channel) },
+            onWatchChannel = {
+                programmeDialog = null
+                watchChannel(channel)
+            },
             onWatchCatchup = if (past && channel.hasArchive) {
                 {
                     programmeDialog = null
@@ -238,7 +242,9 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
                     viewModel.playCatchup(channel, programme)
                     onPlay()
                 }
-            } else null,
+            } else {
+                null
+            },
             onDismiss = { programmeDialog = null }
         )
     }

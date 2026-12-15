@@ -249,8 +249,12 @@ fun JellyfinItemDto.scopedTo(serverId: String): JellyfinItemDto {
         seriesId = seriesId?.let { ServerScopedId.scope(serverId, it) },
         seasonId = seasonId?.let { ServerScopedId.scope(serverId, it) },
         channelId = channelId?.let { ServerScopedId.scope(serverId, it) },
-        people = if (people.isEmpty()) people else people.map { p ->
-            p.copy(id = p.id?.let { ServerScopedId.scope(serverId, it) })
+        people = if (people.isEmpty()) {
+            people
+        } else {
+            people.map { p ->
+                p.copy(id = p.id?.let { ServerScopedId.scope(serverId, it) })
+            }
         }
     )
 }

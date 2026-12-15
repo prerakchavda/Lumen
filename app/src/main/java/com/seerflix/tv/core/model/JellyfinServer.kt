@@ -41,7 +41,13 @@ data class JellyfinServer(
 
         /** Choices offered in Settings; null = no limit. */
         val BITRATE_CHOICES: List<Long?> = listOf(
-            4_000_000L, 8_000_000L, 12_000_000L, 20_000_000L, 40_000_000L, 80_000_000L, null
+            4_000_000L,
+            8_000_000L,
+            12_000_000L,
+            20_000_000L,
+            40_000_000L,
+            80_000_000L,
+            null
         )
 
         fun bitrateLabel(bps: Long?): String =
@@ -74,8 +80,11 @@ object ServerScopedId {
     private const val SEPARATOR = '~'
 
     fun scope(serverId: String, rawId: String): String =
-        if (serverId == HOME || rawId.isEmpty() || rawId.indexOf(SEPARATOR) >= 0) rawId
-        else "$serverId$SEPARATOR$rawId"
+        if (serverId == HOME || rawId.isEmpty() || rawId.indexOf(SEPARATOR) >= 0) {
+            rawId
+        } else {
+            "$serverId$SEPARATOR$rawId"
+        }
 
     fun serverOf(id: String?): String {
         if (id == null) return HOME
@@ -94,10 +103,13 @@ object ServerScopedId {
 /** How an extra server is doing right now; drives the quiet Home indicator and Settings. */
 enum class ServerHealth {
     ONLINE,
+
     /** Slow or unreachable: skipped for a short while so Home stays quick. */
     UNREACHABLE,
+
     /** The server rejected the stored token (revoked / password changed): sign in again. */
     AUTH_REQUIRED,
+
     /** The active profile has no account on this server yet. */
     NOT_SIGNED_IN
 }

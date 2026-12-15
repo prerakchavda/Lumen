@@ -358,7 +358,9 @@ class AndroidDeviceCapabilityProvider @Inject constructor(
                         .maxByOrNull { it.first.toLong() * it.second } ?: return 0 to 0
                     return if (hardware.isEmpty()) {
                         minOf(best.first, softwareCap.first) to minOf(best.second, softwareCap.second)
-                    } else best
+                    } else {
+                        best
+                    }
                 }
 
                 val hevcProfiles = profiles("video/hevc")

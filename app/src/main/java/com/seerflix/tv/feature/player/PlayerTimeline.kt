@@ -37,11 +37,8 @@ import com.seerflix.tv.core.player.SkipSegmentType
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 
 private fun Modifier.wrapAlignEnd(): Modifier = this
-
-
 
 /**
  * Seek bar + trickplay preview. Reads the playback position through lambdas so only this
@@ -160,7 +157,13 @@ internal fun OsdSeekBar(
                 val endX = size.width * ((segment.endTicks / 10_000L).toFloat() / totalFloat).coerceIn(0f, 1f)
                 if (endX - startX >= 1f) {
                     drawRect(
-                        color = if (segment.type == SkipSegmentType.COMMERCIAL) Color(0xCCFFB300) else Color(0x73FFFFFF),
+                        color = if (segment.type == SkipSegmentType.COMMERCIAL) {
+                            Color(
+                                0xCCFFB300
+                            )
+                        } else {
+                            Color(0x73FFFFFF)
+                        },
                         topLeft = Offset(startX, centerY - radius),
                         size = Size(endX - startX, trackHeight)
                     )
@@ -212,7 +215,9 @@ internal fun OsdTimeText(
 ) {
     val colors = SeerflixTokens.colors
     // Minute precision: recomposes when the minute changes, not on every position tick.
-    val remainingMinuteMs = if (isLiveTv) 0L else {
+    val remainingMinuteMs = if (isLiveTv) {
+        0L
+    } else {
         val left = durationMs() - positionMs()
         if (left > 0L) (left / 60_000L + 1) * 60_000L else 0L
     }
@@ -230,7 +235,6 @@ internal fun OsdTimeText(
         fontWeight = FontWeight.SemiBold
     )
 }
-
 
 internal enum class PlayerSheet {
     CAPTIONS,

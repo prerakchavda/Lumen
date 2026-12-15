@@ -100,5 +100,4 @@ internal fun BindPlayerMediaSession(player: ExoPlayer, viewModel: PlayerViewMode
     DisposableEffect(mediaSession) {
         onDispose { mediaSession?.release() }
     }
-
 }

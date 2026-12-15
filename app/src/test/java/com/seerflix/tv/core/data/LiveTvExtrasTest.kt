@@ -16,7 +16,13 @@ class LiveTvExtrasTest {
     private val min = 60_000L
 
     private fun prog(id: String, title: String, startMin: Long, endMin: Long, episode: String? = null) =
-        LiveTvProgram(id = id, title = title, startMs = now + startMin * min, endMs = now + endMin * min, episodeTitle = episode)
+        LiveTvProgram(
+            id = id,
+            title = title,
+            startMs = now + startMin * min,
+            endMs = now + endMin * min,
+            episodeTitle = episode
+        )
 
     private fun ch(id: String, name: String, number: String? = null, vararg programs: LiveTvProgram) =
         LiveTvChannel(id = id, number = number, name = name, logoUrl = null, programs = programs.toList())
@@ -25,7 +31,10 @@ class LiveTvExtrasTest {
     fun `visibleChannels drops hidden ones but keeps the playing channel`() {
         val list = listOf(ch("a", "A"), ch("b", "B"), ch("c", "C"))
         assertEquals(listOf("a", "c"), LiveTvEpgHelper.visibleChannels(list, listOf("b")).map { it.id })
-        assertEquals(listOf("a", "b", "c"), LiveTvEpgHelper.visibleChannels(list, listOf("b"), keepId = "b").map { it.id })
+        assertEquals(
+            listOf("a", "b", "c"),
+            LiveTvEpgHelper.visibleChannels(list, listOf("b"), keepId = "b").map { it.id }
+        )
         assertEquals(list, LiveTvEpgHelper.visibleChannels(list, emptyList()))
     }
 
@@ -39,14 +48,26 @@ class LiveTvExtrasTest {
     @Test
     fun `searchGuide lists channels, then on now, then upcoming by start time`() {
         val channels = listOf(
-            ch("espn", "ESPN", "20",
+            ch(
+                "espn",
+                "ESPN",
+                "20",
                 prog("p1", "College Football", -30, 90),
-                prog("p2", "SportsCenter", 90, 150)),
-            ch("fox", "FOX Sports", "21",
+                prog("p2", "SportsCenter", 90, 150)
+            ),
+            ch(
+                "fox",
+                "FOX Sports",
+                "21",
                 prog("p3", "NFL Football: Lakers? no", 200, 380),
-                prog("p4", "Football Night", 60, 120)),
-            ch("news", "News 4", "4",
-                prog("p0", "Old Football Replay", -120, -10))
+                prog("p4", "Football Night", 60, 120)
+            ),
+            ch(
+                "news",
+                "News 4",
+                "4",
+                prog("p0", "Old Football Replay", -120, -10)
+            )
         )
         val hits = LiveTvEpgHelper.searchGuide(channels, "football", now)
         // Ended programmes are left out; on now first, then by start time.
@@ -71,7 +92,14 @@ class LiveTvExtrasTest {
 
     @Test
     fun `reminders are due a minute before the start and until the end`() {
-        val r = LiveTvReminder(programId = "p", channelId = "c", title = "Game", startMs = now + 5 * min, endMs = now + 65 * min)
+        val r =
+            LiveTvReminder(
+                programId = "p",
+                channelId = "c",
+                title = "Game",
+                startMs = now + 5 * min,
+                endMs = now + 65 * min
+            )
         assertTrue(LiveTvEpgHelper.dueReminders(listOf(r), now).isEmpty())
         assertEquals(listOf(r), LiveTvEpgHelper.dueReminders(listOf(r), now + 4 * min + 1))
         assertEquals(listOf(r), LiveTvEpgHelper.dueReminders(listOf(r), now + 30 * min))

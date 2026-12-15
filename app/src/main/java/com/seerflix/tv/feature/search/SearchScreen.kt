@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.search
 
-import com.seerflix.tv.ui.theme.focusRing
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -31,7 +30,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import com.seerflix.tv.core.iptv.SourceHit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
@@ -40,11 +38,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import com.seerflix.tv.ui.components.TvTextFieldContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +56,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -74,15 +69,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.iptv.SourceHit
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.PersonSearchResult
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.components.SizedAsyncImage
+import com.seerflix.tv.ui.components.TvTextFieldContainer
 import com.seerflix.tv.ui.theme.CardPresentationStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 
 private val BROWSE_GENRES: List<GenreFilterOption> = GenreFilterOption.ALL_GENRES.drop(1)
 
@@ -124,7 +123,10 @@ fun SearchScreen(
             }
             runCatching { voiceLauncher.launch(intent) }
         },
-        onSource = { viewModel.rememberCurrentQuery(); onSource(it) },
+        onSource = {
+            viewModel.rememberCurrentQuery()
+            onSource(it)
+        },
         onSelectGenre = viewModel::selectGenre,
         onSelectPerson = viewModel::selectPerson,
         onClearFilter = viewModel::clearFilter,
@@ -177,7 +179,13 @@ fun SearchContent(
     val returnTargetId = remember { Snapshot.withoutReadObservation { openedItemId } }
     val returnFocusRequester = remember { FocusRequester() }
     val returnFocusModifier = { item: UnifiedMediaItem ->
-        if (returnTargetId != null && item.id == returnTargetId) Modifier.focusRequester(returnFocusRequester) else Modifier
+        if (returnTargetId != null && item.id == returnTargetId) {
+            Modifier.focusRequester(
+                returnFocusRequester
+            )
+        } else {
+            Modifier
+        }
     }
     LaunchedEffect(Unit) {
         if (autoFocused) {
@@ -228,32 +236,35 @@ fun SearchContent(
                 focusRingColor = colors.accent,
                 containerFocusRequester = searchInputFocusRequester
             ) { fieldModifier ->
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                placeholder = {
-                    Text(
-                        if (state.isSeerrConfigured) strings.searchPlaceholderSeerr
-                        else strings.searchPlaceholderLibrary
-                    )
-                },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary) },
-                singleLine = true,
-                // The IME's action key closes the keyboard and moves into the results instead of
-                // doing nothing (default single-line behaviour), which left TV users stuck behind it.
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    keyboardController?.hide()
-                    focusManager.moveFocus(FocusDirection.Down)
-                }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = colors.white,
-                    unfocusedTextColor = colors.textPrimary,
-                    focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.badgeBorder
-                ),
-                modifier = fieldModifier.fillMaxWidth()
-            )
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = onQueryChange,
+                    placeholder = {
+                        Text(
+                            if (state.isSeerrConfigured) {
+                                strings.searchPlaceholderSeerr
+                            } else {
+                                strings.searchPlaceholderLibrary
+                            }
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary) },
+                    singleLine = true,
+                    // The IME's action key closes the keyboard and moves into the results instead of
+                    // doing nothing (default single-line behaviour), which left TV users stuck behind it.
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        keyboardController?.hide()
+                        focusManager.moveFocus(FocusDirection.Down)
+                    }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.white,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.badgeBorder
+                    ),
+                    modifier = fieldModifier.fillMaxWidth()
+                )
             }
 
             if (state.query.isNotEmpty()) {
@@ -301,8 +312,11 @@ fun SearchContent(
                             }
                         )
                         .then(
-                            if (focused) Modifier.border(2.dp, colors.accent, RoundedCornerShape(18.dp))
-                            else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                            if (focused) {
+                                Modifier.border(2.dp, colors.accent, RoundedCornerShape(18.dp))
+                            } else {
+                                Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                            }
                         )
                         .onFocusChanged { focused = it.isFocused }
                         .clickable { onSelectGenre(genre) }
@@ -363,7 +377,17 @@ fun SearchContent(
                         .focusRequester(clearFilterFocusRequester)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (clearFocused) colors.surfaceElevated else colors.surface)
-                        .then(if (clearFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(16.dp)) else Modifier)
+                        .then(
+                            if (clearFocused) {
+                                Modifier.border(
+                                    focusRing(2.dp),
+                                    colors.focusBorder,
+                                    RoundedCornerShape(16.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .onFocusChanged { clearFocused = it.isFocused }
                         .clickable {
                             // This chip disappears once the filter is cleared.
@@ -372,7 +396,12 @@ fun SearchContent(
                         }
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = strings.searchClear, tint = colors.white, modifier = Modifier.size(14.dp))
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = strings.searchClear,
+                        tint = colors.white,
+                        modifier = Modifier.size(14.dp)
+                    )
                     Spacer(Modifier.width(4.dp))
                     Text(strings.searchClear, color = colors.white, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -404,7 +433,11 @@ fun SearchContent(
                                     .fillMaxWidth()
                                     .padding(bottom = 20.dp)
                             ) {
-                                items(state.recentSearches, key = { "recent_$it" }, contentType = { "recent_chip" }) { recent ->
+                                items(
+                                    state.recentSearches,
+                                    key = { "recent_$it" },
+                                    contentType = { "recent_chip" }
+                                ) { recent ->
                                     SearchChip(
                                         text = recent,
                                         icon = Icons.Filled.History,
@@ -454,7 +487,11 @@ fun SearchContent(
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(20.dp)
                             ) {
-                                items(state.trendingItems, key = { "trending_${it.id}" }, contentType = { "poster_card" }) { item ->
+                                items(
+                                    state.trendingItems,
+                                    key = { "trending_${it.id}" },
+                                    contentType = { "poster_card" }
+                                ) { item ->
                                     NetflixPosterCard(
                                         item = item,
                                         onFocus = {},
@@ -483,7 +520,13 @@ fun SearchContent(
                             modifier = Modifier.size(34.dp)
                         )
                         Text(
-                            text = if (hasActiveFilter) strings.searchNoMatches else strings.searchNoResults.format(state.query),
+                            text = if (hasActiveFilter) {
+                                strings.searchNoMatches
+                            } else {
+                                strings.searchNoResults.format(
+                                    state.query
+                                )
+                            },
                             color = colors.white,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold
@@ -529,7 +572,17 @@ fun SearchContent(
                                             .width(96.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (focused) colors.surfaceElevated else Color.Transparent)
-                                            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
+                                            .then(
+                                                if (focused) {
+                                                    Modifier.border(
+                                                        focusRing(2.dp),
+                                                        colors.focusBorder,
+                                                        RoundedCornerShape(8.dp)
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                             .onFocusChanged { focused = it.isFocused }
                                             .clickable {
                                                 // The People row is removed once a person is picked.
@@ -596,7 +649,9 @@ fun SearchContent(
                                             onClick = {
                                                 val next = if (state.availabilityFilter == SearchAvailabilityFilter.IN_LIBRARY) {
                                                     SearchAvailabilityFilter.ALL
-                                                } else SearchAvailabilityFilter.IN_LIBRARY
+                                                } else {
+                                                    SearchAvailabilityFilter.IN_LIBRARY
+                                                }
                                                 onSelectAvailabilityFilter(next)
                                             }
                                         )
@@ -608,7 +663,9 @@ fun SearchContent(
                                             onClick = {
                                                 val next = if (state.availabilityFilter == SearchAvailabilityFilter.REQUESTABLE) {
                                                     SearchAvailabilityFilter.ALL
-                                                } else SearchAvailabilityFilter.REQUESTABLE
+                                                } else {
+                                                    SearchAvailabilityFilter.REQUESTABLE
+                                                }
                                                 onSelectAvailabilityFilter(next)
                                             }
                                         )
@@ -677,7 +734,17 @@ private fun SearchIconCircleButton(
             .size(44.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(22.dp)) else Modifier)
+            .then(
+                if (focused) {
+                    Modifier.border(
+                        focusRing(2.dp),
+                        colors.focusBorder,
+                        RoundedCornerShape(22.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -722,8 +789,11 @@ private fun SearchChip(
             .clip(RoundedCornerShape(18.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
             .then(
-                if (focused) Modifier.border(2.dp, colors.accent, RoundedCornerShape(18.dp))
-                else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                if (focused) {
+                    Modifier.border(2.dp, colors.accent, RoundedCornerShape(18.dp))
+                } else {
+                    Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -770,8 +840,11 @@ private fun SearchFilterPill(
                 }
             )
             .then(
-                if (focused) Modifier.border(2.dp, colors.accent, RoundedCornerShape(16.dp))
-                else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                if (focused) {
+                    Modifier.border(2.dp, colors.accent, RoundedCornerShape(16.dp))
+                } else {
+                    Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)

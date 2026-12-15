@@ -148,10 +148,19 @@ class XtreamClientTest {
     fun `server addresses are normalised`() {
         assertEquals("http://line.tv:8080", XtreamClient.normalizeServerUrl("line.tv:8080"))
         assertEquals("http://line.tv:8080", XtreamClient.normalizeServerUrl(" http://line.tv:8080/ "))
-        assertEquals("https://line.tv", XtreamClient.normalizeServerUrl("https://line.tv/player_api.php?username=a&password=b"))
-        assertEquals("http://line.tv/sub", XtreamClient.normalizeServerUrl("http://line.tv/sub/get.php?username=a&password=b&type=m3u_plus"))
+        assertEquals(
+            "https://line.tv",
+            XtreamClient.normalizeServerUrl("https://line.tv/player_api.php?username=a&password=b")
+        )
+        assertEquals(
+            "http://line.tv/sub",
+            XtreamClient.normalizeServerUrl("http://line.tv/sub/get.php?username=a&password=b&type=m3u_plus")
+        )
         assertNull(XtreamClient.normalizeServerUrl(""))
-        assertEquals("a" to "b", XtreamClient.credentialsFromUrl("http://line.tv/get.php?username=a&password=b&type=m3u"))
+        assertEquals(
+            "a" to "b",
+            XtreamClient.credentialsFromUrl("http://line.tv/get.php?username=a&password=b&type=m3u")
+        )
         assertNull(XtreamClient.credentialsFromUrl("http://line.tv:8080"))
     }
 

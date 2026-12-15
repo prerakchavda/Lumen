@@ -14,15 +14,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
@@ -181,21 +181,42 @@ class ScreenshotGeneratorTest {
                     items = listOf(
                         dune.copy(netflixBadgeLabel = "Recently Added"),
                         samplePosterItem(
-                            "m2", "Interstellar", "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
-                            uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf2"
+                            "m2",
+                            "Interstellar",
+                            "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
+                            uhd = AvailabilityTier.AVAILABLE,
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jf2"
                         ),
                         samplePosterItem(
-                            "m3", "The Brutalist", "art://poster/brutalist/THE BRUTALIST/0xFF292421/0xFFE07A5F",
+                            "m3",
+                            "The Brutalist",
+                            "art://poster/brutalist/THE BRUTALIST/0xFF292421/0xFFE07A5F",
                             hd = AvailabilityTier.PROCESSING,
-                            hdDl = DownloadProgressInfo(false, "downloading", "2160p", 100L, 11L, 89f, "~2m left", null),
+                            hdDl = DownloadProgressInfo(
+                                false,
+                                "downloading",
+                                "2160p",
+                                100L,
+                                11L,
+                                89f,
+                                "~2m left",
+                                null
+                            ),
                             netflixBadgeLabel = "Recently Added"
                         ),
                         samplePosterItem(
-                            "m4", "Blade Runner 2049", "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
-                            uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf4"
+                            "m4",
+                            "Blade Runner 2049",
+                            "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
+                            uhd = AvailabilityTier.AVAILABLE,
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jf4"
                         ),
                         samplePosterItem(
-                            "m5", "Nosferatu", "art://poster/nosferatu/NOSFERATU/0xFF121824/0xFF8FA8C8",
+                            "m5",
+                            "Nosferatu",
+                            "art://poster/nosferatu/NOSFERATU/0xFF121824/0xFF8FA8C8",
                             hd = AvailabilityTier.PENDING
                         )
                     )
@@ -205,12 +226,54 @@ class ScreenshotGeneratorTest {
                     title = "Today's Top Picks for You",
                     style = RowStyle.POSTER,
                     items = listOf(
-                        samplePosterItem("t1", "Severance", "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jft1", isTop10 = true, netflixBadgeLabel = "New Season"),
-                        samplePosterItem("t2", "Cyberpunk: Edgerunners", "art://poster/cp/EDGERUNNERS/0xFF1E133D/0xFF00E5FF", hd = AvailabilityTier.AVAILABLE, jfId = "jft2", netflixBadgeLabel = "Recently Added"),
-                        samplePosterItem("t3", "Daredevil: Born Again", "art://poster/dd/DAREDEVIL/0xFF3D0A0E/0xFFE50914", hd = AvailabilityTier.PENDING, isTop10 = true),
-                        samplePosterItem("t4", "Shōgun", "art://poster/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jft4", netflixBadgeLabel = "New Season"),
-                        samplePosterItem("t5", "Fallout", "art://poster/fallout/FALLOUT/0xFF1B2E3C/0xFFFFD54F", hd = AvailabilityTier.AVAILABLE, jfId = "jft5"),
-                        samplePosterItem("t6", "Mickey 17", "art://poster/mickey/MICKEY 17/0xFF1A2230/0xFF64B5F6", hd = AvailabilityTier.UNKNOWN, netflixBadgeLabel = "Recently Added")
+                        samplePosterItem(
+                            "t1",
+                            "Severance",
+                            "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8",
+                            hd = AvailabilityTier.AVAILABLE,
+                            uhd = AvailabilityTier.AVAILABLE,
+                            jfId = "jft1",
+                            isTop10 = true,
+                            netflixBadgeLabel = "New Season"
+                        ),
+                        samplePosterItem(
+                            "t2",
+                            "Cyberpunk: Edgerunners",
+                            "art://poster/cp/EDGERUNNERS/0xFF1E133D/0xFF00E5FF",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jft2",
+                            netflixBadgeLabel = "Recently Added"
+                        ),
+                        samplePosterItem(
+                            "t3",
+                            "Daredevil: Born Again",
+                            "art://poster/dd/DAREDEVIL/0xFF3D0A0E/0xFFE50914",
+                            hd = AvailabilityTier.PENDING,
+                            isTop10 = true
+                        ),
+                        samplePosterItem(
+                            "t4",
+                            "Shōgun",
+                            "art://poster/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37",
+                            hd = AvailabilityTier.AVAILABLE,
+                            uhd = AvailabilityTier.AVAILABLE,
+                            jfId = "jft4",
+                            netflixBadgeLabel = "New Season"
+                        ),
+                        samplePosterItem(
+                            "t5",
+                            "Fallout",
+                            "art://poster/fallout/FALLOUT/0xFF1B2E3C/0xFFFFD54F",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jft5"
+                        ),
+                        samplePosterItem(
+                            "t6",
+                            "Mickey 17",
+                            "art://poster/mickey/MICKEY 17/0xFF1A2230/0xFF64B5F6",
+                            hd = AvailabilityTier.UNKNOWN,
+                            netflixBadgeLabel = "Recently Added"
+                        )
                     )
                 )
             )
@@ -302,22 +365,63 @@ class ScreenshotGeneratorTest {
                 )
             ),
             seasons = listOf(
-                SeasonSummary(1, "Season 1", 9, hdStatus = AvailabilityTier.AVAILABLE, uhdStatus = AvailabilityTier.AVAILABLE, jellyfinSeasonId = "s1"),
-                SeasonSummary(2, "Season 2", 10, hdStatus = AvailabilityTier.PARTIALLY_AVAILABLE, uhdStatus = AvailabilityTier.PROCESSING, jellyfinSeasonId = "s2")
+                SeasonSummary(
+                    1,
+                    "Season 1",
+                    9,
+                    hdStatus = AvailabilityTier.AVAILABLE,
+                    uhdStatus = AvailabilityTier.AVAILABLE,
+                    jellyfinSeasonId = "s1"
+                ),
+                SeasonSummary(
+                    2,
+                    "Season 2",
+                    10,
+                    hdStatus = AvailabilityTier.PARTIALLY_AVAILABLE,
+                    uhdStatus = AvailabilityTier.PROCESSING,
+                    jellyfinSeasonId = "s2"
+                )
             ),
             cast = listOf(
                 CastMember("Adam Scott", "Mark Scout", "art://cast/adam/AS/0xFF253746/0xFF78909C", personId = 36801),
-                CastMember("Britt Lower", "Helly Riggs", "art://cast/britt/BL/0xFF3A1C2A/0xFFF06292", personId = 1529460),
-                CastMember("Zach Cherry", "Dylan George", "art://cast/zach/ZC/0xFF1E3224/0xFF66BB6A", personId = 1718281),
-                CastMember("Tramell Tillman", "Seth Milchick", "art://cast/tramell/TT/0xFF2C2538/0xFF9575CD", personId = 1835993)
+                CastMember(
+                    "Britt Lower",
+                    "Helly Riggs",
+                    "art://cast/britt/BL/0xFF3A1C2A/0xFFF06292",
+                    personId = 1529460
+                ),
+                CastMember(
+                    "Zach Cherry",
+                    "Dylan George",
+                    "art://cast/zach/ZC/0xFF1E3224/0xFF66BB6A",
+                    personId = 1718281
+                ),
+                CastMember(
+                    "Tramell Tillman",
+                    "Seth Milchick",
+                    "art://cast/tramell/TT/0xFF2C2538/0xFF9575CD",
+                    personId = 1835993
+                )
             ),
             mediaVersions = listOf(
                 MediaSourceOption("src_4k_dv", "4K Dolby Vision Remux", "mkv", 62_000_000L, "4K", "HEVC", "TRUEHD 7.1"),
                 MediaSourceOption("src_1080p", "1080p Web-DL", "mp4", 12_000_000L, "1080p", "H264", "EAC3 5.1")
             ),
             extras = listOf(
-                ExtrasItem("ex1", "The Lexington Letter (Companion Special)", extraType = "Featurette", runtimeMinutes = 14, thumbnailUrl = "art://still/ex1/LEXINGTON/0xFF0E3A4C/0xFF1CC8B8"),
-                ExtrasItem("ex2", "Designing Lumon Industries", extraType = "BehindTheScenes", runtimeMinutes = 9, thumbnailUrl = "art://still/ex2/BEHIND SCENES/0xFF20133A/0xFFE91E63")
+                ExtrasItem(
+                    "ex1",
+                    "The Lexington Letter (Companion Special)",
+                    extraType = "Featurette",
+                    runtimeMinutes = 14,
+                    thumbnailUrl = "art://still/ex1/LEXINGTON/0xFF0E3A4C/0xFF1CC8B8"
+                ),
+                ExtrasItem(
+                    "ex2",
+                    "Designing Lumon Industries",
+                    extraType = "BehindTheScenes",
+                    runtimeMinutes = 9,
+                    thumbnailUrl = "art://still/ex2/BEHIND SCENES/0xFF20133A/0xFFE91E63"
+                )
             )
         )
 
@@ -490,8 +594,24 @@ class ScreenshotGeneratorTest {
         val state = ProfilePickerUiState(
             profiles = listOf(
                 UserProfile("1", "Prerak", "1", "t1", avatarColorHex = 0xFFE50914, isAdmin = true),
-                UserProfile("2", "Alex", "2", "t2", avatarColorHex = 0xFF0071EB, pinHash = "locked", uiPreset = UiPreset.APPLE_TV),
-                UserProfile("3", "Sam (Kids)", "3", "t3", avatarColorHex = 0xFF2EA44F, kidsMode = true, uiPreset = UiPreset.DISNEY_PLUS),
+                UserProfile(
+                    "2",
+                    "Alex",
+                    "2",
+                    "t2",
+                    avatarColorHex = 0xFF0071EB,
+                    pinHash = "locked",
+                    uiPreset = UiPreset.APPLE_TV
+                ),
+                UserProfile(
+                    "3",
+                    "Sam (Kids)",
+                    "3",
+                    "t3",
+                    avatarColorHex = 0xFF2EA44F,
+                    kidsMode = true,
+                    uiPreset = UiPreset.DISNEY_PLUS
+                ),
                 UserProfile("4", "Guest", "4", "t4", avatarColorHex = 0xFFD97706)
             )
         )
@@ -517,8 +637,24 @@ class ScreenshotGeneratorTest {
             isManageMode = true,
             profiles = listOf(
                 UserProfile("1", "Prerak", "1", "t1", avatarColorHex = 0xFFE50914, isAdmin = true),
-                UserProfile("2", "Alex", "2", "t2", avatarColorHex = 0xFF0071EB, pinHash = "locked", uiPreset = UiPreset.APPLE_TV),
-                UserProfile("3", "Sam (Kids)", "3", "t3", avatarColorHex = 0xFF2EA44F, kidsMode = true, uiPreset = UiPreset.DISNEY_PLUS),
+                UserProfile(
+                    "2",
+                    "Alex",
+                    "2",
+                    "t2",
+                    avatarColorHex = 0xFF0071EB,
+                    pinHash = "locked",
+                    uiPreset = UiPreset.APPLE_TV
+                ),
+                UserProfile(
+                    "3",
+                    "Sam (Kids)",
+                    "3",
+                    "t3",
+                    avatarColorHex = 0xFF2EA44F,
+                    kidsMode = true,
+                    uiPreset = UiPreset.DISNEY_PLUS
+                ),
                 UserProfile("4", "Guest", "4", "t4", avatarColorHex = 0xFFD97706)
             )
         )
@@ -549,8 +685,14 @@ class ScreenshotGeneratorTest {
                     dailyWatchLimitMinutes = 60, watchTimeDay = today, watchTimeTodayMs = 15 * 60_000L
                 ),
                 UserProfile(
-                    "5", "Riley", "5", "t5", avatarColorHex = 0xFF9333EA,
-                    dailyWatchLimitMinutes = 120, watchTimeDay = today, watchTimeTodayMs = 120 * 60_000L
+                    "5",
+                    "Riley",
+                    "5",
+                    "t5",
+                    avatarColorHex = 0xFF9333EA,
+                    dailyWatchLimitMinutes = 120,
+                    watchTimeDay = today,
+                    watchTimeTodayMs = 120 * 60_000L
                 ),
                 UserProfile("4", "Guest", "4", "t4", avatarColorHex = 0xFFD97706)
             )
@@ -611,16 +753,27 @@ class ScreenshotGeneratorTest {
             results = listOf(
                 sampleDune(),
                 samplePosterItem(
-                    "m2", "Interstellar", "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
-                    uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf2"
+                    "m2",
+                    "Interstellar",
+                    "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
+                    uhd = AvailabilityTier.AVAILABLE,
+                    hd = AvailabilityTier.AVAILABLE,
+                    jfId = "jf2"
                 ),
                 samplePosterItem(
-                    "m3", "Arrival", "art://poster/arrival/ARRIVAL/0xFF1F2A38/0xFF90CAF9",
-                    hd = AvailabilityTier.AVAILABLE, jfId = "jf3"
+                    "m3",
+                    "Arrival",
+                    "art://poster/arrival/ARRIVAL/0xFF1F2A38/0xFF90CAF9",
+                    hd = AvailabilityTier.AVAILABLE,
+                    jfId = "jf3"
                 ),
                 samplePosterItem(
-                    "m4", "Blade Runner 2049", "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
-                    uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf4"
+                    "m4",
+                    "Blade Runner 2049",
+                    "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
+                    uhd = AvailabilityTier.AVAILABLE,
+                    hd = AvailabilityTier.AVAILABLE,
+                    jfId = "jf4"
                 )
             ),
             personResults = listOf(
@@ -847,7 +1000,9 @@ class ScreenshotGeneratorTest {
         val state = sampleLiveTvState()
         val now = System.currentTimeMillis()
         val fmt = java.time.format.DateTimeFormatter.ofPattern("h:mm a").withZone(java.time.ZoneId.systemDefault())
-        val dayFmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM").withZone(java.time.ZoneId.systemDefault())
+        val dayFmt = java.time.format.DateTimeFormatter.ofPattern(
+            "EEE d MMM"
+        ).withZone(java.time.ZoneId.systemDefault())
         snapshotScreen("live_tv_search") {
             Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
                 com.seerflix.tv.feature.home.LiveTvSearchDialog(
@@ -878,8 +1033,13 @@ class ScreenshotGeneratorTest {
                 )
                 com.seerflix.tv.ui.components.LiveTvReminderCard(
                     reminder = com.seerflix.tv.core.model.LiveTvReminder(
-                        programId = "e2", channelId = "ch_espn", title = "NBA: Celtics at Lakers",
-                        channelName = "ESPN HD", channelNumber = "206", startMs = now + 60_000L, endMs = now + 3 * 3_600_000L
+                        programId = "e2",
+                        channelId = "ch_espn",
+                        title = "NBA: Celtics at Lakers",
+                        channelName = "ESPN HD",
+                        channelNumber = "206",
+                        startMs = now + 60_000L,
+                        endMs = now + 3 * 3_600_000L
                     ),
                     nowMs = now,
                     onWatch = {},
@@ -969,11 +1129,24 @@ class ScreenshotGeneratorTest {
         val base = com.seerflix.tv.core.data.LiveTvEpgHelper.floorToHalfHour(now)
         val min = 60_000L
         fun prog(
-            id: String, title: String, startMin: Long, lenMin: Long,
-            sports: Boolean = false, movie: Boolean = false, news: Boolean = false, kids: Boolean = false,
-            live: Boolean = false, premiere: Boolean = false, image: String? = null,
-            episode: String? = null, season: Int? = null, ep: Int? = null, overview: String? = null,
-            genres: List<String> = emptyList(), rating: String? = null, series: Boolean = false
+            id: String,
+            title: String,
+            startMin: Long,
+            lenMin: Long,
+            sports: Boolean = false,
+            movie: Boolean = false,
+            news: Boolean = false,
+            kids: Boolean = false,
+            live: Boolean = false,
+            premiere: Boolean = false,
+            image: String? = null,
+            episode: String? = null,
+            season: Int? = null,
+            ep: Int? = null,
+            overview: String? = null,
+            genres: List<String> = emptyList(),
+            rating: String? = null,
+            series: Boolean = false
         ) = LiveTvProgram(
             id = id, title = title, overview = overview,
             startMs = base + startMin * min, endMs = base + (startMin + lenMin) * min,
@@ -982,62 +1155,105 @@ class ScreenshotGeneratorTest {
             imageUrl = image, imageIsLandscape = image != null, episodeTitle = episode,
             seasonNumber = season, episodeNumber = ep, genres = genres, officialRating = rating, isSeries = series
         )
-        fun ch(id: String, number: String, name: String, logo: String, fav: Boolean, programs: List<LiveTvProgram>): LiveTvChannel {
+        fun ch(
+            id: String,
+            number: String,
+            name: String,
+            logo: String,
+            fav: Boolean,
+            programs: List<LiveTvProgram>
+        ): LiveTvChannel {
             val (cur, nxt) = com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(
-                LiveTvChannel(id, number, name, logo, programs = programs), now
+                LiveTvChannel(id, number, name, logo, programs = programs),
+                now
             )
             return LiveTvChannel(id, number, name, logo, cur, nxt, programs, isFavorite = fav)
         }
         val channels = listOf(
-            ch("ch_espn", "206", "ESPN HD", "art://still/espn/ESPN/0xFF3D0A0E/0xFFE50914", true, listOf(
-                prog("e1", "NBA: Celtics at Lakers", -45, 165, sports = true, live = true,
-                    image = "art://still/nba/CELTICS @ LAKERS/0xFF3D0A0E/0xFFFF6F00",
-                    overview = "A Finals rematch under the lights in Los Angeles: Boston's league-best defense meets the Lakers' new-look backcourt in the first meeting of the season.",
-                    genres = listOf("Basketball"), rating = "TV-G"),
-                prog("e2", "SportsCenter", 120, 60, sports = true, live = true),
-                prog("e3", "NFL Live", 180, 60, sports = true)
-            )),
-            ch("ch_hbo", "501", "HBO 4K", "art://still/hbo/HBO/0xFF14182B/0xFF00D2FF", true, listOf(
-                prog("h1", "Dune: Part Two", -90, 166, movie = true,
-                    image = "art://still/dune/DUNE PART TWO/0xFF4A1E08/0xFFFFA726", rating = "PG-13"),
-                prog("h2", "The Last of Us", 76, 60, series = true, season = 2, ep = 1, episode = "Future Days", premiere = true),
-                prog("h3", "Real Time with Bill Maher", 136, 60)
-            )),
-            ch("ch_cnn", "202", "CNN", "art://still/cnn/CNN/0xFF3D0A0E/0xFFE53935", false, listOf(
-                prog("c1", "Anderson Cooper 360", -30, 60, news = true, live = true),
-                prog("c2", "CNN NewsNight", 30, 60, news = true, live = true),
-                prog("c3", "Laura Coates Live", 90, 60, news = true),
-                prog("c4", "CNN Newsroom", 150, 60, news = true)
-            )),
-            ch("ch_sci", "284", "Discovery Sci", "art://still/sci/SCIENCE/0xFF0E3A4C/0xFF1CC8B8", false, listOf(
-                prog("s1", "Cosmos: Possible Worlds", -15, 60, season = 1, ep = 3, episode = "Lost Cities of Life", series = true,
-                    image = "art://still/cosmos/COSMOS/0xFF0E3A4C/0xFF7C4DFF"),
-                prog("s2", "How the Universe Works", 45, 60, series = true),
-                prog("s3", "Through the Wormhole", 105, 60),
-                prog("s4", "Space Disasters", 165, 30)
-            )),
-            ch("ch_cn", "120", "Cartoon Network", "art://still/cn/CARTOON NETWORK/0xFF1B1B1B/0xFFFFEB3B", false, listOf(
-                prog("k1", "Adventure Time", -10, 30, kids = true),
-                prog("k2", "Steven Universe", 20, 30, kids = true),
-                prog("k3", "Teen Titans Go!", 50, 30, kids = true),
-                prog("k4", "We Bare Bears", 80, 30, kids = true),
-                prog("k5", "The Amazing World of Gumball", 110, 60, kids = true)
-            )),
-            ch("ch_food", "310", "Food Network", "art://still/food/FOOD/0xFF4A1E08/0xFFFF7043", false, listOf(
-                prog("f1", "Chopped", -20, 60, season = 58, ep = 4),
-                prog("f2", "Beat Bobby Flay", 40, 30),
-                prog("f3", "Diners, Drive-Ins and Dives", 70, 60),
-                prog("f4", "Guy's Grocery Games", 130, 60)
-            )),
-            ch("ch_amc", "404", "AMC", "art://still/amc/AMC/0xFF102A12/0xFF66BB6A", false, listOf(
-                prog("a1", "The Matrix", -60, 150, movie = true),
-                prog("a2", "The Matrix Reloaded", 90, 150, movie = true)
-            )),
-            ch("ch_natgeo", "330", "National Geographic", "art://still/natgeo/NAT GEO/0xFF2A2A0E/0xFFFFD600", false, listOf(
-                prog("n1", "Life Below Zero", 0, 60),
-                prog("n2", "Wicked Tuna", 60, 60),
-                prog("n3", "Locked Up Abroad", 120, 60)
-            ))
+            ch(
+                "ch_espn", "206", "ESPN HD", "art://still/espn/ESPN/0xFF3D0A0E/0xFFE50914", true,
+                listOf(
+                    prog(
+                        "e1", "NBA: Celtics at Lakers", -45, 165, sports = true, live = true,
+                        image = "art://still/nba/CELTICS @ LAKERS/0xFF3D0A0E/0xFFFF6F00",
+                        overview = "A Finals rematch under the lights in Los Angeles: Boston's league-best defense meets the Lakers' new-look backcourt in the first meeting of the season.",
+                        genres = listOf("Basketball"), rating = "TV-G"
+                    ),
+                    prog("e2", "SportsCenter", 120, 60, sports = true, live = true),
+                    prog("e3", "NFL Live", 180, 60, sports = true)
+                )
+            ),
+            ch(
+                "ch_hbo", "501", "HBO 4K", "art://still/hbo/HBO/0xFF14182B/0xFF00D2FF", true,
+                listOf(
+                    prog(
+                        "h1",
+                        "Dune: Part Two",
+                        -90,
+                        166,
+                        movie = true,
+                        image = "art://still/dune/DUNE PART TWO/0xFF4A1E08/0xFFFFA726",
+                        rating = "PG-13"
+                    ),
+                    prog("h2", "The Last of Us", 76, 60, series = true, season = 2, ep = 1, episode = "Future Days", premiere = true),
+                    prog("h3", "Real Time with Bill Maher", 136, 60)
+                )
+            ),
+            ch(
+                "ch_cnn", "202", "CNN", "art://still/cnn/CNN/0xFF3D0A0E/0xFFE53935", false,
+                listOf(
+                    prog("c1", "Anderson Cooper 360", -30, 60, news = true, live = true),
+                    prog("c2", "CNN NewsNight", 30, 60, news = true, live = true),
+                    prog("c3", "Laura Coates Live", 90, 60, news = true),
+                    prog("c4", "CNN Newsroom", 150, 60, news = true)
+                )
+            ),
+            ch(
+                "ch_sci", "284", "Discovery Sci", "art://still/sci/SCIENCE/0xFF0E3A4C/0xFF1CC8B8", false,
+                listOf(
+                    prog(
+                        "s1", "Cosmos: Possible Worlds", -15, 60, season = 1, ep = 3, episode = "Lost Cities of Life", series = true,
+                        image = "art://still/cosmos/COSMOS/0xFF0E3A4C/0xFF7C4DFF"
+                    ),
+                    prog("s2", "How the Universe Works", 45, 60, series = true),
+                    prog("s3", "Through the Wormhole", 105, 60),
+                    prog("s4", "Space Disasters", 165, 30)
+                )
+            ),
+            ch(
+                "ch_cn", "120", "Cartoon Network", "art://still/cn/CARTOON NETWORK/0xFF1B1B1B/0xFFFFEB3B", false,
+                listOf(
+                    prog("k1", "Adventure Time", -10, 30, kids = true),
+                    prog("k2", "Steven Universe", 20, 30, kids = true),
+                    prog("k3", "Teen Titans Go!", 50, 30, kids = true),
+                    prog("k4", "We Bare Bears", 80, 30, kids = true),
+                    prog("k5", "The Amazing World of Gumball", 110, 60, kids = true)
+                )
+            ),
+            ch(
+                "ch_food", "310", "Food Network", "art://still/food/FOOD/0xFF4A1E08/0xFFFF7043", false,
+                listOf(
+                    prog("f1", "Chopped", -20, 60, season = 58, ep = 4),
+                    prog("f2", "Beat Bobby Flay", 40, 30),
+                    prog("f3", "Diners, Drive-Ins and Dives", 70, 60),
+                    prog("f4", "Guy's Grocery Games", 130, 60)
+                )
+            ),
+            ch(
+                "ch_amc", "404", "AMC", "art://still/amc/AMC/0xFF102A12/0xFF66BB6A", false,
+                listOf(
+                    prog("a1", "The Matrix", -60, 150, movie = true),
+                    prog("a2", "The Matrix Reloaded", 90, 150, movie = true)
+                )
+            ),
+            ch(
+                "ch_natgeo", "330", "National Geographic", "art://still/natgeo/NAT GEO/0xFF2A2A0E/0xFFFFD600", false,
+                listOf(
+                    prog("n1", "Life Below Zero", 0, 60),
+                    prog("n2", "Wicked Tuna", 60, 60),
+                    prog("n3", "Locked Up Abroad", 120, 60)
+                )
+            )
         )
         return HomeUiState(
             activeTab = HomeTab.LIVE_TV,
@@ -1063,21 +1279,42 @@ class ScreenshotGeneratorTest {
                     items = listOf(
                         sampleDune().copy(netflixBadgeLabel = "Recently Added"),
                         samplePosterItem(
-                            "m2", "Interstellar", "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
-                            uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf2"
+                            "m2",
+                            "Interstellar",
+                            "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
+                            uhd = AvailabilityTier.AVAILABLE,
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jf2"
                         ),
                         samplePosterItem(
-                            "m3", "The Brutalist", "art://poster/brutalist/THE BRUTALIST/0xFF292421/0xFFE07A5F",
+                            "m3",
+                            "The Brutalist",
+                            "art://poster/brutalist/THE BRUTALIST/0xFF292421/0xFFE07A5F",
                             hd = AvailabilityTier.PROCESSING,
-                            hdDl = DownloadProgressInfo(false, "downloading", "1080p", 100L, 11L, 89f, "~2m left", null),
+                            hdDl = DownloadProgressInfo(
+                                false,
+                                "downloading",
+                                "1080p",
+                                100L,
+                                11L,
+                                89f,
+                                "~2m left",
+                                null
+                            ),
                             netflixBadgeLabel = "Recently Added"
                         ),
                         samplePosterItem(
-                            "m4", "Blade Runner 2049", "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
-                            uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf4"
+                            "m4",
+                            "Blade Runner 2049",
+                            "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
+                            uhd = AvailabilityTier.AVAILABLE,
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jf4"
                         ),
                         samplePosterItem(
-                            "m5", "Nosferatu", "art://poster/nosferatu/NOSFERATU/0xFF121824/0xFF8FA8C8",
+                            "m5",
+                            "Nosferatu",
+                            "art://poster/nosferatu/NOSFERATU/0xFF121824/0xFF8FA8C8",
                             hd = AvailabilityTier.PENDING,
                             netflixBadgeLabel = "Recently Added"
                         )
@@ -1135,12 +1372,57 @@ class ScreenshotGeneratorTest {
                     title = "Today's Top Picks for You",
                     style = RowStyle.POSTER,
                     items = listOf(
-                        samplePosterItem("s1", "Severance", "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jfs1", isTop10 = true, netflixBadgeLabel = "New Season"),
-                        samplePosterItem("s2", "One Piece", "art://poster/op/ONE PIECE/0xFF4D2908/0xFFFFC107", hd = AvailabilityTier.AVAILABLE, jfId = "jfs2", netflixBadgeLabel = "New Season"),
-                        samplePosterItem("s3", "From", "art://poster/from/FROM/0xFF1C232B/0xFF90A4AE", hd = AvailabilityTier.AVAILABLE, jfId = "jfs3", isTop10 = true, netflixBadgeLabel = "Recently Added"),
-                        samplePosterItem("s4", "Cyberpunk: Edgerunners", "art://poster/cp/EDGERUNNERS/0xFF3A0B14/0xFFFF1744", hd = AvailabilityTier.AVAILABLE, jfId = "jfs4"),
-                        samplePosterItem("s5", "Shōgun", "art://poster/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jfs5", isTop10 = true),
-                        samplePosterItem("s6", "Arcane", "art://poster/arcane/ARCANE/0xFF1D1038/0xFFE91E63", hd = AvailabilityTier.AVAILABLE, jfId = "jfs6", netflixBadgeLabel = "Recently Added")
+                        samplePosterItem(
+                            "s1",
+                            "Severance",
+                            "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8",
+                            hd = AvailabilityTier.AVAILABLE,
+                            uhd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfs1",
+                            isTop10 = true,
+                            netflixBadgeLabel = "New Season"
+                        ),
+                        samplePosterItem(
+                            "s2",
+                            "One Piece",
+                            "art://poster/op/ONE PIECE/0xFF4D2908/0xFFFFC107",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfs2",
+                            netflixBadgeLabel = "New Season"
+                        ),
+                        samplePosterItem(
+                            "s3",
+                            "From",
+                            "art://poster/from/FROM/0xFF1C232B/0xFF90A4AE",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfs3",
+                            isTop10 = true,
+                            netflixBadgeLabel = "Recently Added"
+                        ),
+                        samplePosterItem(
+                            "s4",
+                            "Cyberpunk: Edgerunners",
+                            "art://poster/cp/EDGERUNNERS/0xFF3A0B14/0xFFFF1744",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfs4"
+                        ),
+                        samplePosterItem(
+                            "s5",
+                            "Shōgun",
+                            "art://poster/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37",
+                            hd = AvailabilityTier.AVAILABLE,
+                            uhd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfs5",
+                            isTop10 = true
+                        ),
+                        samplePosterItem(
+                            "s6",
+                            "Arcane",
+                            "art://poster/arcane/ARCANE/0xFF1D1038/0xFFE91E63",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfs6",
+                            netflixBadgeLabel = "Recently Added"
+                        )
                     )
                 ),
                 CatalogRow(
@@ -1148,11 +1430,43 @@ class ScreenshotGeneratorTest {
                     title = "Award-Winning TV Dramas",
                     style = RowStyle.POSTER,
                     items = listOf(
-                        samplePosterItem("d1", "Breaking Bad", "art://poster/bb/BREAKING BAD/0xFF142A18/0xFF46D369", hd = AvailabilityTier.AVAILABLE, jfId = "jfd1"),
-                        samplePosterItem("d2", "Better Call Saul", "art://poster/bcs/BETTER CALL SAUL/0xFF332210/0xFFFFB300", hd = AvailabilityTier.AVAILABLE, jfId = "jfd2"),
-                        samplePosterItem("d3", "Stranger Things", "art://poster/st/STRANGER THINGS/0xFF2A090D/0xFFE50914", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jfd3"),
-                        samplePosterItem("d4", "The Last of Us", "art://poster/tlou/THE LAST OF US/0xFF243016/0xFFD99B38", hd = AvailabilityTier.AVAILABLE, jfId = "jfd4", isTop10 = true),
-                        samplePosterItem("d5", "Andor", "art://poster/andor/ANDOR/0xFF1F242D/0xFFFF7043", hd = AvailabilityTier.AVAILABLE, jfId = "jfd5")
+                        samplePosterItem(
+                            "d1",
+                            "Breaking Bad",
+                            "art://poster/bb/BREAKING BAD/0xFF142A18/0xFF46D369",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfd1"
+                        ),
+                        samplePosterItem(
+                            "d2",
+                            "Better Call Saul",
+                            "art://poster/bcs/BETTER CALL SAUL/0xFF332210/0xFFFFB300",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfd2"
+                        ),
+                        samplePosterItem(
+                            "d3",
+                            "Stranger Things",
+                            "art://poster/st/STRANGER THINGS/0xFF2A090D/0xFFE50914",
+                            hd = AvailabilityTier.AVAILABLE,
+                            uhd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfd3"
+                        ),
+                        samplePosterItem(
+                            "d4",
+                            "The Last of Us",
+                            "art://poster/tlou/THE LAST OF US/0xFF243016/0xFFD99B38",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfd4",
+                            isTop10 = true
+                        ),
+                        samplePosterItem(
+                            "d5",
+                            "Andor",
+                            "art://poster/andor/ANDOR/0xFF1F242D/0xFFFF7043",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jfd5"
+                        )
                     )
                 )
             )
@@ -1182,13 +1496,44 @@ class ScreenshotGeneratorTest {
             hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jfx2",
             backdropUrl = "art://backdrop/st/STRANGER THINGS/0xFF2A090D/0xFFE50914",
             isTop10 = true, netflixBadgeLabel = "New Season"
-        ).copy(releaseYear = "2016", maturityRating = "TV-14", voteAverage = 8.6, runtimeMinutes = 51, mediaBadges = listOf("4K"))
+        ).copy(
+            releaseYear = "2016",
+            maturityRating = "TV-14",
+            voteAverage = 8.6,
+            runtimeMinutes = 51,
+            mediaBadges = listOf("4K")
+        )
         val items = listOf(
-            samplePosterItem("x1", "Severance", "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8", hd = AvailabilityTier.AVAILABLE, jfId = "jfx1"),
+            samplePosterItem(
+                "x1",
+                "Severance",
+                "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8",
+                hd = AvailabilityTier.AVAILABLE,
+                jfId = "jfx1"
+            ),
             expandedItem,
-            samplePosterItem("x3", "One Piece", "art://poster/op/ONE PIECE/0xFF4D2908/0xFFFFC107", hd = AvailabilityTier.AVAILABLE, jfId = "jfx3", netflixBadgeLabel = "Recently Added"),
-            samplePosterItem("x4", "Arcane", "art://poster/arcane/ARCANE/0xFF1D1038/0xFFE91E63", hd = AvailabilityTier.AVAILABLE, jfId = "jfx4"),
-            samplePosterItem("x5", "Andor", "art://poster/andor/ANDOR/0xFF1F242D/0xFFFF7043", hd = AvailabilityTier.AVAILABLE, jfId = "jfx5")
+            samplePosterItem(
+                "x3",
+                "One Piece",
+                "art://poster/op/ONE PIECE/0xFF4D2908/0xFFFFC107",
+                hd = AvailabilityTier.AVAILABLE,
+                jfId = "jfx3",
+                netflixBadgeLabel = "Recently Added"
+            ),
+            samplePosterItem(
+                "x4",
+                "Arcane",
+                "art://poster/arcane/ARCANE/0xFF1D1038/0xFFE91E63",
+                hd = AvailabilityTier.AVAILABLE,
+                jfId = "jfx4"
+            ),
+            samplePosterItem(
+                "x5",
+                "Andor",
+                "art://poster/andor/ANDOR/0xFF1F242D/0xFFFF7043",
+                hd = AvailabilityTier.AVAILABLE,
+                jfId = "jfx5"
+            )
         )
         snapshotScreen("home_netflix_expanded_card") {
             Box(
@@ -1316,6 +1661,7 @@ class ScreenshotGeneratorTest {
             )
         }
     }
+
     @Test
     fun homeDisneyPlus() {
         val state = sampleHomeState(UiPreset.DISNEY_PLUS)
@@ -1416,19 +1762,38 @@ class ScreenshotGeneratorTest {
                     items = listOf(
                         dune,
                         samplePosterItem(
-                            "m2", "Interstellar", "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
-                            uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf2",
+                            "m2",
+                            "Interstellar",
+                            "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
+                            uhd = AvailabilityTier.AVAILABLE,
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jf2",
                             backdropUrl = "art://backdrop/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942"
                         ),
                         samplePosterItem(
-                            "m3", "The Brutalist", "art://poster/brutalist/THE BRUTALIST/0xFF292421/0xFFE07A5F",
+                            "m3",
+                            "The Brutalist",
+                            "art://poster/brutalist/THE BRUTALIST/0xFF292421/0xFFE07A5F",
                             hd = AvailabilityTier.PROCESSING,
-                            hdDl = DownloadProgressInfo(false, "downloading", "2160p", 100L, 11L, 89f, "~2m left", null),
+                            hdDl = DownloadProgressInfo(
+                                false,
+                                "downloading",
+                                "2160p",
+                                100L,
+                                11L,
+                                89f,
+                                "~2m left",
+                                null
+                            ),
                             backdropUrl = "art://backdrop/brutalist/THE BRUTALIST/0xFF292421/0xFFE07A5F"
                         ),
                         samplePosterItem(
-                            "m4", "Blade Runner 2049", "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
-                            uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf4",
+                            "m4",
+                            "Blade Runner 2049",
+                            "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
+                            uhd = AvailabilityTier.AVAILABLE,
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jf4",
                             backdropUrl = "art://backdrop/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800"
                         )
                     )
@@ -1439,23 +1804,36 @@ class ScreenshotGeneratorTest {
                     style = RowStyle.POSTER,
                     items = listOf(
                         samplePosterItem(
-                            "t1", "Severance", "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8",
-                            hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jft1",
+                            "t1",
+                            "Severance",
+                            "art://poster/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8",
+                            hd = AvailabilityTier.AVAILABLE,
+                            uhd = AvailabilityTier.AVAILABLE,
+                            jfId = "jft1",
                             backdropUrl = "art://backdrop/sev/SEVERANCE/0xFF0E3A4C/0xFF1CC8B8"
                         ),
                         samplePosterItem(
-                            "t2", "Cyberpunk: Edgerunners", "art://poster/cp/EDGERUNNERS/0xFF1E133D/0xFF00E5FF",
-                            hd = AvailabilityTier.AVAILABLE, jfId = "jft2",
+                            "t2",
+                            "Cyberpunk: Edgerunners",
+                            "art://poster/cp/EDGERUNNERS/0xFF1E133D/0xFF00E5FF",
+                            hd = AvailabilityTier.AVAILABLE,
+                            jfId = "jft2",
                             backdropUrl = "art://backdrop/cp/EDGERUNNERS/0xFF1E133D/0xFF00E5FF"
                         ),
                         samplePosterItem(
-                            "t3", "Daredevil: Born Again", "art://poster/dd/DAREDEVIL/0xFF3D0A0E/0xFFE50914",
+                            "t3",
+                            "Daredevil: Born Again",
+                            "art://poster/dd/DAREDEVIL/0xFF3D0A0E/0xFFE50914",
                             hd = AvailabilityTier.PENDING,
                             backdropUrl = "art://backdrop/dd/DAREDEVIL/0xFF3D0A0E/0xFFE50914"
                         ),
                         samplePosterItem(
-                            "t4", "Shōgun", "art://poster/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37",
-                            hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jft4",
+                            "t4",
+                            "Shōgun",
+                            "art://poster/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37",
+                            hd = AvailabilityTier.AVAILABLE,
+                            uhd = AvailabilityTier.AVAILABLE,
+                            jfId = "jft4",
                             backdropUrl = "art://backdrop/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37"
                         )
                     )
@@ -1480,7 +1858,9 @@ class ScreenshotGeneratorTest {
     )
 
     @androidx.compose.runtime.Composable
-    private fun VideoFrame(content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    private fun VideoFrame(
+        content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxScope.() -> Unit
+    ) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             com.seerflix.tv.ui.components.SizedAsyncImage(
                 url = "art://backdrop/dune2/ /0xFF3A2410/0xFFE0A050",
@@ -1503,17 +1883,67 @@ class ScreenshotGeneratorTest {
     @Test
     fun playerMoreLikeThis() {
         val items = listOf(
-            samplePosterItem("m2", "Interstellar", "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jf2"),
-            samplePosterItem("m3", "Arrival", "art://poster/arrival/ARRIVAL/0xFF1F2A38/0xFF90CAF9", hd = AvailabilityTier.AVAILABLE, jfId = "jf3"),
-            samplePosterItem("m4", "Blade Runner 2049", "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jf4"),
-            samplePosterItem("m5", "Dune", "art://poster/dune1/DUNE/0xFF3A2410/0xFFE0A050", hd = AvailabilityTier.AVAILABLE, uhd = AvailabilityTier.AVAILABLE, jfId = "jf5"),
-            samplePosterItem("m6", "Sicario", "art://poster/sicario/SICARIO/0xFF2B1B17/0xFFD4AF37", hd = AvailabilityTier.AVAILABLE, jfId = "jf6"),
-            samplePosterItem("m7", "Prisoners", "art://poster/prisoners/PRISONERS/0xFF1B2E3C/0xFF90A4AE", hd = AvailabilityTier.AVAILABLE, jfId = "jf7"),
-            samplePosterItem("m8", "Enemy", "art://poster/enemy/ENEMY/0xFF3D2A0A/0xFFFFD54F", hd = AvailabilityTier.AVAILABLE, jfId = "jf8")
+            samplePosterItem(
+                "m2",
+                "Interstellar",
+                "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
+                hd = AvailabilityTier.AVAILABLE,
+                uhd = AvailabilityTier.AVAILABLE,
+                jfId = "jf2"
+            ),
+            samplePosterItem(
+                "m3",
+                "Arrival",
+                "art://poster/arrival/ARRIVAL/0xFF1F2A38/0xFF90CAF9",
+                hd = AvailabilityTier.AVAILABLE,
+                jfId = "jf3"
+            ),
+            samplePosterItem(
+                "m4",
+                "Blade Runner 2049",
+                "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
+                hd = AvailabilityTier.AVAILABLE,
+                uhd = AvailabilityTier.AVAILABLE,
+                jfId = "jf4"
+            ),
+            samplePosterItem(
+                "m5",
+                "Dune",
+                "art://poster/dune1/DUNE/0xFF3A2410/0xFFE0A050",
+                hd = AvailabilityTier.AVAILABLE,
+                uhd = AvailabilityTier.AVAILABLE,
+                jfId = "jf5"
+            ),
+            samplePosterItem(
+                "m6",
+                "Sicario",
+                "art://poster/sicario/SICARIO/0xFF2B1B17/0xFFD4AF37",
+                hd = AvailabilityTier.AVAILABLE,
+                jfId = "jf6"
+            ),
+            samplePosterItem(
+                "m7",
+                "Prisoners",
+                "art://poster/prisoners/PRISONERS/0xFF1B2E3C/0xFF90A4AE",
+                hd = AvailabilityTier.AVAILABLE,
+                jfId = "jf7"
+            ),
+            samplePosterItem(
+                "m8",
+                "Enemy",
+                "art://poster/enemy/ENEMY/0xFF3D2A0A/0xFFFFD54F",
+                hd = AvailabilityTier.AVAILABLE,
+                jfId = "jf8"
+            )
         )
         snapshotScreen("player_more_like_this") {
             VideoFrame {
-                com.seerflix.tv.feature.player.PostPlayOverlay(items = items, ended = false, onPlay = {}, onDismiss = {})
+                com.seerflix.tv.feature.player.PostPlayOverlay(
+                    items = items,
+                    ended = false,
+                    onPlay = {},
+                    onDismiss = {}
+                )
             }
         }
     }
@@ -1522,17 +1952,53 @@ class ScreenshotGeneratorTest {
     fun playerSegmentsAndChapters() {
         fun sec(s: Long) = s * 10_000_000L
         val chapters = listOf(
-            com.seerflix.tv.core.model.ChapterMarker("Cold Open", 0L, imageUrl = "art://still/c1/ /0xFF3A2410/0xFFE0A050"),
-            com.seerflix.tv.core.model.ChapterMarker("Welcome Back", 300_000L, imageUrl = "art://still/c2/ /0xFF4A3010/0xFFF0B060"),
-            com.seerflix.tv.core.model.ChapterMarker("The Retreat", 900_000L, imageUrl = "art://still/c3/ /0xFF1F2A38/0xFF90CAF9"),
-            com.seerflix.tv.core.model.ChapterMarker("Woe's Hollow", 1_500_000L, imageUrl = "art://still/c4/ /0xFF3E1810/0xFFFF9800"),
-            com.seerflix.tv.core.model.ChapterMarker("The Cave", 2_100_000L, imageUrl = "art://still/c5/ /0xFF2B1B17/0xFFD4AF37"),
-            com.seerflix.tv.core.model.ChapterMarker("Revelation", 2_700_000L, imageUrl = "art://still/c6/ /0xFF3D0A0E/0xFFE50914")
+            com.seerflix.tv.core.model.ChapterMarker(
+                "Cold Open",
+                0L,
+                imageUrl = "art://still/c1/ /0xFF3A2410/0xFFE0A050"
+            ),
+            com.seerflix.tv.core.model.ChapterMarker(
+                "Welcome Back",
+                300_000L,
+                imageUrl = "art://still/c2/ /0xFF4A3010/0xFFF0B060"
+            ),
+            com.seerflix.tv.core.model.ChapterMarker(
+                "The Retreat",
+                900_000L,
+                imageUrl = "art://still/c3/ /0xFF1F2A38/0xFF90CAF9"
+            ),
+            com.seerflix.tv.core.model.ChapterMarker(
+                "Woe's Hollow",
+                1_500_000L,
+                imageUrl = "art://still/c4/ /0xFF3E1810/0xFFFF9800"
+            ),
+            com.seerflix.tv.core.model.ChapterMarker(
+                "The Cave",
+                2_100_000L,
+                imageUrl = "art://still/c5/ /0xFF2B1B17/0xFFD4AF37"
+            ),
+            com.seerflix.tv.core.model.ChapterMarker(
+                "Revelation",
+                2_700_000L,
+                imageUrl = "art://still/c6/ /0xFF3D0A0E/0xFFE50914"
+            )
         )
         val segments = listOf(
-            com.seerflix.tv.core.player.SkipSegment(com.seerflix.tv.core.player.SkipSegmentType.INTRO, sec(60), sec(150)),
-            com.seerflix.tv.core.player.SkipSegment(com.seerflix.tv.core.player.SkipSegmentType.COMMERCIAL, sec(1200), sec(1380)),
-            com.seerflix.tv.core.player.SkipSegment(com.seerflix.tv.core.player.SkipSegmentType.CREDITS, sec(2760), sec(3000))
+            com.seerflix.tv.core.player.SkipSegment(
+                com.seerflix.tv.core.player.SkipSegmentType.INTRO,
+                sec(60),
+                sec(150)
+            ),
+            com.seerflix.tv.core.player.SkipSegment(
+                com.seerflix.tv.core.player.SkipSegmentType.COMMERCIAL,
+                sec(1200),
+                sec(1380)
+            ),
+            com.seerflix.tv.core.player.SkipSegment(
+                com.seerflix.tv.core.player.SkipSegmentType.CREDITS,
+                sec(2760),
+                sec(3000)
+            )
         )
         val loader = com.seerflix.tv.core.player.TrickplayThumbnailLoader(okhttp3.OkHttpClient())
         snapshotScreen("player_segments_chapters") {
@@ -1581,11 +2047,43 @@ class ScreenshotGeneratorTest {
             recentSearches = listOf("Severance", "Denis Villeneuve", "Shōgun", "Studio Ghibli", "The Bear"),
             trendingItems = listOf(
                 sampleDune(),
-                samplePosterItem("m2", "Interstellar", "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942", uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf2"),
-                samplePosterItem("m3", "Arrival", "art://poster/arrival/ARRIVAL/0xFF1F2A38/0xFF90CAF9", hd = AvailabilityTier.AVAILABLE, jfId = "jf3"),
-                samplePosterItem("m4", "Blade Runner 2049", "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800", uhd = AvailabilityTier.AVAILABLE, hd = AvailabilityTier.AVAILABLE, jfId = "jf4"),
-                samplePosterItem("t4", "Shōgun", "art://poster/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37", hd = AvailabilityTier.AVAILABLE, jfId = "jft4"),
-                samplePosterItem("t5", "Fallout", "art://poster/fallout/FALLOUT/0xFF1B2E3C/0xFFFFD54F", hd = AvailabilityTier.AVAILABLE, jfId = "jft5")
+                samplePosterItem(
+                    "m2",
+                    "Interstellar",
+                    "art://poster/interstellar/INTERSTELLAR/0xFF0E1B38/0xFFF4B942",
+                    uhd = AvailabilityTier.AVAILABLE,
+                    hd = AvailabilityTier.AVAILABLE,
+                    jfId = "jf2"
+                ),
+                samplePosterItem(
+                    "m3",
+                    "Arrival",
+                    "art://poster/arrival/ARRIVAL/0xFF1F2A38/0xFF90CAF9",
+                    hd = AvailabilityTier.AVAILABLE,
+                    jfId = "jf3"
+                ),
+                samplePosterItem(
+                    "m4",
+                    "Blade Runner 2049",
+                    "art://poster/br2049/BLADE RUNNER/0xFF3E1810/0xFFFF9800",
+                    uhd = AvailabilityTier.AVAILABLE,
+                    hd = AvailabilityTier.AVAILABLE,
+                    jfId = "jf4"
+                ),
+                samplePosterItem(
+                    "t4",
+                    "Shōgun",
+                    "art://poster/shogun/SHOGUN/0xFF2B1B17/0xFFD4AF37",
+                    hd = AvailabilityTier.AVAILABLE,
+                    jfId = "jft4"
+                ),
+                samplePosterItem(
+                    "t5",
+                    "Fallout",
+                    "art://poster/fallout/FALLOUT/0xFF1B2E3C/0xFFFFD54F",
+                    hd = AvailabilityTier.AVAILABLE,
+                    jfId = "jft5"
+                )
             )
         )
         snapshotScreen("search_recent") {

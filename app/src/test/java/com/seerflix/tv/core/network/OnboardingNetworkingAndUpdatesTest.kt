@@ -119,9 +119,21 @@ class OnboardingNetworkingAndUpdatesTest {
 
     @Test
     fun `AppUpdateInstaller validates release URLs, filenames, and APK magic header`() {
-        assertTrue(AppUpdateInstaller.isTrustedReleaseUrl("https://github.com/prerakchavda/Lumen/releases/download/v0.10.0/lumen-tv-v0.10.0.apk"))
-        assertTrue(AppUpdateInstaller.isTrustedReleaseUrl("https://objects.githubusercontent.com/github-production-release-asset-123/lumen.apk"))
-        assertFalse(AppUpdateInstaller.isTrustedReleaseUrl("http://github.com/prerakchavda/Lumen/releases/download/v0.10.0/lumen.apk"))
+        assertTrue(
+            AppUpdateInstaller.isTrustedReleaseUrl(
+                "https://github.com/prerakchavda/Lumen/releases/download/v0.10.0/lumen-tv-v0.10.0.apk"
+            )
+        )
+        assertTrue(
+            AppUpdateInstaller.isTrustedReleaseUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset-123/lumen.apk"
+            )
+        )
+        assertFalse(
+            AppUpdateInstaller.isTrustedReleaseUrl(
+                "http://github.com/prerakchavda/Lumen/releases/download/v0.10.0/lumen.apk"
+            )
+        )
         assertFalse(AppUpdateInstaller.isTrustedReleaseUrl("https://evil-github.com/lumen.apk"))
         assertFalse(AppUpdateInstaller.isTrustedReleaseUrl("https://example.com/lumen.apk"))
 
@@ -256,7 +268,10 @@ class OnboardingNetworkingAndUpdatesTest {
 
         val avail = checker.checkForUpdateResult("1.0.0")
         assertTrue(avail is com.seerflix.tv.core.data.AppUpdateCheckResult.UpdateAvailable)
-        assertEquals("v2.0.0", (avail as com.seerflix.tv.core.data.AppUpdateCheckResult.UpdateAvailable).info.latestVersion)
+        assertEquals(
+            "v2.0.0",
+            (avail as com.seerflix.tv.core.data.AppUpdateCheckResult.UpdateAvailable).info.latestVersion
+        )
 
         val upToDate = checker.checkForUpdateResult("2.0.0")
         assertEquals(com.seerflix.tv.core.data.AppUpdateCheckResult.UpToDate, upToDate)

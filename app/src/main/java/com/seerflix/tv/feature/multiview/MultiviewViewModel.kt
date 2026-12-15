@@ -7,12 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.LiveTvEpgHelper
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
+import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.PlaybackSessionData
+import com.seerflix.tv.core.model.WatchTimeRules
 import com.seerflix.tv.core.network.PlayerClient
 import com.seerflix.tv.core.network.SessionPreferences
-import com.seerflix.tv.core.i18n.stringsForLanguage
-import com.seerflix.tv.core.model.WatchTimeRules
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.WatchTimeTracker
 import com.seerflix.tv.core.player.runCatchingCancellable
@@ -83,10 +83,13 @@ class MultiviewViewModel @Inject constructor(
     private var nextSlotId = 1L
     private val userId = CompletableDeferred<String>()
     private val prepareJobs = HashMap<Long, Job>()
+
     /** Play sessions whose stream started playing (reported started, so they get a stop report). */
     private val startedSessions = HashSet<String>()
+
     /** Direct (provider URL) failures already retried through the server, per slot. */
     private val directFallbackDone = HashSet<Long>()
+
     /** Fresh sessions opened per tile since its stream last played (Jellyfin URL went dead). */
     private val freshReopens = HashMap<Long, Int>()
     private val watchTime = WatchTimeTracker(authRepository)
@@ -154,7 +157,14 @@ class MultiviewViewModel @Inject constructor(
     private fun blockForWatchTime(block: WatchTimeRules.Block) {
         _uiState.value.slots.forEach(::release)
         val message = WatchTimeTracker.message(block, stringsForLanguage(prefs.cachedUiLanguage))
-        _uiState.update { it.copy(slots = emptyList(), pickerOpen = false, pickerSlotId = null, watchTimeBlockedMessage = message) }
+        _uiState.update {
+            it.copy(
+                slots = emptyList(),
+                pickerOpen = false,
+                pickerSlotId = null,
+                watchTimeBlockedMessage = message
+            )
+        }
     }
 
     fun openPicker(slotId: Long?) {

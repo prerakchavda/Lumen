@@ -466,6 +466,7 @@ class UiStrings(
         internal set
     var upcomingInDays: String = "In %d days"
         internal set
+
     /** java.time pattern for a short month + day release date (no year). */
     var upcomingDatePattern: String = "MMM d"
         internal set
@@ -682,6 +683,7 @@ class UiStrings(
     var playerWatchCredits: String = "Watch Credits"
         internal set
     var playerLive: String = "LIVE"
+
     /** Live TV timeshift: return to the live edge. */
     var playerGoLive: String = "Go live"
         internal set
@@ -701,6 +703,7 @@ class UiStrings(
         internal set
     var playerSubtitleTrackN: String = "Subtitle %d"
         internal set
+
     /** %s = the subtitle provider's id for a search result without a name. */
     var playerRemoteSubtitleFallback: String = "Subtitle %s"
         internal set
@@ -714,6 +717,7 @@ class UiStrings(
         internal set
     var playerInitFailed: String = "Couldn't start playback"
         internal set
+
     /** %s = the quality the player fell back to. */
     var playerTranscodeFallback: String = "Adjusted video format for this TV (%s)"
         internal set
@@ -729,6 +733,7 @@ class UiStrings(
         internal set
     var playerErrorNotSignedIn: String = "Not signed in to that server"
         internal set
+
     /** %s = language code searched. */
     var playerNoRemoteSubtitles: String = "No remote subtitles found for %s"
         internal set
@@ -740,6 +745,7 @@ class UiStrings(
         internal set
     var playerSubtitleDownloads: String = "%d downloads"
         internal set
+
     /** Channel number, channel name. */
     var playerChannelBanner: String = "CH %1\$s · %2\$s"
         internal set
@@ -1035,6 +1041,7 @@ class UiStrings(
     // ---- Hero banner & cards (0.7) ----
     var heroFilm: String = "FILM"
         internal set
+
     /** Netflix banner ranking line, e.g. "#2 in Movies Today". */
     var heroTop10RankMovies: String = "#%d in Movies Today"
         internal set
@@ -1256,6 +1263,7 @@ class UiStrings(
     // ---- Phase 2: Next Up, Libraries, Playlists, Queues & Details Parity (0.9.3) ----
     var rowNextUp: String = "Next Up"
         internal set
+
     // Home row titles, resolved by row id on screen (the catalog builds English titles).
     var rowContinueWatching: String = "Continue Watching"
         internal set
@@ -1271,9 +1279,11 @@ class UiStrings(
         internal set
     var rowTop10MoviesToday: String = "Top 10 Movies Today"
         internal set
+
     /** %s = country name. */
     var rowTop10TvIn: String = "Top 10 TV Shows in %s Today"
         internal set
+
     /** %s = country name. */
     var rowTop10MoviesIn: String = "Top 10 Movies in %s Today"
         internal set
@@ -1381,6 +1391,7 @@ class UiStrings(
         internal set
     var rowLibraryShows: String = "TV Shows in Your Library"
         internal set
+
     /** %s = genre name. */
     var rowGenreInLibrary: String = "In Your Library • %s"
         internal set
@@ -1392,6 +1403,7 @@ class UiStrings(
         internal set
     var rowGenreMoreTv: String = "More %s TV Shows"
         internal set
+
     /** %s = streaming service name. */
     var rowTop10OnService: String = "Top 10 on %s"
         internal set
@@ -1475,6 +1487,7 @@ class UiStrings(
         internal set
     var mediaInfoStreamSubtitle: String = "Subtitle"
         internal set
+
     /** Season number, episode number, episode name. */
     var episodeCodeTitle: String = "S%1\$d E%2\$d · %3\$s"
         internal set
@@ -1510,7 +1523,6 @@ class UiStrings(
 
     override fun hashCode(): Int = languageCode.hashCode()
 }
-
 
 val SupportedLanguages = listOf(
     "en" to "English",

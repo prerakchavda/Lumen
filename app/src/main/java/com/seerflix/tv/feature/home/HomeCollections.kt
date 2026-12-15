@@ -1,10 +1,10 @@
 package com.seerflix.tv.feature.home
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -27,12 +26,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,7 +43,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.input.key.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -53,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,6 +67,7 @@ import com.seerflix.tv.ui.components.SizedAsyncImage
 import com.seerflix.tv.ui.components.tvFocusBorder
 import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 
 @Composable
 internal fun CollectionsHubContent(
@@ -150,7 +150,9 @@ internal fun CollectionsHubContent(
                             .then(
                                 if (rowIndex == 0 && colIndex == 0 && firstCardFocusRequester != null) {
                                     Modifier.focusRequester(firstCardFocusRequester)
-                                } else Modifier
+                                } else {
+                                    Modifier
+                                }
                             )
                     )
                 }
@@ -217,7 +219,11 @@ private fun CollectionHubCard(
                     .padding(horizontal = 7.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = UpcomingDateFormatter.collectionCompletionLabel(col.ownedCount, col.totalCount, AppStrings.current),
+                    text = UpcomingDateFormatter.collectionCompletionLabel(
+                        col.ownedCount,
+                        col.totalCount,
+                        AppStrings.current
+                    ),
                     color = colors.white,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
@@ -373,7 +379,10 @@ internal fun PlaylistDetailsDialog(
                         fontSize = 13.sp
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (playableEntries.isNotEmpty()) {
                         SmallTextButton(
                             text = strings.actionPlayAll,
@@ -393,12 +402,27 @@ internal fun PlaylistDetailsDialog(
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(if (closeFocused) colors.secondaryButtonFocusedBg else colors.secondaryButtonBg)
-                            .then(if (closeFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, CircleShape) else Modifier)
+                            .then(
+                                if (closeFocused) {
+                                    Modifier.border(
+                                        focusRing(2.dp),
+                                        colors.focusBorder,
+                                        CircleShape
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Close, contentDescription = strings.commonClose, tint = colors.white, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = strings.commonClose,
+                            tint = colors.white,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -416,7 +440,10 @@ internal fun PlaylistDetailsDialog(
                     modifier = Modifier.fillMaxWidth().height(340.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    itemsIndexed(playlist.items, key = { idx, item -> "${item.playlistItemId ?: item.id}_$idx" }) { _, item ->
+                    itemsIndexed(
+                        playlist.items,
+                        key = { idx, item -> "${item.playlistItemId ?: item.id}_$idx" }
+                    ) { _, item ->
                         var rowFocused by remember { mutableStateOf(false) }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -576,13 +603,20 @@ internal fun CollectionDetailsDialog(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = UpcomingDateFormatter.collectionCompletionLabel(collection.ownedCount, collection.totalCount, AppStrings.current),
+                        text = UpcomingDateFormatter.collectionCompletionLabel(
+                            collection.ownedCount,
+                            collection.totalCount,
+                            AppStrings.current
+                        ),
                         color = colors.matchGreen,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (playableEntries.size > 1) {
                         SmallTextButton(
                             text = strings.actionPlayAll,
@@ -602,14 +636,34 @@ internal fun CollectionDetailsDialog(
                             modifier = Modifier
                                 .clip(buttonCorner)
                                 .background(if (reqAllFocused) colors.accent else colors.accentDark)
-                                .then(if (reqAllFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, buttonCorner) else Modifier)
+                                .then(
+                                    if (reqAllFocused) {
+                                        Modifier.border(
+                                            focusRing(2.dp),
+                                            colors.focusBorder,
+                                            buttonCorner
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .onFocusChanged { reqAllFocused = it.isFocused || it.hasFocus }
                                 .clickable(onClick = onRequestAllMissing)
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Icon(Icons.Filled.CloudDownload, contentDescription = null, tint = colors.white, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Filled.CloudDownload,
+                                contentDescription = null,
+                                tint = colors.white,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(Modifier.width(6.dp))
-                            Text(strings.detailsRequestMissing.format(missingCount), color = colors.white, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                strings.detailsRequestMissing.format(missingCount),
+                                color = colors.white,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                     var closeFocused by remember { mutableStateOf(false) }
@@ -619,12 +673,27 @@ internal fun CollectionDetailsDialog(
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(if (closeFocused) colors.secondaryButtonFocusedBg else colors.secondaryButtonBg)
-                            .then(if (closeFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, CircleShape) else Modifier)
+                            .then(
+                                if (closeFocused) {
+                                    Modifier.border(
+                                        focusRing(2.dp),
+                                        colors.focusBorder,
+                                        CircleShape
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Close, contentDescription = strings.commonClose, tint = colors.white, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = strings.commonClose,
+                            tint = colors.white,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -677,7 +746,17 @@ internal fun CollectionDetailsDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (rowFocused) colors.surfaceElevated else colors.surface)
-                                .then(if (rowFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
+                                .then(
+                                    if (rowFocused) {
+                                        Modifier.border(
+                                            focusRing(2.dp),
+                                            colors.focusBorder,
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .onFocusChanged { rowFocused = it.isFocused || it.hasFocus }
                                 .clickable {
                                     when {

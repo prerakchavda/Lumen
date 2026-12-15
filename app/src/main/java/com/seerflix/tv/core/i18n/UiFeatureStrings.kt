@@ -167,6 +167,7 @@ abstract class UiFeatureStrings {
         internal set
     var errorHttpServer: String = "Server error (HTTP %d) — check that Jellyfin and Seerr are healthy"
         internal set
+
     // ---- Personalized discovery (0.9.8) ----
     var rowTraktRecommended: String = "Recommended for You on Trakt"
         internal set
@@ -673,6 +674,7 @@ abstract class UiFeatureStrings {
         internal set
     var iptvPlayerTrack: String = "Track %d"
         internal set
+
     /** Details page: the title is on the user's IPTV provider. */
     var detailsPlayOnIptv: String = "Play on IPTV"
         internal set

@@ -4,7 +4,6 @@ import android.app.SearchManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -14,10 +13,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -33,40 +32,40 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.seerflix.tv.core.data.AppStartupPreloader
 import com.seerflix.tv.core.data.AuthRepository
-import com.seerflix.tv.core.network.JellyfinSocketClient
-import com.seerflix.tv.core.network.ServerEvent
-import com.seerflix.tv.core.player.SyncPlayAction
-import com.seerflix.tv.core.player.SyncPlayManager
-import com.seerflix.tv.ui.components.SPLASH_FADE_OUT_MS
-import com.seerflix.tv.ui.components.SPLASH_MIN_DISPLAY_MS
-import com.seerflix.tv.ui.components.ServerMessageOverlay
-import com.seerflix.tv.ui.components.StartupSplashScreen
 import com.seerflix.tv.core.data.DetailsSeedCache
+import com.seerflix.tv.core.data.UnifiedCatalogRepository
+import com.seerflix.tv.core.diagnostics.DiagnosticsRepository
+import com.seerflix.tv.core.iptv.queueFor
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
+import com.seerflix.tv.core.network.JellyfinSocketClient
+import com.seerflix.tv.core.network.ServerEvent
+import com.seerflix.tv.core.player.PlaybackQueueManager
+import com.seerflix.tv.core.player.QueueEntry
+import com.seerflix.tv.core.player.SyncPlayAction
+import com.seerflix.tv.core.player.SyncPlayManager
 import com.seerflix.tv.feature.details.DetailsScreen
 import com.seerflix.tv.feature.home.HomeScreen
+import com.seerflix.tv.feature.library.LibraryScreen
 import com.seerflix.tv.feature.player.PlayerScreen
 import com.seerflix.tv.feature.profiles.ProfilePickerScreen
 import com.seerflix.tv.feature.requests.RequestsScreen
 import com.seerflix.tv.feature.search.SearchScreen
-import com.seerflix.tv.feature.setup.SetupScreen
-import com.seerflix.tv.feature.settings.SettingsScreen
 import com.seerflix.tv.feature.servers.AddServerScreen
 import com.seerflix.tv.feature.servers.ServerStatusOverlay
-import com.seerflix.tv.feature.library.LibraryScreen
-import com.seerflix.tv.core.diagnostics.DiagnosticsRepository
-import com.seerflix.tv.core.data.UnifiedCatalogRepository
-import com.seerflix.tv.core.player.PlaybackQueueManager
-import com.seerflix.tv.core.player.QueueEntry
+import com.seerflix.tv.feature.settings.SettingsScreen
+import com.seerflix.tv.feature.setup.SetupScreen
 import com.seerflix.tv.ui.components.CrashReportPrompt
+import com.seerflix.tv.ui.components.SPLASH_FADE_OUT_MS
+import com.seerflix.tv.ui.components.SPLASH_MIN_DISPLAY_MS
+import com.seerflix.tv.ui.components.ServerMessageOverlay
+import com.seerflix.tv.ui.components.StartupSplashScreen
 import com.seerflix.tv.ui.theme.SeerflixTheme
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import com.seerflix.tv.core.iptv.queueFor
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -101,17 +100,22 @@ class MainActivity : ComponentActivity() {
     lateinit var iptvSharedPlayer: com.seerflix.tv.feature.iptv.IptvSharedPlayer
 
     private var latestIntentState by mutableStateOf<Intent?>(null)
+
     /** When the user last pressed a key / interacted ([android.os.SystemClock.elapsedRealtime]). */
     @Volatile
     private var lastUserInputAtMs: Long = android.os.SystemClock.elapsedRealtime()
     private var screensaverVisible by mutableStateOf(false)
+
     @Volatile
     private var splashBlockingInput: Boolean = true
+
     /** True only once the user is past Setup and the Profile/PIN gate. */
     @Volatile
     private var sessionUnlocked: Boolean = false
+
     /** Triggered by hardware remote KEYCODE_SEARCH / KEYCODE_ASSIST when signed in. */
     private var globalSearchRequested by mutableStateOf(0)
+
     /** Key whose remaining events (repeats + key-up) belong to the press that woke the screensaver. */
     private var swallowedWakeKeyCode: Int = android.view.KeyEvent.KEYCODE_UNKNOWN
 
@@ -140,8 +144,10 @@ class MainActivity : ComponentActivity() {
         if (sessionUnlocked &&
             event.action == android.view.KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0 &&
-            (event.keyCode == android.view.KeyEvent.KEYCODE_SEARCH ||
-                event.keyCode == android.view.KeyEvent.KEYCODE_ASSIST)
+            (
+                event.keyCode == android.view.KeyEvent.KEYCODE_SEARCH ||
+                    event.keyCode == android.view.KeyEvent.KEYCODE_ASSIST
+                )
         ) {
             globalSearchRequested++
             return true
@@ -192,30 +198,30 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.seerflix.tv.ui.components.LocalScreensaverVisible provides screensaverVisible
                 ) {
-                SeerflixNavGraph(
-                    authRepository = authRepository,
-                    startupPreloader = startupPreloader,
-                    socketClient = socketClient,
-                    syncPlayManager = syncPlayManager,
-                    playbackQueueManager = playbackQueueManager,
-                    catalogRepository = catalogRepository,
-                    diagnostics = diagnostics,
-                    iptvRepository = iptvRepository,
-                    iptvSharedPlayer = iptvSharedPlayer,
-                    activeProfile = activeProfile,
-                    lastUserInputAtMs = { lastUserInputAtMs },
-                    hasWindowFocus = { hasWindowFocus() },
-                    screensaverVisible = { screensaverVisible },
-                    setScreensaverVisible = { visible ->
-                        markUserInput()
-                        screensaverVisible = visible
-                    },
-                    onSplashVisibilityChanged = { visible -> splashBlockingInput = visible },
-                    onSessionUnlockedChanged = { unlocked -> sessionUnlocked = unlocked },
-                    globalSearchRequestCount = globalSearchRequested,
-                    incomingIntent = latestIntentState,
-                    onIntentHandled = { latestIntentState = null }
-                )
+                    SeerflixNavGraph(
+                        authRepository = authRepository,
+                        startupPreloader = startupPreloader,
+                        socketClient = socketClient,
+                        syncPlayManager = syncPlayManager,
+                        playbackQueueManager = playbackQueueManager,
+                        catalogRepository = catalogRepository,
+                        diagnostics = diagnostics,
+                        iptvRepository = iptvRepository,
+                        iptvSharedPlayer = iptvSharedPlayer,
+                        activeProfile = activeProfile,
+                        lastUserInputAtMs = { lastUserInputAtMs },
+                        hasWindowFocus = { hasWindowFocus() },
+                        screensaverVisible = { screensaverVisible },
+                        setScreensaverVisible = { visible ->
+                            markUserInput()
+                            screensaverVisible = visible
+                        },
+                        onSplashVisibilityChanged = { visible -> splashBlockingInput = visible },
+                        onSessionUnlockedChanged = { unlocked -> sessionUnlocked = unlocked },
+                        globalSearchRequestCount = globalSearchRequested,
+                        incomingIntent = latestIntentState,
+                        onIntentHandled = { latestIntentState = null }
+                    )
                 }
             }
         }
@@ -253,16 +259,21 @@ private object Routes {
     const val DETAILS = "details/{tmdbId}/{jellyfinId}/{mediaType}"
     const val PLAYER = "player/{itemId}?mediaSourceId={mediaSourceId}&startMs={startMs}&fromStart={fromStart}&audioIndex={audioIndex}&subtitleIndex={subtitleIndex}&syncplay={syncplay}"
     const val SETTINGS = "settings"
+
     /** Add another Jellyfin server; with a server id, sign in again to that one. */
     const val ADD_SERVER = "servers/add?serverId={serverId}"
     const val LIBRARY = "library?parentId={parentId}&title={title}&types={types}&collectionType={collectionType}&folderMode={folderMode}"
     const val TRAILER = "trailer?title={title}&youtubeKey={youtubeKey}&localTrailerId={localTrailerId}"
+
     /** Live TV Multiview; channels are comma-separated channel ids (none: start with the picker). */
     const val MULTIVIEW = "multiview?channels={channels}"
+
     /** IPTV (Xtream Codes) hub: Live TV, Movies and Series from the user's own provider. */
     const val IPTV = "iptv"
+
     /** IPTV player; what to play comes from IptvRepository's queue. */
     const val IPTV_PLAYER = "iptv/player"
+
     /** One IPTV show's seasons and episodes, opened from a details page. */
     const val IPTV_SERIES = "iptv/series/{seriesId}"
 
@@ -318,7 +329,11 @@ private object Routes {
         collectionType: String? = null,
         folderMode: Boolean = false
     ): String =
-        "library?parentId=${Uri.encode(parentId.orEmpty())}&title=${Uri.encode(title)}&types=${Uri.encode(types)}&collectionType=${Uri.encode(collectionType.orEmpty())}&folderMode=$folderMode"
+        "library?parentId=${Uri.encode(
+            parentId.orEmpty()
+        )}&title=${Uri.encode(
+            title
+        )}&types=${Uri.encode(types)}&collectionType=${Uri.encode(collectionType.orEmpty())}&folderMode=$folderMode"
 
     fun addServer(serverId: String? = null): String = "servers/add?serverId=${Uri.encode(serverId.orEmpty())}"
 
@@ -567,452 +582,524 @@ private fun SeerflixNavGraph(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(SeerflixTokens.colors.background)) {
-    if (startDestination != null) {
-    NavHost(
-        navController = navController,
-        startDestination = startDestination!!,
-        // Navigation's default is a 700 ms crossfade on every screen change, which made every
-        // click feel laggy on a TV. Keep a short fade so screens still don't pop harshly.
-        enterTransition = { fadeIn(animationSpec = tween(NAV_FADE_IN_MS)) },
-        exitTransition = { fadeOut(animationSpec = tween(NAV_FADE_OUT_MS)) },
-        popEnterTransition = { fadeIn(animationSpec = tween(NAV_FADE_IN_MS)) },
-        popExitTransition = { fadeOut(animationSpec = tween(NAV_FADE_OUT_MS)) }
-    ) {
-        composable(Routes.SETUP) {
-            SetupScreen(
-                onSetupComplete = {
-                    // Server settings may have changed: drop everything (incl. an old Home) and
-                    // start fresh from the profile picker.
-                    navController.navigate(Routes.PROFILES) {
-                        popUpTo(navController.graph.id) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                }
-            )
-        }
-
-        composable(Routes.PROFILES) {
-            // If the active profile was deleted from the picker, Back must not return to a Home
-            // that has no profile behind it; leave the app instead. (ProfilePickerScreen's own
-            // BackHandler, e.g. for Manage mode, is registered later and still takes priority.)
-            val activity = LocalContext.current as? ComponentActivity
-            val currentProfile by authRepository.activeProfileFlow.collectAsStateWithLifecycle(initialValue = null)
-            BackHandler(enabled = currentProfile == null) { activity?.finish() }
-            ProfilePickerScreen(
-                onProfileSelected = {
-                    // Clear the whole stack so switching profiles never leaves the previous
-                    // profile's Home (or a stale picker) underneath.
-                    navController.navigate(Routes.HOME) {
-                        popUpTo(navController.graph.id) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                },
-                onOpenSettings = {
-                    navController.navigate(Routes.SETUP) { launchSingleTop = true }
-                }
-            )
-        }
-
-        composable(Routes.HOME) {
-            val strings = com.seerflix.tv.core.i18n.AppStrings.current
-            val bookmarks = androidx.compose.runtime.key(iptvData) { iptvData.resume.collectAsStateWithLifecycle().value }
-            val resumeScope = androidx.compose.runtime.rememberCoroutineScope()
-            var pending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-            HomeScreen(
-                bookmarks = if (activeProfile?.isRestricted == false && iptvAccount != null) bookmarks else emptyList(),
-                onRemoveIptv = iptvData::removeResume,
-                onResumeIptv = { entry ->
-                    pending?.cancel()
-                    pending = resumeScope.launch {
-                        val (queue, index) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            iptvRepository.queueFor(entry)
-                        }
-                        if (navController.currentDestination?.route == Routes.HOME &&
-                            ownerId != null && authRepository.activeProfileFlow.first()?.takeUnless { it.isRestricted }?.id == ownerId &&
-                            iptvRepository.currentAccount() != null) {
-                            iptvRepository.setQueue(queue, index, entry.positionMs)
-                            navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true }
-                        }
-                    }
-                },
-                onOpenLibrary = { type ->
-                    val movies = type == MediaType.MOVIE
-                    navController.navigate(
-                        Routes.library(
-                            parentId = null,
-                            title = if (movies) strings.libraryAllMovies else strings.libraryAllShows,
-                            types = if (movies) "Movie" else "Series",
-                            collectionType = if (movies) "movies" else "tvshows"
-                        )
-                    )
-                },
-                onOpenLibraryView = { view ->
-                    navController.navigate(
-                        Routes.library(
-                            parentId = view.id,
-                            title = view.displayName,
-                            types = UnifiedCatalogRepository.includeTypesForCollectionType(view.collectionType, folderMode = false),
-                            collectionType = view.collectionType
-                        )
-                    )
-                },
-                onPlayQueue = launchQueue,
-                onOpenDetails = { item -> navController.navigate(Routes.details(item)) },
-                onPlayDirect = { itemId ->
-                    playbackQueueManager.clear()
-                    navController.navigate(Routes.player(itemId))
-                },
-                onOpenSearch = { navController.navigate(Routes.search()) { launchSingleTop = true } },
-                onOpenRequests = { navController.navigate(Routes.REQUESTS) { launchSingleTop = true } },
-                onSwitchProfile = { navController.navigate(Routes.PROFILES) { launchSingleTop = true } },
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
-                onOpenMultiview = { navController.navigate(Routes.multiview()) { launchSingleTop = true } },
-                onOpenIptv = { navController.navigate(Routes.IPTV) { launchSingleTop = true } },
-                showIptv = iptvAccount != null
-            )
-            // Drawn over Home, outside its focus handling: offline note / sign-in-again prompt
-            // for the extra servers.
-            ServerStatusOverlay(
-                onSignInAgain = { serverId -> navController.navigate(Routes.addServer(serverId)) { launchSingleTop = true } }
-            )
-        }
-
-        composable(
-            route = Routes.LIBRARY,
-            arguments = listOf(
-                navArgument("parentId") { type = NavType.StringType; defaultValue = "" },
-                navArgument("title") { type = NavType.StringType; defaultValue = "" },
-                navArgument("types") { type = NavType.StringType; defaultValue = "Movie,Series" },
-                navArgument("collectionType") { type = NavType.StringType; defaultValue = "" },
-                navArgument("folderMode") { type = NavType.BoolType; defaultValue = false }
-            )
-        ) {
-            LibraryScreen(
-                onBack = { navController.popBackStack() },
-                onOpenDetails = { item -> navController.navigate(Routes.details(item)) }
-            )
-        }
-
-        composable(Routes.SETTINGS) {
-            SettingsScreen(
-                onBack = { navController.popBackStack() },
-                onOpenServerSettings = { navController.navigate(Routes.SETUP) { launchSingleTop = true } },
-                onAddServer = { navController.navigate(Routes.addServer()) { launchSingleTop = true } },
-                onSignInToServer = { serverId -> navController.navigate(Routes.addServer(serverId)) { launchSingleTop = true } }
-            )
-        }
-
-        composable(
-            route = Routes.ADD_SERVER,
-            arguments = listOf(navArgument("serverId") { type = NavType.StringType; defaultValue = "" })
-        ) {
-            AddServerScreen(
-                onDone = { navController.popBackStack() },
-                onBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(
-            route = Routes.SEARCH,
-            arguments = listOf(
-                navArgument("query") { type = NavType.StringType; defaultValue = "" },
-                navArgument("personId") { type = NavType.StringType; defaultValue = "0" },
-                navArgument("jfPersonId") { type = NavType.StringType; defaultValue = "" },
-                navArgument("personName") { type = NavType.StringType; defaultValue = "" }
-            )
-        ) {
-            SearchScreen(
-                onSource = { hit ->
-                    if (activeProfile?.isRestricted == false) {
-                        when {
-                            hit.channelId != null -> {
-                                playbackQueueManager.clear()
-                                navController.navigate(Routes.player(hit.channelId))
-                            }
-                            iptvAccount != null && hit.seriesId != null ->
-                                navController.navigate(Routes.iptvSeries(hit.seriesId)) { launchSingleTop = true }
-                            iptvAccount != null && hit.playable != null -> {
-                                val item = hit.playable
-                                iptvRepository.setQueue(listOf(item), 0, iptvData.resumePositionMs(item.resumeKey))
-                                navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true }
+        if (startDestination != null) {
+            NavHost(
+                navController = navController,
+                startDestination = startDestination!!,
+                // Navigation's default is a 700 ms crossfade on every screen change, which made every
+                // click feel laggy on a TV. Keep a short fade so screens still don't pop harshly.
+                enterTransition = { fadeIn(animationSpec = tween(NAV_FADE_IN_MS)) },
+                exitTransition = { fadeOut(animationSpec = tween(NAV_FADE_OUT_MS)) },
+                popEnterTransition = { fadeIn(animationSpec = tween(NAV_FADE_IN_MS)) },
+                popExitTransition = { fadeOut(animationSpec = tween(NAV_FADE_OUT_MS)) }
+            ) {
+                composable(Routes.SETUP) {
+                    SetupScreen(
+                        onSetupComplete = {
+                            // Server settings may have changed: drop everything (incl. an old Home) and
+                            // start fresh from the profile picker.
+                            navController.navigate(Routes.PROFILES) {
+                                popUpTo(navController.graph.id) { inclusive = true }
+                                launchSingleTop = true
                             }
                         }
-                    }
-                },
-                onBack = { navController.popBackStack() },
-                onOpenDetails = { item -> navController.navigate(Routes.details(item)) }
-            )
-        }
-
-        composable(Routes.REQUESTS) {
-            RequestsScreen(
-                onBack = { navController.popBackStack() },
-                onOpenRequestDetails = { tmdbId, mediaType ->
-                    navController.navigate(Routes.details(tmdbId, mediaType))
-                }
-            )
-        }
-
-        composable(
-            route = Routes.DETAILS,
-            arguments = listOf(
-                navArgument("tmdbId") { type = NavType.StringType },
-                navArgument("jellyfinId") { type = NavType.StringType },
-                navArgument("mediaType") { type = NavType.StringType }
-            )
-        ) {
-            DetailsScreen(
-                onBack = { navController.popBackStack() },
-                onPlayItem = { itemId, mediaSourceId ->
-                    playbackQueueManager.clear()
-                    navController.navigate(Routes.player(itemId, mediaSourceId))
-                },
-                onPlayWithOptions = { itemId, mediaSourceId, fromStart, audioIndex, subtitleIndex ->
-                    playbackQueueManager.clear()
-                    navController.navigate(
-                        Routes.player(
-                            itemId = itemId,
-                            mediaSourceId = mediaSourceId,
-                            startMs = if (fromStart) 0L else null,
-                            fromStart = fromStart,
-                            audioIndex = audioIndex,
-                            subtitleIndex = subtitleIndex
-                        )
-                    )
-                },
-                onPlayQueue = launchQueue,
-                onPlayTrailer = { title, ytKey, localId ->
-                    navController.navigate(Routes.trailer(title, ytKey, localId))
-                },
-                onOpenDetails = { item -> navController.navigate(Routes.details(item)) },
-                onPlayIptv = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } },
-                onOpenIptvSeries = { seriesId -> navController.navigate(Routes.iptvSeries(seriesId)) { launchSingleTop = true } },
-                onSearchActor = { name, personId ->
-                    navController.navigate(
-                        Routes.search(
-                            query = if (personId == null) name else "",
-                            personId = personId,
-                            personName = name
-                        )
-                    )
-                },
-                onSearchPerson = { name, personId, jfPersonId ->
-                    navController.navigate(
-                        Routes.search(
-                            query = if (personId == null && jfPersonId.isNullOrBlank()) name else "",
-                            personId = personId,
-                            jfPersonId = jfPersonId,
-                            personName = name
-                        )
                     )
                 }
-            )
+
+                composable(Routes.PROFILES) {
+                    // If the active profile was deleted from the picker, Back must not return to a Home
+                    // that has no profile behind it; leave the app instead. (ProfilePickerScreen's own
+                    // BackHandler, e.g. for Manage mode, is registered later and still takes priority.)
+                    val activity = LocalContext.current as? ComponentActivity
+                    val currentProfile by authRepository.activeProfileFlow.collectAsStateWithLifecycle(initialValue = null)
+                    BackHandler(enabled = currentProfile == null) { activity?.finish() }
+                    ProfilePickerScreen(
+                        onProfileSelected = {
+                            // Clear the whole stack so switching profiles never leaves the previous
+                            // profile's Home (or a stale picker) underneath.
+                            navController.navigate(Routes.HOME) {
+                                popUpTo(navController.graph.id) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenSettings = {
+                            navController.navigate(Routes.SETUP) { launchSingleTop = true }
+                        }
+                    )
+                }
+
+                composable(Routes.HOME) {
+                    val strings = com.seerflix.tv.core.i18n.AppStrings.current
+                    val bookmarks = androidx.compose.runtime.key(
+                        iptvData
+                    ) { iptvData.resume.collectAsStateWithLifecycle().value }
+                    val resumeScope = androidx.compose.runtime.rememberCoroutineScope()
+                    var pending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                    HomeScreen(
+                        bookmarks = if (activeProfile?.isRestricted == false && iptvAccount != null) bookmarks else emptyList(),
+                        onRemoveIptv = iptvData::removeResume,
+                        onResumeIptv = { entry ->
+                            pending?.cancel()
+                            pending = resumeScope.launch {
+                                val (queue, index) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    iptvRepository.queueFor(entry)
+                                }
+                                if (navController.currentDestination?.route == Routes.HOME &&
+                                    ownerId != null && authRepository.activeProfileFlow.first()?.takeUnless { it.isRestricted }?.id == ownerId &&
+                                    iptvRepository.currentAccount() != null
+                                ) {
+                                    iptvRepository.setQueue(queue, index, entry.positionMs)
+                                    navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true }
+                                }
+                            }
+                        },
+                        onOpenLibrary = { type ->
+                            val movies = type == MediaType.MOVIE
+                            navController.navigate(
+                                Routes.library(
+                                    parentId = null,
+                                    title = if (movies) strings.libraryAllMovies else strings.libraryAllShows,
+                                    types = if (movies) "Movie" else "Series",
+                                    collectionType = if (movies) "movies" else "tvshows"
+                                )
+                            )
+                        },
+                        onOpenLibraryView = { view ->
+                            navController.navigate(
+                                Routes.library(
+                                    parentId = view.id,
+                                    title = view.displayName,
+                                    types = UnifiedCatalogRepository.includeTypesForCollectionType(
+                                        view.collectionType,
+                                        folderMode = false
+                                    ),
+                                    collectionType = view.collectionType
+                                )
+                            )
+                        },
+                        onPlayQueue = launchQueue,
+                        onOpenDetails = { item -> navController.navigate(Routes.details(item)) },
+                        onPlayDirect = { itemId ->
+                            playbackQueueManager.clear()
+                            navController.navigate(Routes.player(itemId))
+                        },
+                        onOpenSearch = { navController.navigate(Routes.search()) { launchSingleTop = true } },
+                        onOpenRequests = { navController.navigate(Routes.REQUESTS) { launchSingleTop = true } },
+                        onSwitchProfile = { navController.navigate(Routes.PROFILES) { launchSingleTop = true } },
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                        onOpenMultiview = { navController.navigate(Routes.multiview()) { launchSingleTop = true } },
+                        onOpenIptv = { navController.navigate(Routes.IPTV) { launchSingleTop = true } },
+                        showIptv = iptvAccount != null
+                    )
+                    // Drawn over Home, outside its focus handling: offline note / sign-in-again prompt
+                    // for the extra servers.
+                    ServerStatusOverlay(
+                        onSignInAgain = { serverId -> navController.navigate(
+                            Routes.addServer(serverId)
+                        ) { launchSingleTop = true } }
+                    )
+                }
+
+                composable(
+                    route = Routes.LIBRARY,
+                    arguments = listOf(
+                        navArgument("parentId") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                        navArgument("title") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                        navArgument("types") {
+                            type = NavType.StringType
+                            defaultValue = "Movie,Series"
+                        },
+                        navArgument("collectionType") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                        navArgument("folderMode") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        }
+                    )
+                ) {
+                    LibraryScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenDetails = { item -> navController.navigate(Routes.details(item)) }
+                    )
+                }
+
+                composable(Routes.SETTINGS) {
+                    SettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenServerSettings = { navController.navigate(Routes.SETUP) { launchSingleTop = true } },
+                        onAddServer = { navController.navigate(Routes.addServer()) { launchSingleTop = true } },
+                        onSignInToServer = { serverId -> navController.navigate(
+                            Routes.addServer(serverId)
+                        ) { launchSingleTop = true } }
+                    )
+                }
+
+                composable(
+                    route = Routes.ADD_SERVER,
+                    arguments = listOf(navArgument("serverId") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    })
+                ) {
+                    AddServerScreen(
+                        onDone = { navController.popBackStack() },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = Routes.SEARCH,
+                    arguments = listOf(
+                        navArgument("query") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                        navArgument("personId") {
+                            type = NavType.StringType
+                            defaultValue = "0"
+                        },
+                        navArgument("jfPersonId") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                        navArgument("personName") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        }
+                    )
+                ) {
+                    SearchScreen(
+                        onSource = { hit ->
+                            if (activeProfile?.isRestricted == false) {
+                                when {
+                                    hit.channelId != null -> {
+                                        playbackQueueManager.clear()
+                                        navController.navigate(Routes.player(hit.channelId))
+                                    }
+                                    iptvAccount != null && hit.seriesId != null ->
+                                        navController.navigate(Routes.iptvSeries(hit.seriesId)) { launchSingleTop = true }
+                                    iptvAccount != null && hit.playable != null -> {
+                                        val item = hit.playable
+                                        iptvRepository.setQueue(listOf(item), 0, iptvData.resumePositionMs(item.resumeKey))
+                                        navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true }
+                                    }
+                                }
+                            }
+                        },
+                        onBack = { navController.popBackStack() },
+                        onOpenDetails = { item -> navController.navigate(Routes.details(item)) }
+                    )
+                }
+
+                composable(Routes.REQUESTS) {
+                    RequestsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenRequestDetails = { tmdbId, mediaType ->
+                            navController.navigate(Routes.details(tmdbId, mediaType))
+                        }
+                    )
+                }
+
+                composable(
+                    route = Routes.DETAILS,
+                    arguments = listOf(
+                        navArgument("tmdbId") { type = NavType.StringType },
+                        navArgument("jellyfinId") { type = NavType.StringType },
+                        navArgument("mediaType") { type = NavType.StringType }
+                    )
+                ) {
+                    DetailsScreen(
+                        onBack = { navController.popBackStack() },
+                        onPlayItem = { itemId, mediaSourceId ->
+                            playbackQueueManager.clear()
+                            navController.navigate(Routes.player(itemId, mediaSourceId))
+                        },
+                        onPlayWithOptions = { itemId, mediaSourceId, fromStart, audioIndex, subtitleIndex ->
+                            playbackQueueManager.clear()
+                            navController.navigate(
+                                Routes.player(
+                                    itemId = itemId,
+                                    mediaSourceId = mediaSourceId,
+                                    startMs = if (fromStart) 0L else null,
+                                    fromStart = fromStart,
+                                    audioIndex = audioIndex,
+                                    subtitleIndex = subtitleIndex
+                                )
+                            )
+                        },
+                        onPlayQueue = launchQueue,
+                        onPlayTrailer = { title, ytKey, localId ->
+                            navController.navigate(Routes.trailer(title, ytKey, localId))
+                        },
+                        onOpenDetails = { item -> navController.navigate(Routes.details(item)) },
+                        onPlayIptv = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } },
+                        onOpenIptvSeries = { seriesId -> navController.navigate(
+                            Routes.iptvSeries(seriesId)
+                        ) { launchSingleTop = true } },
+                        onSearchActor = { name, personId ->
+                            navController.navigate(
+                                Routes.search(
+                                    query = if (personId == null) name else "",
+                                    personId = personId,
+                                    personName = name
+                                )
+                            )
+                        },
+                        onSearchPerson = { name, personId, jfPersonId ->
+                            navController.navigate(
+                                Routes.search(
+                                    query = if (personId == null && jfPersonId.isNullOrBlank()) name else "",
+                                    personId = personId,
+                                    jfPersonId = jfPersonId,
+                                    personName = name
+                                )
+                            )
+                        }
+                    )
+                }
+
+                composable(
+                    route = Routes.PLAYER,
+                    arguments = listOf(
+                        navArgument("itemId") { type = NavType.StringType },
+                        navArgument("mediaSourceId") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                        navArgument("startMs") {
+                            type = NavType.StringType
+                            defaultValue = "0"
+                        },
+                        navArgument("fromStart") {
+                            type = NavType.StringType
+                            defaultValue = "false"
+                        },
+                        navArgument("audioIndex") {
+                            type = NavType.StringType
+                            defaultValue = "-1"
+                        },
+                        navArgument("subtitleIndex") {
+                            type = NavType.StringType
+                            defaultValue = "-1"
+                        },
+                        navArgument("syncplay") {
+                            type = NavType.StringType
+                            defaultValue = "false"
+                        }
+                    )
+                ) {
+                    PlayerScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenMultiview = { channelId ->
+                            // The full-screen channel closes first, so its tuner is free for the tile.
+                            navController.navigate(Routes.multiview(listOf(channelId))) {
+                                popUpTo(Routes.PLAYER) { inclusive = true }
+                            }
+                        }
+                    )
+                }
+
+                composable(
+                    route = Routes.MULTIVIEW,
+                    arguments = listOf(navArgument("channels") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    })
+                ) {
+                    com.seerflix.tv.feature.multiview.MultiviewScreen(
+                        onBack = { navController.popBackStack() },
+                        onWatchFullScreen = { channelId ->
+                            playbackQueueManager.clear()
+                            navController.navigate(Routes.player(channelId)) {
+                                popUpTo(Routes.MULTIVIEW) { inclusive = true }
+                            }
+                        }
+                    )
+                }
+
+                composable(Routes.IPTV) {
+                    com.seerflix.tv.feature.iptv.IptvScreen(
+                        onBack = { navController.popBackStack() },
+                        onPlay = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } }
+                    )
+                }
+
+                composable(
+                    route = Routes.IPTV_SERIES,
+                    arguments = listOf(navArgument("seriesId") { type = NavType.StringType })
+                ) {
+                    com.seerflix.tv.feature.iptv.IptvScreen(
+                        onBack = { navController.popBackStack() },
+                        onPlay = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } }
+                    )
+                }
+
+                composable(Routes.IPTV_PLAYER) {
+                    com.seerflix.tv.feature.iptv.IptvPlayerScreen(onBack = { navController.popBackStack() })
+                }
+
+                composable(
+                    route = Routes.TRAILER,
+                    arguments = listOf(
+                        navArgument("title") {
+                            type = NavType.StringType
+                            defaultValue = "Trailer"
+                        },
+                        navArgument("youtubeKey") {
+                            type = NavType.StringType
+                            defaultValue = "none"
+                        },
+                        navArgument("localTrailerId") {
+                            type = NavType.StringType
+                            defaultValue = "none"
+                        }
+                    )
+                ) {
+                    PlayerScreen(onBack = { navController.popBackStack() })
+                }
+            }
         }
 
-        composable(
-            route = Routes.PLAYER,
-            arguments = listOf(
-                navArgument("itemId") { type = NavType.StringType },
-                navArgument("mediaSourceId") { type = NavType.StringType; defaultValue = "" },
-                navArgument("startMs") { type = NavType.StringType; defaultValue = "0" },
-                navArgument("fromStart") { type = NavType.StringType; defaultValue = "false" },
-                navArgument("audioIndex") { type = NavType.StringType; defaultValue = "-1" },
-                navArgument("subtitleIndex") { type = NavType.StringType; defaultValue = "-1" },
-                navArgument("syncplay") { type = NavType.StringType; defaultValue = "false" }
-            )
-        ) {
-            PlayerScreen(
-                onBack = { navController.popBackStack() },
-                onOpenMultiview = { channelId ->
-                    // The full-screen channel closes first, so its tuner is free for the tile.
-                    navController.navigate(Routes.multiview(listOf(channelId))) {
-                        popUpTo(Routes.PLAYER) { inclusive = true }
+        // After a crash: offer once (on Home) to store the report on the user's Jellyfin server.
+        var crashReport by remember { mutableStateOf<String?>(null) }
+        // Once answered, don't offer again this run even if the upload failed and the file remains
+        // (it is offered again on the next launch).
+        var crashHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        val crashScope = androidx.compose.runtime.rememberCoroutineScope()
+        LaunchedEffect(currentRoute, showSplash) {
+            if (!showSplash && currentRoute == Routes.HOME && crashReport == null && !crashHandled) {
+                crashReport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.pendingCrash() }
+            }
+        }
+        crashReport?.let {
+            val crashStrings = com.seerflix.tv.core.i18n.AppStrings.current
+            CrashReportPrompt(
+                onSend = {
+                    crashReport = null
+                    crashHandled = true
+                    crashScope.launch {
+                        val result = diagnostics.upload()
+                        // Uploads are turned off on this server: retrying on a later launch won't help.
+                        if (result == com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.dismissCrash() }
+                        }
+                        serverMessage = "" to when (result) {
+                            is com.seerflix.tv.core.diagnostics.LogUploadResult.Uploaded -> crashStrings.settingsLogsSent.format(result.fileName)
+                            com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer -> crashStrings.settingsLogsDisabled
+                            is com.seerflix.tv.core.diagnostics.LogUploadResult.Failed -> crashStrings.settingsLogsFailed.format(result.message)
+                        }
                     }
+                },
+                onDismiss = {
+                    crashReport = null
+                    crashHandled = true
+                    diagnostics.dismissCrash()
                 }
             )
         }
 
-        composable(
-            route = Routes.MULTIVIEW,
-            arguments = listOf(navArgument("channels") { type = NavType.StringType; defaultValue = "" })
-        ) {
-            com.seerflix.tv.feature.multiview.MultiviewScreen(
-                onBack = { navController.popBackStack() },
-                onWatchFullScreen = { channelId ->
-                    playbackQueueManager.clear()
-                    navController.navigate(Routes.player(channelId)) {
-                        popUpTo(Routes.MULTIVIEW) { inclusive = true }
-                    }
-                }
-            )
-        }
-
-        composable(Routes.IPTV) {
-            com.seerflix.tv.feature.iptv.IptvScreen(
-                onBack = { navController.popBackStack() },
-                onPlay = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } }
-            )
-        }
-
-        composable(
-            route = Routes.IPTV_SERIES,
-            arguments = listOf(navArgument("seriesId") { type = NavType.StringType })
-        ) {
-            com.seerflix.tv.feature.iptv.IptvScreen(
-                onBack = { navController.popBackStack() },
-                onPlay = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } }
-            )
-        }
-
-        composable(Routes.IPTV_PLAYER) {
-            com.seerflix.tv.feature.iptv.IptvPlayerScreen(onBack = { navController.popBackStack() })
-        }
-
-        composable(
-            route = Routes.TRAILER,
-            arguments = listOf(
-                navArgument("title") { type = NavType.StringType; defaultValue = "Trailer" },
-                navArgument("youtubeKey") { type = NavType.StringType; defaultValue = "none" },
-                navArgument("localTrailerId") { type = NavType.StringType; defaultValue = "none" }
-            )
-        ) {
-            PlayerScreen(onBack = { navController.popBackStack() })
-        }
-    }
-    }
-
-    // After a crash: offer once (on Home) to store the report on the user's Jellyfin server.
-    var crashReport by remember { mutableStateOf<String?>(null) }
-    // Once answered, don't offer again this run even if the upload failed and the file remains
-    // (it is offered again on the next launch).
-    var crashHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val crashScope = androidx.compose.runtime.rememberCoroutineScope()
-    LaunchedEffect(currentRoute, showSplash) {
-        if (!showSplash && currentRoute == Routes.HOME && crashReport == null && !crashHandled) {
-            crashReport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.pendingCrash() }
-        }
-    }
-    crashReport?.let {
-        val crashStrings = com.seerflix.tv.core.i18n.AppStrings.current
-        CrashReportPrompt(
-            onSend = {
-                crashReport = null
-                crashHandled = true
-                crashScope.launch {
-                    val result = diagnostics.upload()
-                    // Uploads are turned off on this server: retrying on a later launch won't help.
-                    if (result == com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer) {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.dismissCrash() }
-                    }
-                    serverMessage = "" to when (result) {
-                        is com.seerflix.tv.core.diagnostics.LogUploadResult.Uploaded -> crashStrings.settingsLogsSent.format(result.fileName)
-                        com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer -> crashStrings.settingsLogsDisabled
-                        is com.seerflix.tv.core.diagnostics.LogUploadResult.Failed -> crashStrings.settingsLogsFailed.format(result.message)
-                    }
+        // Live TV reminders: a corner card with Watch when a programme this profile marked is starting.
+        val reminderScope = androidx.compose.runtime.rememberCoroutineScope()
+        com.seerflix.tv.ui.components.LiveTvReminderHost(
+            reminders = activeProfile?.liveTvReminders.orEmpty(),
+            enabled = isSessionUnlocked && !showSplash && !screensaverVisible() && crashReport == null,
+            playingItemId = if (currentRoute == Routes.PLAYER) currentEntry?.arguments?.getString("itemId") else null,
+            onWatch = { reminder ->
+                playbackQueueManager.clear()
+                navController.navigate(Routes.player(reminder.channelId)) {
+                    // Replaces whatever is playing (or Multiview) so its stream / tuner is closed.
+                    if (currentRoute == Routes.PLAYER) popUpTo(Routes.PLAYER) { inclusive = true }
+                    if (currentRoute == Routes.MULTIVIEW) popUpTo(Routes.MULTIVIEW) { inclusive = true }
                 }
             },
-            onDismiss = {
-                crashReport = null
-                crashHandled = true
-                diagnostics.dismissCrash()
-            }
-        )
-    }
-
-    // Live TV reminders: a corner card with Watch when a programme this profile marked is starting.
-    val reminderScope = androidx.compose.runtime.rememberCoroutineScope()
-    com.seerflix.tv.ui.components.LiveTvReminderHost(
-        reminders = activeProfile?.liveTvReminders.orEmpty(),
-        enabled = isSessionUnlocked && !showSplash && !screensaverVisible() && crashReport == null,
-        playingItemId = if (currentRoute == Routes.PLAYER) currentEntry?.arguments?.getString("itemId") else null,
-        onWatch = { reminder ->
-            playbackQueueManager.clear()
-            navController.navigate(Routes.player(reminder.channelId)) {
-                // Replaces whatever is playing (or Multiview) so its stream / tuner is closed.
-                if (currentRoute == Routes.PLAYER) popUpTo(Routes.PLAYER) { inclusive = true }
-                if (currentRoute == Routes.MULTIVIEW) popUpTo(Routes.MULTIVIEW) { inclusive = true }
-            }
-        },
-        onRemove = { programIds ->
-            val profileId = activeProfile?.id
-            if (profileId != null) {
-                reminderScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching {
-                        authRepository.updateProfile(profileId) { p ->
-                            p.copy(liveTvReminders = p.liveTvReminders.filterNot { it.programId in programIds })
+            onRemove = { programIds ->
+                val profileId = activeProfile?.id
+                if (profileId != null) {
+                    reminderScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            authRepository.updateProfile(profileId) { p ->
+                                p.copy(liveTvReminders = p.liveTvReminders.filterNot { it.programId in programIds })
+                            }
                         }
                     }
                 }
             }
-        }
-    )
-
-    serverMessage?.let { (header, text) ->
-        ServerMessageOverlay(
-            header = header,
-            text = text,
-            onTimeout = { serverMessage = null },
-            modifier = Modifier.align(Alignment.TopCenter)
         )
-    }
 
-    // OLED Backdrop / Clock Screensaver on browse & details screens (PlayerScreen handles paused playback itself).
-    val showScreensaver = screensaverVisible()
-    var screensaverSlides by remember(activeProfile?.id) {
-        mutableStateOf<List<com.seerflix.tv.core.model.ScreensaverSlide>>(emptyList())
-    }
-    val screensaverEligible = currentRoute != null &&
-        currentRoute != Routes.SETUP &&
-        currentRoute != Routes.PROFILES &&
-        currentRoute != Routes.PLAYER &&
-        currentRoute != Routes.TRAILER &&
-        currentRoute != Routes.IPTV_PLAYER
-    val screensaverTimeoutMin = activeProfile?.screensaverTimeoutMinutes ?: 0
-    val screensaverLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(screensaverEligible, screensaverTimeoutMin, activeProfile?.id, showScreensaver) {
-        if (!screensaverEligible || screensaverTimeoutMin <= 0 || activeProfile == null) {
-            if (showScreensaver) setScreensaverVisible(false)
-            return@LaunchedEffect
+        serverMessage?.let { (header, text) ->
+            ServerMessageOverlay(
+                header = header,
+                text = text,
+                onTimeout = { serverMessage = null },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
-        if (showScreensaver) return@LaunchedEffect
-        val timeoutMs = screensaverTimeoutMin * 60_000L
-        // Only counts while Lumen is on screen; idle time is measured from the last key press.
-        screensaverLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            while (true) {
-                val idleMs = android.os.SystemClock.elapsedRealtime() - lastUserInputAtMs()
-                if (idleMs < timeoutMs) {
-                    kotlinx.coroutines.delay(timeoutMs - idleMs)
-                    continue
-                }
-                // A dialog has the focus (its keys don't reach the activity): not idle.
-                if (!hasWindowFocus()) {
-                    kotlinx.coroutines.delay(5_000L)
-                    continue
-                }
-                if (screensaverSlides.isEmpty()) {
-                    screensaverSlides = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching {
-                            catalogRepository.loadScreensaverBackdrops(activeProfile.jellyfinUserId, activeProfile)
-                        }.getOrDefault(emptyList())
+
+        // OLED Backdrop / Clock Screensaver on browse & details screens (PlayerScreen handles paused playback itself).
+        val showScreensaver = screensaverVisible()
+        var screensaverSlides by remember(activeProfile?.id) {
+            mutableStateOf<List<com.seerflix.tv.core.model.ScreensaverSlide>>(emptyList())
+        }
+        val screensaverEligible = currentRoute != null &&
+            currentRoute != Routes.SETUP &&
+            currentRoute != Routes.PROFILES &&
+            currentRoute != Routes.PLAYER &&
+            currentRoute != Routes.TRAILER &&
+            currentRoute != Routes.IPTV_PLAYER
+        val screensaverTimeoutMin = activeProfile?.screensaverTimeoutMinutes ?: 0
+        val screensaverLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(screensaverEligible, screensaverTimeoutMin, activeProfile?.id, showScreensaver) {
+            if (!screensaverEligible || screensaverTimeoutMin <= 0 || activeProfile == null) {
+                if (showScreensaver) setScreensaverVisible(false)
+                return@LaunchedEffect
+            }
+            if (showScreensaver) return@LaunchedEffect
+            val timeoutMs = screensaverTimeoutMin * 60_000L
+            // Only counts while Lumen is on screen; idle time is measured from the last key press.
+            screensaverLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                while (true) {
+                    val idleMs = android.os.SystemClock.elapsedRealtime() - lastUserInputAtMs()
+                    if (idleMs < timeoutMs) {
+                        kotlinx.coroutines.delay(timeoutMs - idleMs)
+                        continue
                     }
+                    // A dialog has the focus (its keys don't reach the activity): not idle.
+                    if (!hasWindowFocus()) {
+                        kotlinx.coroutines.delay(5_000L)
+                        continue
+                    }
+                    if (screensaverSlides.isEmpty()) {
+                        screensaverSlides = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                catalogRepository.loadScreensaverBackdrops(activeProfile.jellyfinUserId, activeProfile)
+                            }.getOrDefault(emptyList())
+                        }
+                    }
+                    setScreensaverVisible(true)
+                    break
                 }
-                setScreensaverVisible(true)
-                break
             }
         }
-    }
-    if (showScreensaver && screensaverEligible) {
-        com.seerflix.tv.ui.components.ScreensaverOverlay(
-            slides = screensaverSlides,
-            onDismiss = { setScreensaverVisible(false) }
-        )
-    }
-    androidx.compose.animation.AnimatedVisibility(
-        visible = showSplash,
-        enter = fadeIn(animationSpec = tween(0)),
-        exit = fadeOut(animationSpec = tween(SPLASH_FADE_OUT_MS))
-    ) {
-        StartupSplashScreen()
-    }
+        if (showScreensaver && screensaverEligible) {
+            com.seerflix.tv.ui.components.ScreensaverOverlay(
+                slides = screensaverSlides,
+                onDismiss = { setScreensaverVisible(false) }
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showSplash,
+            enter = fadeIn(animationSpec = tween(0)),
+            exit = fadeOut(animationSpec = tween(SPLASH_FADE_OUT_MS))
+        ) {
+            StartupSplashScreen()
+        }
     }
 }

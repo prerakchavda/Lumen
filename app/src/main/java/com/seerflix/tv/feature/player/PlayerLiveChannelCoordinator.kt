@@ -103,12 +103,22 @@ internal class PlayerLiveChannelCoordinator(
 
     fun rememberRecentChannel(profileId: String, channelId: String) {
         _uiState.update {
-            it.copy(recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(it.recentLiveChannelIds, channelId))
+            it.copy(
+                recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(
+                    it.recentLiveChannelIds,
+                    channelId
+                )
+            )
         }
         scope.launch {
             com.seerflix.tv.core.player.runCatchingCancellable {
                 authRepository.updateProfile(profileId) { p ->
-                    p.copy(recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(p.recentLiveChannelIds, channelId))
+                    p.copy(
+                        recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(
+                            p.recentLiveChannelIds,
+                            channelId
+                        )
+                    )
                 }
             }
         }

@@ -109,7 +109,9 @@ internal object JellyfinStreamPolicy {
             // server can tie the connection to the session that is later reported stopped.
             val sessionParams = if (isLiveTv || liveStreamParam.isNotEmpty()) {
                 "&PlaySessionId=$playSessionId$liveStreamParam"
-            } else ""
+            } else {
+                ""
+            }
             return "$cleanBase/Videos/$itemId/stream?Static=true&MediaSourceId=${source.id}$sessionParams&api_key=$token"
         }
 

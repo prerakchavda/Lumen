@@ -87,16 +87,18 @@ fun TitleMetaLine(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val segments = buildList<@Composable () -> Unit> {
-            if (rating != null) add {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("★", color = colors.pendingAmber, fontSize = fontSize, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = " $rating",
-                        color = colors.white,
-                        fontSize = fontSize,
-                        fontWeight = FontWeight.SemiBold,
-                        style = TabularNumbers
-                    )
+            if (rating != null) {
+                add {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("★", color = colors.pendingAmber, fontSize = fontSize, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = " $rating",
+                            color = colors.white,
+                            fontSize = fontSize,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TabularNumbers
+                        )
+                    }
                 }
             }
             item.releaseYear?.let { year ->
@@ -109,7 +111,15 @@ fun TitleMetaLine(
                 add { Text(rt, color = colors.textSecondary, fontSize = fontSize, style = TabularNumbers) }
             }
             extraText.forEach { text ->
-                add { Text(text, color = colors.textSecondary, fontSize = fontSize, maxLines = 1, style = TabularNumbers) }
+                add {
+                    Text(
+                        text,
+                        color = colors.textSecondary,
+                        fontSize = fontSize,
+                        maxLines = 1,
+                        style = TabularNumbers
+                    )
+                }
             }
         }
         segments.forEachIndexed { index, segment ->

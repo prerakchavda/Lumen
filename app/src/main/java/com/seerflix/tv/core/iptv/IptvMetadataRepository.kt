@@ -39,13 +39,19 @@ class IptvMetadataRepository @Inject constructor(
     private val movieCache = ConcurrentHashMap<String, SeerrMovieDetailsDto>()
     private val tvCache = ConcurrentHashMap<String, SeerrTvDetailsDto>()
     private val seasonCache = ConcurrentHashMap<String, SeerrSeasonDetailDto>()
+
     /** Poster for a grid card by "movie:streamId" / "series:seriesId"; null = none found. */
     private val posterCache = Collections.synchronizedMap(LruMap<String, String?>(4_000))
+
     /** Seerr is the user's own server: keep the burst from a scrolling grid small. */
     private val limiter = Semaphore(3)
 
     fun clear() {
-        searchCache.clear(); movieCache.clear(); tvCache.clear(); seasonCache.clear(); posterCache.clear()
+        searchCache.clear()
+        movieCache.clear()
+        tvCache.clear()
+        seasonCache.clear()
+        posterCache.clear()
     }
 
     // ---- Ids ---------------------------------------------------------------------------------------
@@ -58,7 +64,9 @@ class IptvMetadataRepository @Inject constructor(
     private suspend fun searchId(name: String, knownYear: Int?, isTv: Boolean): Int? {
         if (!enabled) return null
         val parsed = IptvTitles.parse(name)
-        val key = "${if (isTv) "tv" else "movie"}|${IptvTitles.normalize(parsed.title)}|${parsed.year ?: knownYear}|$lang"
+        val key = "${if (isTv) "tv" else "movie"}|${IptvTitles.normalize(
+            parsed.title
+        )}|${parsed.year ?: knownYear}|$lang"
         if (searchCache.containsKey(key)) return searchCache[key]
         val id = try {
             limiter.withPermit {
@@ -68,7 +76,9 @@ class IptvMetadataRepository @Inject constructor(
                 found ?: if (parsed.yearMayBeTitle && parsed.year != null) {
                     val whole = "${parsed.title} ${parsed.year}"
                     pickMatch(seerrApi.search(query = whole, language = lang).results, IptvTitles.Parsed(whole, null), knownYear, isTv)
-                } else null
+                } else {
+                    null
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -205,7 +215,10 @@ class IptvMetadataRepository @Inject constructor(
                 list.map { ep ->
                     val t = tmdbEpisodes[ep.episodeNumber] ?: return@map ep
                     ep.copy(
-                        title = if (isPlaceholderEpisodeTitle(ep.title, s.name)) t.name.meaningful() ?: ep.title else ep.title,
+                        title = if (isPlaceholderEpisodeTitle(
+                                ep.title,
+                                s.name
+                            )) t.name.meaningful() ?: ep.title else ep.title,
                         plot = ep.plot.meaningful() ?: t.overview.meaningful(),
                         imageUrl = ep.imageUrl ?: MediaImageUrls.tmdbBackdrop(t.stillPath)
                     )
@@ -244,7 +257,9 @@ class IptvMetadataRepository @Inject constructor(
             credits?.cast.orEmpty().take(8).joinToString(", ") { it.name }.meaningful()
 
         private fun trailerOf(videos: List<SeerrRelatedVideoDto>): String? =
-            videos.firstOrNull { it.site.equals("YouTube", true) && it.type.equals("Trailer", true) && !it.key.isNullOrBlank() }?.key
+            videos.firstOrNull {
+                it.site.equals("YouTube", true) && it.type.equals("Trailer", true) && !it.key.isNullOrBlank()
+            }?.key
 
         private val EMPTY_VALUES = setOf("n/a", "na", "none", "null", "-", "0", "unknown", "no description")
 

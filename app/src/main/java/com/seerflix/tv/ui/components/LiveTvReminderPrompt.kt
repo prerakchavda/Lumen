@@ -128,11 +128,25 @@ internal fun LiveTvReminderCard(
                     .border(1.dp, colors.badgeBorder, shape)
                     .padding(20.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.NotificationsActive,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
                     val minutes = ((reminder.startMs - nowMs) / 60_000L).toInt()
                     Text(
-                        text = if (minutes >= 1) strings.liveStartsIn.format(minutes) else strings.liveReminderStartingNow,
+                        text = if (minutes >= 1) {
+                            strings.liveStartsIn.format(
+                                minutes
+                            )
+                        } else {
+                            strings.liveReminderStartingNow
+                        },
                         color = colors.accent,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
@@ -147,14 +161,28 @@ internal fun LiveTvReminderCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                val channelLabel = listOfNotNull(reminder.channelNumber?.takeIf { it.isNotBlank() }, reminder.channelName.takeIf { it.isNotBlank() })
+                val channelLabel = listOfNotNull(
+                    reminder.channelNumber?.takeIf { it.isNotBlank() },
+                    reminder.channelName.takeIf { it.isNotBlank() }
+                )
                     .joinToString("  ")
                 if (channelLabel.isNotBlank()) {
-                    Text(channelLabel, color = colors.textSecondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        channelLabel,
+                        color = colors.textSecondary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ReminderButton(strings.dvrWatchLive, primary = true, onClick = onWatch, modifier = Modifier.focusRequester(watchFocus))
+                    ReminderButton(
+                        strings.dvrWatchLive,
+                        primary = true,
+                        onClick = onWatch,
+                        modifier = Modifier.focusRequester(watchFocus)
+                    )
                     ReminderButton(strings.liveReminderDismiss, primary = false, onClick = onDismiss)
                 }
             }

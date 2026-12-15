@@ -3,32 +3,40 @@ package com.seerflix.tv.feature.player
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import com.seerflix.tv.core.model.SleepTimerOption
-import com.seerflix.tv.core.model.VideoResizeMode
-import com.seerflix.tv.feature.settings.localized
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.QualityPreset
-import kotlinx.coroutines.flow.first
+import com.seerflix.tv.core.model.SleepTimerOption
+import com.seerflix.tv.core.model.VideoResizeMode
 
 /** A playing live stream stuck buffering this long is reopened. */
 internal const val LIVE_STALL_MS = 8_000L
+
 /** Before the first frame: how long a channel may take to open before it counts as stuck. */
 internal const val LIVE_FIRST_FRAME_STALL_MS = 12_000L
 internal const val SUBTITLE_OFFSET_RELOAD_DEBOUNCE_MS = 800L
 internal const val SCRUB_SEEK_DEBOUNCE_MS = 300L
+
 /** How long the end of a movie waits for its "More Like This" titles before leaving the player. */
 internal const val POST_PLAY_WAIT_MS = 4_000L
+
 /** Keys the post-play row handles itself instead of the player's hidden-controls shortcuts. */
 internal val POST_PLAY_NAV_KEYS = setOf(
-    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
-    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER
+    KeyEvent.KEYCODE_DPAD_UP,
+    KeyEvent.KEYCODE_DPAD_DOWN,
+    KeyEvent.KEYCODE_DPAD_LEFT,
+    KeyEvent.KEYCODE_DPAD_RIGHT,
+    KeyEvent.KEYCODE_DPAD_CENTER,
+    KeyEvent.KEYCODE_ENTER
 )
+
 /** How long a pause lasts with no key presses before the "You're watching" screen appears. */
 internal const val PAUSE_INFO_DELAY_MS = 8_000L
+
 /** Previous restarts the current title after this much playback, otherwise goes to the previous item. */
 internal const val PREVIOUS_RESTARTS_AFTER_MS = 5_000L
+
 /** SyncPlay: skip a corrective seek when already this close to the group position. */
 internal const val SYNCPLAY_DRIFT_TOLERANCE_MS = 300L
 internal const val ASS_TICK_MS = 100L

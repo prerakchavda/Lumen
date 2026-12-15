@@ -41,7 +41,9 @@ interface JellyfinApi {
     suspend fun getResumeItems(
         @Path("userId") userId: String,
         @Query("Limit") limit: Int = 20,
-        @Query("Fields") fields: String = "PrimaryImageAspectRatio,BasicSyncInfo,Overview,Genres,ProviderIds,UserData,RunTimeTicks,MediaStreams",
+        @Query(
+            "Fields"
+        ) fields: String = "PrimaryImageAspectRatio,BasicSyncInfo,Overview,Genres,ProviderIds,UserData,RunTimeTicks,MediaStreams",
         @Query("MediaTypes") mediaTypes: String = "Video"
     ): JellyfinItemsResponse
 
@@ -50,7 +52,9 @@ interface JellyfinApi {
         @Path("userId") userId: String,
         @Query("Limit") limit: Int = 24,
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
-        @Query("Fields") fields: String = "PrimaryImageAspectRatio,Overview,Genres,ProviderIds,UserData,RunTimeTicks,RemoteTrailers,MediaStreams"
+        @Query(
+            "Fields"
+        ) fields: String = "PrimaryImageAspectRatio,Overview,Genres,ProviderIds,UserData,RunTimeTicks,RemoteTrailers,MediaStreams"
     ): List<JellyfinItemDto>
 
     @GET("Users/{userId}/Views")
@@ -63,7 +67,9 @@ interface JellyfinApi {
         @Path("userId") userId: String,
         @Query("Recursive") recursive: Boolean = true,
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
-        @Query("Fields") fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,RemoteTrailers,MediaStreams",
+        @Query(
+            "Fields"
+        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,RemoteTrailers,MediaStreams",
         @Query("SortBy") sortBy: String = "DateCreated,SortName",
         @Query("SortOrder") sortOrder: String = "Descending",
         @Query("Limit") limit: Int = 500,
@@ -86,7 +92,9 @@ interface JellyfinApi {
         @Query("Filters") filters: String = "IsFavorite",
         @Query("Recursive") recursive: Boolean = true,
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
-        @Query("Fields") fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,RemoteTrailers,MediaStreams",
+        @Query(
+            "Fields"
+        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,RemoteTrailers,MediaStreams",
         @Query("Limit") limit: Int = 500
     ): JellyfinItemsResponse
 
@@ -96,7 +104,9 @@ interface JellyfinApi {
         @Query("Filters") filters: String = "IsPlayed",
         @Query("Recursive") recursive: Boolean = true,
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
-        @Query("Fields") fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
+        @Query(
+            "Fields"
+        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
         @Query("SortBy") sortBy: String = "DatePlayed",
         @Query("SortOrder") sortOrder: String = "Descending",
         @Query("Limit") limit: Int = 24
@@ -176,7 +186,9 @@ interface JellyfinApi {
         @Query("SearchTerm") searchTerm: String,
         @Query("Recursive") recursive: Boolean = true,
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
-        @Query("Fields") fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
+        @Query(
+            "Fields"
+        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
         @Query("Limit") limit: Int = 30
     ): JellyfinItemsResponse
 
@@ -184,7 +196,9 @@ interface JellyfinApi {
     suspend fun getItemDetails(
         @Path("userId") userId: String,
         @Path("itemId") itemId: String,
-        @Query("Fields") fields: String = "Chapters,MediaSources,MediaStreams,Overview,Genres,ProviderIds,UserData,People,RemoteTrailers,OfficialRating"
+        @Query(
+            "Fields"
+        ) fields: String = "Chapters,MediaSources,MediaStreams,Overview,Genres,ProviderIds,UserData,People,RemoteTrailers,OfficialRating"
     ): JellyfinItemDto
 
     @GET("Items/{itemId}/SpecialFeatures")
@@ -252,7 +266,9 @@ interface JellyfinApi {
         @Path("userId") userId: String,
         @Query("ParentId") parentId: String,
         @Query("Recursive") recursive: Boolean = true,
-        @Query("Fields") fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams,PremiereDate",
+        @Query(
+            "Fields"
+        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams,PremiereDate",
         @Query("SortBy") sortBy: String = "PremiereDate,ProductionYear,SortName",
         @Query("SortOrder") sortOrder: String = "Ascending",
         @Query("Limit") limit: Int = 100
@@ -438,7 +454,9 @@ interface JellyfinApi {
         @Query("MaxOfficialRating") maxOfficialRating: String? = null,
         @Query("StartIndex") startIndex: Int = 0,
         @Query("Limit") limit: Int = 60,
-        @Query("Fields") fields: String = "ProviderIds,ProductionYear,OfficialRating,CommunityRating,UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks,Overview",
+        @Query(
+            "Fields"
+        ) fields: String = "ProviderIds,ProductionYear,OfficialRating,CommunityRating,UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks,Overview",
         @Query("ImageTypeLimit") imageTypeLimit: Int = 1,
         @Query("EnableImageTypes") enableImageTypes: String = "Primary,Backdrop,Thumb",
         @Query("EnableTotalRecordCount") enableTotalRecordCount: Boolean = true
@@ -458,7 +476,9 @@ interface JellyfinApi {
     suspend fun getNextUp(
         @Query("UserId") userId: String,
         @Query("Limit") limit: Int = 20,
-        @Query("Fields") fields: String = "PrimaryImageAspectRatio,BasicSyncInfo,Overview,Genres,ProviderIds,UserData,RunTimeTicks,MediaStreams",
+        @Query(
+            "Fields"
+        ) fields: String = "PrimaryImageAspectRatio,BasicSyncInfo,Overview,Genres,ProviderIds,UserData,RunTimeTicks,MediaStreams",
         @Query("EnableRewatching") enableRewatching: Boolean = false,
         @Query("DisableFirstEpisode") disableFirstEpisode: Boolean = false,
         @Query("NextUpDateCutoff") nextUpDateCutoff: String? = null,
@@ -480,7 +500,9 @@ interface JellyfinApi {
     suspend fun getPlaylistItems(
         @Path("playlistId") playlistId: String,
         @Query("UserId") userId: String,
-        @Query("Fields") fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
+        @Query(
+            "Fields"
+        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
         @Query("Limit") limit: Int = 200
     ): JellyfinItemsResponse
 
@@ -515,7 +537,9 @@ interface JellyfinApi {
         @Query("PersonIds") personIds: String,
         @Query("Recursive") recursive: Boolean = true,
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
-        @Query("Fields") fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
+        @Query(
+            "Fields"
+        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
         @Query("SortBy") sortBy: String = "PremiereDate,ProductionYear,SortName",
         @Query("SortOrder") sortOrder: String = "Descending",
         @Query("Limit") limit: Int = 60

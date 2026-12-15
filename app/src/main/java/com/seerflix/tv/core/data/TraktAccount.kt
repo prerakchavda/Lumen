@@ -169,7 +169,9 @@ class TraktAccount internal constructor(
         if (refreshed != null && refreshed.accessToken.isNotBlank()) {
             prefs.saveTraktToken(userId, refreshed)
             refreshed
-        } else null
+        } else {
+            null
+        }
     }
 
     private fun TraktTokenDto.withCreatedAt(nowMs: Long) =

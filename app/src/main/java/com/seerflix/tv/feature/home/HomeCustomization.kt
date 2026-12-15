@@ -31,9 +31,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.input.key.key
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -196,8 +195,14 @@ internal fun CustomizeHomeDialog(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (selected) colors.white else if (focused) colors.surfaceElevated else colors.surface)
-                            .border(1.dp, if (focused) colors.focusBorder else colors.badgeBorder, RoundedCornerShape(6.dp))
+                            .background(
+                                if (selected) colors.white else if (focused) colors.surfaceElevated else colors.surface
+                            )
+                            .border(
+                                1.dp,
+                                if (focused) colors.focusBorder else colors.badgeBorder,
+                                RoundedCornerShape(6.dp)
+                            )
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
                             .clickable { startupTab = tab }
                             .padding(horizontal = 10.dp, vertical = 6.dp)

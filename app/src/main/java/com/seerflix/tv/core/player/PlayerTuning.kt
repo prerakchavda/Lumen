@@ -112,7 +112,9 @@ object PlayerTuning {
                     androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                 } else {
                     androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()
-                        .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                        .setAudioCapabilities(
+                            androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
+                        )
                 }
                 builder
                     .setEnableFloatOutput(enableFloatOutput)

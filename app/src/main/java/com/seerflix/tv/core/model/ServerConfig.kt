@@ -250,8 +250,11 @@ data class UserProfile(
     /** The account this profile uses on [serverId], or null when it has none there. */
     fun credentialsFor(serverId: String): ServerCredentials? =
         if (serverId == ServerScopedId.HOME) {
-            if (jellyfinUserId.isBlank()) null
-            else ServerCredentials(userId = jellyfinUserId, accessToken = jellyfinToken, userName = name)
+            if (jellyfinUserId.isBlank()) {
+                null
+            } else {
+                ServerCredentials(userId = jellyfinUserId, accessToken = jellyfinToken, userName = name)
+            }
         } else {
             serverCredentials[serverId]
         }

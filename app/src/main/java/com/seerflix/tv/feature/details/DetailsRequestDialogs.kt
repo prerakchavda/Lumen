@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.details
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,10 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +59,7 @@ import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
 
 @Composable
@@ -96,8 +96,11 @@ internal fun RequestQualityModal(
     var requestHd by remember { mutableStateOf(if (isSeries) !item.hasHd else item.canRequestHd) }
     var request4k by remember {
         mutableStateOf(
-            if (isSeries) item.hasHd && !item.has4k && has4kServer
-            else !item.canRequestHd && item.canRequest4k && has4kServer
+            if (isSeries) {
+                item.hasHd && !item.has4k && has4kServer
+            } else {
+                !item.canRequestHd && item.canRequest4k && has4kServer
+            }
         )
     }
 
@@ -160,8 +163,11 @@ internal fun RequestQualityModal(
                         item.releaseDate,
                         strings
                     )
-                    if (dateLabel != null) strings.detailsRequestIntroUnreleased.format(dateLabel)
-                    else strings.detailsRequestIntroUnreleasedNoDate
+                    if (dateLabel != null) {
+                        strings.detailsRequestIntroUnreleased.format(dateLabel)
+                    } else {
+                        strings.detailsRequestIntroUnreleasedNoDate
+                    }
                 }
                 item.isTheatricalOnly -> strings.detailsRequestIntroTheaters
                 else -> strings.detailsRequestIntro
@@ -213,7 +219,8 @@ internal fun RequestQualityModal(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    val missingSeasons = remember(item.seasons) { item.seasons.filter { !it.isPlayable }.map { it.seasonNumber } }
+                    val missingSeasons =
+                        remember(item.seasons) { item.seasons.filter { !it.isPlayable }.map { it.seasonNumber } }
                     if (item.seasons.size > 2) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (missingSeasons.isNotEmpty() && missingSeasons.size < item.seasons.size) {
@@ -240,15 +247,21 @@ internal fun RequestQualityModal(
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(item.seasons, key = { idx, season -> "req_season_${idx}_${season.seasonNumber}" }) { _, s ->
+                    itemsIndexed(
+                        item.seasons,
+                        key = { idx, season -> "req_season_${idx}_${season.seasonNumber}" }
+                    ) { _, s ->
                         val isPicked = s.seasonNumber in selectedSeasons
                         SeasonTabChip(
                             label = "S${s.seasonNumber}",
                             isSelected = isPicked,
                             isAvailable = s.isPlayable,
                             onClick = {
-                                if (isPicked) selectedSeasons.remove(s.seasonNumber)
-                                else selectedSeasons.add(s.seasonNumber)
+                                if (isPicked) {
+                                    selectedSeasons.remove(s.seasonNumber)
+                                } else {
+                                    selectedSeasons.add(s.seasonNumber)
+                                }
                             }
                         )
                     }
@@ -265,7 +278,13 @@ internal fun RequestQualityModal(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (advFocused) colors.surfaceElevated else Color.Transparent)
-                        .then(if (advFocused) Modifier.border(focusRing(1.5.dp), colors.focusBorder, RoundedCornerShape(8.dp)) else Modifier)
+                        .then(
+                            if (advFocused) Modifier.border(
+                                focusRing(1.5.dp),
+                                colors.focusBorder,
+                                RoundedCornerShape(8.dp)
+                            ) else Modifier
+                        )
                         .onFocusChanged { advFocused = it.isFocused }
                         .clickable { showAdvancedOptions = !showAdvancedOptions }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -403,7 +422,12 @@ private fun ArrServerOverrideSection(
         }
         val profiles = selectedServer?.profiles.orEmpty()
         if (profiles.isNotEmpty()) {
-            Text(strings.detailsQualityProfile, color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                strings.detailsQualityProfile,
+                color = colors.textMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(profiles, key = { "prof_${it.id}" }) { prof ->
                     SeasonTabChip(
@@ -417,7 +441,12 @@ private fun ArrServerOverrideSection(
         }
         val roots = selectedServer?.rootFolders.orEmpty()
         if (roots.isNotEmpty()) {
-            Text(strings.detailsRootFolder, color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                strings.detailsRootFolder,
+                color = colors.textMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(roots, key = { "root_$it" }) { root ->
                     SeasonTabChip(
@@ -547,7 +576,12 @@ private fun QualityToggleRow(
         )
         Spacer(Modifier.width(10.dp))
         Column {
-            Text(title, color = if (enabled) colors.white else colors.textMuted, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                title,
+                color = if (enabled) colors.white else colors.textMuted,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
             Text(subtitle, color = colors.textSecondary, fontSize = 12.sp)
         }
     }
@@ -559,4 +593,3 @@ private fun SeerrIssueType.localized(s: UiStrings): String = when (this) {
     SeerrIssueType.SUBTITLE -> s.issueSubtitle
     SeerrIssueType.OTHER -> s.issueOther
 }
-

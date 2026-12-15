@@ -280,7 +280,10 @@ fun SeerflixPresetTheme(
     }
     val systemDensity = androidx.compose.ui.platform.LocalDensity.current
     val density = remember(systemDensity, textScale) {
-        androidx.compose.ui.unit.Density(systemDensity.density, systemDensity.fontScale * textScale.coerceIn(0.8f, 1.6f))
+        androidx.compose.ui.unit.Density(
+            systemDensity.density,
+            systemDensity.fontScale * textScale.coerceIn(0.8f, 1.6f)
+        )
     }
     // Avoid re-allocating spec / strings / color scheme on every root recomposition.
     val spec = remember(preset) { specForPreset(preset) }

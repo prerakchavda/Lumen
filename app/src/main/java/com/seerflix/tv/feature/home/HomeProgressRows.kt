@@ -25,9 +25,15 @@ internal fun List<CatalogRow>.withViewingProgress(
         }
         val anchor = rows.indexOfFirst { it.id == after }
         val start = if (rows.firstOrNull()?.id == "ready_to_watch") 1 else 0
-        rows.add(if (anchor >= 0) anchor + 1 else start, CatalogRow(
-            id = id, title = title, items = items, style = RowStyle.CONTINUE_WATCHING
-        ))
+        rows.add(
+            if (anchor >= 0) anchor + 1 else start,
+            CatalogRow(
+                id = id,
+                title = title,
+                items = items,
+                style = RowStyle.CONTINUE_WATCHING
+            )
+        )
     }
     update("continue_watching", watchingTitle, watching, null)
     update("next_up", nextTitle, next, "continue_watching")

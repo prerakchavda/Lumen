@@ -470,4 +470,3 @@ class ProfilePickerViewModel @Inject constructor(
         const val MAX_QC_POLL_FAILURES = 6
     }
 }
-

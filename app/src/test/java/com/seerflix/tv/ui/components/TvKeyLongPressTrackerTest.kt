@@ -89,7 +89,14 @@ class TvKeyLongPressTrackerTest {
         tracker.onKeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0, false, false, 0L)
         assertEquals(
             TvKeyAction.CONSUMED,
-            tracker.onKeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0, false, isCanceled = true, heldDurationMs = 100L)
+            tracker.onKeyEvent(
+                KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                0,
+                false,
+                isCanceled = true,
+                heldDurationMs = 100L
+            )
         )
     }
 

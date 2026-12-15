@@ -1,11 +1,9 @@
 package com.seerflix.tv.feature.details
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import com.seerflix.tv.ui.components.tvClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,10 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -56,8 +55,9 @@ import com.seerflix.tv.core.model.ExtrasItem
 import com.seerflix.tv.core.model.MediaSourceOption
 import com.seerflix.tv.core.model.RelatedVideoItem
 import com.seerflix.tv.core.model.UnifiedMediaItem
-import androidx.compose.ui.graphics.vector.ImageVector
+import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
 
 // Sections below take only their own slice of the item. DetailsViewModel reuses unchanged list
@@ -119,7 +119,10 @@ internal fun RelatedVideosSection(
             contentPadding = PaddingValues(horizontal = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            itemsIndexed(videos, key = { idx, v -> "video_${idx}_${v.youtubeKey}_${v.localTrailerItemId}" }) { _, video ->
+            itemsIndexed(
+                videos,
+                key = { idx, v -> "video_${idx}_${v.youtubeKey}_${v.localTrailerItemId}" }
+            ) { _, video ->
                 RelatedVideoCard(
                     video = video,
                     fallbackBackdropUrl = fallbackBackdropUrl,
@@ -152,8 +155,15 @@ internal fun CastSection(
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (castFocused) colors.surfaceElevated else Color.Transparent)
                         .then(
-                            if (castFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(8.dp))
-                            else Modifier
+                            if (castFocused) {
+                                Modifier.border(
+                                    focusRing(2.dp),
+                                    colors.focusBorder,
+                                    RoundedCornerShape(8.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
                         .onFocusChanged { castFocused = it.isFocused }
                         .clickable { onSearchPerson(member.name, member.personId, member.jellyfinPersonId) }
@@ -338,8 +348,11 @@ private fun RelatedVideoCard(
                 .clip(corner)
                 .background(colors.surfaceElevated)
                 .then(
-                    if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                    else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
+                    if (focused) {
+                        Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
+                    } else {
+                        Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
+                    }
                 )
         ) {
             com.seerflix.tv.ui.components.SizedAsyncImage(
@@ -407,8 +420,11 @@ private fun ExtrasFeatureCard(
                 .clip(corner)
                 .background(colors.surfaceElevated)
                 .then(
-                    if (focused) Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
-                    else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
+                    if (focused) {
+                        Modifier.border(focusRing(2.5.dp), colors.focusBorder, corner)
+                    } else {
+                        Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.45f), corner)
+                    }
                 )
         ) {
             com.seerflix.tv.ui.components.SizedAsyncImage(
@@ -489,7 +505,10 @@ internal fun TierPill(tierName: String, status: AvailabilityTier, item: UnifiedM
         AvailabilityTier.PARTIALLY_AVAILABLE -> strings.detailsTierPartial.format(tierName) to colors.pendingAmber
         AvailabilityTier.PROCESSING -> when {
             item.isUnreleased() -> {
-                val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(item.releaseDate, strings)
+                val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
+                    item.releaseDate,
+                    strings
+                )
                 val text = if (dateLabel != null) {
                     "${strings.commonRequested} · ${strings.statusReleasesDate.format(dateLabel)}"
                 } else {
@@ -502,7 +521,10 @@ internal fun TierPill(tierName: String, status: AvailabilityTier, item: UnifiedM
         }
         AvailabilityTier.PENDING -> {
             if (item.isUnreleased()) {
-                val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(item.releaseDate, strings)
+                val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
+                    item.releaseDate,
+                    strings
+                )
                 val text = if (dateLabel != null) {
                     "${strings.commonRequested} · ${strings.statusReleasesDate.format(dateLabel)}"
                 } else {
@@ -534,12 +556,15 @@ internal fun DownloadProgressCard(dl: DownloadProgressInfo) {
     val remainingText = remember(dl.sizeLeftBytes, dl.sizeBytes) {
         if (dl.sizeBytes > 0L && dl.sizeLeftBytes > 0L) {
             val gb = dl.sizeLeftBytes / (1024.0 * 1024.0 * 1024.0)
-            if (gb >= 1.0) String.format(java.util.Locale.US, "%.1f GB left", gb)
-            else {
+            if (gb >= 1.0) {
+                String.format(java.util.Locale.US, "%.1f GB left", gb)
+            } else {
                 val mb = (dl.sizeLeftBytes / (1024L * 1024L)).coerceAtLeast(1L)
                 "$mb MB left"
             }
-        } else null
+        } else {
+            null
+        }
     }
     Column(
         modifier = Modifier
@@ -611,8 +636,11 @@ internal fun SeasonTabChip(
                 }
             )
             .then(
-                if (focused) Modifier.border(2.dp, colors.accent, corner)
-                else Modifier
+                if (focused) {
+                    Modifier.border(2.dp, colors.accent, corner)
+                } else {
+                    Modifier
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -659,8 +687,11 @@ internal fun EpisodeRowCard(
             .clip(corner)
             .background(if (focused) colors.surfaceElevated else colors.surface)
             .then(
-                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
-                else Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
+                if (focused) {
+                    Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
+                } else {
+                    Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .tvClickable(
@@ -818,4 +849,3 @@ internal fun EpisodeRowCard(
         }
     }
 }
-

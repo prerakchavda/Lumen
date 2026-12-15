@@ -60,8 +60,11 @@ class AppUpdateChecker @Inject constructor(
                 if (!response.isSuccessful) return@use AppUpdateCheckResult.Failed
                 val body = response.body?.string() ?: return@use AppUpdateCheckResult.Failed
                 val parsed = parseRelease(body, currentVersion)
-                if (parsed != null) AppUpdateCheckResult.UpdateAvailable(parsed)
-                else AppUpdateCheckResult.UpToDate
+                if (parsed != null) {
+                    AppUpdateCheckResult.UpdateAvailable(parsed)
+                } else {
+                    AppUpdateCheckResult.UpToDate
+                }
             }
         }.getOrElse { AppUpdateCheckResult.Failed }
     }

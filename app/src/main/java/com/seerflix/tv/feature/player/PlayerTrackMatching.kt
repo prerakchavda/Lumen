@@ -9,9 +9,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.player.SubtitleTrackSelector
 import kotlinx.coroutines.flow.first
 

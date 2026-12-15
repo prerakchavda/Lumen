@@ -55,7 +55,12 @@ fun CrashReportPrompt(onSend: () -> Unit, onDismiss: () -> Unit) {
             Text(strings.crashPromptBody, color = colors.textSecondary, fontSize = 16.sp)
             Spacer(Modifier.height(22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PromptButton(strings.crashPromptSend, primary = true, onClick = onSend, modifier = Modifier.focusRequester(sendFocus))
+                PromptButton(
+                    strings.crashPromptSend,
+                    primary = true,
+                    onClick = onSend,
+                    modifier = Modifier.focusRequester(sendFocus)
+                )
                 PromptButton(strings.crashPromptDismiss, primary = false, onClick = onDismiss)
             }
         }

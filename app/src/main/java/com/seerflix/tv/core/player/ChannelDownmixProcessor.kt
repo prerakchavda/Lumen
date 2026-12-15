@@ -131,8 +131,11 @@ object ChannelDownmixer {
                     var sumL = input[i]
                     var sumR = input[i + 1]
                     for (ch in 2 until inputChannels) {
-                        if (ch % 2 == 0) sumL += input[i + ch] * REAR_71_COEF
-                        else sumR += input[i + ch] * REAR_71_COEF
+                        if (ch % 2 == 0) {
+                            sumL += input[i + ch] * REAR_71_COEF
+                        } else {
+                            sumR += input[i + ch] * REAR_71_COEF
+                        }
                     }
                     l = sumL * NORM_8_TO_2
                     r = sumR * NORM_8_TO_2

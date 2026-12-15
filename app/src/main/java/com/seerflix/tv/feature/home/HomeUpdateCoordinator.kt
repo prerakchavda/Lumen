@@ -1,8 +1,8 @@
 package com.seerflix.tv.feature.home
 
 import com.seerflix.tv.core.data.AppUpdateChecker
-import com.seerflix.tv.core.data.AppUpdateInstaller
 import com.seerflix.tv.core.data.AppUpdateInstallState
+import com.seerflix.tv.core.data.AppUpdateInstaller
 import com.seerflix.tv.core.data.runCatchingCancellable
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.AppUpdateInfo

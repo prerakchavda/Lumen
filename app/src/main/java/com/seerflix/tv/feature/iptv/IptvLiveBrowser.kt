@@ -57,7 +57,12 @@ import kotlinx.coroutines.delay
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -> Unit, firstResult: FocusRequester) {
+internal fun LiveContent(
+    state: IptvUiState,
+    viewModel: IptvViewModel,
+    onPlay: () -> Unit,
+    firstResult: FocusRequester
+) {
     val colors = SeerflixTokens.colors
     val epg by viewModel.epg.collectAsStateWithLifecycle()
     val restore = LocalFocusRestore.current
@@ -81,7 +86,10 @@ internal fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: (
             focusedChannel = playing
         }
     }
-    val listState = androidx.compose.runtime.saveable.rememberSaveable(state.itemsKey, saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
+    val listState = androidx.compose.runtime.saveable.rememberSaveable(
+        state.itemsKey,
+        saver = androidx.compose.foundation.lazy.LazyListState.Saver
+    ) {
         androidx.compose.foundation.lazy.LazyListState()
     }
     var nowSec by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
@@ -96,7 +104,9 @@ internal fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: (
             when (state.selectedCategoryId) {
                 IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavChannels
                 IptvVirtualCategory.RECENT -> S.iptvEmptyRecentChannels
-                else -> if (state.query.isNotBlank()) S.iptvNoChannelsMatch.format(state.query.trim()) else S.iptvNoChannelsInCategory
+                else -> if (state.query.isNotBlank()) S.iptvNoChannelsMatch.format(
+                    state.query.trim()
+                ) else S.iptvNoChannelsInCategory
             }
         )
         return
@@ -156,7 +166,9 @@ internal fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: (
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     now.title,
-                                    color = if (focused) TiviPalette.textPrimary.copy(alpha = 0.85f) else TiviPalette.textSecondary,
+                                    color = if (focused) TiviPalette.textPrimary.copy(
+                                        alpha = 0.85f
+                                    ) else TiviPalette.textSecondary,
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -200,7 +212,9 @@ internal fun LiveContent(state: IptvUiState, viewModel: IptvViewModel, onPlay: (
         ChannelPreview(
             channel = focusedChannel,
             programmes = focusedChannel?.let { ch -> epg[ch.streamId]?.filter { it.endEpochSec > nowSec } },
-            isFavorite = focusedChannel?.let { IptvRepository.favoriteKey(IptvSection.LIVE, it.streamId) in state.favorites } == true,
+            isFavorite = focusedChannel?.let {
+                IptvRepository.favoriteKey(IptvSection.LIVE, it.streamId) in state.favorites
+            } == true,
             viewModel = viewModel,
             previewEnabled = state.previewEnabled,
             previewStopped = previewStopped,
@@ -258,7 +272,12 @@ private fun ChannelPreview(
             )
             if (isFavorite) {
                 Spacer(Modifier.width(6.dp))
-                Icon(Icons.Filled.Star, contentDescription = S.iptvFavorite, tint = TiviPalette.gold, modifier = Modifier.size(16.dp))
+                Icon(
+                    Icons.Filled.Star,
+                    contentDescription = S.iptvFavorite,
+                    tint = TiviPalette.gold,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
         val tags = listOfNotNull(
@@ -280,7 +299,11 @@ private fun ChannelPreview(
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallButton(S.iptvWatch, primary = true) { onWatch(channel) }
-            if (channel.hasArchive) SmallButton(S.iptvCatchup, primary = false, icon = Icons.Filled.History) { onCatchup(channel) }
+            if (channel.hasArchive) SmallButton(
+                S.iptvCatchup,
+                primary = false,
+                icon = Icons.Filled.History
+            ) { onCatchup(channel) }
             SmallButton(
                 if (isFavorite) S.iptvRemoveFavorite else S.iptvAddFavorite,
                 primary = false,
@@ -297,7 +320,10 @@ private fun ChannelPreview(
                 val nowSec = System.currentTimeMillis() / 1000
                 programmes.take(4).forEach { p ->
                     val onAir = p.isOnAir(nowSec)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         if (onAir) {
                             TechBadge(
                                 text = S.iptvNow,
@@ -327,10 +353,22 @@ private fun ChannelPreview(
                     )
                     if (onAir) {
                         Spacer(Modifier.height(5.dp))
-                        ProgressBar(p.progress(nowSec), Modifier.fillMaxWidth(), track = Color.White.copy(alpha = 0.14f), height = 4.dp)
+                        ProgressBar(
+                            p.progress(nowSec),
+                            Modifier.fillMaxWidth(),
+                            track = Color.White.copy(alpha = 0.14f),
+                            height = 4.dp
+                        )
                         p.description?.let {
                             Spacer(Modifier.height(6.dp))
-                            Text(it, color = TiviPalette.textSecondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                it,
+                                color = TiviPalette.textSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     Spacer(Modifier.height(12.dp))

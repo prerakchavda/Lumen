@@ -121,7 +121,13 @@ class AppStartupPreloader @Inject constructor(
                                     gate.withPermit {
                                         runCatching {
                                             imageLoader.execute(
-                                                buildSizedImageRequest(context, url, avatarPx, avatarPx, maxRequestWidthPx = 240)
+                                                buildSizedImageRequest(
+                                                    context,
+                                                    url,
+                                                    avatarPx,
+                                                    avatarPx,
+                                                    maxRequestWidthPx = 240
+                                                )
                                             )
                                         }
                                     }
@@ -165,7 +171,11 @@ class AppStartupPreloader @Inject constructor(
             rawStartTab
         }
         val cacheKey = prefs.homeCacheKeyFor(
-            profile, startTab, GenreFilterOption.ALL_GENRES.first(), AvailabilityFilter.ALL, config
+            profile,
+            startTab,
+            GenreFilterOption.ALL_GENRES.first(),
+            AvailabilityFilter.ALL,
+            config
         )
         val jfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
         val extraBases = prefs.extraServers.associate { it.id to prefs.resolvedUrlFor(it.id) }
@@ -189,8 +199,11 @@ class AppStartupPreloader @Inject constructor(
                         )
                         HomeTab.MY_LIST -> {
                             val listItems = catalogRepository.loadMyList(profile.jellyfinUserId)
-                            if (listItems.isEmpty()) emptyList()
-                            else listOf(CatalogRow("my_list_page", "My List", RowStyle.POSTER, listItems))
+                            if (listItems.isEmpty()) {
+                                emptyList()
+                            } else {
+                                listOf(CatalogRow("my_list_page", "My List", RowStyle.POSTER, listItems))
+                            }
                         }
                         else -> catalogRepository.loadHomeRows(
                             userId = profile.jellyfinUserId,
@@ -207,7 +220,12 @@ class AppStartupPreloader @Inject constructor(
                 rows = fetched
                 fromNetwork = true
                 if (cacheKey != null) {
-                    backgroundScope.launch { runCatching { homeContentCache.write(cacheKey, fetched, jfBase, extraBases) } }
+                    backgroundScope.launch { runCatching { homeContentCache.write(
+                        cacheKey,
+                        fetched,
+                        jfBase,
+                        extraBases
+                    ) } }
                 }
             }
         }
@@ -296,7 +314,11 @@ class AppStartupPreloader @Inject constructor(
                         Top10Style.SAPPHIRE_BADGE ->
                             addRequest(item.posterUrl ?: item.backdropUrl, 146f, 219f)
                         Top10Style.OUTLINED_NUMERAL ->
-                            addRequest(item.posterUrl ?: item.backdropUrl, TOP10_POSTER_WIDTH.value, TOP10_POSTER_HEIGHT.value)
+                            addRequest(
+                                item.posterUrl ?: item.backdropUrl,
+                                TOP10_POSTER_WIDTH.value,
+                                TOP10_POSTER_HEIGHT.value
+                            )
                     }
                     else -> {
                         if (spec.cardStyle == CardPresentationStyle.WIDESCREEN_16_9) {

@@ -104,11 +104,14 @@ class JellyfinSocketClient @Inject constructor(
     }
 
     @Volatile private var socket: WebSocket? = null
+
     @Volatile private var wanted = false
+
     @Volatile private var connectedToken: String? = null
     private var reconnectJob: Job? = null
     private var keepAliveJob: Job? = null
     private var capabilitiesJob: Job? = null
+
     @Volatile private var attempt = 0
 
     /** Called when the app comes to the foreground or the signed-in profile changes. */
@@ -358,6 +361,7 @@ class JellyfinSocketClient @Inject constructor(
         private fun JsonElement?.obj(): JsonObject? = this as? JsonObject
         private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
         private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+
         @Suppress("unused")
         private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
         private fun JsonObject.stringList(key: String): List<String> =

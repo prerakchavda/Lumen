@@ -89,7 +89,9 @@ internal fun LiveTvSearchDialog(
     val hits = remember(channels, settledQuery, nowMs) {
         LiveTvEpgHelper.searchGuide(channels, settledQuery, nowMs)
     }
-    val today = remember(nowMs) { java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
+    val today = remember(
+        nowMs
+    ) { java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         LaunchedEffect(Unit) {
@@ -151,8 +153,11 @@ internal fun LiveTvSearchDialog(
                             program == null -> strings.liveSearchChannel
                             onNow -> {
                                 val left = (program.remainingMs(nowMs) / 60_000L).toInt()
-                                if (program.endMs > 0L) "${strings.liveBadgeLive}  ·  ${strings.liveMinutesLeft.format(left)}"
-                                else strings.liveBadgeLive
+                                if (program.endMs > 0L) {
+                                    "${strings.liveBadgeLive}  ·  ${strings.liveMinutesLeft.format(left)}"
+                                } else {
+                                    strings.liveBadgeLive
+                                }
                             }
                             else -> {
                                 val start = java.time.Instant.ofEpochMilli(program.startMs)
@@ -228,7 +233,14 @@ private fun SearchHitRow(
                         modifier = Modifier.size(14.dp)
                     )
                 }
-                Text(title, color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    color = fg,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Text(
                 text = detail,

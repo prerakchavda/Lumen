@@ -24,7 +24,8 @@ class LibraryIndexTest {
     @Test
     fun `merged series copies retain both lookup identities and never match a movie`() {
         val movie = JellyfinItemDto(id = "movie", name = "Movie", type = "Movie", providerIds = mapOf("Tmdb" to "42"))
-        val series = JellyfinItemDto(id = "series", name = "Series", type = "Series", providerIds = mapOf("tmdb" to "42"))
+        val series =
+            JellyfinItemDto(id = "series", name = "Series", type = "Series", providerIds = mapOf("tmdb" to "42"))
         val extra = series.copy(id = "remote").scopedTo("friend")
         val merged = CrossServerMerge.mergeLibrary(listOf(listOf(movie, series), listOf(extra)))
         val index = LibraryIndex("u", merged.items, 0L, true, merged.links)
@@ -46,12 +47,17 @@ class LibraryIndexTest {
         ) { _, method, args ->
             check(method.name == "getLibraryItems")
             check(args[0] == "adult") { "new profile's library unavailable" }
-            JellyfinItemsResponse(items = listOf(
-                JellyfinItemDto(
-                    id = "adult-only", name = "Restricted", type = "Movie",
-                    officialRating = "R", providerIds = mapOf("Tmdb" to "123")
+            JellyfinItemsResponse(
+                items = listOf(
+                    JellyfinItemDto(
+                        id = "adult-only",
+                        name = "Restricted",
+                        type = "Movie",
+                        officialRating = "R",
+                        providerIds = mapOf("Tmdb" to "123")
+                    )
                 )
-            ))
+            )
         } as JellyfinApi
         val repo = JellyfinLibraryIndexRepository(api, prefs, null, null)
         repo.ensureLibraryIndex("adult", IndexPolicy.FORCE)
@@ -59,7 +65,8 @@ class LibraryIndexTest {
         repo.ensureLibraryIndex("child", IndexPolicy.FORCE)
         assertNull(repo.findJellyfinIdForTmdb(123, MediaType.MOVIE))
         assertFalse(repo.itemsById.containsKey("adult-only"))
-        val child = UserProfile(id = "child", name = "Child", jellyfinUserId = "child", jellyfinToken = "t", kidsMode = true)
+        val child =
+            UserProfile(id = "child", name = "Child", jellyfinUserId = "child", jellyfinToken = "t", kidsMode = true)
         assertFalse(repo.isLibraryTitleAllowed("adult-only", child))
     }
 }

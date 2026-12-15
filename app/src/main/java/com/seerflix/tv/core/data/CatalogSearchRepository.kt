@@ -45,20 +45,26 @@ internal class CatalogSearchRepository(
         // Seerr results are matched to owned titles through the index (see loadFullDetails).
         val indexReady = async { runCatchingCancellable { library.ensureLibraryIndex(userId) } }
         val seerrDeferred = async {
-            if (isSeerrEnabled) runCatchingCancellable { seerrApi.search(query, language = metaLang).results }.getOrDefault(emptyList())
-            else emptyList()
+            if (isSeerrEnabled) {
+                runCatchingCancellable { seerrApi.search(query, language = metaLang).results }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
         }
         val jfDeferred = async {
             runCatchingCancellable { gateway.searchDtos(userId, query) }.getOrDefault(emptyList())
         }
         val jfPersonsDeferred = async {
-            if (isSeerrEnabled) emptyList()
-            else runCatchingCancellable {
-                gateway.mergedItems(
-                    extra = { s -> s.api.getPersons(searchTerm = query, limit = 15).items },
-                    home = { jellyfinApi.getPersons(searchTerm = query, limit = 15).items }
-                )
-            }.getOrDefault(emptyList())
+            if (isSeerrEnabled) {
+                emptyList()
+            } else {
+                runCatchingCancellable {
+                    gateway.mergedItems(
+                        extra = { s -> s.api.getPersons(searchTerm = query, limit = 15).items },
+                        home = { jellyfinApi.getPersons(searchTerm = query, limit = 15).items }
+                    )
+                }.getOrDefault(emptyList())
+            }
         }
 
         val rawSeerr = seerrDeferred.await()
@@ -130,7 +136,10 @@ internal class CatalogSearchRepository(
         //    (full filmography, requestable). The Jellyfin person id is only the fallback below.
         if (isSeerrEnabled && personId != null && personId > 0) {
             library.ensureLibraryIndex(userId)
-            val credits = runCatchingCancellable { seerrApi.getPersonCredits(personId, language = metaLang) }.getOrNull()
+            val credits = runCatchingCancellable { seerrApi.getPersonCredits(
+                personId,
+                language = metaLang
+            ) }.getOrNull()
             if (credits != null) {
                 val combined = (credits.cast + credits.crew)
                     .mapNotNull { res ->
@@ -194,5 +203,4 @@ internal class CatalogSearchRepository(
         val mapped = mergedDtos.map { itemMapper.mapJellyfinItem(it) }.distinctBy { it.id }
         ContentRatingHelper.filterForProfile(mapped, activeProfile)
     }
-
 }

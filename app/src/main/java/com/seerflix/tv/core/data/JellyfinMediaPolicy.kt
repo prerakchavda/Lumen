@@ -39,8 +39,9 @@ internal object JellyfinMediaPolicy {
             badges += "Dolby Atmos"
         } else {
             val maxChannels = audioStreams.maxOfOrNull { it.channels ?: 0 } ?: 0
-            if (maxChannels >= 8) badges += "7.1"
-            else if (maxChannels >= 6) badges += "5.1"
+            if (maxChannels >= 8) {
+                badges += "7.1"
+            } else if (maxChannels >= 6) badges += "5.1"
         }
 
         if (subtitleStreams.any { it.isHearingImpaired || it.displayTitle.orEmpty().contains("SDH", ignoreCase = true) }) {
@@ -63,7 +64,14 @@ internal object JellyfinMediaPolicy {
 
     /** Non-video Jellyfin collectionTypes excluded to keep Lumen strictly video-focused. */
     private val VIDEO_LIBRARY_EXCLUDED_TYPES = setOf(
-        "music", "photos", "books", "audiobooks", "boxsets", "playlists", "livetv", "trailers"
+        "music",
+        "photos",
+        "books",
+        "audiobooks",
+        "boxsets",
+        "playlists",
+        "livetv",
+        "trailers"
     )
 
     fun isVideoCapableLibrary(collectionType: String?): Boolean {
@@ -79,5 +87,4 @@ internal object JellyfinMediaPolicy {
             else -> if (folderMode) "Video,Movie,Series,MusicVideo,Folder" else "Video,Movie,Series,MusicVideo"
         }
     }
-
 }

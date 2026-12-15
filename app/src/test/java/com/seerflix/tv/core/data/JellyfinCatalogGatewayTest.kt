@@ -25,11 +25,14 @@ class JellyfinCatalogGatewayTest {
             JellyfinItemDto(id = "b", name = "B", type = "Movie"),
             JellyfinItemDto(id = "a", name = "A", type = "Movie")
         )
-        val gateway = JellyfinCatalogGateway(api { name, args ->
-            assertEquals("getResumeItems", name)
-            assertEquals("profile-user", args[0])
-            JellyfinItemsResponse(items = items)
-        }, null) { CrossServerLinks.EMPTY }
+        val gateway = JellyfinCatalogGateway(
+            api { name, args ->
+                assertEquals("getResumeItems", name)
+                assertEquals("profile-user", args[0])
+                JellyfinItemsResponse(items = items)
+            },
+            null
+        ) { CrossServerLinks.EMPTY }
         assertEquals(listOf("b"), gateway.resumeDtos("profile-user", 1).map { it.id })
         assertNull(gateway.sessionFor("friend~item", "profile-user"))
     }

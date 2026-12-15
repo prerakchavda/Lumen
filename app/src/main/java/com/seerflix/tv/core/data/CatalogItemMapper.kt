@@ -76,7 +76,9 @@ internal class CatalogItemMapper(
         val tmdb = dto.providerIds["Tmdb"]?.toIntOrNull() ?: dto.providerIds["tmdb"]?.toIntOrNull()
         val epLabel = if (type == MediaType.EPISODE && dto.parentIndexNumber != null && dto.indexNumber != null) {
             "S${dto.parentIndexNumber}:E${dto.indexNumber}"
-        } else null
+        } else {
+            null
+        }
 
         // Episodes are presented with their series' artwork. The DTO doesn't carry the parent's image
         // tags, so the series poster/backdrop URLs are untagged and no logo is guessed (a 404'ing
@@ -123,7 +125,9 @@ internal class CatalogItemMapper(
             mediaType = type,
             title = if (type == MediaType.EPISODE && !dto.seriesName.isNullOrBlank()) {
                 "${dto.seriesName} • ${dto.name}"
-            } else dto.name,
+            } else {
+                dto.name
+            },
             overview = dto.overview.orEmpty(),
             tagline = dto.taglines.firstOrNull(),
             releaseYear = dto.productionYear?.toString(),
@@ -315,7 +319,9 @@ internal class CatalogItemMapper(
                     episodeCount = s.episodeCount ?: s.episodes.size,
                     overview = s.overview,
                     posterUrl = MediaImageUrls.tmdbPoster(s.posterPath),
-                    hdStatus = if (jfS != null) AvailabilityTier.AVAILABLE else AvailabilityTier.fromSeerrCode(sStatus?.status),
+                    hdStatus = if (jfS != null) AvailabilityTier.AVAILABLE else AvailabilityTier.fromSeerrCode(
+                        sStatus?.status
+                    ),
                     uhdStatus = AvailabilityTier.fromSeerrCode(sStatus?.status4k),
                     jellyfinSeasonId = jfS?.id
                 )
@@ -324,18 +330,23 @@ internal class CatalogItemMapper(
                 // Seasons only the server has (Specials, extra seasons TMDB doesn't list) stay visible.
                 val listed = fromSeerr.mapTo(HashSet()) { it.seasonNumber }
                 val jellyfinOnly = jfSeasons.filter { it.indexNumber != null && it.indexNumber !in listed }
-                if (jellyfinOnly.isEmpty()) fromSeerr
-                else (fromSeerr + jellyfinOnly.map { s ->
-                    SeasonSummary(
-                        seasonNumber = s.indexNumber!!,
-                        name = s.name,
-                        episodeCount = s.childCount ?: 0,
-                        overview = s.overview,
-                        posterUrl = primaryImage(jfBase, s.id),
-                        hdStatus = AvailabilityTier.AVAILABLE,
-                        jellyfinSeasonId = s.id
-                    )
-                }).sortedBy { it.seasonNumber }
+                if (jellyfinOnly.isEmpty()) {
+                    fromSeerr
+                } else {
+                    (
+                        fromSeerr + jellyfinOnly.map { s ->
+                            SeasonSummary(
+                                seasonNumber = s.indexNumber!!,
+                                name = s.name,
+                                episodeCount = s.childCount ?: 0,
+                                overview = s.overview,
+                                posterUrl = primaryImage(jfBase, s.id),
+                                hdStatus = AvailabilityTier.AVAILABLE,
+                                jellyfinSeasonId = s.id
+                            )
+                        }
+                        ).sortedBy { it.seasonNumber }
+                }
             }
         val backdropUrl = MediaImageUrls.tmdbBackdrop(seerr.backdropPath)
             ?: jf?.let { jellyfinBackdropUrl(jfBase, it) }

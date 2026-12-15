@@ -19,7 +19,7 @@ class MultiDeviceContinueWatchingTest {
         lastPlayedDate: String? = null
     ) = JellyfinItemDto(
         id = id,
-        name = "S${season}E${number}",
+        name = "S${season}E$number",
         type = "Episode",
         seriesId = seriesId,
         parentIndexNumber = season,
@@ -173,9 +173,21 @@ class MultiDeviceContinueWatchingTest {
     fun `pickEpisodeToPlay chooses most recent in-progress episode over earlier unfinished one`() {
         val episodes = listOf(
             episode("ep-1", season = 1, number = 1, played = true, lastPlayedDate = "2026-12-01T18:00:00Z"),
-            episode("ep-2", season = 1, number = 2, positionTicks = 5_000_000L, lastPlayedDate = "2026-12-01T19:00:00Z"),
+            episode(
+                "ep-2",
+                season = 1,
+                number = 2,
+                positionTicks = 5_000_000L,
+                lastPlayedDate = "2026-12-01T19:00:00Z"
+            ),
             episode("ep-3", season = 1, number = 3, played = true, lastPlayedDate = "2026-12-02T19:00:00Z"),
-            episode("ep-4", season = 1, number = 4, positionTicks = 9_000_000L, lastPlayedDate = "2026-12-03T20:00:00Z"),
+            episode(
+                "ep-4",
+                season = 1,
+                number = 4,
+                positionTicks = 9_000_000L,
+                lastPlayedDate = "2026-12-03T20:00:00Z"
+            ),
             episode("ep-5", season = 1, number = 5)
         )
 
@@ -186,7 +198,14 @@ class MultiDeviceContinueWatchingTest {
     fun `pickEpisodeToPlay advances past stale unfinished episode when a later episode was completed more recently`() {
         val episodes = listOf(
             episode("ep-1", season = 1, number = 1, played = true, lastPlayedDate = "2026-12-01T18:00:00Z"),
-            episode("ep-2", season = 1, number = 2, positionTicks = 12_000_000L, played = false, lastPlayedDate = "2026-12-01T19:00:00Z"),
+            episode(
+                "ep-2",
+                season = 1,
+                number = 2,
+                positionTicks = 12_000_000L,
+                played = false,
+                lastPlayedDate = "2026-12-01T19:00:00Z"
+            ),
             episode("ep-3", season = 1, number = 3, played = true, lastPlayedDate = "2026-12-02T20:00:00Z"),
             episode("ep-4", season = 1, number = 4, played = true, lastPlayedDate = "2026-12-03T21:00:00Z"),
             episode("ep-5", season = 1, number = 5)

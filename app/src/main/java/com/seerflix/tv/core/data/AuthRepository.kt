@@ -174,7 +174,9 @@ class AuthRepository @Inject constructor(
             isAdmin = jfAuth.user.policy?.isAdministrator == true,
             preferredAudioLang = serverCfg?.audioLanguagePreference?.takeIf { it.isNotBlank() },
             preferredSubtitleLang = serverCfg?.subtitleLanguagePreference?.takeIf { it.isNotBlank() },
-            subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(serverCfg?.subtitleMode),
+            subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(
+                serverCfg?.subtitleMode
+            ),
             playDefaultAudioTrack = serverCfg?.playDefaultAudioTrack ?: true
         )
         // The stored copy: PIN-locked profiles come back with hasPin and are not active yet.
@@ -184,7 +186,9 @@ class AuthRepository @Inject constructor(
     suspend fun initiateQuickConnect(): Result<JellyfinQuickConnectState> = runCatchingCancellable {
         val seerrQc = if (prefs.isSeerrConfigured) {
             runCatchingCancellable { seerrApi.initiateQuickConnect() }.getOrNull()
-        } else null
+        } else {
+            null
+        }
         if (seerrQc != null) {
             JellyfinQuickConnectState(
                 secret = seerrQc.secret,
@@ -217,7 +221,9 @@ class AuthRepository @Inject constructor(
     private suspend fun pollAndCompleteQuickConnectInternal(secret: String): Result<UserProfile?> = runCatchingCancellable {
         val seerrCheck = if (prefs.isSeerrConfigured) {
             runCatchingCancellable { seerrApi.checkQuickConnect(secret) }.getOrNull()
-        } else null
+        } else {
+            null
+        }
         val isReady = seerrCheck?.authenticated ?: jellyfinApi.checkQuickConnect(secret).authenticated
         if (!isReady) return@runCatchingCancellable null
 
@@ -230,7 +236,9 @@ class AuthRepository @Inject constructor(
             runCatchingCancellable {
                 seerrApi.authenticateQuickConnect(SeerrQuickConnectAuthRequest(secret = secret))
             }.getOrNull()?.id
-        } else null
+        } else {
+            null
+        }
 
         val activeJfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
         // AuthenticateByName returns the user's Configuration. If it ever doesn't, the sync that runs
@@ -251,7 +259,9 @@ class AuthRepository @Inject constructor(
             isAdmin = jfAuth.user.policy?.isAdministrator == true,
             preferredAudioLang = serverCfg?.audioLanguagePreference?.takeIf { it.isNotBlank() },
             preferredSubtitleLang = serverCfg?.subtitleLanguagePreference?.takeIf { it.isNotBlank() },
-            subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(serverCfg?.subtitleMode),
+            subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(
+                serverCfg?.subtitleMode
+            ),
             playDefaultAudioTrack = serverCfg?.playDefaultAudioTrack ?: true
         )
         // The stored copy: PIN-locked profiles come back with hasPin and are not active yet.
@@ -290,12 +300,16 @@ class AuthRepository @Inject constructor(
             runCatchingCancellable { seerrApi.getMeFromSession() }.getOrNull()
                 ?.takeIf { it.jellyfinUsername == null || it.jellyfinUsername.equals(profile.name, ignoreCase = true) }
                 ?.id
-        } else null
+        } else {
+            null
+        }
         val id = fromSession ?: if (prefs.cachedSeerrApiKey.isNotBlank()) {
             runCatchingCancellable { seerrApi.listUsers() }.getOrNull()?.results
                 ?.firstOrNull { sameJellyfinId(it.jellyfinUserId, profile.jellyfinUserId) }
                 ?.id
-        } else null
+        } else {
+            null
+        }
         if (id != null) prefs.updateProfileSeerrUserId(profile.id, id)
     }
 
@@ -386,7 +400,7 @@ class AuthRepository @Inject constructor(
             0xFF0071EBL, // Cobalt Blue
             0xFFE87C03L, // Amber
             0xFF46D369L, // Emerald
-            0xFF9B51E0L  // Violet
+            0xFF9B51E0L // Violet
         )
         // floorMod: Int.MIN_VALUE.absoluteValue is still negative and would index out of bounds.
         val idx = Math.floorMod(name.hashCode(), palette.size)

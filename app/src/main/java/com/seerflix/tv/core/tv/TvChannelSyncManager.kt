@@ -77,38 +77,40 @@ class TvChannelSyncManager @Inject constructor(
         withContext(Dispatchers.IO) {
             val jfId = alert.jellyfinId ?: return@withContext
             val readyDesc = com.seerflix.tv.core.i18n.stringsForLanguage(uiLanguage).homeJustArrivedBody
-            syncMutex.withLock { runCatching {
-                val type = when (alert.mediaType) {
-                    MediaType.MOVIE -> TvContractCompat.WatchNextPrograms.TYPE_MOVIE
-                    MediaType.EPISODE -> TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE
-                    MediaType.SERIES -> TvContractCompat.WatchNextPrograms.TYPE_TV_SERIES
-                }
-                val builder = WatchNextProgram.Builder()
-                    .setType(type)
-                    .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEW)
-                    .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
-                    .setTitle(alert.title)
-                    .setDescription(readyDesc)
-                    .setIntentUri(buildPlayerDeepLink(jfId))
-                    .setInternalProviderId("$READY_PREFIX$jfId")
+            syncMutex.withLock {
+                runCatching {
+                    val type = when (alert.mediaType) {
+                        MediaType.MOVIE -> TvContractCompat.WatchNextPrograms.TYPE_MOVIE
+                        MediaType.EPISODE -> TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE
+                        MediaType.SERIES -> TvContractCompat.WatchNextPrograms.TYPE_TV_SERIES
+                    }
+                    val builder = WatchNextProgram.Builder()
+                        .setType(type)
+                        .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEW)
+                        .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
+                        .setTitle(alert.title)
+                        .setDescription(readyDesc)
+                        .setIntentUri(buildPlayerDeepLink(jfId))
+                        .setInternalProviderId("$READY_PREFIX$jfId")
 
-                alert.posterUrl?.let { art ->
-                    builder.setPosterArtUri(Uri.parse(art))
-                    builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
+                    alert.posterUrl?.let { art ->
+                        builder.setPosterArtUri(Uri.parse(art))
+                        builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
+                    }
+                    val values = builder.build().toContentValues()
+                    val existingRowId = findWatchNextRowId("$READY_PREFIX$jfId")
+                    if (existingRowId != null) {
+                        context.contentResolver.update(
+                            TvContractCompat.buildWatchNextProgramUri(existingRowId),
+                            values,
+                            null,
+                            null
+                        )
+                    } else {
+                        context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)
+                    }
                 }
-                val values = builder.build().toContentValues()
-                val existingRowId = findWatchNextRowId("$READY_PREFIX$jfId")
-                if (existingRowId != null) {
-                    context.contentResolver.update(
-                        TvContractCompat.buildWatchNextProgramUri(existingRowId),
-                        values,
-                        null,
-                        null
-                    )
-                } else {
-                    context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)
-                }
-            } }
+            }
         }
 
     /**
@@ -192,7 +194,9 @@ class TvChannelSyncManager @Inject constructor(
         )?.use { cursor: Cursor ->
             val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
             val provIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
-            val engagedIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS)
+            val engagedIdx = cursor.getColumnIndex(
+                TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS
+            )
             while (cursor.moveToNext()) {
                 if (idIdx >= 0 && provIdx >= 0) {
                     val rowId = cursor.getLong(idIdx)
@@ -216,7 +220,11 @@ class TvChannelSyncManager @Inject constructor(
         val currentSeriesIds = mutableSetOf<String>()
         val now = System.currentTimeMillis()
         // Watch Next mirrors the home server only (titles from the extra servers are left out).
-        items.filter { com.seerflix.tv.core.model.ServerScopedId.isHome(it.jellyfinId) }.take(10).forEachIndexed { index, item ->
+        items.filter {
+            com.seerflix.tv.core.model.ServerScopedId.isHome(
+                it.jellyfinId
+            )
+        }.take(10).forEachIndexed { index, item ->
             val jfId = item.jellyfinId ?: return@forEachIndexed
             currentProviderIds += jfId
             item.seriesJellyfinId?.let { currentSeriesIds += com.seerflix.tv.core.model.ServerScopedId.rawOf(it) }
@@ -382,8 +390,11 @@ class TvChannelSyncManager @Inject constructor(
                 .setType(type)
                 .setWatchNextType(
                     // An unstarted Next Up episode is "next", not something to continue.
-                    if (item.isNextUp && item.resumePositionTicks <= 0L) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
-                    else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE
+                    if (item.isNextUp && item.resumePositionTicks <= 0L) {
+                        TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
+                    } else {
+                        TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE
+                    }
                 )
                 .setLastEngagementTimeUtcMillis(lastEngagementMs)
                 .setTitle(item.title)

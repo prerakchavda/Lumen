@@ -31,13 +31,12 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Text
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,13 +44,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
@@ -79,7 +79,14 @@ import kotlinx.coroutines.launch
 
 @androidx.compose.runtime.Immutable
 data class DetailsExtraActions(
-    val onPlayWithOptions: (itemId: String, mediaSourceId: String?, fromStart: Boolean, audioIndex: Int?, subtitleIndex: Int?) -> Unit = { _, _, _, _, _ -> },
+    val onPlayWithOptions:
+    (
+        itemId: String,
+        mediaSourceId: String?,
+        fromStart: Boolean,
+        audioIndex: Int?,
+        subtitleIndex: Int?
+    ) -> Unit = { _, _, _, _, _ -> },
     val onPlayQueue: (entries: List<QueueEntry>, shuffle: Boolean) -> Unit = { _, _ -> },
     /** Series: every episode, shuffled. */
     val onShuffleSeries: () -> Unit = {},
@@ -115,7 +122,14 @@ fun DetailsScreen(
     onPlayTrailer: (title: String, youtubeKey: String?, localTrailerId: String?) -> Unit,
     onOpenDetails: (UnifiedMediaItem) -> Unit,
     onSearchActor: (name: String, personId: Int?) -> Unit,
-    onPlayWithOptions: (itemId: String, mediaSourceId: String?, fromStart: Boolean, audioIndex: Int?, subtitleIndex: Int?) -> Unit = { id, src, _, _, _ ->
+    onPlayWithOptions:
+    (
+        itemId: String,
+        mediaSourceId: String?,
+        fromStart: Boolean,
+        audioIndex: Int?,
+        subtitleIndex: Int?
+    ) -> Unit = { id, src, _, _, _ ->
         onPlayItem(id, src)
     },
     onPlayQueue: (List<QueueEntry>, Boolean) -> Unit = { _, _ -> },
@@ -155,7 +169,14 @@ fun DetailsScreen(
         lifecycleOwner = lifecycleOwner
     )
 
-    val extraActions = remember(viewModel, onPlayWithOptions, onPlayQueue, onSearchPerson, onPlayIptv, onOpenIptvSeries) {
+    val extraActions = remember(
+        viewModel,
+        onPlayWithOptions,
+        onPlayQueue,
+        onSearchPerson,
+        onPlayIptv,
+        onOpenIptvSeries
+    ) {
         DetailsExtraActions(
             onPlayIptv = { fromStart ->
                 val link = viewModel.uiState.value.iptvLink
@@ -250,7 +271,11 @@ fun DetailsContent(
         uhdRootFolder: String?
     ) -> Unit = { hd, uhd, seasons, _, _, _, _, _, _ -> },
     onWatchTrailer: (String) -> Unit,
-    onPlayTrailer: (title: String, youtubeKey: String?, localTrailerId: String?) -> Unit = { _, k, _ -> k?.let(onWatchTrailer) },
+    onPlayTrailer: (title: String, youtubeKey: String?, localTrailerId: String?) -> Unit = { _, k, _ ->
+        k?.let(
+            onWatchTrailer
+        )
+    },
     onToggleMyList: () -> Unit = {},
     onToggleReminder: () -> Unit = {},
     onToggleWatched: () -> Unit = {},
@@ -277,6 +302,7 @@ fun DetailsContent(
     val focusMemory = rememberSaveable(saver = DetailsFocusMemory.Saver) { DetailsFocusMemory() }
     // Re-entering the screen without an episode to return to: let the header focus Play again.
     // (Runs once per entry into composition, before the header's focus effect is launched.)
+
     @Suppress("UNUSED_VARIABLE")
     val focusMemoryPrepared = remember(focusMemory) {
         if (focusMemory.lastPlayedEpisodeId == null) focusMemory.initialFocusDone = false
@@ -411,7 +437,11 @@ fun DetailsContent(
                             },
                             onRequestClick = onOpenRequestModal,
                             onWatchTrailer = {
-                                onPlayTrailer("${item.title} • ${strings.actionTrailer}", item.youtubeTrailerKey, item.localTrailerItemId)
+                                onPlayTrailer(
+                                    "${item.title} • ${strings.actionTrailer}",
+                                    item.youtubeTrailerKey,
+                                    item.localTrailerItemId
+                                )
                             },
                             onToggleMyList = onToggleMyList,
                             onToggleReminder = onToggleReminder,
@@ -449,7 +479,11 @@ fun DetailsContent(
 
                     // Below the header, sections sit behind tabs instead of one long stacked page.
                     val sections = buildList {
-                        if (item.mediaType == MediaType.SERIES && item.seasons.isNotEmpty()) add(DetailsSection.EPISODES)
+                        if (item.mediaType == MediaType.SERIES && item.seasons.isNotEmpty()) {
+                            add(
+                                DetailsSection.EPISODES
+                            )
+                        }
                         if (item.mediaVersions.size > 1) add(DetailsSection.VERSIONS)
                         if (item.extras.isNotEmpty()) add(DetailsSection.EXTRAS)
                         if (item.relatedVideos.isNotEmpty()) add(DetailsSection.TRAILERS)
@@ -485,7 +519,10 @@ fun DetailsContent(
                                 ) {
                                     // Index-qualified key: Jellyfin-only seasons without an IndexNumber
                                     // all map to seasonNumber 1, and a duplicate key crashes the row.
-                                    itemsIndexed(item.seasons, key = { idx, s -> "season_${idx}_${s.seasonNumber}" }) { _, season ->
+                                    itemsIndexed(
+                                        item.seasons,
+                                        key = { idx, s -> "season_${idx}_${s.seasonNumber}" }
+                                    ) { _, season ->
                                         SeasonTabChip(
                                             label = season.name,
                                             isSelected = state.selectedSeasonKey?.let { it == seasonSelectionKey(season) }
@@ -506,7 +543,11 @@ fun DetailsContent(
                                         playableSeasonEps.map { ep ->
                                             QueueEntry(
                                                 itemId = ep.id,
-                                                title = queueStrings.episodeCodeTitle.format(ep.seasonNumber, ep.episodeNumber, ep.name)
+                                                title = queueStrings.episodeCodeTitle.format(
+                                                    ep.seasonNumber,
+                                                    ep.episodeNumber,
+                                                    ep.name
+                                                )
                                             )
                                         }
                                     }
@@ -583,12 +624,16 @@ fun DetailsContent(
                                         },
                                         onLongClick = if (ep.isAvailableInJellyfin) {
                                             { extraActions.onOpenEpisodeMenu(ep) }
-                                        } else null,
+                                        } else {
+                                            null
+                                        },
                                         modifier = Modifier
                                             .then(
                                                 if (ep.id == focusMemory.lastPlayedEpisodeId) {
                                                     Modifier.focusRequester(returnEpisodeFocusRequester)
-                                                } else Modifier
+                                                } else {
+                                                    Modifier
+                                                }
                                             )
                                             .padding(horizontal = 48.dp, vertical = 6.dp)
                                     )
@@ -653,7 +698,11 @@ fun DetailsContent(
                                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                                             ) {
                                                 Text(
-                                                    text = com.seerflix.tv.core.data.UpcomingDateFormatter.collectionCompletionLabel(saga.ownedCount, saga.totalCount, AppStrings.current),
+                                                    text = com.seerflix.tv.core.data.UpcomingDateFormatter.collectionCompletionLabel(
+                                                        saga.ownedCount,
+                                                        saga.totalCount,
+                                                        AppStrings.current
+                                                    ),
                                                     color = colors.matchGreen,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold
@@ -687,7 +736,9 @@ fun DetailsContent(
                                                 onClick = { onOpenDetails(part) },
                                                 onOptionsMenu = if (!part.isPlayable && part.canRequestHd && state.isSeerrConfigured && state.canSubmitRequests) {
                                                     { onRequestCollectionItem(part) }
-                                                } else null,
+                                                } else {
+                                                    null
+                                                },
                                                 modifier = if (part.id == saga.items.firstOrNull()?.id) {
                                                     Modifier.focusRequester(sagaFirstFocusRequester)
                                                 } else {
@@ -828,12 +879,16 @@ internal class ActionFocusTracker {
 internal class DetailsFocusMemory {
     /** State so the Back button becomes focusable once the primary action has focus. */
     var initialFocusDone: Boolean by mutableStateOf(false)
+
     /** The user pressed a D-pad direction since the screen opened (not snapshot state). */
     var userMovedFocus: Boolean = false
+
     /** Selected section tab; state so switching tabs recomposes the list. */
     var section: DetailsSection? by mutableStateOf(null)
+
     /** The episode last started from the list, so Back from the player lands on it. */
     var lastPlayedEpisodeId: String? = null
+
     /** Bumped to make the header put focus on its primary action again. */
     var refocusHeaderRequests: Int by mutableStateOf(0)
 
@@ -935,4 +990,3 @@ private fun DetailsSectionTabs(
         }
     }
 }
-

@@ -62,7 +62,10 @@ internal class JellyfinLibraryBrowser(
             startIndex = startIndex,
             limit = limit
         )
-        return LibraryPage(resp.items.scopedTo(session.id).map { itemMapper.mapJellyfinItem(it) }, resp.totalRecordCount)
+        return LibraryPage(
+            resp.items.scopedTo(session.id).map { itemMapper.mapJellyfinItem(it) },
+            resp.totalRecordCount
+        )
     }
 
     suspend fun loadGenres(userId: String, parentId: String?, includeItemTypes: String): List<String> = coroutineScope {
@@ -87,8 +90,11 @@ internal class JellyfinLibraryBrowser(
                 .items.map { it.name }.filter { it.isNotBlank() }
         }.getOrDefault(emptyList())
         val extra = extraDeferred.await().filter { it.isNotBlank() }
-        if (extra.isEmpty()) home
-        else (home + extra).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+        if (extra.isEmpty()) {
+            home
+        } else {
+            (home + extra).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+        }
     }
 
     private class BrowseStream(val session: ServerSession) {
@@ -159,8 +165,11 @@ internal class JellyfinLibraryBrowser(
                 fields = BROWSE_FIELDS_MERGED
             )
             // The home server failing is an error, as before; another server failing ends its part.
-            val resp = if (stream.session.isHome) page(stream.session)
-            else servers?.callExtra(stream.session, ROW_EXTRA_TIMEOUT_MS) { page(it) }
+            val resp = if (stream.session.isHome) {
+                page(stream.session)
+            } else {
+                servers?.callExtra(stream.session, ROW_EXTRA_TIMEOUT_MS) { page(it) }
+            }
             if (resp == null) {
                 stream.exhausted = true
                 return
@@ -204,8 +213,11 @@ internal class JellyfinLibraryBrowser(
             state.emitted++
         }
         val finished = state.streams.all { it.exhausted && it.buffer.isEmpty() }
-        val total = if (finished) state.emitted
-        else maxOf(state.emitted + 1, state.streams.sumOf { it.total } - state.duplicates)
+        val total = if (finished) {
+            state.emitted
+        } else {
+            maxOf(state.emitted + 1, state.streams.sumOf { it.total } - state.duplicates)
+        }
         LibraryPage(items.map { itemMapper.mapJellyfinItem(it) }, total)
     }
 

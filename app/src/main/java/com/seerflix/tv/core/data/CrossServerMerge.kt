@@ -31,10 +31,13 @@ internal object CrossServerMerge {
     enum class Order {
         /** Server order: the home server's items first, then what only the others have. */
         SERVER,
+
         /** Most recently played first (Continue Watching). */
         LAST_PLAYED,
+
         /** Most recently added first (Latest). */
         DATE_CREATED,
+
         /**
          * Round robin by each server's own rank (Next Up: unplayed episodes carry no play date to
          * sort on, so the home list would otherwise fill the whole row before any other server's).
@@ -86,7 +89,9 @@ internal object CrossServerMerge {
         val primary = copies.firstOrNull()
         if (copies.size <= 1) return primary
         var best: JellyfinUserDataDto? = primary
-        var bestMs = if (hasProgress(primary)) parseDateMs(primary?.lastPlayedDate) ?: Long.MIN_VALUE else Long.MIN_VALUE
+        var bestMs = if (hasProgress(
+                primary
+            )) parseDateMs(primary?.lastPlayedDate) ?: Long.MIN_VALUE else Long.MIN_VALUE
         var bestHasProgress = hasProgress(primary)
         for (i in 1 until copies.size) {
             val candidate = copies[i]
@@ -156,10 +161,16 @@ internal object CrossServerMerge {
             Order.SERVER -> merged
             // sortedBy is stable: items without a date keep their place at the end.
             Order.LAST_PLAYED -> if (nonEmpty <= 1) merged else merged.sortedByDescending { lastPlayedMs(it.item) }
-            Order.DATE_CREATED -> if (nonEmpty <= 1) merged else merged.sortedByDescending { m ->
-                m.copies.maxOf { parseDateMs(it.dateCreated) ?: Long.MIN_VALUE }
+            Order.DATE_CREATED -> if (nonEmpty <= 1) {
+                merged
+            } else {
+                merged.sortedByDescending { m ->
+                    m.copies.maxOf { parseDateMs(it.dateCreated) ?: Long.MIN_VALUE }
+                }
             }
-            Order.INTERLEAVE -> if (nonEmpty <= 1) merged else {
+            Order.INTERLEAVE -> if (nonEmpty <= 1) {
+                merged
+            } else {
                 val rank = HashMap<String, Int>()
                 perServer.forEach { items -> items.forEachIndexed { i, dto -> rank.putIfAbsent(dto.id, i) } }
                 // A title on several servers takes its best rank; ties keep server order (stable sort).
@@ -211,8 +222,11 @@ internal object CrossServerMerge {
             val series = dto.seriesId
             val season = dto.parentIndexNumber
             val episode = dto.indexNumber
-            if (series.isNullOrBlank() || season == null || episode == null) emptyList()
-            else listOf("e:${links.canonical(series)}:$season:$episode")
+            if (series.isNullOrBlank() || season == null || episode == null) {
+                emptyList()
+            } else {
+                listOf("e:${links.canonical(series)}:$season:$episode")
+            }
         }
         isMovie(dto) || isSeries(dto) -> buildList {
             // Known link from the library index first, then the provider ids themselves (covers
@@ -246,7 +260,9 @@ internal object CrossServerMerge {
         }
         return groups.values
             .map { Merged(withMergedUserData(it), it) }
-            .sortedWith(compareBy({ it.item.parentIndexNumber ?: Int.MAX_VALUE }, { it.item.indexNumber ?: Int.MAX_VALUE }))
+            .sortedWith(
+                compareBy({ it.item.parentIndexNumber ?: Int.MAX_VALUE }, { it.item.indexNumber ?: Int.MAX_VALUE })
+            )
     }
 
     /** Seasons of one series from each server, merged by season number (first server's wins). */
@@ -264,7 +280,10 @@ internal object CrossServerMerge {
             val primary = copies.first()
             // The episode count on the card is the most any one server has for that season.
             val count = copies.mapNotNull { it.childCount }.maxOrNull()
-            Merged(if (count != null && count != primary.childCount) primary.copy(childCount = count) else primary, copies)
+            Merged(
+                if (count != null && count != primary.childCount) primary.copy(childCount = count) else primary,
+                copies
+            )
         }.sortedBy { it.item.indexNumber ?: Int.MAX_VALUE }
     }
 

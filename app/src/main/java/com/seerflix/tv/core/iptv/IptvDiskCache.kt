@@ -57,7 +57,9 @@ internal class IptvDiskCache(private val root: File?, private val json: Json) {
     }
 
     private fun accountKey(account: IptvAccount): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest("${account.serverUrl}|${account.username}".toByteArray())
+        val digest = MessageDigest.getInstance(
+            "SHA-256"
+        ).digest("${account.serverUrl}|${account.username}".toByteArray())
         return digest.take(10).joinToString("") { "%02x".format(it) }
     }
 }

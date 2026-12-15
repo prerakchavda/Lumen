@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.details
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,22 +24,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.outlined.ThumbUp as OutlinedThumbUp
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
@@ -47,6 +44,8 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Theaters
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -64,10 +63,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -80,12 +80,12 @@ import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.UnifiedMediaItem
-import com.seerflix.tv.ui.components.TitleMetaLine
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.seerflix.tv.ui.components.HeroPillButton
+import com.seerflix.tv.ui.components.TitleMetaLine
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.outlined.ThumbUp as OutlinedThumbUp
 
 @Composable
 internal fun DetailsHeaderSection(
@@ -184,7 +184,12 @@ internal fun DetailsHeaderSection(
                 .clickable(onClick = onBack)
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.commonBack, tint = colors.white, modifier = Modifier.size(18.dp))
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = strings.commonBack,
+                tint = colors.white,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(Modifier.width(6.dp))
             Text(strings.commonBack, color = colors.white, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
@@ -221,7 +226,9 @@ internal fun DetailsHeaderSection(
                             )
                             ReleaseStatusPill(
                                 icon = Icons.Filled.Event,
-                                label = if (dateLabel != null) strings.statusNotReleasedWithDate.format(dateLabel) else strings.statusNotReleasedYet,
+                                label = if (dateLabel != null) strings.statusNotReleasedWithDate.format(
+                                    dateLabel
+                                ) else strings.statusNotReleasedYet,
                                 accentColor = Color(0xFFB39DDB)
                             )
                         } else if (item.isTheatricalOnly) {
@@ -231,7 +238,9 @@ internal fun DetailsHeaderSection(
                             )
                             ReleaseStatusPill(
                                 icon = Icons.Filled.Theaters,
-                                label = if (homeLabel != null) strings.statusInTheatersWithDate.format(homeLabel) else strings.statusInTheaters,
+                                label = if (homeLabel != null) strings.statusInTheatersWithDate.format(
+                                    homeLabel
+                                ) else strings.statusInTheaters,
                                 accentColor = Color(0xFFB39DDB)
                             )
                         }
@@ -282,7 +291,9 @@ internal fun DetailsHeaderSection(
             val remainingMs = if (item.mediaType == MediaType.MOVIE && item.jellyfinId != null) {
                 val runtimeTicks = item.runtimeTicks.takeIf { it > 0L } ?: ((item.runtimeMinutes ?: 0) * 600_000_000L)
                 ((runtimeTicks - item.resumePositionTicks) / 10_000L).coerceAtLeast(0L)
-            } else 0L
+            } else {
+                0L
+            }
             val endsAt = com.seerflix.tv.ui.components.rememberEndsAtLabel(remainingMs)
             TitleMetaLine(
                 item = item,
@@ -398,8 +409,10 @@ internal fun DetailsHeaderSection(
                 // Never leave Back unfocusable.
                 focusMemory.initialFocusDone = true
             }
-            val hasMoreActions = actionsReady && (canPlay || showWatched || showRemind || showTrailer ||
-                showIssue || showRmProgress || showCancelReq)
+            val hasMoreActions = actionsReady && (
+                canPlay || showWatched || showRemind || showTrailer ||
+                    showIssue || showRmProgress || showCancelReq
+                )
             val visibleActionKeys = buildSet {
                 if (canPlay) add("act_play")
                 if (showIptvButton) add("act_iptv")
@@ -460,7 +473,9 @@ internal fun DetailsHeaderSection(
                 }
 
                 if (showReqButton) {
-                    val reqModifier = (if (!canPlay && !showIptvButton) Modifier.focusRequester(primaryActionFocusRequester) else Modifier)
+                    val reqModifier = (if (!canPlay && !showIptvButton) Modifier.focusRequester(
+                        primaryActionFocusRequester
+                    ) else Modifier)
                         .trackActionFocus("act_req")
                     if (canSubmitRequests) {
                         val reqLabel = when {
@@ -494,7 +509,9 @@ internal fun DetailsHeaderSection(
                         icon = if (item.isInMyList) Icons.Filled.Check else Icons.Filled.Add,
                         isPrimary = false,
                         onClick = onToggleMyList,
-                        modifier = (if (!canPlay && !showIptvButton && !showReqButton) Modifier.focusRequester(primaryActionFocusRequester) else Modifier)
+                        modifier = (if (!canPlay && !showIptvButton && !showReqButton) Modifier.focusRequester(
+                            primaryActionFocusRequester
+                        ) else Modifier)
                             .trackActionFocus("act_mylist")
                     )
                 }
@@ -540,7 +557,13 @@ internal fun DetailsHeaderSection(
                     title = item.title,
                     actions = buildList {
                         if (canPlay && item.resumePositionTicks > 0L) {
-                            add(MoreAction(Icons.Filled.Replay, strings.actionPlayFromBeginning, close(onPlayFromBeginning)))
+                            add(
+                                MoreAction(
+                                    Icons.Filled.Replay,
+                                    strings.actionPlayFromBeginning,
+                                    close(onPlayFromBeginning)
+                                )
+                            )
                         }
                         if (showTrackPicker) {
                             add(MoreAction(Icons.Filled.Subtitles, strings.actionTrackPicker, close(onOpenTrackPicker)))
@@ -548,8 +571,16 @@ internal fun DetailsHeaderSection(
                         if (canPlay && item.mediaType == MediaType.SERIES && item.jellyfinId != null) {
                             add(MoreAction(Icons.Filled.Shuffle, strings.actionShuffleSeries, close(onShuffleSeries)))
                         }
-                        if (showTrailer) add(MoreAction(Icons.Filled.Theaters, strings.actionTrailer, close(onWatchTrailer)))
-                        if (canPlay) add(MoreAction(Icons.AutoMirrored.Filled.OpenInNew, strings.actionExternalPlayer, close(onOpenExternalPlayer)))
+                        if (showTrailer) add(
+                            MoreAction(Icons.Filled.Theaters, strings.actionTrailer, close(onWatchTrailer))
+                        )
+                        if (canPlay) add(
+                            MoreAction(
+                                Icons.AutoMirrored.Filled.OpenInNew,
+                                strings.actionExternalPlayer,
+                                close(onOpenExternalPlayer)
+                            )
+                        )
                         if (showIptvInMore && iptvLink != null) {
                             val label = when {
                                 iptvLink.seriesId != null -> strings.detailsEpisodesOnIptv
@@ -559,32 +590,62 @@ internal fun DetailsHeaderSection(
                             add(MoreAction(Icons.Filled.LiveTv, label, close { onPlayIptv(false) }))
                         }
                         if (showAddToPlaylist) {
-                            add(MoreAction(Icons.AutoMirrored.Filled.PlaylistAdd, strings.actionAddToPlaylist, close(onOpenPlaylistDialog)))
+                            add(
+                                MoreAction(
+                                    Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    strings.actionAddToPlaylist,
+                                    close(onOpenPlaylistDialog)
+                                )
+                            )
                         }
-                        if (showWatched) add(
+                        if (showWatched) {
+                            add(
+                                MoreAction(
+                                    if (item.isWatched) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    if (item.isWatched) strings.actionMarkUnwatched else strings.actionMarkWatched,
+                                    close(onToggleWatched)
+                                )
+                            )
+                        }
+                        if (showRemind) {
+                            add(
+                                MoreAction(
+                                    if (item.isReminderSet) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+                                    if (item.isReminderSet) strings.detailsReminderSet else strings.detailsRemindMe,
+                                    close(onToggleReminder)
+                                )
+                            )
+                        }
+                        if (showRmProgress) add(
                             MoreAction(
-                                if (item.isWatched) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                if (item.isWatched) strings.actionMarkUnwatched else strings.actionMarkWatched,
-                                close(onToggleWatched)
+                                Icons.Filled.DeleteOutline,
+                                strings.detailsRemoveProgress,
+                                close(onRemoveFromContinueWatching)
                             )
                         )
-                        if (showRemind) add(
-                            MoreAction(
-                                if (item.isReminderSet) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
-                                if (item.isReminderSet) strings.detailsReminderSet else strings.detailsRemindMe,
-                                close(onToggleReminder)
-                            )
-                        )
-                        if (showRmProgress) add(MoreAction(Icons.Filled.DeleteOutline, strings.detailsRemoveProgress, close(onRemoveFromContinueWatching)))
                         if (showMediaInfo) {
                             add(MoreAction(Icons.Filled.Info, strings.actionMediaInfo, close(onOpenMediaInfo)))
                         }
-                        if (showIssue) add(MoreAction(Icons.Filled.Flag, strings.actionReportIssue, close(onOpenReportIssue)))
+                        if (showIssue) add(
+                            MoreAction(Icons.Filled.Flag, strings.actionReportIssue, close(onOpenReportIssue))
+                        )
                         if (showCancelReq && pendingReqId != null) {
-                            add(MoreAction(Icons.Filled.Close, strings.detailsCancelRequest, close { onCancelRequest(pendingReqId) }))
+                            add(
+                                MoreAction(
+                                    Icons.Filled.Close,
+                                    strings.detailsCancelRequest,
+                                    close { onCancelRequest(pendingReqId) }
+                                )
+                            )
                         }
                         if (canDeleteItems && item.canDelete && item.jellyfinId != null) {
-                            add(MoreAction(Icons.Filled.DeleteOutline, strings.actionDeleteItem, close(onOpenDeleteConfirm)))
+                            add(
+                                MoreAction(
+                                    Icons.Filled.DeleteOutline,
+                                    strings.actionDeleteItem,
+                                    close(onOpenDeleteConfirm)
+                                )
+                            )
                         }
                     },
                     onDismiss = {
@@ -621,7 +682,11 @@ private fun RateCircleButton(
             .size(44.dp)
             .clip(CircleShape)
             .background(if (focused) colors.secondaryButtonFocusedBg else colors.secondaryButtonBg)
-            .border(if (focused) 2.dp else 1.dp, if (focused) colors.focusBorder else colors.badgeBorder.copy(alpha = 0.65f), CircleShape)
+            .border(
+                if (focused) 2.dp else 1.dp,
+                if (focused) colors.focusBorder else colors.badgeBorder.copy(alpha = 0.65f),
+                CircleShape
+            )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
     ) {
@@ -639,13 +704,31 @@ internal fun DetailsRateMenu(
     onDismiss: () -> Unit
 ) {
     val strings = AppStrings.current
-    fun iconFor(r: com.seerflix.tv.core.data.TasteRating, base: ImageVector) = if (current == r) Icons.Filled.Check else base
+    fun iconFor(
+        r: com.seerflix.tv.core.data.TasteRating,
+        base: ImageVector
+    ) = if (current == r) Icons.Filled.Check else base
     DetailsMoreMenu(
         title = title,
         actions = buildList {
-            add(MoreAction(iconFor(com.seerflix.tv.core.data.TasteRating.DISLIKE, Icons.Filled.ThumbDown), strings.rateNotForMe) { onRate(com.seerflix.tv.core.data.TasteRating.DISLIKE) })
-            add(MoreAction(iconFor(com.seerflix.tv.core.data.TasteRating.LIKE, Icons.Filled.ThumbUp), strings.rateLike) { onRate(com.seerflix.tv.core.data.TasteRating.LIKE) })
-            add(MoreAction(iconFor(com.seerflix.tv.core.data.TasteRating.LOVE, Icons.Filled.Favorite), strings.rateLove) { onRate(com.seerflix.tv.core.data.TasteRating.LOVE) })
+            add(MoreAction(
+                iconFor(com.seerflix.tv.core.data.TasteRating.DISLIKE, Icons.Filled.ThumbDown),
+                strings.rateNotForMe
+            ) {
+                onRate(com.seerflix.tv.core.data.TasteRating.DISLIKE)
+            })
+            add(MoreAction(
+                iconFor(com.seerflix.tv.core.data.TasteRating.LIKE, Icons.Filled.ThumbUp),
+                strings.rateLike
+            ) {
+                onRate(com.seerflix.tv.core.data.TasteRating.LIKE)
+            })
+            add(MoreAction(
+                iconFor(com.seerflix.tv.core.data.TasteRating.LOVE, Icons.Filled.Favorite),
+                strings.rateLove
+            ) {
+                onRate(com.seerflix.tv.core.data.TasteRating.LOVE)
+            })
             if (current != null) add(MoreAction(Icons.Filled.Close, strings.rateClear) { onRate(null) })
             add(MoreAction(Icons.Filled.Block, strings.actionNotInterested, onNotInterested))
         },
@@ -710,4 +793,3 @@ internal fun DetailsMoreMenu(
         }
     }
 }
-

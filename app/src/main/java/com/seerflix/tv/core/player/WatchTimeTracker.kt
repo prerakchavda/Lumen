@@ -23,8 +23,10 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
     private var bedtimeHour: Int = -1
     private var day: String = ""
     private var usedMs: Long = 0L
+
     /** Counted but not saved to the profile yet. */
     private var pendingMs: Long = 0L
+
     /** Parent-granted extra time: nothing blocks until then (epoch ms). */
     private var bonusUntilMs: Long = 0L
 
@@ -39,7 +41,9 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
     val minutesLeftToday: Long?
         get() = if (limitMinutes > 0) {
             ((limitMinutes * 60_000L - usedMs).coerceAtLeast(0L) + 59_999L) / 60_000L
-        } else null
+        } else {
+            null
+        }
 
     /** The "ends in a few minutes" heads-up was given (once per [start] while time remains). */
     private var warned = false
@@ -104,8 +108,11 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
     }
 
     private fun blockNow(now: LocalDateTime): WatchTimeRules.Block? =
-        if (System.currentTimeMillis() < bonusUntilMs) null
-        else WatchTimeRules.block(limitMinutes, bedtimeHour, usedMs, now)
+        if (System.currentTimeMillis() < bonusUntilMs) {
+            null
+        } else {
+            WatchTimeRules.block(limitMinutes, bedtimeHour, usedMs, now)
+        }
 
     @Synchronized
     fun flush() {

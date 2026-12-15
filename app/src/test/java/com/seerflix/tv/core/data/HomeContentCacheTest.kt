@@ -55,7 +55,8 @@ class HomeContentCacheTest {
         youtubeTrailerKey = "abc"
     )
 
-    private val rows = listOf(CatalogRow("todays_top_picks", "Today's Top Picks for You", RowStyle.POSTER, listOf(item)))
+    private val rows =
+        listOf(CatalogRow("todays_top_picks", "Today's Top Picks for You", RowStyle.POSTER, listOf(item)))
 
     private fun newCache(dir: File = File(tempFolder.root, "home")) = HomeContentCache { dir }
 
@@ -79,7 +80,8 @@ class HomeContentCacheTest {
             seriesName = "Show",
             seriesId = "ser1"
         )
-        val cwRows = listOf(CatalogRow("continue_watching", "Continue Watching", RowStyle.CONTINUE_WATCHING, listOf(episode)))
+        val cwRows =
+            listOf(CatalogRow("continue_watching", "Continue Watching", RowStyle.CONTINUE_WATCHING, listOf(episode)))
         newCache().write(key(), cwRows, base)
         assertEquals("ser1", newCache().read(key(), base)!!.single().items.single().seriesId)
     }

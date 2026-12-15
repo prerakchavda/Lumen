@@ -31,14 +31,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.components.NetflixPosterCard
@@ -174,8 +174,11 @@ fun LibraryScreen(
     // What the button says: the current sort, plus every filter that is narrowing the grid.
     val summary = listOfNotNull(
         sortLabels.firstOrNull { it.first == state.sort }?.second?.let { label ->
-            if (state.sort == LibrarySort.RANDOM) label
-            else "$label ${if (state.sortAscending) "↑" else "↓"}"
+            if (state.sort == LibrarySort.RANDOM) {
+                label
+            } else {
+                "$label ${if (state.sortAscending) "↑" else "↓"}"
+            }
         },
         filterLabels.firstOrNull { it.first == state.filter && it.first != LibraryFilter.ALL }?.second,
         state.decade.takeIf { it != LibraryDecade.ALL }?.label,
@@ -202,8 +205,11 @@ fun LibraryScreen(
                     .clip(CircleShape)
                     .background(if (backFocused) colors.surfaceElevated else colors.surface)
                     .then(
-                        if (backFocused) Modifier.border(com.seerflix.tv.ui.theme.focusRing(2.dp), colors.focusBorder, CircleShape)
-                        else Modifier
+                        if (backFocused) {
+                            Modifier.border(com.seerflix.tv.ui.theme.focusRing(2.dp), colors.focusBorder, CircleShape)
+                        } else {
+                            Modifier
+                        }
                     )
                     .onFocusChanged { backFocused = it.isFocused }
                     .clickable {
@@ -317,7 +323,11 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        itemsIndexed(state.items, key = { _, item -> item.id }, contentType = { _, _ -> "poster" }) { index, item ->
+                        itemsIndexed(
+                            state.items,
+                            key = { _, item -> item.id },
+                            contentType = { _, _ -> "poster" }
+                        ) { index, item ->
                             NetflixPosterCard(
                                 item = item,
                                 onFocus = {
@@ -335,17 +345,25 @@ fun LibraryScreen(
                                 forcePortrait = true,
                                 modifier = when {
                                     index == 0 -> Modifier.focusRequester(firstItemFocus)
-                                    state.focusTargetId != null && item.jellyfinId == state.focusTargetId -> Modifier.focusRequester(restoreFocus)
+                                    state.focusTargetId != null && item.jellyfinId == state.focusTargetId -> Modifier.focusRequester(
+                                        restoreFocus
+                                    )
                                     else -> Modifier
                                 }.then(
-                                    if (returnTargetId != null && item.id == returnTargetId) Modifier.focusRequester(lastFocusedRequester) else Modifier
+                                    if (returnTargetId != null && item.id == returnTargetId) Modifier.focusRequester(
+                                        lastFocusedRequester
+                                    ) else Modifier
                                 )
                             )
                         }
                         if (state.loadMoreFailed) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "load_more_failed") {
                                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                    SortFilterButton(label = strings.commonRetry, summary = "", onClick = viewModel::retry)
+                                    SortFilterButton(
+                                        label = strings.commonRetry,
+                                        summary = "",
+                                        onClick = viewModel::retry
+                                    )
                                 }
                             }
                         }
@@ -383,7 +401,9 @@ fun LibraryScreen(
                         label = letter,
                         selected = state.letter == letter,
                         onClick = { viewModel.setLetter(letter) },
-                        modifier = if (state.letter == letter) Modifier.focusRequester(selectedLetterFocus) else Modifier
+                        modifier = if (state.letter == letter) Modifier.focusRequester(
+                            selectedLetterFocus
+                        ) else Modifier
                     )
                 }
             }
@@ -707,7 +727,12 @@ private fun PanelOption(
             modifier = Modifier.weight(1f)
         )
         if (selected) {
-            Icon(Icons.Filled.Check, contentDescription = null, tint = if (focused) colors.deepBlack else colors.accent, modifier = Modifier.size(18.dp))
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = if (focused) colors.deepBlack else colors.accent,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

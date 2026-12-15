@@ -14,7 +14,6 @@ import com.seerflix.tv.core.model.SyncPlayGroup
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.VideoResizeMode
 import com.seerflix.tv.core.player.AssCue
-import kotlinx.coroutines.flow.first
 
 @androidx.compose.runtime.Immutable
 data class LiveStreamStats(
@@ -48,6 +47,7 @@ data class VersionTrackMatch(
 object PlayerTrackSelection {
     /** No explicit choice: the profile's defaults pick the track. */
     const val AUTO = -1
+
     /** Subtitles explicitly turned off (e.g. "Off" in the pre-playback picker). */
     const val SUBTITLE_OFF = -2
 }

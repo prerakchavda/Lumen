@@ -1,7 +1,5 @@
 package com.seerflix.tv.core.player
 
-import java.io.ByteArrayInputStream
-import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -17,6 +15,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.IOException
 
 class AssSubtitleLoaderTest {
     @Test
@@ -49,13 +49,16 @@ class AssSubtitleLoaderTest {
             Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             Dialogue: 0,0:00:02.00,0:00:05.00,Default,,0,0,0,,Hello
         """.trimIndent()
-        call.callback.onResponse(call, Response.Builder()
-            .request(call.request())
-            .protocol(Protocol.HTTP_1_1)
-            .code(200)
-            .message("OK")
-            .body(body.toResponseBody())
-            .build())
+        call.callback.onResponse(
+            call,
+            Response.Builder()
+                .request(call.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(body.toResponseBody())
+                .build()
+        )
         val cues = result.await()
         assertEquals(1, cues.size)
         assertEquals("Hello", cues.single().text)

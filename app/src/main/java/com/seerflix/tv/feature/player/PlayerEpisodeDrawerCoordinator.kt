@@ -23,6 +23,7 @@ internal class PlayerEpisodeDrawerCoordinator(
     /** Episodes-drawer data is not needed to start playback; it loads a few seconds later or on open. */
     private var drawerJob: Job? = null
     private var pendingDrawerRequest: Pair<String, String?>? = null
+
     /** Season loads of the episodes drawer; a newer pick cancels the previous request. */
     private var drawerSeasonJob: Job? = null
     fun reset() {

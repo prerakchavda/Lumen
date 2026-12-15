@@ -1,39 +1,30 @@
 package com.seerflix.tv.ui.components
 
-import com.seerflix.tv.ui.theme.LocalAccessibilityPrefs
-import com.seerflix.tv.ui.theme.focusRing
-import com.seerflix.tv.ui.theme.focusScale
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
-import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,19 +36,17 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.data.UpcomingDateFormatter
@@ -66,9 +55,12 @@ import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.theme.CardPresentationStyle
+import com.seerflix.tv.ui.theme.LocalAccessibilityPrefs
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.Top10Style
-import kotlin.math.roundToInt
+import com.seerflix.tv.ui.theme.focusRing
+import com.seerflix.tv.ui.theme.focusScale
+import kotlinx.coroutines.delay
 
 internal val WIDESCREEN_CARD_WIDTH = 224.dp
 
@@ -241,7 +233,11 @@ fun AvailabilityBadge(
         }
         item.has4k -> {
             if (hideLibraryBadges) return
-            Triple(if (compact) "4K" else strings.detailsTierAvailable.format("4K"), colors.matchGreen.copy(alpha = 0.9f), colors.deepBlack)
+            Triple(
+                if (compact) "4K" else strings.detailsTierAvailable.format("4K"),
+                colors.matchGreen.copy(alpha = 0.9f),
+                colors.deepBlack
+            )
         }
         item.hasHd -> {
             // On cards "it's in your library" is the normal case, so it gets no badge at all
@@ -253,7 +249,11 @@ fun AvailabilityBadge(
             Triple(strings.cardPartial, colors.pendingAmber.copy(alpha = 0.9f), colors.deepBlack)
         }
         item.canRequestHd -> {
-            Triple(if (compact) strings.cardBadgeRequest else strings.homeFilterRequestable, colors.surfaceElevated.copy(alpha = 0.88f), colors.white)
+            Triple(
+                if (compact) strings.cardBadgeRequest else strings.homeFilterRequestable,
+                colors.surfaceElevated.copy(alpha = 0.88f),
+                colors.white
+            )
         }
         else -> return
     }
@@ -263,8 +263,11 @@ fun AvailabilityBadge(
             .clip(RoundedCornerShape(4.dp))
             .background(bgColor)
             .then(
-                if (isRequestableBadge) Modifier.border(1.dp, colors.badgeBorder, RoundedCornerShape(4.dp))
-                else Modifier
+                if (isRequestableBadge) {
+                    Modifier.border(1.dp, colors.badgeBorder, RoundedCornerShape(4.dp))
+                } else {
+                    Modifier
+                }
             )
             .padding(horizontal = if (compact) 6.dp else 9.dp, vertical = if (compact) 2.dp else 4.dp)
     ) {
@@ -632,7 +635,8 @@ private fun androidx.compose.foundation.layout.BoxScope.PosterCardOverlays(
     }
 
     if (hasUpcomingBadge) {
-        val isHighlight = remember(item.upcomingBadgeLabel) { UpcomingDateFormatter.isHighlightBadge(item.upcomingBadgeLabel) }
+        val isHighlight =
+            remember(item.upcomingBadgeLabel) { UpcomingDateFormatter.isHighlightBadge(item.upcomingBadgeLabel) }
         val badgeStrings = AppStrings.current
         val badgeText = remember(item.upcomingBadgeLabel, badgeStrings) {
             UpcomingDateFormatter.localizeBadge(item.upcomingBadgeLabel!!, badgeStrings)
@@ -643,8 +647,11 @@ private fun androidx.compose.foundation.layout.BoxScope.PosterCardOverlays(
                 .padding(horizontal = 6.dp, vertical = if (item.watchProgressFraction > 0f) 8.dp else 6.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .background(
-                    if (isHighlight) colors.accent.copy(alpha = 0.92f)
-                    else colors.navBarBackground
+                    if (isHighlight) {
+                        colors.accent.copy(alpha = 0.92f)
+                    } else {
+                        colors.navBarBackground
+                    }
                 )
                 .border(
                     1.dp,
@@ -692,6 +699,7 @@ private fun androidx.compose.foundation.layout.BoxScope.PosterCardOverlays(
 
 /** How much wider than the poster the expanded card gets (136 dp -> ~300 dp, same height). */
 private const val EXPANDED_CARD_WIDTH_FACTOR = 2.2f
+
 /** How long focus has to rest on a card before it expands. */
 private const val EXPAND_DWELL_MS = 350L
 private const val EXPAND_ANIM_MS = 200
@@ -1110,8 +1118,10 @@ fun Top10PosterCard(
 
 internal val TOP10_POSTER_WIDTH = 128.dp
 internal val TOP10_POSTER_HEIGHT = 192.dp
+
 /** Visible width left of the poster for the numeral. */
 private val TOP10_NUMERAL_SLOT = 76.dp
+
 /** How far the numeral runs under the poster's left edge. */
 private val TOP10_NUMERAL_TUCK = 22.dp
 private val TOP10_NUMERAL_STROKE = 3.dp
@@ -1222,17 +1232,18 @@ fun ContinueWatchingCard(
         )
         // "S2 E5 · Up Next" for Next Up episodes, or "S2 E4 · 32m left" for in-progress titles.
         val strings = AppStrings.current
-        val subtitle = remember(item.episodeLabel, item.runtimeTicks, item.resumePositionTicks, item.isNextUp, strings) {
-            val statusPart = if (item.isNextUp && item.resumePositionTicks <= 0L) {
-                strings.cardUpNext
-            } else {
-                formatTimeLeft(item.runtimeTicks, item.resumePositionTicks)?.let { strings.cardTimeLeft.format(it) }
+        val subtitle =
+            remember(item.episodeLabel, item.runtimeTicks, item.resumePositionTicks, item.isNextUp, strings) {
+                val statusPart = if (item.isNextUp && item.resumePositionTicks <= 0L) {
+                    strings.cardUpNext
+                } else {
+                    formatTimeLeft(item.runtimeTicks, item.resumePositionTicks)?.let { strings.cardTimeLeft.format(it) }
+                }
+                listOfNotNull(
+                    item.episodeLabel?.takeIf { it.isNotBlank() }?.let(::normalizeEpisodeCode),
+                    statusPart
+                ).joinToString(" · ")
             }
-            listOfNotNull(
-                item.episodeLabel?.takeIf { it.isNotBlank() }?.let(::normalizeEpisodeCode),
-                statusPart
-            ).joinToString(" · ")
-        }
         if (subtitle.isNotEmpty()) {
             Text(
                 text = subtitle,
@@ -1255,7 +1266,9 @@ internal fun cardStateDescription(item: UnifiedMediaItem, strings: com.seerflix.
         item.episodeLabel,
         if (!item.isWatched && item.resumePositionTicks > 0L) {
             formatTimeLeft(item.runtimeTicks, item.resumePositionTicks)?.let { strings.cardTimeLeft.format(it) }
-        } else null,
+        } else {
+            null
+        },
         strings.libraryFilterWatched.takeIf { item.isWatched },
         strings.navMyList.takeIf { item.isInMyList }
     ).joinToString(", ").ifBlank { null }

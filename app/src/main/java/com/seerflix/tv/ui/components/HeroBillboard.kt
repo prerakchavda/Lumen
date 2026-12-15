@@ -1,14 +1,8 @@
 package com.seerflix.tv.ui.components
 
-import com.seerflix.tv.ui.theme.focusScale
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,9 +29,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,11 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,14 +61,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
@@ -120,7 +113,9 @@ fun HeroBillboard(
     val rankLine = if (isNetflix && top10Rank != null && top10Rank in 1..10) {
         (if (item.mediaType.name == "MOVIE") strings.heroTop10RankMovies else strings.heroTop10RankShows)
             .format(top10Rank)
-    } else null
+    } else {
+        null
+    }
     var isVideoReady by remember(item.id, previewStream?.videoUrl) { mutableStateOf(false) }
 
     Box(
@@ -346,8 +341,9 @@ fun HeroBillboard(
             // Netflix-style concise genre descriptor line (e.g. "Movie • Sci-Fi • Adventure • Drama")
             val genreLine = remember(item.genres, item.mediaType, strings) {
                 val topGenres = item.genres.filter { it.isNotBlank() }.distinct().take(3)
-                if (topGenres.isEmpty()) null
-                else {
+                if (topGenres.isEmpty()) {
+                    null
+                } else {
                     val kind = if (item.mediaType.name == "MOVIE") strings.commonMovie else strings.commonSeries
                     (listOf(kind) + topGenres).joinToString(" • ")
                 }
@@ -540,7 +536,9 @@ fun HeroPillButton(
                     )
                 } else if (!isPrimary && (spec.preset == UiPreset.APPLE_TV || spec.preset == UiPreset.NETFLIX)) {
                     Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.65f), shape)
-                } else Modifier
+                } else {
+                    Modifier
+                }
             )
             .clickable(onClick = onClick)
             .padding(

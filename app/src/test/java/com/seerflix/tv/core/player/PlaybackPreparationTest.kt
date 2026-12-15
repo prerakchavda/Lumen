@@ -48,7 +48,14 @@ class PlaybackPreparationTest {
         container = "mkv",
         supportsDirectPlay = true,
         mediaStreams = listOf(
-            JellyfinMediaStreamDto(index = 0, type = "Video", codec = "hevc", width = 3840, height = 2160, realFrameRate = 23.976f)
+            JellyfinMediaStreamDto(
+                index = 0,
+                type = "Video",
+                codec = "hevc",
+                width = 3840,
+                height = 2160,
+                realFrameRate = 23.976f
+            )
         )
     )
 
@@ -105,8 +112,10 @@ class PlaybackPreparationTest {
 
     @Test
     fun `episode session returns without extras and extras resolve next episode via StartItemId page`() = runBlocking {
-        val special = JellyfinItemDto(id = "sp1", name = "Special", type = "Episode", parentIndexNumber = 0, indexNumber = 1)
-        val next = JellyfinItemDto(id = "ep4", name = "Fourth", type = "Episode", parentIndexNumber = 1, indexNumber = 4)
+        val special =
+            JellyfinItemDto(id = "sp1", name = "Special", type = "Episode", parentIndexNumber = 0, indexNumber = 1)
+        val next =
+            JellyfinItemDto(id = "ep4", name = "Fourth", type = "Episode", parentIndexNumber = 1, indexNumber = 4)
         episodesPage = listOf(episode, special, next)
         val manager = JellyfinPlaybackManager(fakeApi(), prefs)
 
@@ -129,7 +138,9 @@ class PlaybackPreparationTest {
 
         assertTrue(calls.contains("details:ep3:${JellyfinPlaybackManager.PLAYBACK_ITEM_FIELDS}"))
         assertTrue(calls.contains("playbackInfo:ep3"))
-        assertTrue(calls.contains("episodesLite:start=ep3:limit=${JellyfinPlaybackManager.NEXT_EPISODE_LOOKAHEAD}:season=null"))
+        assertTrue(
+            calls.contains("episodesLite:start=ep3:limit=${JellyfinPlaybackManager.NEXT_EPISODE_LOOKAHEAD}:season=null")
+        )
     }
 
     @Test
@@ -158,7 +169,11 @@ class PlaybackPreparationTest {
         episodesPage = emptyList()
         val manager = JellyfinPlaybackManager(fakeApi(), prefs)
 
-        val prepared = manager.preparePlaybackWithExtras(extrasScope = this, userId = "u", itemId = "series1").getOrThrow()
+        val prepared = manager.preparePlaybackWithExtras(
+            extrasScope = this,
+            userId = "u",
+            itemId = "series1"
+        ).getOrThrow()
 
         assertEquals("ep2", prepared.session.itemId)
         assertEquals("ps-ep2", prepared.session.playSessionId)
@@ -186,7 +201,14 @@ class PlaybackPreparationTest {
     fun `isInBandTextSubtitle only skips side-loading for embedded text subs of direct-played containers`() {
         assertTrue(JellyfinPlaybackManager.isInBandTextSubtitle("mkv", "subrip", isExternal = false, isHls = false))
         assertTrue(JellyfinPlaybackManager.isInBandTextSubtitle("mkv", "ASS", isExternal = false, isHls = false))
-        assertTrue(JellyfinPlaybackManager.isInBandTextSubtitle("mov,mp4,m4a,3gp,3g2,mj2", "mov_text", isExternal = false, isHls = false))
+        assertTrue(
+            JellyfinPlaybackManager.isInBandTextSubtitle(
+                "mov,mp4,m4a,3gp,3g2,mj2",
+                "mov_text",
+                isExternal = false,
+                isHls = false
+            )
+        )
         // Sidecar files, HLS transcodes and unsupported combinations keep being side-loaded.
         assertFalse(JellyfinPlaybackManager.isInBandTextSubtitle("mkv", "subrip", isExternal = true, isHls = false))
         assertFalse(JellyfinPlaybackManager.isInBandTextSubtitle("mkv", "subrip", isExternal = false, isHls = true))

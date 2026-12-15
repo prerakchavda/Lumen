@@ -29,9 +29,19 @@ class TraktChartsTest {
             retrofit2.Response<com.seerflix.tv.core.network.TraktTokenDto> = throw UnsupportedOperationException()
         override suspend fun refreshToken(body: com.seerflix.tv.core.network.TraktRefreshRequest) =
             com.seerflix.tv.core.network.TraktTokenDto()
-        override suspend fun recommendedMovies(bearer: String, limit: Int, ignoreCollected: Boolean, ignoreWatchlisted: Boolean) =
+        override suspend fun recommendedMovies(
+            bearer: String,
+            limit: Int,
+            ignoreCollected: Boolean,
+            ignoreWatchlisted: Boolean
+        ) =
             emptyList<TraktTitleDto>()
-        override suspend fun recommendedShows(bearer: String, limit: Int, ignoreCollected: Boolean, ignoreWatchlisted: Boolean) =
+        override suspend fun recommendedShows(
+            bearer: String,
+            limit: Int,
+            ignoreCollected: Boolean,
+            ignoreWatchlisted: Boolean
+        ) =
             emptyList<TraktTitleDto>()
         var calls = 0
         var fail = false
@@ -43,10 +53,23 @@ class TraktChartsTest {
                 // Entries without a TMDB id can't be shown and are dropped.
                 TraktWatchedMovieDto(movie = TraktTitleDto("No TMDB", 2026, TraktIdsDto(trakt = 9)))
         }
-        override suspend fun watchedShows(period: String, limit: Int, status: String?) = emptyList<TraktWatchedShowDto>()
-        override suspend fun scrobbleStart(bearer: String, body: com.seerflix.tv.core.network.TraktScrobbleRequest) = Unit
-        override suspend fun scrobblePause(bearer: String, body: com.seerflix.tv.core.network.TraktScrobbleRequest) = Unit
-        override suspend fun scrobbleStop(bearer: String, body: com.seerflix.tv.core.network.TraktScrobbleRequest) = Unit
+        override suspend fun watchedShows(
+            period: String,
+            limit: Int,
+            status: String?
+        ) = emptyList<TraktWatchedShowDto>()
+        override suspend fun scrobbleStart(
+            bearer: String,
+            body: com.seerflix.tv.core.network.TraktScrobbleRequest
+        ) = Unit
+        override suspend fun scrobblePause(
+            bearer: String,
+            body: com.seerflix.tv.core.network.TraktScrobbleRequest
+        ) = Unit
+        override suspend fun scrobbleStop(
+            bearer: String,
+            body: com.seerflix.tv.core.network.TraktScrobbleRequest
+        ) = Unit
     }
 
     @Test

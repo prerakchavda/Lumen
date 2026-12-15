@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.ServerAccountRepository
@@ -77,8 +77,11 @@ class ServerStatusViewModel @Inject constructor(
             ServerStatusUiState(
                 offline = statuses.filter { it.health == ServerHealth.UNREACHABLE },
                 // A Kids / rating-limited profile can't manage servers, so it is never asked to.
-                needSignIn = if (profile?.isRestricted == true) emptyList()
-                else statuses.filter { it.health == ServerHealth.AUTH_REQUIRED },
+                needSignIn = if (profile?.isRestricted == true) {
+                    emptyList()
+                } else {
+                    statuses.filter { it.health == ServerHealth.AUTH_REQUIRED }
+                },
                 dismissedPrompts = dismissedIds
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), ServerStatusUiState())

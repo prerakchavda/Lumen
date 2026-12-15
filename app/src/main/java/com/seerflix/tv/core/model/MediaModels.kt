@@ -93,7 +93,9 @@ data class EpisodeSummary(
     val progressFraction: Float
         get() = if (runtimeTicks > 0L && resumePositionTicks > 0L) {
             (resumePositionTicks.toFloat() / runtimeTicks.toFloat()).coerceIn(0f, 1f)
-        } else 0f
+        } else {
+            0f
+        }
 
     val runtimeMinutes: Int
         get() = (runtimeTicks / 600_000_000L).toInt()
@@ -281,7 +283,15 @@ data class MediaRequestSummary(
         }
         if (requestStatus == 3) return strings.statusDeclined
         if (requestStatus == 1) {
-            val dateLabel = if (isUnreleased) UpcomingDateFormatter.formatReleaseDateLabel(releaseDate, strings, today) else null
+            val dateLabel = if (isUnreleased) {
+                UpcomingDateFormatter.formatReleaseDateLabel(
+                    releaseDate,
+                    strings,
+                    today
+                )
+            } else {
+                null
+            }
             return if (dateLabel != null) {
                 strings.statusWaitingApprovalWithDate.format(dateLabel)
             } else {
@@ -426,7 +436,9 @@ data class UnifiedMediaItem(
     val watchProgressFraction: Float
         get() = if (runtimeTicks > 0L && resumePositionTicks > 0L) {
             (resumePositionTicks.toFloat() / runtimeTicks.toFloat()).coerceIn(0f, 1f)
-        } else 0f
+        } else {
+            0f
+        }
 
     val formattedRuntime: String?
         get() = runtimeMinutes?.takeIf { it > 0 }?.let { mins ->
@@ -658,7 +670,14 @@ enum class LiveTvFilter {
     /** [recentIds]: channels this profile watched lately (only read by [RECENT]). */
     fun matches(channel: LiveTvChannel, recentIds: Collection<String> = emptyList()): Boolean {
         val current = channel.currentProgram
-        val allProgs = if (channel.programs.isNotEmpty()) channel.programs else listOfNotNull(current, channel.nextProgram)
+        val allProgs = if (channel.programs.isNotEmpty()) {
+            channel.programs
+        } else {
+            listOfNotNull(
+                current,
+                channel.nextProgram
+            )
+        }
         return when (this) {
             ALL -> true
             FAVORITES -> channel.isFavorite
@@ -837,4 +856,3 @@ data class PlaybackSessionData(
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null
 )
-

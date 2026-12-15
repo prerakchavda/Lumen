@@ -9,11 +9,11 @@ import com.seerflix.tv.core.data.AppUpdateInstallState
 import com.seerflix.tv.core.data.AppUpdateInstaller
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.ServerAccountRepository
-import com.seerflix.tv.core.model.AppUpdateInfo
-import com.seerflix.tv.core.model.ServerStatus
 import com.seerflix.tv.core.diagnostics.DiagnosticsRepository
 import com.seerflix.tv.core.diagnostics.LogUploadResult
+import com.seerflix.tv.core.model.AppUpdateInfo
 import com.seerflix.tv.core.model.FrameRateMatchMode
+import com.seerflix.tv.core.model.ServerStatus
 import com.seerflix.tv.core.model.SubtitleEdgeStyle
 import com.seerflix.tv.core.model.SubtitlePosition
 import com.seerflix.tv.core.model.SubtitleTextColor
@@ -150,11 +150,25 @@ class SettingsViewModel @Inject constructor(
 
     fun backspaceServerPin() {
         val current = _uiState.value.serverPinInput ?: return
-        if (current.isNotEmpty()) _uiState.update { it.copy(serverPinInput = current.dropLast(1), serverPinError = null) }
+        if (current.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    serverPinInput = current.dropLast(1),
+                    serverPinError = null
+                )
+            }
+        }
     }
 
     fun clearServerPin() {
-        if (_uiState.value.serverPinInput != null) _uiState.update { it.copy(serverPinInput = "", serverPinError = null) }
+        if (_uiState.value.serverPinInput != null) {
+            _uiState.update {
+                it.copy(
+                    serverPinInput = "",
+                    serverPinError = null
+                )
+            }
+        }
     }
 
     fun dismissServerPin() {
@@ -202,7 +216,9 @@ class SettingsViewModel @Inject constructor(
             serverAccounts.statusFlow.collect { v -> _uiState.update { it.copy(servers = v) } }
         }
         viewModelScope.launch {
-            val summary = withContext(Dispatchers.IO) { runCatching { capabilityProvider.current().summary() }.getOrDefault("") }
+            val summary = withContext(
+                Dispatchers.IO
+            ) { runCatching { capabilityProvider.current().summary() }.getOrDefault("") }
             val crash = withContext(Dispatchers.IO) { diagnostics.pendingCrash() != null }
             _uiState.update { it.copy(capabilitySummary = summary, hasPendingCrash = crash) }
         }
@@ -261,7 +277,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** One-field change of the active profile (accessibility and segment settings). */
-    private fun updateActiveProfile(transform: (com.seerflix.tv.core.model.UserProfile) -> com.seerflix.tv.core.model.UserProfile) =
+    private fun updateActiveProfile(
+        transform: (com.seerflix.tv.core.model.UserProfile) -> com.seerflix.tv.core.model.UserProfile
+    ) =
         viewModelScope.launch {
             val profile = _uiState.value.profile ?: return@launch
             authRepository.updateProfile(profile.id, transform)

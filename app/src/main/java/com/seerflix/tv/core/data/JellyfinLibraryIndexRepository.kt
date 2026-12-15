@@ -27,8 +27,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal enum class IndexPolicy {
     /** Serve any usable copy now and refresh in the background when stale; block only with no copy. */
     STALE_WHILE_REVALIDATE,
+
     /** Block until a copy younger than the TTL exists. */
     BLOCK_IF_STALE,
+
     /** Always refetch (user pressed Refresh). */
     FORCE
 }

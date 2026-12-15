@@ -108,7 +108,9 @@ internal fun TransparentEpgOverlay(
     val density = LocalDensity.current
 
     var focused by remember(state.queue) {
-        mutableStateOf<Pair<IptvPlayable, IptvProgramme?>?>(state.current?.let { it to state.programmes.firstOrNull { p -> p.isOnAir(nowSec) } })
+        mutableStateOf<Pair<IptvPlayable, IptvProgramme?>?>(state.current?.let {
+            it to state.programmes.firstOrNull { p -> p.isOnAir(nowSec) }
+        })
     }
 
     LaunchedEffect(state.queue, showGroups) {
@@ -377,7 +379,11 @@ internal fun TransparentEpgOverlay(
                             .clipToBounds()
                             .horizontalScroll(timeScroll, enabled = false)
                     ) {
-                        Box(modifier = Modifier.width((OVERLAY_GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp).fillMaxHeight()) {
+                        Box(
+                            modifier = Modifier.width(
+                                (OVERLAY_GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp
+                            ).fillMaxHeight()
+                        ) {
                             val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
                             for (slot in 0 until OVERLAY_GUIDE_SPAN_MIN / 30) {
                                 val x = (slot * 30 * OVERLAY_DP_PER_MINUTE).dp
@@ -526,7 +532,11 @@ internal fun TransparentEpgOverlay(
                                     .clipToBounds()
                                     .horizontalScroll(timeScroll)
                             ) {
-                                Box(modifier = Modifier.width((OVERLAY_GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp).fillMaxHeight()) {
+                                Box(
+                                    modifier = Modifier.width(
+                                        (OVERLAY_GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp
+                                    ).fillMaxHeight()
+                                ) {
                                     val shows = state.guideEpg[channel.id]?.filter {
                                         it.endEpochSec > windowStart && it.startEpochSec < windowEnd
                                     }
@@ -543,7 +553,15 @@ internal fun TransparentEpgOverlay(
                                             modifier = Modifier
                                                 .offset(x = x)
                                                 .width(visible)
-                                                .then(if (index == focusTargetIndex) Modifier.focusRequester(initialFocus) else Modifier),
+                                                .then(
+                                                    if (index == focusTargetIndex) {
+                                                        Modifier.focusRequester(
+                                                            initialFocus
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                ),
                                             onFocus = { focused = channel to null },
                                             onClick = {
                                                 if (playing) onDismiss() else onSelectChannel(index)
@@ -556,7 +574,9 @@ internal fun TransparentEpgOverlay(
                                             val start = maxOf(p.startEpochSec, windowStart)
                                             val end = minOf(p.endEpochSec, windowEnd)
                                             val x = ((start - windowStart) / 60f * OVERLAY_DP_PER_MINUTE).dp
-                                            val w = ((end - start) / 60f * OVERLAY_DP_PER_MINUTE).dp.coerceAtLeast(10.dp)
+                                            val w = ((end - start) / 60f * OVERLAY_DP_PER_MINUTE).dp.coerceAtLeast(
+                                                10.dp
+                                            )
                                             val onAir = p.isOnAir(nowSec)
                                             val isPast = p.endEpochSec <= nowSec
                                             OverlayGuideBlock(
@@ -580,7 +600,10 @@ internal fun TransparentEpgOverlay(
                                                 onClick = {
                                                     val now = System.currentTimeMillis() / 1000
                                                     when {
-                                                        p.endEpochSec <= now && channel.hasArchive -> onPlayCatchup(channel, p)
+                                                        p.endEpochSec <= now && channel.hasArchive -> onPlayCatchup(
+                                                            channel,
+                                                            p
+                                                        )
                                                         playing && p.isOnAir(now) -> onDismiss()
                                                         else -> onSelectChannel(index)
                                                     }

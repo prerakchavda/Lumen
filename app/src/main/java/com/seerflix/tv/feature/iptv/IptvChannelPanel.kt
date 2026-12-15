@@ -182,7 +182,12 @@ internal fun ChannelListPanel(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
             ) {
                 if (state.liveGroups.isNotEmpty() && !showGroups) {
-                    Icon(Icons.Filled.ChevronLeft, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Filled.ChevronLeft,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(Modifier.width(2.dp))
                 }
                 Text(
@@ -196,7 +201,12 @@ internal fun ChannelListPanel(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TechBadge(text = "EPG", textColor = colors.accent, borderColor = colors.accent.copy(alpha = 0.45f))
-                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
                 Spacer(Modifier.width(8.dp))
                 TechBadge(text = state.queue.size.toString(), textColor = TiviPalette.textSecondary)
@@ -237,7 +247,13 @@ internal fun ChannelListPanel(
                     }
                     ListRow(
                         selected = playing,
-                        modifier = if (index == state.index.coerceAtLeast(0)) Modifier.focusRequester(currentFocus) else Modifier,
+                        modifier = if (index == state.index.coerceAtLeast(0)) {
+                            Modifier.focusRequester(
+                                currentFocus
+                            )
+                        } else {
+                            Modifier
+                        },
                         onClick = { onSelectChannel(index) },
                         onLongClick = if (playing) onToggleFavorite else null,
                         verticalPadding = 7.dp
@@ -279,7 +295,12 @@ internal fun ChannelListPanel(
                         }
                         if (fav) {
                             Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Filled.Star, contentDescription = S.iptvFavorite, tint = TiviPalette.gold, modifier = Modifier.size(15.dp))
+                            Icon(
+                                Icons.Filled.Star,
+                                contentDescription = S.iptvFavorite,
+                                tint = TiviPalette.gold,
+                                modifier = Modifier.size(15.dp)
+                            )
                         }
                     }
                 }

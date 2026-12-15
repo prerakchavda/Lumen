@@ -116,7 +116,8 @@ class StreamingDiscoveryTest {
         val stub = SeerrMovieDetailsDto(id = 6, title = "Stub", releaseDate = "2026-03-10", releases = null)
         assertTrue(MovieReleaseClassifier.isAvailableAtHome(stub, today, "US"))
 
-        val futureStub = SeerrMovieDetailsDto(id = 7, title = "Future Stub", releaseDate = "2026-08-01", releases = null)
+        val futureStub =
+            SeerrMovieDetailsDto(id = 7, title = "Future Stub", releaseDate = "2026-08-01", releases = null)
         assertFalse(MovieReleaseClassifier.isAvailableAtHome(futureStub, today, "US"))
     }
 

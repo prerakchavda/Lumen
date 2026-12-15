@@ -16,8 +16,14 @@ class ReleaseOneFixesTest {
 
     @Test
     fun `Seerr calls act as the profile's own Seerr user when it is known`() {
-        assertEquals(SeerrKeyMode.AsUser(7), seerrKeyMode(null, hasApiKey = true, seerrUserId = 7, profileRestricted = false))
-        assertEquals(SeerrKeyMode.AsUser(7), seerrKeyMode(null, hasApiKey = true, seerrUserId = 7, profileRestricted = true))
+        assertEquals(
+            SeerrKeyMode.AsUser(7),
+            seerrKeyMode(null, hasApiKey = true, seerrUserId = 7, profileRestricted = false)
+        )
+        assertEquals(
+            SeerrKeyMode.AsUser(7),
+            seerrKeyMode(null, hasApiKey = true, seerrUserId = 7, profileRestricted = true)
+        )
     }
 
     @Test
@@ -25,21 +31,36 @@ class ReleaseOneFixesTest {
         assertEquals(SeerrKeyMode.NONE, seerrKeyMode(null, true, null, profileRestricted = true, isWrite = true))
         // Browsing (discover rows, search, details) keeps working.
         assertEquals(SeerrKeyMode.ADMIN, seerrKeyMode(null, true, null, profileRestricted = true, isWrite = false))
-        assertEquals(SeerrKeyMode.ADMIN, seerrKeyMode(null, hasApiKey = true, seerrUserId = null, profileRestricted = false))
+        assertEquals(
+            SeerrKeyMode.ADMIN,
+            seerrKeyMode(null, hasApiKey = true, seerrUserId = null, profileRestricted = false)
+        )
         // A Kids profile flagged admin is still restricted.
-        assertEquals(SeerrKeyMode.AsUser(3), seerrKeyMode(null, true, 3, profileRestricted = true, profileIsAdmin = true, isWrite = true))
+        assertEquals(
+            SeerrKeyMode.AsUser(3),
+            seerrKeyMode(null, true, 3, profileRestricted = true, profileIsAdmin = true, isWrite = true)
+        )
     }
 
     @Test
     fun `the Jellyfin admin keeps managing requests as the Seerr admin`() {
-        assertEquals(SeerrKeyMode.ADMIN, seerrKeyMode(null, true, 5, profileRestricted = false, profileIsAdmin = true, isWrite = true))
+        assertEquals(
+            SeerrKeyMode.ADMIN,
+            seerrKeyMode(null, true, 5, profileRestricted = false, profileIsAdmin = true, isWrite = true)
+        )
     }
 
     @Test
     fun `session-only and admin markers override the profile identity`() {
         assertEquals(SeerrKeyMode.NONE, seerrKeyMode("1", hasApiKey = true, seerrUserId = 7, profileRestricted = false))
-        assertEquals(SeerrKeyMode.ADMIN, seerrKeyMode("0", hasApiKey = true, seerrUserId = 7, profileRestricted = false))
-        assertEquals(SeerrKeyMode.NONE, seerrKeyMode("0", hasApiKey = false, seerrUserId = 7, profileRestricted = false))
+        assertEquals(
+            SeerrKeyMode.ADMIN,
+            seerrKeyMode("0", hasApiKey = true, seerrUserId = 7, profileRestricted = false)
+        )
+        assertEquals(
+            SeerrKeyMode.NONE,
+            seerrKeyMode("0", hasApiKey = false, seerrUserId = 7, profileRestricted = false)
+        )
     }
 
     @Test
@@ -76,7 +97,10 @@ class ReleaseOneFixesTest {
     @Test
     fun `request dialog defaults to the Seerr admin's profile and root folder`() {
         val server = ArrServerOption(
-            id = 1, name = "Radarr", is4k = false, isDefault = true,
+            id = 1,
+            name = "Radarr",
+            is4k = false,
+            isDefault = true,
             profiles = listOf(ArrQualityProfile(1, "Any"), ArrQualityProfile(4, "HD-1080p")),
             rootFolders = listOf("/movies", "/movies-kids"),
             defaultProfileId = 4,

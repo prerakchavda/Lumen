@@ -43,6 +43,7 @@ internal class JellyfinLiveTvRepository(
                 jellyfinApi.getLiveTvChannels(userId = userId, enableFavoriteSorting = true).items
             }.getOrDefault(emptyList())
         }
+
         // One request is sorted by start time across *all* channels, so a single page of a
         // few hundred programmes only covers the first few hours on a large lineup. Page
         // through the whole 36-hour window. The cap grows with the lineup (a fixed cap left
@@ -104,7 +105,9 @@ internal class JellyfinLiveTvRepository(
                 val endMs = parseIsoMillis(p.endDate)
                 val range = if (startMs > 0L && endMs > 0L) {
                     "${timeFmt.format(Instant.ofEpochMilli(startMs))} - ${timeFmt.format(Instant.ofEpochMilli(endMs))}"
-                } else ""
+                } else {
+                    ""
+                }
                 val (imageUrl, landscape) = liveTvProgramImage(base, p.id, p.imageTags)
                 LiveTvProgram(
                     id = p.id,
@@ -140,7 +143,9 @@ internal class JellyfinLiveTvRepository(
                 val eMs = parseIsoMillis(cp.endDate)
                 val range = if (sMs > 0L && eMs > 0L) {
                     "${timeFmt.format(Instant.ofEpochMilli(sMs))} - ${timeFmt.format(Instant.ofEpochMilli(eMs))}"
-                } else ""
+                } else {
+                    ""
+                }
                 val (imageUrl, landscape) = liveTvProgramImage(base, cp.id, cp.imageTags)
                 LiveTvProgram(
                     id = cp.id,
@@ -190,7 +195,11 @@ internal class JellyfinLiveTvRepository(
     }
 
     /** Guide artwork for a programme: its landscape Thumb when there is one, else its Primary. */
-    private fun liveTvProgramImage(homeBase: String, programId: String, imageTags: Map<String, String>): Pair<String?, Boolean> {
+    private fun liveTvProgramImage(
+        homeBase: String,
+        programId: String,
+        imageTags: Map<String, String>
+    ): Pair<String?, Boolean> {
         if (programId.isBlank()) return null to false
         val base = imageBase(programId, homeBase).trim().trimEnd('/')
         if (base.isBlank()) return null to false
@@ -207,8 +216,11 @@ internal class JellyfinLiveTvRepository(
     suspend fun toggleLiveTvChannelFavorite(userId: String, channelId: String, favorite: Boolean): Result<Unit> =
         runCatchingCancellable {
             val rawId = ServerScopedId.rawOf(channelId)
-            if (favorite) jellyfinApi.addFavorite(userId, rawId)
-            else jellyfinApi.removeFavorite(userId, rawId)
+            if (favorite) {
+                jellyfinApi.addFavorite(userId, rawId)
+            } else {
+                jellyfinApi.removeFavorite(userId, rawId)
+            }
         }
 
     private fun parseIsoMillis(iso: String?): Long {
@@ -221,15 +233,19 @@ internal class JellyfinLiveTvRepository(
     companion object {
         /** Live TV guide: programmes per request, and the most fetched for the 36-hour window. */
         private const val LIVE_TV_PROGRAM_PAGE = 1000
+
         /** At least this many programmes, whatever the lineup (the old fixed cap). */
         private const val LIVE_TV_PROGRAM_MIN = 12_000
+
         /**
          * Budget per channel for 36 hours: 72 half-hour slots, doubled for lineups with short
          * programmes (news bulletins, kids' shorts).
          */
         private const val LIVE_TV_PROGRAMS_PER_CHANNEL = 150
+
         /** Hard ceiling, so a huge IPTV guide stays within memory. */
         private const val LIVE_TV_PROGRAM_MAX = 50_000
+
         /** Guide pages fetched at once. */
         private const val LIVE_TV_PROGRAM_PARALLEL_PAGES = 4
 
@@ -238,6 +254,5 @@ internal class JellyfinLiveTvRepository(
             (channelCount.coerceAtLeast(0).toLong() * LIVE_TV_PROGRAMS_PER_CHANNEL)
                 .coerceIn(LIVE_TV_PROGRAM_MIN.toLong(), LIVE_TV_PROGRAM_MAX.toLong())
                 .toInt()
-
     }
 }

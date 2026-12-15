@@ -10,12 +10,12 @@ import com.seerflix.tv.core.data.DetailsSeedCache
 import com.seerflix.tv.core.data.PlaylistServerMismatchException
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.iptv.IptvMovie
 import com.seerflix.tv.core.iptv.IptvPlayable
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.IptvTitles
-import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.ArrServerOption
 import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.CollectionSummary
@@ -130,7 +130,9 @@ class DetailsViewModel @Inject constructor(
     private var iptvJob: Job? = null
 
     private val tmdbIdArg: Int? = savedStateHandle.get<String>("tmdbId")?.toIntOrNull()?.takeIf { it > 0 }
-    private val jellyfinIdArg: String? = savedStateHandle.get<String>("jellyfinId")?.takeIf { it.isNotBlank() && it != "none" }
+    private val jellyfinIdArg: String? = savedStateHandle.get<String>(
+        "jellyfinId"
+    )?.takeIf { it.isNotBlank() && it != "none" }
     private val mediaTypeArg: MediaType = runCatching {
         MediaType.valueOf(savedStateHandle.get<String>("mediaType") ?: "MOVIE")
     }.getOrDefault(MediaType.MOVIE)
@@ -143,13 +145,16 @@ class DetailsViewModel @Inject constructor(
         get() = stringsForLanguage(sessionPreferences.cachedUiLanguage)
 
     private var pollingJob: Job? = null
+
     /** The status refresh started on return from the player; cancelled when hidden again. */
     private var visibleRefreshJob: Job? = null
     private var seasonJob: Job? = null
     private var loadJob: Job? = null
     private var activeUserId: String = ""
     private var activeProfile: UserProfile? = null
+
     @Volatile private var isScreenVisible = true
+
     @Volatile private var hasBeenHidden = false
 
     init {
@@ -216,7 +221,9 @@ class DetailsViewModel @Inject constructor(
             }
             val profile = authRepository.activeProfileFlow.first()
             if (profile == null) {
-                _uiState.update { it.copy(item = null, isLoading = false, isRefining = false, errorMessage = strings.commonNoActiveProfile) }
+                _uiState.update {
+                    it.copy(item = null, isLoading = false, isRefining = false, errorMessage = strings.commonNoActiveProfile)
+                }
                 return@launch
             }
             activeUserId = profile.jellyfinUserId
@@ -264,7 +271,9 @@ class DetailsViewModel @Inject constructor(
                             )
                         }.getOrDefault(emptyList())
                     }
-                } else null
+                } else {
+                    null
+                }
 
             val result = catalogRepository.loadFullDetails(
                 userId = activeUserId,
@@ -319,14 +328,17 @@ class DetailsViewModel @Inject constructor(
                     val recs = early.ifEmpty {
                         // Seerr had nothing (or the route lacked a TMDB id): fall back to the
                         // resolved ids, which can include a Jellyfin id for "similar items".
-                        if (earlyRecs != null && item.jellyfinId == null) emptyList()
-                        else catalogRepository.loadRecommendations(
-                            userId = activeUserId,
-                            tmdbId = item.tmdbId,
-                            jellyfinId = item.jellyfinId,
-                            mediaType = item.mediaType,
-                            activeProfile = profile
-                        )
+                        if (earlyRecs != null && item.jellyfinId == null) {
+                            emptyList()
+                        } else {
+                            catalogRepository.loadRecommendations(
+                                userId = activeUserId,
+                                tmdbId = item.tmdbId,
+                                jellyfinId = item.jellyfinId,
+                                mediaType = item.mediaType,
+                                activeProfile = profile
+                            )
+                        }
                     }
                     // Row keys are item ids; a duplicate (TMDB recs do repeat) would crash the LazyRow.
                     _uiState.update { it.copy(recommendations = recs.distinctBy { r -> r.id }) }
@@ -440,7 +452,13 @@ class DetailsViewModel @Inject constructor(
         // and show Season 1's episodes under the Season 3 tab. Cancel the previous load and
         // only accept results that still match the selected season.
         seasonJob?.cancel()
-        _uiState.update { it.copy(selectedSeasonNumber = seasonNumber, selectedSeasonKey = key, episodesLoading = true) }
+        _uiState.update {
+            it.copy(
+                selectedSeasonNumber = seasonNumber,
+                selectedSeasonKey = key,
+                episodesLoading = true
+            )
+        }
         seasonJob = viewModelScope.launch(Dispatchers.IO) {
             val eps = catalogRepository.loadSeasonEpisodes(
                 userId = activeUserId,
@@ -451,8 +469,11 @@ class DetailsViewModel @Inject constructor(
             )
             ensureActive()
             _uiState.update {
-                if (it.selectedSeasonNumber != seasonNumber || it.selectedSeasonKey != key) it
-                else it.copy(episodes = eps.distinctBy { e -> e.id }, episodesLoading = false)
+                if (it.selectedSeasonNumber != seasonNumber || it.selectedSeasonKey != key) {
+                    it
+                } else {
+                    it.copy(episodes = eps.distinctBy { e -> e.id }, episodesLoading = false)
+                }
             }
         }
     }
@@ -540,7 +561,13 @@ class DetailsViewModel @Inject constructor(
                 it.copy(
                     isSubmittingRequest = false,
                     showRequestModal = false,
-                    feedbackBanner = if (anySuccess) successMsg else s.requestFailed.format(lastError ?: s.commonUnknownError),
+                    feedbackBanner = if (anySuccess) {
+                        successMsg
+                    } else {
+                        s.requestFailed.format(
+                            lastError ?: s.commonUnknownError
+                        )
+                    },
                     feedbackIsError = !anySuccess
                 )
             }
@@ -601,7 +628,11 @@ class DetailsViewModel @Inject constructor(
                             )
                             else -> cur
                         }
-                        state.copy(item = updated, feedbackBanner = strings.detailsRequestCancelled, feedbackIsError = false)
+                        state.copy(
+                            item = updated,
+                            feedbackBanner = strings.detailsRequestCancelled,
+                            feedbackIsError = false
+                        )
                     }
                     pollingJob?.cancel()
                     pollingJob = null
@@ -656,7 +687,9 @@ class DetailsViewModel @Inject constructor(
                         it.copy(
                             isReportingIssue = false,
                             showReportIssueModal = false,
-                            feedbackBanner = strings.detailsIssueFailed.format(err.message ?: strings.commonUnknownError)
+                            feedbackBanner = strings.detailsIssueFailed.format(
+                                err.message ?: strings.commonUnknownError
+                            )
                         )
                     }
                 }
@@ -688,7 +721,9 @@ class DetailsViewModel @Inject constructor(
                                             isWatched = nextWatched,
                                             resumePositionTicks = if (nextWatched) 0L else ep.resumePositionTicks
                                         )
-                                    } else ep
+                                    } else {
+                                        ep
+                                    }
                                 }
                             } else {
                                 it.episodes
@@ -699,7 +734,11 @@ class DetailsViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     val s = strings
-                    _uiState.update { it.copy(feedbackBanner = s.watchedUpdateFailed.format(err.message ?: s.commonUnknownError)) }
+                    _uiState.update {
+                        it.copy(
+                            feedbackBanner = s.watchedUpdateFailed.format(err.message ?: s.commonUnknownError)
+                        )
+                    }
                 }
         }
     }
@@ -735,8 +774,11 @@ class DetailsViewModel @Inject constructor(
             bookmarks.collect { entries ->
                 val pos = link.movie?.let { m -> entries.firstOrNull { it.key == "movies:${m.streamId}" }?.positionMs } ?: 0L
                 _uiState.update {
-                    if (it.item?.tmdbId != item.tmdbId || it.item?.mediaType != item.mediaType) it
-                    else it.copy(iptvLink = link.copy(resumePositionMs = pos))
+                    if (it.item?.tmdbId != item.tmdbId || it.item?.mediaType != item.mediaType) {
+                        it
+                    } else {
+                        it.copy(iptvLink = link.copy(resumePositionMs = pos))
+                    }
                 }
             }
         }
@@ -755,7 +797,10 @@ class DetailsViewModel @Inject constructor(
             kind = IptvSection.MOVIES,
             id = movie.streamId,
             title = item?.title ?: movie.name,
-            subtitle = listOfNotNull(item?.releaseYear, item?.genres?.firstOrNull()).joinToString(" · ").ifBlank { null },
+            subtitle = listOfNotNull(
+                item?.releaseYear,
+                item?.genres?.firstOrNull()
+            ).joinToString(" · ").ifBlank { null },
             imageUrl = item?.posterUrl ?: movie.posterUrl,
             containerExtension = extension
         )
@@ -802,7 +847,11 @@ class DetailsViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     val s = strings
-                    _uiState.update { it.copy(feedbackBanner = s.detailsExternalPlayerFailed.format(err.message ?: s.commonUnknownError)) }
+                    _uiState.update {
+                        it.copy(
+                            feedbackBanner = s.detailsExternalPlayerFailed.format(err.message ?: s.commonUnknownError)
+                        )
+                    }
                 }
         }
     }
@@ -817,9 +866,14 @@ class DetailsViewModel @Inject constructor(
                             saga.copy(
                                 items = saga.items.map { p ->
                                     if (p.tmdbId == tmdbId) {
-                                        if (is4k) p.copy(uhdStatus = AvailabilityTier.PENDING)
-                                        else p.copy(hdStatus = AvailabilityTier.PENDING)
-                                    } else p
+                                        if (is4k) {
+                                            p.copy(uhdStatus = AvailabilityTier.PENDING)
+                                        } else {
+                                            p.copy(hdStatus = AvailabilityTier.PENDING)
+                                        }
+                                    } else {
+                                        p
+                                    }
                                 }
                             )
                         }
@@ -831,7 +885,9 @@ class DetailsViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(feedbackBanner = strings.requestFailed.format(err.message ?: strings.commonUnknownError))
+                        it.copy(
+                            feedbackBanner = strings.requestFailed.format(err.message ?: strings.commonUnknownError)
+                        )
                     }
                 }
         }
@@ -862,13 +918,20 @@ class DetailsViewModel @Inject constructor(
                         cur.copy(
                             items = cur.items.map { p ->
                                 if (p.tmdbId in requestedIds) {
-                                    if (is4k) p.copy(uhdStatus = AvailabilityTier.PENDING)
-                                    else p.copy(hdStatus = AvailabilityTier.PENDING)
-                                } else p
+                                    if (is4k) {
+                                        p.copy(uhdStatus = AvailabilityTier.PENDING)
+                                    } else {
+                                        p.copy(hdStatus = AvailabilityTier.PENDING)
+                                    }
+                                } else {
+                                    p
+                                }
                             }
                         )
                     }
-                } else state.collectionSaga
+                } else {
+                    state.collectionSaga
+                }
                 state.copy(
                     collectionSaga = updatedSaga,
                     feedbackBanner = when {
@@ -897,7 +960,11 @@ class DetailsViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     val s = strings
-                    _uiState.update { it.copy(feedbackBanner = s.myListUpdateFailed.format(err.message ?: s.commonUnknownError)) }
+                    _uiState.update {
+                        it.copy(
+                            feedbackBanner = s.myListUpdateFailed.format(err.message ?: s.commonUnknownError)
+                        )
+                    }
                 }
         }
     }
@@ -936,7 +1003,11 @@ class DetailsViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     val s = strings
-                    _uiState.update { it.copy(feedbackBanner = s.rateFailed.format(err.message ?: s.commonUnknownError)) }
+                    _uiState.update {
+                        it.copy(
+                            feedbackBanner = s.rateFailed.format(err.message ?: s.commonUnknownError)
+                        )
+                    }
                 }
         }
     }
@@ -948,11 +1019,19 @@ class DetailsViewModel @Inject constructor(
         viewModelScope.launch {
             catalogRepository.setNotInterested(activeUserId, item, true)
                 .onSuccess {
-                    _uiState.update { it.copy(feedbackBanner = strings.notInterestedFeedback.format(item.seriesName ?: item.title)) }
+                    _uiState.update {
+                        it.copy(
+                            feedbackBanner = strings.notInterestedFeedback.format(item.seriesName ?: item.title)
+                        )
+                    }
                 }
                 .onFailure { err ->
                     val s = strings
-                    _uiState.update { it.copy(feedbackBanner = s.rateFailed.format(err.message ?: s.commonUnknownError)) }
+                    _uiState.update {
+                        it.copy(
+                            feedbackBanner = s.rateFailed.format(err.message ?: s.commonUnknownError)
+                        )
+                    }
                 }
         }
     }
@@ -1105,13 +1184,19 @@ class DetailsViewModel @Inject constructor(
                                         isWatched = nextWatched,
                                         resumePositionTicks = if (nextWatched) 0L else ep.resumePositionTicks
                                     )
-                                } else ep
+                                } else {
+                                    ep
+                                }
                             }
                         )
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(feedbackBanner = strings.watchedUpdateFailed.format(err.message.orEmpty())) }
+                    _uiState.update {
+                        it.copy(
+                            feedbackBanner = strings.watchedUpdateFailed.format(err.message.orEmpty())
+                        )
+                    }
                 }
         }
     }
@@ -1145,7 +1230,9 @@ class DetailsViewModel @Inject constructor(
                                     isWatched = nextWatched,
                                     resumePositionTicks = if (nextWatched) 0L else ep.resumePositionTicks
                                 )
-                            } else ep
+                            } else {
+                                ep
+                            }
                         }
                     )
                 }
@@ -1229,8 +1316,9 @@ class DetailsViewModel @Inject constructor(
             )
             // The user may have switched seasons while this was loading.
             _uiState.update {
-                if (it.selectedSeasonNumber != seasonNum || it.selectedSeasonKey != seasonKey || it.episodesLoading) it
-                else {
+                if (it.selectedSeasonNumber != seasonNum || it.selectedSeasonKey != seasonKey || it.episodesLoading) {
+                    it
+                } else {
                     val fresh = eps.distinctBy { e -> e.id }
                     // Unchanged list -> keep the old instance so the episode rows skip recomposition.
                     if (fresh == it.episodes) it else it.copy(episodes = fresh)

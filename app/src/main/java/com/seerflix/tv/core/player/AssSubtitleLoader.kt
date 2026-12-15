@@ -1,14 +1,14 @@
 package com.seerflix.tv.core.player
 
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.io.InputStream
-import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import kotlin.coroutines.resume
 
 /**
  * Loads ASS/SSA without blocking a coroutine thread. Cancelling playback cancels the underlying

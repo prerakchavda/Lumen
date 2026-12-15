@@ -7,38 +7,36 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.input.key.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
-import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.iptv.IPTV_CARD
 import com.seerflix.tv.core.iptv.IptvResumeEntry
 import com.seerflix.tv.core.iptv.mergeContinue
+import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.JellyfinLibraryView
@@ -80,35 +78,36 @@ fun HomeScreen(
         viewModel.onScreenResumed()
         onPauseOrDispose { viewModel.onScreenPaused() }
     }
-    val extraActions = remember(viewModel, onOpenLibrary, onOpenLibraryView, onPlayQueue, onOpenMultiview, onOpenIptv, showIptv) {
-        HomeExtraActions(
-            onHeroVisibilityChanged = viewModel::setHeroVisible,
-            onBrowseAll = onOpenLibrary,
-            onOpenLibraryView = onOpenLibraryView,
-            onOpenLibraries = viewModel::openLibrariesDialog,
-            onDismissLibraries = viewModel::dismissLibrariesDialog,
-            onOpenPlaylist = viewModel::openPlaylist,
-            onDismissPlaylist = viewModel::dismissPlaylistDetails,
-            onRemovePlaylistItem = viewModel::removePlaylistItem,
-            onPlayQueue = onPlayQueue,
-            onOpenLiveTvMenu = viewModel::openLiveTvMenu,
-            onDismissLiveTvMenu = viewModel::dismissLiveTvMenu,
-            onToggleLiveTvFavorite = viewModel::toggleLiveTvChannelFavorite,
-            onToggleLiveTvHidden = viewModel::toggleLiveTvChannelHidden,
-            onToggleLiveTvReminder = viewModel::toggleLiveTvReminder,
-            onOpenMultiview = onOpenMultiview,
-            onOpenIptv = onOpenIptv,
-            showIptv = showIptv,
-            onStartAppUpdate = viewModel::startAppUpdate,
-            onCancelAppUpdate = viewModel::cancelAppUpdate,
-            onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
-            onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
-            onRateTitle = viewModel::ratePosterTitle,
-            onNotInterested = viewModel::markPosterNotInterested,
-            onRowItemOpened = viewModel::onRowItemOpened,
-            onTabFocused = viewModel::onTabFocused
-        )
-    }
+    val extraActions =
+        remember(viewModel, onOpenLibrary, onOpenLibraryView, onPlayQueue, onOpenMultiview, onOpenIptv, showIptv) {
+            HomeExtraActions(
+                onHeroVisibilityChanged = viewModel::setHeroVisible,
+                onBrowseAll = onOpenLibrary,
+                onOpenLibraryView = onOpenLibraryView,
+                onOpenLibraries = viewModel::openLibrariesDialog,
+                onDismissLibraries = viewModel::dismissLibrariesDialog,
+                onOpenPlaylist = viewModel::openPlaylist,
+                onDismissPlaylist = viewModel::dismissPlaylistDetails,
+                onRemovePlaylistItem = viewModel::removePlaylistItem,
+                onPlayQueue = onPlayQueue,
+                onOpenLiveTvMenu = viewModel::openLiveTvMenu,
+                onDismissLiveTvMenu = viewModel::dismissLiveTvMenu,
+                onToggleLiveTvFavorite = viewModel::toggleLiveTvChannelFavorite,
+                onToggleLiveTvHidden = viewModel::toggleLiveTvChannelHidden,
+                onToggleLiveTvReminder = viewModel::toggleLiveTvReminder,
+                onOpenMultiview = onOpenMultiview,
+                onOpenIptv = onOpenIptv,
+                showIptv = showIptv,
+                onStartAppUpdate = viewModel::startAppUpdate,
+                onCancelAppUpdate = viewModel::cancelAppUpdate,
+                onResumeAppUpdateDialog = viewModel::onResumeAppUpdateDialog,
+                onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
+                onRateTitle = viewModel::ratePosterTitle,
+                onNotInterested = viewModel::markPosterNotInterested,
+                onRowItemOpened = viewModel::onRowItemOpened,
+                onTabFocused = viewModel::onTabFocused
+            )
+        }
     val rowTitle = AppStrings.current.rowContinueWatching
     val profile = state.profile
     val includeIptv = showIptv && profile != null && !profile.isRestricted &&
@@ -124,7 +123,9 @@ fun HomeScreen(
         onOpenDetails = { item ->
             if (item.id.startsWith(IPTV_CARD)) {
                 bookmarks.firstOrNull { IPTV_CARD + it.key == item.id }?.let(onResumeIptv)
-            } else onOpenDetails(item)
+            } else {
+                onOpenDetails(item)
+            }
         },
         onPlayDirect = onPlayDirect,
         onOpenSearch = onOpenSearch,
@@ -144,7 +145,9 @@ fun HomeScreen(
             if (item.id.startsWith(IPTV_CARD)) {
                 viewModel.dismissContinueWatchingOptions()
                 onRemoveIptv(item.id.removePrefix(IPTV_CARD))
-            } else viewModel.removeFromContinueWatching(item)
+            } else {
+                viewModel.removeFromContinueWatching(item)
+            }
         },
         onOpenPosterOptions = viewModel::openPosterOptions,
         onDismissPosterOptions = viewModel::dismissPosterOptions,

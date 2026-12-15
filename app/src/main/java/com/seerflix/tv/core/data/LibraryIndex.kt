@@ -19,6 +19,7 @@ internal class LibraryIndex(
     val movies: Map<Int, JellyfinItemDto>
     val series: Map<Int, JellyfinItemDto>
     val seriesTmdbByJellyfinId: Map<String, Int>
+
     /** Owned series by Jellyfin id, every server's copy included (episode rating/genre fallback). */
     val seriesById: Map<String, JellyfinItemDto>
     val byId: Map<String, JellyfinItemDto> by lazy(LazyThreadSafetyMode.PUBLICATION) { items.associateBy { it.id } }
@@ -51,4 +52,3 @@ internal class LibraryIndex(
         seriesById = byId
     }
 }
-

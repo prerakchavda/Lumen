@@ -185,7 +185,15 @@ object SeasonalCatalogEngine {
                         excludeGenreNames = setOf("horror"),
                         voteCountGte = 40,
                         jellyfinTags = listOf("valentine's day", "romance", "romantic comedy", "love"),
-                        titleKeywords = listOf("valentine", "love actually", "notebook", "pride & prejudice", "romantic", "cupid", "sweetheart"),
+                        titleKeywords = listOf(
+                            "valentine",
+                            "love actually",
+                            "notebook",
+                            "pride & prejudice",
+                            "romantic",
+                            "cupid",
+                            "sweetheart"
+                        ),
                         includeMovies = true,
                         includeTv = true
                     ),
@@ -221,7 +229,16 @@ object SeasonalCatalogEngine {
                         combineGenreWithKeywords = false,
                         voteCountGte = 30,
                         jellyfinTags = listOf("ireland", "irish", "dublin", "st. patrick's day"),
-                        titleKeywords = listOf("irish", "ireland", "dublin", "belfast", "leprechaun", "banshees of inisherin", "sing street", "boondock saints"),
+                        titleKeywords = listOf(
+                            "irish",
+                            "ireland",
+                            "dublin",
+                            "belfast",
+                            "leprechaun",
+                            "banshees of inisherin",
+                            "sing street",
+                            "boondock saints"
+                        ),
                         includeMovies = true,
                         includeTv = true
                     )
@@ -247,7 +264,14 @@ object SeasonalCatalogEngine {
                         excludeGenreNames = setOf("horror"),
                         voteCountGte = 25,
                         jellyfinTags = listOf("easter", "spring", "bunny"),
-                        titleKeywords = listOf("easter", "peter rabbit", "hop", "rise of the guardians", "zootopia", "wallace & gromit"),
+                        titleKeywords = listOf(
+                            "easter",
+                            "peter rabbit",
+                            "hop",
+                            "rise of the guardians",
+                            "zootopia",
+                            "wallace & gromit"
+                        ),
                         includeMovies = true,
                         includeTv = true
                     ),
@@ -282,7 +306,15 @@ object SeasonalCatalogEngine {
                         excludeGenreNames = setOf("horror"),
                         voteCountGte = 40,
                         jellyfinTags = listOf("mother", "motherhood", "family"),
-                        titleKeywords = listOf("mother's day", "mamma mia", "freaky friday", "brave", "turning red", "little women", "lady bird"),
+                        titleKeywords = listOf(
+                            "mother's day",
+                            "mamma mia",
+                            "freaky friday",
+                            "brave",
+                            "turning red",
+                            "little women",
+                            "lady bird"
+                        ),
                         includeMovies = true,
                         includeTv = true
                     )
@@ -391,7 +423,14 @@ object SeasonalCatalogEngine {
                         excludeGenreNames = setOf("horror", "thriller"),
                         voteCountGte = 80,
                         jellyfinTags = listOf("family", "autumn", "comfort"),
-                        titleKeywords = listOf("knives out", "dead poets", "when harry met sally", "good will hunting", "fantastic mr. fox", "rushmore"),
+                        titleKeywords = listOf(
+                            "knives out",
+                            "dead poets",
+                            "when harry met sally",
+                            "good will hunting",
+                            "fantastic mr. fox",
+                            "rushmore"
+                        ),
                         includeMovies = true,
                         includeTv = true
                     )
@@ -414,7 +453,14 @@ object SeasonalCatalogEngine {
                         combineGenreWithKeywords = false,
                         voteCountGte = 80,
                         jellyfinTags = listOf("independence day", "summer", "blockbuster"),
-                        titleKeywords = listOf("independence day", "top gun", "jaws", "national treasure", "sandlot", "apollo 13"),
+                        titleKeywords = listOf(
+                            "independence day",
+                            "top gun",
+                            "jaws",
+                            "national treasure",
+                            "sandlot",
+                            "apollo 13"
+                        ),
                         includeMovies = true,
                         includeTv = true
                     ),
@@ -450,7 +496,14 @@ object SeasonalCatalogEngine {
                             excludeGenreNames = setOf("horror"),
                             voteCountGte = 60,
                             jellyfinTags = listOf("father", "fatherhood", "family"),
-                            titleKeywords = listOf("finding nemo", "field of dreams", "big fish", "pursuit of happyness", "indiana jones", "taken"),
+                            titleKeywords = listOf(
+                                "finding nemo",
+                                "field of dreams",
+                                "big fish",
+                                "pursuit of happyness",
+                                "indiana jones",
+                                "taken"
+                            ),
                             includeMovies = true,
                             includeTv = true
                         )
@@ -480,7 +533,16 @@ object SeasonalCatalogEngine {
                             combineGenreWithKeywords = false,
                             voteCountGte = 100,
                             jellyfinTags = listOf("summer", "vacation", "beach"),
-                            titleKeywords = listOf("summer", "jaws", "jurassic", "top gun", "mamma mia", "sandlot", "moana", "luca"),
+                            titleKeywords = listOf(
+                                "summer",
+                                "jaws",
+                                "jurassic",
+                                "top gun",
+                                "mamma mia",
+                                "sandlot",
+                                "moana",
+                                "luca"
+                            ),
                             includeMovies = true,
                             includeTv = true
                         )
@@ -523,7 +585,16 @@ object SeasonalCatalogEngine {
                         combineGenreWithKeywords = false,
                         voteCountGte = 60,
                         jellyfinTags = listOf("winter", "snow", "blizzard"),
-                        titleKeywords = listOf("fargo", "frozen", "the thing", "hateful eight", "wind river", "everest", "revenant", "snowpiercer"),
+                        titleKeywords = listOf(
+                            "fargo",
+                            "frozen",
+                            "the thing",
+                            "hateful eight",
+                            "wind river",
+                            "everest",
+                            "revenant",
+                            "snowpiercer"
+                        ),
                         includeMovies = true,
                         includeTv = true
                     ),
@@ -574,7 +645,15 @@ object SeasonalCatalogEngine {
                         combineGenreWithKeywords = false,
                         voteCountGte = 80,
                         jellyfinTags = listOf("high school", "college", "autumn"),
-                        titleKeywords = listOf("dead poets", "harry potter", "breakfast club", "ferris bueller", "school of rock", "good will hunting", "gilmore"),
+                        titleKeywords = listOf(
+                            "dead poets",
+                            "harry potter",
+                            "breakfast club",
+                            "ferris bueller",
+                            "school of rock",
+                            "good will hunting",
+                            "gilmore"
+                        ),
                         includeMovies = true,
                         includeTv = true
                     )
@@ -630,8 +709,11 @@ object SeasonalCatalogEngine {
                 }
             }
             .filter { dto ->
-                if (excluded.isEmpty()) true
-                else dto.genres.none { DiscoveryEngine.normalizeGenre(it) in excluded }
+                if (excluded.isEmpty()) {
+                    true
+                } else {
+                    dto.genres.none { DiscoveryEngine.normalizeGenre(it) in excluded }
+                }
             }
             .filter { dto ->
                 val title = dto.name

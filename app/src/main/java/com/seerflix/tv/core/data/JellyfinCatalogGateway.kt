@@ -52,8 +52,11 @@ internal class JellyfinCatalogGateway(
         timeoutMs: Long = DETAILS_EXTRA_TIMEOUT_MS,
         block: suspend (ServerSession) -> T
     ): T? =
-        if (session.isHome) runCatchingCancellable { block(session) }.getOrNull()
-        else servers?.callExtra(session, timeoutMs, block)
+        if (session.isHome) {
+            runCatchingCancellable { block(session) }.getOrNull()
+        } else {
+            servers?.callExtra(session, timeoutMs, block)
+        }
 
     /**
      * [onServer] for a secondary part of a screen (a row, extra credits): an extra server that is

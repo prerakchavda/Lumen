@@ -91,11 +91,41 @@ class SeasonalCatalogEngineTest {
     fun `matchLibraryTitles uses word boundaries and honors excluded genres`() {
         val christmasFamilySpec = SeasonalCatalogEngine.activePlan(LocalDate.of(2026, 12, 6)).rows[2]
         val index = listOf(
-            JellyfinItemDto(id = "1", name = "Elf", type = "Movie", genres = listOf("Comedy", "Family"), communityRating = 7.1),
-            JellyfinItemDto(id = "2", name = "Selfless", type = "Movie", genres = listOf("Sci-Fi"), communityRating = 7.5),
-            JellyfinItemDto(id = "3", name = "Black Christmas", type = "Movie", genres = listOf("Horror"), communityRating = 7.0),
-            JellyfinItemDto(id = "4", name = "The Polar Express", type = "Movie", genres = listOf("Animation", "Family"), communityRating = 6.9),
-            JellyfinItemDto(id = "5", name = "A Charlie Brown Christmas", type = "Series", genres = listOf("Animation", "Family"), communityRating = 8.2)
+            JellyfinItemDto(
+                id = "1",
+                name = "Elf",
+                type = "Movie",
+                genres = listOf("Comedy", "Family"),
+                communityRating = 7.1
+            ),
+            JellyfinItemDto(
+                id = "2",
+                name = "Selfless",
+                type = "Movie",
+                genres = listOf("Sci-Fi"),
+                communityRating = 7.5
+            ),
+            JellyfinItemDto(
+                id = "3",
+                name = "Black Christmas",
+                type = "Movie",
+                genres = listOf("Horror"),
+                communityRating = 7.0
+            ),
+            JellyfinItemDto(
+                id = "4",
+                name = "The Polar Express",
+                type = "Movie",
+                genres = listOf("Animation", "Family"),
+                communityRating = 6.9
+            ),
+            JellyfinItemDto(
+                id = "5",
+                name = "A Charlie Brown Christmas",
+                type = "Series",
+                genres = listOf("Animation", "Family"),
+                communityRating = 8.2
+            )
         )
 
         val movieMatches = SeasonalCatalogEngine.matchLibraryTitles(index, christmasFamilySpec, MediaType.MOVIE)
@@ -206,9 +236,27 @@ class SeasonalCatalogEngineTest {
         val items = (1..10).map { i ->
             UnifiedMediaItem(id = "m$i", mediaType = MediaType.MOVIE, title = "Movie $i")
         }
-        val d1 = SeasonalCatalogEngine.applyDailyFreshness(items, LocalDate.of(2026, 12, 6), "p1", "gems_for_you", pinnedPrefix = 3)
-        val d1Repeat = SeasonalCatalogEngine.applyDailyFreshness(items, LocalDate.of(2026, 12, 6), "p1", "gems_for_you", pinnedPrefix = 3)
-        val d2 = SeasonalCatalogEngine.applyDailyFreshness(items, LocalDate.of(2026, 12, 7), "p1", "gems_for_you", pinnedPrefix = 3)
+        val d1 = SeasonalCatalogEngine.applyDailyFreshness(
+            items,
+            LocalDate.of(2026, 12, 6),
+            "p1",
+            "gems_for_you",
+            pinnedPrefix = 3
+        )
+        val d1Repeat = SeasonalCatalogEngine.applyDailyFreshness(
+            items,
+            LocalDate.of(2026, 12, 6),
+            "p1",
+            "gems_for_you",
+            pinnedPrefix = 3
+        )
+        val d2 = SeasonalCatalogEngine.applyDailyFreshness(
+            items,
+            LocalDate.of(2026, 12, 7),
+            "p1",
+            "gems_for_you",
+            pinnedPrefix = 3
+        )
 
         assertEquals(d1.map { it.id }, d1Repeat.map { it.id })
         assertEquals(listOf("m1", "m2", "m3"), d1.take(3).map { it.id })

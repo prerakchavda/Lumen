@@ -48,7 +48,10 @@ class IptvTmdbMatchingTest {
 
     @Test
     fun `normalize ignores case accents punctuation and a leading the`() {
-        assertEquals(IptvTitles.normalize("The Lord of the Rings: The Two Towers"), IptvTitles.normalize("Lord of the Rings - The Two Towers"))
+        assertEquals(
+            IptvTitles.normalize("The Lord of the Rings: The Two Towers"),
+            IptvTitles.normalize("Lord of the Rings - The Two Towers")
+        )
         assertEquals("amelie", IptvTitles.normalize("Amélie"))
         assertEquals(IptvTitles.normalize("Fast & Furious"), IptvTitles.normalize("Fast and Furious"))
         assertEquals(IptvTitles.normalize("Ocean's Eleven"), IptvTitles.normalize("Oceans Eleven"))
@@ -62,7 +65,10 @@ class IptvTmdbMatchingTest {
     fun `tmdb id is read as number string or link`() {
         assertEquals(414906, XtreamClient.tmdbIdOf(obj("""{"tmdb":"414906"}""")))
         assertEquals(414906, XtreamClient.tmdbIdOf(obj("""{"tmdb_id":414906}""")))
-        assertEquals(1399, XtreamClient.tmdbIdOf(obj("""{"tmdb":"https://www.themoviedb.org/tv/1399-game-of-thrones"}""")))
+        assertEquals(
+            1399,
+            XtreamClient.tmdbIdOf(obj("""{"tmdb":"https://www.themoviedb.org/tv/1399-game-of-thrones"}"""))
+        )
         assertNull(XtreamClient.tmdbIdOf(obj("""{"tmdb":"0","tmdb_id":""}""")))
         assertNull(XtreamClient.tmdbIdOf(obj("""{"name":"x"}""")))
     }
@@ -97,26 +103,39 @@ class IptvTmdbMatchingTest {
     fun `without a year only an unambiguous title matches`() {
         val results = listOf(movieResult(1, "Dune", "1984-12-14"), movieResult(2, "Dune", "2021-09-15"))
         assertNull(IptvMetadataRepository.pickMatch(results, IptvTitles.Parsed("Dune", null), null, isTv = false))
-        val single = listOf(movieResult(9, "Oppenheimer", "2023-07-19"), movieResult(10, "Oppenheimer: The Real Story", null))
-        assertEquals(9, IptvMetadataRepository.pickMatch(single, IptvTitles.Parsed("Oppenheimer", null), null, isTv = false))
+        val single =
+            listOf(movieResult(9, "Oppenheimer", "2023-07-19"), movieResult(10, "Oppenheimer: The Real Story", null))
+        assertEquals(
+            9,
+            IptvMetadataRepository.pickMatch(single, IptvTitles.Parsed("Oppenheimer", null), null, isTv = false)
+        )
     }
 
     // ---- Filling gaps ----------------------------------------------------------------------------
 
     private val bareMovie = IptvMovie(
-        streamId = 5, name = "EN - The Batman (2022)", posterUrl = null, categoryId = "1",
-        rating = null, containerExtension = "mkv", addedEpochSec = null
+        streamId = 5,
+        name = "EN - The Batman (2022)",
+        posterUrl = null,
+        categoryId = "1",
+        rating = null,
+        containerExtension = "mkv",
+        addedEpochSec = null
     )
 
     @Test
     fun `movie gaps are filled and provider data is kept`() {
-        val detail = IptvMovieDetail(bareMovie, plot = "Provider plot", genre = "N/A", director = null, cast = null,
-            releaseDate = null, durationSec = null, backdropUrl = null, youtubeTrailer = null)
+        val detail = IptvMovieDetail(
+            bareMovie, plot = "Provider plot", genre = "N/A", director = null, cast = null,
+            releaseDate = null, durationSec = null, backdropUrl = null, youtubeTrailer = null
+        )
         val dto = SeerrMovieDetailsDto(
             id = 414906, title = "The Batman", overview = "TMDB plot", releaseDate = "2022-03-01", runtime = 176,
             voteAverage = 7.7, posterPath = "/p.jpg", backdropPath = "/b.jpg",
             genres = listOf(SeerrGenreDto(1, "Crime"), SeerrGenreDto(2, "Mystery")),
-            credits = SeerrCreditsDto(listOf(SeerrCastDto(name = "Robert Pattinson"), SeerrCastDto(name = "Zoë Kravitz")))
+            credits = SeerrCreditsDto(
+                listOf(SeerrCastDto(name = "Robert Pattinson"), SeerrCastDto(name = "Zoë Kravitz"))
+            )
         )
         val merged = IptvMetadataRepository.mergeMovie(detail, dto)
         assertEquals("Provider plot", merged.plot)
@@ -145,10 +164,26 @@ class IptvTmdbMatchingTest {
         val series = IptvSeries(7, "Severance", null, "2", null, null, null, null, null, null)
         val ep = IptvEpisode(100, 7, 1, 3, "Severance - S01E03", null, null, null, "mkv")
         val detail = IptvSeriesDetail(series, null, null, mapOf(1 to listOf(ep)))
-        val dto = SeerrTvDetailsDto(id = 95396, name = "Severance", overview = "Show plot", posterPath = "/c.jpg", firstAirDate = "2022-02-18")
-        val season = SeerrSeasonDetailDto(seasonNumber = 1, episodes = listOf(
-            SeerrEpisodeDto(episodeNumber = 3, seasonNumber = 1, name = "In Perpetuity", overview = "Ep plot", stillPath = "/s.jpg")
-        ))
+        val dto =
+            SeerrTvDetailsDto(
+                id = 95396,
+                name = "Severance",
+                overview = "Show plot",
+                posterPath = "/c.jpg",
+                firstAirDate = "2022-02-18"
+            )
+        val season = SeerrSeasonDetailDto(
+            seasonNumber = 1,
+            episodes = listOf(
+                SeerrEpisodeDto(
+                    episodeNumber = 3,
+                    seasonNumber = 1,
+                    name = "In Perpetuity",
+                    overview = "Ep plot",
+                    stillPath = "/s.jpg"
+                )
+            )
+        )
         val merged = IptvMetadataRepository.mergeSeries(detail, dto, mapOf(1 to season))
         val e = merged.episodesBySeason.getValue(1).single()
         assertEquals("In Perpetuity", e.title)
@@ -164,7 +199,9 @@ class IptvTmdbMatchingTest {
     private fun movie(id: Long, name: String, tmdb: Int? = null) =
         IptvMovie(id, name, null, "1", null, "mp4", null, tmdbId = tmdb)
 
-    private fun movieIndex(list: List<IptvMovie>) = IptvLinkIndex(list, { it.tmdbId }, { IptvLinkIndex.keysOf(it.name, null) })
+    private fun movieIndex(list: List<IptvMovie>) = IptvLinkIndex(list, {
+        it.tmdbId
+    }, { IptvLinkIndex.keysOf(it.name, null) })
 
     @Test
     fun `details link prefers the panel's tmdb id`() {
@@ -174,7 +211,8 @@ class IptvTmdbMatchingTest {
 
     @Test
     fun `details link by title needs a matching year for movies`() {
-        val index = movieIndex(listOf(movie(1, "EN - Dune (1984)"), movie(2, "|UK| Dune (2021) [4K]"), movie(3, "Dune")))
+        val index =
+            movieIndex(listOf(movie(1, "EN - Dune (1984)"), movie(2, "|UK| Dune (2021) [4K]"), movie(3, "Dune")))
         assertEquals(listOf(2L), index.find(438631, listOf("Dune"), 2021, requireYear = true).map { it.streamId })
         assertTrue(index.find(999, listOf("Dune"), 2010, requireYear = true).isEmpty())
         // A copy with another tmdb id is a different title, never matched by name.
@@ -185,13 +223,17 @@ class IptvTmdbMatchingTest {
     @Test
     fun `details link keeps a trailing number that belongs to the title`() {
         val index = movieIndex(listOf(movie(1, "Wonder Woman 1984")))
-        assertEquals(listOf(1L), index.find(464052, listOf("Wonder Woman 1984"), 2020, requireYear = false).map { it.streamId })
+        assertEquals(
+            listOf(1L),
+            index.find(464052, listOf("Wonder Woman 1984"), 2020, requireYear = false).map { it.streamId }
+        )
     }
 
     @Test
     fun `shows without a year can match by title`() {
         val list = listOf(IptvSeries(7, "EN - Severance", null, "2", null, null, null, null, null, null))
-        val index = IptvLinkIndex(list, { it.tmdbId }, { IptvLinkIndex.keysOf(it.name, IptvTitles.yearOf(it.releaseDate)) })
+        val index =
+            IptvLinkIndex(list, { it.tmdbId }, { IptvLinkIndex.keysOf(it.name, IptvTitles.yearOf(it.releaseDate)) })
         assertEquals(listOf(7L), index.find(95396, listOf("Severance"), 2022, requireYear = false).map { it.seriesId })
     }
 }

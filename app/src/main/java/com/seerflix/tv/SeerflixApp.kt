@@ -100,4 +100,3 @@ class SeerflixApp : Application(), SingletonImageLoader.Factory {
         }
     }
 }
-

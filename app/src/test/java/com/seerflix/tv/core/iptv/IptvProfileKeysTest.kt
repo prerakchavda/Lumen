@@ -43,8 +43,12 @@ class IptvProfileKeysTest {
 
     @Test fun switchingProvidersClearsEveryProfileAndPreservesSettings() {
         val setting = stringPreferencesKey("preview")
-        val prefs = mutablePreferencesOf(legacy to "old", first.resume to "movie",
-            second.history to "show", setting to "true")
+        val prefs = mutablePreferencesOf(
+            legacy to "old",
+            first.resume to "movie",
+            second.history to "show",
+            setting to "true"
+        )
         IptvProfileKeys.clearProvider(prefs)
         assertEquals(1, prefs.asMap().size)
         assertEquals("true", prefs[setting])

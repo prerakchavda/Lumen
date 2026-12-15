@@ -56,10 +56,12 @@ class ServerAccountRepository @Inject constructor(
             "That is your home server; it is already connected"
         }
         val existing = prefs.extraServers.firstOrNull { server -> server.candidates.any { it in wanted } }
-        val draft = (existing ?: JellyfinServer(
-            id = newServerId(),
-            maxStreamingBitrateBps = JellyfinServer.DEFAULT_EXTRA_SERVER_BITRATE_BPS
-        )).copy(
+        val draft = (
+            existing ?: JellyfinServer(
+                id = newServerId(),
+                maxStreamingBitrateBps = JellyfinServer.DEFAULT_EXTRA_SERVER_BITRATE_BPS
+            )
+            ).copy(
             remoteUrl = remote.ifBlank { local },
             localUrl = if (remote.isBlank()) "" else local,
             trustSelfSignedCerts = trustSelfSignedCerts

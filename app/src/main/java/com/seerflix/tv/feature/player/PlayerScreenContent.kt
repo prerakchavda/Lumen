@@ -1,20 +1,13 @@
 package com.seerflix.tv.feature.player
 
-import android.net.Uri
-import android.os.Build
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -37,120 +30,59 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableLongState
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Timeline
-import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
-import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
-import androidx.media3.common.ForwardingPlayer
-import androidx.media3.common.MediaMetadata
-import androidx.media3.session.MediaSession
-import com.seerflix.tv.core.player.SyncPlayAction
-import com.seerflix.tv.core.model.SleepTimerOption
-import com.seerflix.tv.core.model.SubtitleEdgeStyle
-import com.seerflix.tv.core.model.SubtitleSelectionMode
-import com.seerflix.tv.core.model.VideoResizeMode
-import com.seerflix.tv.feature.settings.localized
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.seerflix.tv.core.i18n.AppStrings
-import com.seerflix.tv.core.model.AssSubtitleMode
-import com.seerflix.tv.core.model.FrameRateMatchMode
-import com.seerflix.tv.core.model.PlaybackSessionData
-import com.seerflix.tv.core.player.AudioDelayProcessor
-import com.seerflix.tv.core.player.ChannelDownmixProcessor
-import com.seerflix.tv.core.player.NextPreviousCommandsListener
-import com.seerflix.tv.core.player.NightModeProcessor
-import com.seerflix.tv.core.player.withNextPrevious
-import com.seerflix.tv.core.player.AudioDescriptionPicker
+import com.seerflix.tv.core.model.SleepTimerOption
+import com.seerflix.tv.core.model.SubtitleEdgeStyle
+import com.seerflix.tv.core.model.VideoResizeMode
 import com.seerflix.tv.core.player.LiveRecovery
-import com.seerflix.tv.core.player.BufferingWatchdog
-import com.seerflix.tv.core.player.StablePlaybackEffect
-import com.seerflix.tv.core.player.WatchTimeEffect
-import com.seerflix.tv.core.player.AutoSkipHelper
-import com.seerflix.tv.core.player.FrameRateMatcher
-import com.seerflix.tv.core.player.JellyfinPlaybackManager
-import com.seerflix.tv.core.player.OffsetSubtitleParserFactory
 import com.seerflix.tv.core.player.PlaybackReportState
-import com.seerflix.tv.core.player.PlayerTuning
 import com.seerflix.tv.core.player.SkipSegment
 import com.seerflix.tv.core.player.SkipSegmentType
-import com.seerflix.tv.core.player.SubtitleTrackSelector
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
+import com.seerflix.tv.feature.settings.localized
 import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.theme.SeerflixTokens
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicLong
 
 internal data class PlayerOverlayPresentation(
     val useAssOverlay: Boolean,
@@ -296,7 +228,9 @@ internal fun BoxScope.PlayerScreenContent(
                 onBack = exitPlayer,
                 onGrant = if (state.watchTimeCanGrant) {
                     { pin, minutes -> viewModel.grantMoreWatchTime(pin, minutes, currentPosMs) }
-                } else null
+                } else {
+                    null
+                }
             )
         }
         state.errorMessage != null -> {
@@ -347,7 +281,6 @@ internal fun BoxScope.PlayerScreenContent(
             }
         }
         else -> {
-
             if (useAssOverlay) {
                 AssOverlayHost(
                     player = player,
@@ -377,8 +310,15 @@ internal fun BoxScope.PlayerScreenContent(
 
             // Subtitle/Audio Offset, Sleep Timer, SyncPlay, Channel Number, or Feedback Quick HUD Badge (top-center)
             val channelHud = channelNumberBuffer.takeIf { it.isNotEmpty() }?.let { typed ->
-                val target = com.seerflix.tv.core.data.LiveTvEpgHelper.channelForNumber(state.liveTvChannels, typed, allowPrefix = true)
-                if (target != null) "CH $typed  →  ${listOfNotNull(target.number, target.name).joinToString(" ")}" else "CH $typed"
+                val target = com.seerflix.tv.core.data.LiveTvEpgHelper.channelForNumber(
+                    state.liveTvChannels,
+                    typed,
+                    allowPrefix = true
+                )
+                if (target != null) "CH $typed  →  ${listOfNotNull(
+                    target.number,
+                    target.name
+                ).joinToString(" ")}" else "CH $typed"
             }
             (channelHud ?: subtitleOffsetHudText ?: audioOffsetHudText ?: sleepTimerHudText ?: syncPlayNotice ?: state.feedbackMessage)?.let { hudText ->
                 Box(
@@ -449,7 +389,9 @@ internal fun BoxScope.PlayerScreenContent(
                 if (session?.isCinemaIntro == true) {
                     val badgeLabel = if (state.cinemaIntroTotal > 1) {
                         "${strings.playerCinemaIntroBadge} ${state.cinemaIntroIndex}/${state.cinemaIntroTotal}"
-                    } else strings.playerCinemaIntroBadge
+                    } else {
+                        strings.playerCinemaIntroBadge
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -460,7 +402,12 @@ internal fun BoxScope.PlayerScreenContent(
                                 .background(Color.Black.copy(alpha = 0.72f))
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Text(badgeLabel, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                badgeLabel,
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         HeroPillButton(
                             text = strings.playerSkipCinemaIntro,
@@ -564,7 +511,11 @@ internal fun BoxScope.PlayerScreenContent(
                             .padding(horizontal = 48.dp, vertical = 28.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            PlayerControlIcon(Icons.AutoMirrored.Filled.ArrowBack, strings.commonBack, onClick = exitPlayer)
+                            PlayerControlIcon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                strings.commonBack,
+                                onClick = exitPlayer
+                            )
                             Spacer(Modifier.width(18.dp))
                             Column {
                                 Text(
@@ -587,7 +538,10 @@ internal fun BoxScope.PlayerScreenContent(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             if (state.sleepTimerOption != SleepTimerOption.OFF) {
                                 Box(
                                     modifier = Modifier
@@ -600,7 +554,12 @@ internal fun BoxScope.PlayerScreenContent(
                                         val minsLeft = ((end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
                                         "${strings.playerSleepTimer}: ${strings.sleepTimerMinutesShort.format(minsLeft)}"
                                     } ?: "${strings.playerSleepTimer}: ${state.sleepTimerOption.localized(strings, state.session?.isLiveTv == true)}"
-                                    Text(timerText, color = colors.white, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        timerText,
+                                        color = colors.white,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                             state.syncPlayGroup?.let { group ->
@@ -613,7 +572,12 @@ internal fun BoxScope.PlayerScreenContent(
                                         .border(1.dp, colors.accent, RoundedCornerShape(16.dp))
                                         .padding(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(Icons.Filled.Groups, contentDescription = null, tint = colors.white, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        Icons.Filled.Groups,
+                                        contentDescription = null,
+                                        tint = colors.white,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                     Text(
                                         text = "${AppStrings.current.actionWatchTogether}: ${group.groupName} (${group.participants.size})",
                                         color = colors.white,
@@ -635,7 +599,9 @@ internal fun BoxScope.PlayerScreenContent(
                     ) {
                         val liveChannel = if (session?.isLiveTv == true) {
                             state.liveTvChannels.firstOrNull { it.id == session.itemId }
-                        } else null
+                        } else {
+                            null
+                        }
                         if (liveChannel != null) {
                             LiveChannelBanner(
                                 channel = liveChannel,
@@ -644,28 +610,29 @@ internal fun BoxScope.PlayerScreenContent(
                                 liveScores = state.liveScores,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                        } else
-                        // Position-dependent parts live in their own composable so the 2 Hz
-                        // position updates only recompose the seek bar, not the whole OSD.
-                        OsdSeekBar(
-                            positionMs = { currentPosMs },
-                            durationMs = { durationMs },
-                            scrubPreviewMs = { scrubPreviewMs },
-                            trickplayInfo = session?.trickplayInfo,
-                            trickplayLoader = trickplayLoader,
-                            chapters = session?.chapters.orEmpty(),
-                            skipSegments = skipSegmentsForBar,
-                            onScrub = { targetMs -> scrubPreviewMs = targetMs },
-                            onScrubFinished = {
-                                val target = scrubPreviewMs
-                                scrubPreviewMs = null
-                                if (target != null) {
-                                    seekFast(target)
-                                    currentPosMs = target
-                                    viewModel.notifySyncPlaySeek(target)
+                        } else {
+                            // Position-dependent parts live in their own composable so the 2 Hz
+                            // position updates only recompose the seek bar, not the whole OSD.
+                            OsdSeekBar(
+                                positionMs = { currentPosMs },
+                                durationMs = { durationMs },
+                                scrubPreviewMs = { scrubPreviewMs },
+                                trickplayInfo = session?.trickplayInfo,
+                                trickplayLoader = trickplayLoader,
+                                chapters = session?.chapters.orEmpty(),
+                                skipSegments = skipSegmentsForBar,
+                                onScrub = { targetMs -> scrubPreviewMs = targetMs },
+                                onScrubFinished = {
+                                    val target = scrubPreviewMs
+                                    scrubPreviewMs = null
+                                    if (target != null) {
+                                        seekFast(target)
+                                        currentPosMs = target
+                                        viewModel.notifySyncPlaySeek(target)
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
 
                         // Subtle action label above the right-side icons when focused on TV
                         Box(
@@ -733,8 +700,9 @@ internal fun BoxScope.PlayerScreenContent(
                                             label = strings.playerGoLive,
                                             onClick = goLive,
                                             onFocusChange = { focused ->
-                                                if (focused) focusedOsdActionLabel = strings.playerGoLive
-                                                else if (focusedOsdActionLabel == strings.playerGoLive) focusedOsdActionLabel = null
+                                                if (focused) {
+                                                    focusedOsdActionLabel = strings.playerGoLive
+                                                } else if (focusedOsdActionLabel == strings.playerGoLive) focusedOsdActionLabel = null
                                             }
                                         )
                                     }
@@ -745,8 +713,9 @@ internal fun BoxScope.PlayerScreenContent(
                                     showActiveDot = captionsActive,
                                     onClick = { activeSheet = PlayerSheet.CAPTIONS },
                                     onFocusChange = { focused ->
-                                        if (focused) focusedOsdActionLabel = strings.playerCaptions
-                                        else if (focusedOsdActionLabel == strings.playerCaptions) focusedOsdActionLabel = null
+                                        if (focused) {
+                                            focusedOsdActionLabel = strings.playerCaptions
+                                        } else if (focusedOsdActionLabel == strings.playerCaptions) focusedOsdActionLabel = null
                                     }
                                 )
                                 Spacer(Modifier.width(12.dp))
@@ -764,7 +733,12 @@ internal fun BoxScope.PlayerScreenContent(
                                             .background(colors.surfaceElevated)
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
-                                        Text("${state.selectedSpeed}x", color = colors.white, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "${state.selectedSpeed}x",
+                                            color = colors.white,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
@@ -776,8 +750,9 @@ internal fun BoxScope.PlayerScreenContent(
                                         label = strings.playerChannels,
                                         onClick = { activeSheet = PlayerSheet.CHANNELS },
                                         onFocusChange = { focused ->
-                                            if (focused) focusedOsdActionLabel = strings.playerChannels
-                                            else if (focusedOsdActionLabel == strings.playerChannels) focusedOsdActionLabel = null
+                                            if (focused) {
+                                                focusedOsdActionLabel = strings.playerChannels
+                                            } else if (focusedOsdActionLabel == strings.playerChannels) focusedOsdActionLabel = null
                                         }
                                     )
                                     if (onOpenMultiview != null) {
@@ -786,8 +761,9 @@ internal fun BoxScope.PlayerScreenContent(
                                             label = strings.liveMultiview,
                                             onClick = { onOpenMultiview(session.itemId) },
                                             onFocusChange = { focused ->
-                                                if (focused) focusedOsdActionLabel = strings.liveMultiview
-                                                else if (focusedOsdActionLabel == strings.liveMultiview) focusedOsdActionLabel = null
+                                                if (focused) {
+                                                    focusedOsdActionLabel = strings.liveMultiview
+                                                } else if (focusedOsdActionLabel == strings.liveMultiview) focusedOsdActionLabel = null
                                             }
                                         )
                                     }
@@ -796,11 +772,15 @@ internal fun BoxScope.PlayerScreenContent(
                                             icon = Icons.Filled.History,
                                             label = strings.playerPreviousChannel,
                                             onClick = {
-                                                viewModel.tunePreviousChannel(player.currentPosition.coerceAtLeast(0L), buildLiveReportState())
+                                                viewModel.tunePreviousChannel(
+                                                    player.currentPosition.coerceAtLeast(0L),
+                                                    buildLiveReportState()
+                                                )
                                             },
                                             onFocusChange = { focused ->
-                                                if (focused) focusedOsdActionLabel = strings.playerPreviousChannel
-                                                else if (focusedOsdActionLabel == strings.playerPreviousChannel) focusedOsdActionLabel = null
+                                                if (focused) {
+                                                    focusedOsdActionLabel = strings.playerPreviousChannel
+                                                } else if (focusedOsdActionLabel == strings.playerPreviousChannel) focusedOsdActionLabel = null
                                             }
                                         )
                                     }
@@ -814,8 +794,9 @@ internal fun BoxScope.PlayerScreenContent(
                                             showEpisodesDrawer = true
                                         },
                                         onFocusChange = { focused ->
-                                            if (focused) focusedOsdActionLabel = strings.playerEpisodes
-                                            else if (focusedOsdActionLabel == strings.playerEpisodes) focusedOsdActionLabel = null
+                                            if (focused) {
+                                                focusedOsdActionLabel = strings.playerEpisodes
+                                            } else if (focusedOsdActionLabel == strings.playerEpisodes) focusedOsdActionLabel = null
                                         }
                                     )
                                 }
@@ -825,8 +806,9 @@ internal fun BoxScope.PlayerScreenContent(
                                         label = strings.playerChapters,
                                         onClick = { activeSheet = PlayerSheet.CHAPTERS },
                                         onFocusChange = { focused ->
-                                            if (focused) focusedOsdActionLabel = strings.playerChapters
-                                            else if (focusedOsdActionLabel == strings.playerChapters) focusedOsdActionLabel = null
+                                            if (focused) {
+                                                focusedOsdActionLabel = strings.playerChapters
+                                            } else if (focusedOsdActionLabel == strings.playerChapters) focusedOsdActionLabel = null
                                         }
                                     )
                                 }
@@ -835,8 +817,9 @@ internal fun BoxScope.PlayerScreenContent(
                                     label = strings.playerAudio,
                                     onClick = { activeSheet = PlayerSheet.AUDIO },
                                     onFocusChange = { focused ->
-                                        if (focused) focusedOsdActionLabel = strings.playerAudio
-                                        else if (focusedOsdActionLabel == strings.playerAudio) focusedOsdActionLabel = null
+                                        if (focused) {
+                                            focusedOsdActionLabel = strings.playerAudio
+                                        } else if (focusedOsdActionLabel == strings.playerAudio) focusedOsdActionLabel = null
                                     }
                                 )
                                 PlayerControlIcon(
@@ -844,8 +827,9 @@ internal fun BoxScope.PlayerScreenContent(
                                     label = strings.playerPlaybackSettings,
                                     onClick = { activeSheet = PlayerSheet.PLAYBACK },
                                     onFocusChange = { focused ->
-                                        if (focused) focusedOsdActionLabel = strings.playerPlaybackSettings
-                                        else if (focusedOsdActionLabel == strings.playerPlaybackSettings) focusedOsdActionLabel = null
+                                        if (focused) {
+                                            focusedOsdActionLabel = strings.playerPlaybackSettings
+                                        } else if (focusedOsdActionLabel == strings.playerPlaybackSettings) focusedOsdActionLabel = null
                                     }
                                 )
                                 if (state.hasQueuePrevious) {
@@ -856,8 +840,9 @@ internal fun BoxScope.PlayerScreenContent(
                                             viewModel.playPreviousInQueue(currentPosMs, buildLiveReportState())
                                         },
                                         onFocusChange = { focused ->
-                                            if (focused) focusedOsdActionLabel = strings.playerPreviousTrack
-                                            else if (focusedOsdActionLabel == strings.playerPreviousTrack) focusedOsdActionLabel = null
+                                            if (focused) {
+                                                focusedOsdActionLabel = strings.playerPreviousTrack
+                                            } else if (focusedOsdActionLabel == strings.playerPreviousTrack) focusedOsdActionLabel = null
                                         }
                                     )
                                 }
@@ -872,8 +857,9 @@ internal fun BoxScope.PlayerScreenContent(
                                             viewModel.playNextInQueueOrEpisode(currentPosMs, buildLiveReportState())
                                         },
                                         onFocusChange = { focused ->
-                                            if (focused) focusedOsdActionLabel = nextLabel
-                                            else if (focusedOsdActionLabel == nextLabel) focusedOsdActionLabel = null
+                                            if (focused) {
+                                                focusedOsdActionLabel = nextLabel
+                                            } else if (focusedOsdActionLabel == nextLabel) focusedOsdActionLabel = null
                                         }
                                     )
                                 }
@@ -1030,7 +1016,9 @@ internal fun BoxScope.PlayerScreenContent(
                 )
                 PlayerSheet.CHANNELS -> ChannelsSideSheet(
                     channels = com.seerflix.tv.core.data.LiveTvEpgHelper.visibleChannels(
-                        state.liveTvChannels, state.hiddenLiveChannelIds, keepId = session?.itemId
+                        state.liveTvChannels,
+                        state.hiddenLiveChannelIds,
+                        keepId = session?.itemId
                     ),
                     currentChannelId = session?.itemId,
                     recentChannelIds = state.recentLiveChannelIds,

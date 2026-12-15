@@ -134,7 +134,12 @@ internal fun RecentChannelsBar(
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         if (ch.channelNumber > 0) {
-                            Text("#${ch.channelNumber}", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "#${ch.channelNumber}",
+                                color = colors.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                         Text(
                             ch.title,
@@ -174,7 +179,14 @@ internal fun PlayerOptionsDrawer(
             runCatching { first.requestFocus() }
         }
         Text("PLAYER OPTIONS", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Text(channelName, color = TiviPalette.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            channelName,
+            color = TiviPalette.textPrimary,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
         ActionButton(
             label = "TV Guide (EPG)",
@@ -291,7 +303,11 @@ internal fun TracksDialog(tracks: Tracks, player: ExoPlayer, onDismiss: () -> Un
 }
 
 private fun trackLabel(language: String?, label: String?, channels: Int, index: Int, strings: com.seerflix.tv.core.i18n.UiStrings): String {
-    val lang = language?.takeIf { it.isNotBlank() && it != "und" }?.let { Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
+    val lang = language?.takeIf { it.isNotBlank() && it != "und" }?.let {
+        Locale.forLanguageTag(
+            it
+        ).displayLanguage.ifBlank { it }
+    }
     val ch = when (channels) {
         0, -1 -> null
         1 -> strings.iptvPlayerMono
@@ -300,7 +316,10 @@ private fun trackLabel(language: String?, label: String?, channels: Int, index: 
         8 -> "7.1"
         else -> "${channels}ch"
     }
-    return listOfNotNull(label?.takeIf { it.isNotBlank() } ?: lang, ch).joinToString(" · ").ifBlank { strings.iptvPlayerTrack.format(index + 1) }
+    return listOfNotNull(
+        label?.takeIf { it.isNotBlank() } ?: lang,
+        ch
+    ).joinToString(" · ").ifBlank { strings.iptvPlayerTrack.format(index + 1) }
 }
 
 @Composable
@@ -325,7 +344,13 @@ private fun TrackRow(label: String, selected: Boolean, modifier: Modifier = Modi
             .tvClickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
-        Text(label, color = TiviPalette.textPrimary, fontSize = 14.sp, fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+        Text(
+            label,
+            color = TiviPalette.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.weight(1f)
+        )
         if (selected) Text("✓", color = colors.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
 }

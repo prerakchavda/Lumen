@@ -13,7 +13,6 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 class HomeContentCacheHardeningTest {
 
@@ -32,8 +31,26 @@ class HomeContentCacheHardeningTest {
     @Test
     fun `cache key isolates uiLanguage and personalizedRowOrder`() {
         val enKey = HomeContentCache.keyFor(baseProfile, "HOME", "ALL", "ALL", true, "http://home.local:8096", "", "en")
-        val esKey = HomeContentCache.keyFor(baseProfile.copy(uiLanguage = "es"), "HOME", "ALL", "ALL", true, "http://home.local:8096", "", "en")
-        val staticOrderKey = HomeContentCache.keyFor(baseProfile.copy(personalizedRowOrder = false), "HOME", "ALL", "ALL", true, "http://home.local:8096", "", "en")
+        val esKey = HomeContentCache.keyFor(
+            baseProfile.copy(uiLanguage = "es"),
+            "HOME",
+            "ALL",
+            "ALL",
+            true,
+            "http://home.local:8096",
+            "",
+            "en"
+        )
+        val staticOrderKey = HomeContentCache.keyFor(
+            baseProfile.copy(personalizedRowOrder = false),
+            "HOME",
+            "ALL",
+            "ALL",
+            true,
+            "http://home.local:8096",
+            "",
+            "en"
+        )
 
         assertNotEquals(enKey.raw, esKey.raw)
         assertNotEquals(enKey.raw, staticOrderKey.raw)
