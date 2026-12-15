@@ -4,14 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AppUpdateChecker
 import com.seerflix.tv.core.data.homeCacheKeyFor
-import com.seerflix.tv.core.data.AppUpdateInstallState
 import com.seerflix.tv.core.data.AppUpdateInstaller
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.HomeContentCache
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
-import com.seerflix.tv.core.model.AppUpdateInfo
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.ContentRatingHelper
@@ -22,7 +20,6 @@ import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.ReadyRequestAlert
-import com.seerflix.tv.core.iptv.IPTV_CARD
 import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.ServerConfig
 import com.seerflix.tv.core.model.UiPreset
@@ -59,7 +56,6 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import java.io.File
 import javax.inject.Inject
 
 @OptIn(FlowPreview::class)
@@ -113,29 +109,10 @@ class HomeViewModel @Inject constructor(
     private val strings: UiStrings
         get() = stringsForLanguage(prefs.cachedUiLanguage)
 
-    @Volatile private var focusPreviewJob: Job? = null
-    /** The item the hero is showing or about to show (the target of [focusPreviewJob]). */
-    @Volatile private var focusTargetId: String? = null
-    /** False while Home is scrolled into the rows (the hero, and so its trailer, is off screen). */
-    @Volatile private var heroVisible = true
-
-    fun setHeroVisible(visible: Boolean) {
-        if (heroVisible == visible) return
-        heroVisible = visible
-        if (visible) {
-            // Back at the top: resolve the trailer that was skipped while scrolled away.
-            val featured = _featuredState.value.featuredItem ?: _uiState.value.featuredItem ?: return
-            val state = _uiState.value
-            if (_featuredState.value.previewStream == null && state.profile?.let { it.autoplayPreviews && !it.reduceMotion } == true) {
-                onItemFocused(featured, force = true)
-            }
-        }
-    }
     private var feedbackJob: Job? = null
     private var catalogJob: Job? = null
     private var collectionJob: Job? = null
     private var auxiliaryJob: Job? = null
-    private var appUpdateJob: Job? = null
     private var warmTabsJob: Job? = null
 
     /** Cached latest [ServerConfig] so tab switches can build cache keys synchronously on Main. */
@@ -195,11 +172,8 @@ class HomeViewModel @Inject constructor(
     @Volatile
     private var pendingLibraryRefresh = false
 
-    /** Version we already auto-triggered during this session so dismissing "Later" won't re-nag. */
-    private var autoUpdateTriggeredForVersion: String? = null
-
-    /** True when an auto-update APK finished downloading while Home was hidden; prompt on return. */
-    private var pendingAutoUpdateReady = false
+    private val heroPreview = HomeHeroPreviewCoordinator(viewModelScope, _uiState, _featuredState, catalogRepository, trailerResolver)
+    private val updates = HomeUpdateCoordinator(viewModelScope, _uiState, prefs, appUpdateChecker, appUpdateInstaller) { isScreenVisible }
 
     init {
         // Live scores while the Live TV tab is on screen (and the profile wants them).
@@ -313,8 +287,7 @@ class HomeViewModel @Inject constructor(
                     val ratingChanged = previous.effectiveRatingLimit != active.effectiveRatingLimit ||
                         previous.kidsMode != active.kidsMode || previous.id != active.id
                     if (ratingChanged) {
-                        focusPreviewJob?.cancel()
-                        focusTargetId = null
+                        heroPreview.reset()
                         continueWatchingJob?.cancel()
                         lastLoadedTab = null
                         displayedContent = null
@@ -407,28 +380,7 @@ class HomeViewModel @Inject constructor(
                 }
             }
         }
-        viewModelScope.launch {
-            prefs.autoUpdateEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(autoUpdateEnabled = enabled) }
-            }
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            // Defer update network check until Home has settled so it doesn't compete with launch.
-            delay(4_500L)
-            val upd = runCatching { appUpdateChecker.checkForUpdate() }.getOrNull()
-            if (upd != null) {
-                _uiState.update { it.copy(updateInfo = upd) }
-                val autoEnabled = runCatching { prefs.autoUpdateEnabledFlow.first() }.getOrDefault(false)
-                if (autoEnabled && !upd.downloadUrl.isNullOrBlank()) {
-                    withContext(Dispatchers.Main) {
-                        maybeTriggerAutoUpdate(upd)
-                    }
-                }
-            } else {
-                // Up to date (e.g. right after installing an update): reclaim cached APK space.
-                runCatching { appUpdateInstaller.cleanupCachedApks() }
-            }
-        }
+        updates.start()
     }
 
     fun openAppearanceDialog() {
@@ -595,158 +547,15 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun setAutoUpdateEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            prefs.setAutoUpdateEnabled(enabled)
-        }
-    }
+    fun setAutoUpdateEnabled(enabled: Boolean) = updates.setAutoUpdateEnabled(enabled)
+    fun openUpdateDialog() = updates.openUpdateDialog()
+    fun dismissUpdateDialog() = updates.dismissUpdateDialog()
+    fun startAppUpdate() = updates.startAppUpdate()
+    fun cancelAppUpdate() = updates.cancelAppUpdate()
+    fun onResumeAppUpdateDialog() = updates.onResumeAppUpdateDialog()
 
-    private fun maybeTriggerAutoUpdate(upd: AppUpdateInfo) {
-        if (autoUpdateTriggeredForVersion == upd.latestVersion) return
-        if (_uiState.value.profile?.isRestricted == true) return
-        autoUpdateTriggeredForVersion = upd.latestVersion
-        if (isScreenVisible) {
-            _uiState.update { it.copy(showUpdateDialog = true) }
-            startAppUpdate(silentBackground = false)
-        } else {
-            // User already navigated away (e.g. straight into a video): silently pre-download
-            // the APK so it's ready to install the moment they return to Home.
-            startAppUpdate(silentBackground = true)
-        }
-    }
-
-    fun openUpdateDialog() {
-        pendingAutoUpdateReady = false
-        _uiState.update { it.copy(showUpdateDialog = true) }
-    }
-
-    fun dismissUpdateDialog() {
-        pendingAutoUpdateReady = false
-        val currentState = _uiState.value.updateInstallState
-        if (currentState is AppUpdateInstallState.Downloading) {
-            appUpdateJob?.cancel()
-            appUpdateJob = null
-        }
-        _uiState.update {
-            it.copy(
-                showUpdateDialog = false,
-                updateInstallState = when (currentState) {
-                    is AppUpdateInstallState.Downloading,
-                    is AppUpdateInstallState.Failed -> AppUpdateInstallState.Idle
-                    else -> currentState
-                }
-            )
-        }
-    }
-
-    fun startAppUpdate() = startAppUpdate(silentBackground = false)
-
-    private fun startAppUpdate(silentBackground: Boolean) {
-        val currentState = _uiState.value.updateInstallState
-        if (currentState is AppUpdateInstallState.Downloading) return
-
-        val existingPath = when (currentState) {
-            is AppUpdateInstallState.ReadyToInstall -> currentState.apkPath
-            is AppUpdateInstallState.NeedsInstallPermission -> currentState.apkPath
-            else -> null
-        }
-        if (existingPath != null && File(existingPath).isFile) {
-            if (silentBackground && !isScreenVisible) {
-                pendingAutoUpdateReady = true
-            } else {
-                triggerInstallOrPermission(existingPath)
-            }
-            return
-        }
-
-        val info = _uiState.value.updateInfo ?: return
-        appUpdateJob?.cancel()
-        _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.Downloading(0L, -1L)) }
-        appUpdateJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val apkFile = appUpdateInstaller.downloadApk(info) { bytesRead, totalBytes ->
-                    _uiState.update {
-                        it.copy(
-                            updateInstallState = AppUpdateInstallState.Downloading(
-                                bytesRead = bytesRead,
-                                totalBytes = totalBytes
-                            )
-                        )
-                    }
-                }
-                withContext(Dispatchers.Main) {
-                    val canPromptNow = isScreenVisible &&
-                        (!silentBackground || (_uiState.value.autoUpdateEnabled && _uiState.value.profile?.isRestricted != true))
-                    if (canPromptNow) {
-                        if (!_uiState.value.showUpdateDialog) {
-                            _uiState.update { it.copy(showUpdateDialog = true) }
-                        }
-                        triggerInstallOrPermission(apkFile.absolutePath)
-                    } else {
-                        // Don't interrupt playback on another screen; keep cached APK ready for Home.
-                        _uiState.update {
-                            it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkFile.absolutePath))
-                        }
-                        if (_uiState.value.autoUpdateEnabled) {
-                            pendingAutoUpdateReady = true
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        updateInstallState = if (silentBackground && !it.showUpdateDialog) {
-                            AppUpdateInstallState.Idle
-                        } else {
-                            AppUpdateInstallState.Failed(
-                                e.message?.takeIf { msg -> msg.isNotBlank() } ?: strings.updateDownloadFailed
-                            )
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-    fun cancelAppUpdate() {
-        pendingAutoUpdateReady = false
-        appUpdateJob?.cancel()
-        appUpdateJob = null
-        _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.Idle) }
-    }
-
-    fun onResumeAppUpdateDialog() {
-        val state = _uiState.value.updateInstallState
-        if (state is AppUpdateInstallState.NeedsInstallPermission &&
-            appUpdateInstaller.canRequestPackageInstalls()
-        ) {
-            triggerInstallOrPermission(state.apkPath)
-        }
-    }
-
-    private fun triggerInstallOrPermission(apkPath: String) {
-        if (appUpdateInstaller.canRequestPackageInstalls()) {
-            if (appUpdateInstaller.launchInstaller(apkPath)) {
-                _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
-            } else {
-                _uiState.update {
-                    it.copy(updateInstallState = AppUpdateInstallState.Failed(strings.updateInstallerUnavailable))
-                }
-            }
-            return
-        }
-        if (appUpdateInstaller.openUnknownAppSourcesSettings()) {
-            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
-        } else if (appUpdateInstaller.launchInstaller(apkPath)) {
-            // Some Android TV / Fire TV boxes omit ACTION_MANAGE_UNKNOWN_APP_SOURCES and prompt
-            // for unknown-sources permission inline when the package installer launches.
-            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
-        } else {
-            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
-        }
-    }
+    fun setHeroVisible(visible: Boolean) = heroPreview.setHeroVisible(visible)
+    fun onItemFocused(item: UnifiedMediaItem, force: Boolean = false) = heroPreview.onItemFocused(item, force)
 
     fun dismissReadyAlert(requestId: Int) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -887,19 +696,7 @@ class HomeViewModel @Inject constructor(
 
     fun onScreenResumed() {
         isScreenVisible = true
-        if (pendingAutoUpdateReady &&
-            _uiState.value.autoUpdateEnabled &&
-            _uiState.value.profile?.isRestricted != true
-        ) {
-            val ready = _uiState.value.updateInstallState as? AppUpdateInstallState.ReadyToInstall
-            if (ready != null && File(ready.apkPath).isFile) {
-                pendingAutoUpdateReady = false
-                _uiState.update { it.copy(showUpdateDialog = true) }
-                triggerInstallOrPermission(ready.apkPath)
-            } else {
-                pendingAutoUpdateReady = false
-            }
-        }
+        updates.onScreenResumed()
         // While Home was paused/backgrounded (or the TV was asleep), the WebSocket was closed and
         // may have missed UserDataChanged events from other devices: drop stale Details cache.
         catalogRepository.invalidateDetailsCache()
@@ -1443,90 +1240,6 @@ class HomeViewModel @Inject constructor(
                     else -> s.requestsSubmitFailed
                 }
             )
-        }
-    }
-
-    fun onItemFocused(item: UnifiedMediaItem, force: Boolean = false) {
-        if (!force) {
-            if (focusTargetId == item.id) return
-            if (_featuredState.value.featuredItem?.id == item.id) {
-                // Back on the featured card (A -> B -> A) before B's delayed switch fired:
-                // cancel it, or the hero would change to B while A is focused.
-                focusPreviewJob?.cancel()
-                focusTargetId = item.id
-                return
-            }
-        }
-        focusTargetId = item.id
-        focusPreviewJob?.cancel()
-        focusPreviewJob = viewModelScope.launch(Dispatchers.IO) {
-            if (!force) {
-                delay(160L)
-            }
-            // Only update _featuredState so Home rows, nav bar, and LazyColumn never recompose on focus moves.
-            _featuredState.update { it.copy(featuredItem = item, previewStream = null) }
-
-            if (item.boxSetId != null || item.id.startsWith(IPTV_CARD)) return@launch
-            val profile = _uiState.value.profile ?: return@launch
-
-            val needsMetadataEnrichment = item.overview.isBlank() ||
-                (item.backdropUrl == null && item.posterUrl == null)
-            val needsTrailerEnrichment = heroVisible && profile.autoplayPreviews && !profile.reduceMotion &&
-                item.youtubeTrailerKey == null &&
-                item.localTrailerItemId == null
-
-            // Extra dwell before firing network detail enrichment so rapid D-pad scanning never
-            // spams HTTP requests or GC allocations on titles the user only passed through.
-            if (!force && (needsMetadataEnrichment || needsTrailerEnrichment)) {
-                delay(320L)
-            }
-
-            val mergedFeatured: UnifiedMediaItem? = if (needsMetadataEnrichment || needsTrailerEnrichment) {
-                val enriched = catalogRepository.loadFullDetails(
-                    userId = profile.jellyfinUserId,
-                    tmdbId = item.tmdbId,
-                    jellyfinId = item.jellyfinId,
-                    mediaType = item.mediaType
-                ).getOrNull()
-
-                ensureActive()
-                enriched?.copy(
-                    id = item.id,
-                    jellyfinId = if (item.mediaType == MediaType.EPISODE && !item.jellyfinId.isNullOrBlank()) {
-                        item.jellyfinId
-                    } else {
-                        enriched.jellyfinId ?: item.jellyfinId
-                    },
-                    episodeLabel = item.episodeLabel ?: enriched.episodeLabel,
-                    resumePositionTicks = if (item.resumePositionTicks > 0L) item.resumePositionTicks else enriched.resumePositionTicks
-                )?.also { merged ->
-                    _featuredState.update { state ->
-                        if (state.featuredItem?.id == item.id) {
-                            state.copy(featuredItem = merged)
-                        } else state
-                    }
-                }
-            } else {
-                item
-            }
-
-            if (!profile.autoplayPreviews || profile.reduceMotion || !heroVisible) return@launch
-
-            delay(1400L)
-            if (!heroVisible) return@launch
-            val target = mergedFeatured ?: item
-            val stream = trailerResolver.resolvePreview(
-                localTrailerId = target.localTrailerItemId,
-                youtubeKey = target.youtubeTrailerKey
-            )
-            ensureActive()
-            if (stream != null) {
-                _featuredState.update { state ->
-                    if (state.featuredItem?.id == item.id) {
-                        state.copy(previewStream = stream)
-                    } else state
-                }
-            }
         }
     }
 
