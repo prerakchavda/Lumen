@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, 'refactor/**']
   pull_request:
   workflow_dispatch:
 
@@ -29,6 +29,9 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Architecture checks
+        run: python3 scripts/check_architecture.py
 
       # Unit tests (incl. Paparazzi screenshot rendering), lint, and an R8-minified release build,
       # so shrinker-only crashes surface before a tag is cut.
