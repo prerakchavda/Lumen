@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = ROOT / "app/src/main/java"
 LEGACY_BUDGETS = {
-    "com/seerflix/tv/core/data/UnifiedCatalogRepository.kt": 4393,
+    "com/seerflix/tv/core/data/UnifiedCatalogRepository.kt": 4159,
     "com/seerflix/tv/feature/home/HomeViewModel.kt": 1749,
 }
 DEFAULT_FILE_BUDGET = 1800

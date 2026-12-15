@@ -13,7 +13,6 @@ import com.seerflix.tv.core.model.EpisodeSummary
 import com.seerflix.tv.core.model.ExtrasItem
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.JellyfinLibraryView
-import com.seerflix.tv.core.model.JellyfinServer
 import com.seerflix.tv.core.model.MediaSourceOption
 import com.seerflix.tv.core.model.ServerScopedId
 import com.seerflix.tv.core.model.LiveTvChannel
@@ -94,6 +93,8 @@ class UnifiedCatalogRepository @Inject constructor(
         get() = stringsForLanguage(uiLanguageSource())
 
     private val library = JellyfinLibraryIndexRepository(jellyfinApi, prefs, indexStore, servers)
+    private val gateway = JellyfinCatalogGateway(jellyfinApi, servers) { library.links }
+    private val links: CrossServerLinks get() = library.links
     private val itemMapper = CatalogItemMapper(prefs, servers, library)
 
     private fun primaryImage(homeBase: String, scopedId: String, maxWidth: Int = 340): String? =
@@ -175,135 +176,6 @@ class UnifiedCatalogRepository @Inject constructor(
     private suspend fun ensureLibraryIndex(userId: String, policy: IndexPolicy = IndexPolicy.STALE_WHILE_REVALIDATE) =
         library.ensureLibraryIndex(userId, policy)
 
-    // ---------------------------------------------------------------------------------------
-    // Several servers. Everything below works on server scoped ids (see ServerScopedId): the
-    // home server's are plain, another server's carry its id, and each call is sent to the
-    // server that owns the id with the raw id.
-    // ---------------------------------------------------------------------------------------
-
-    private fun homeSession(userId: String): ServerSession = ServerSession(HOME_SERVER, jellyfinApi, userId)
-
-    /** The session that owns [scopedId]; null when the profile has no account on that server. */
-    private fun sessionFor(scopedId: String, userId: String): ServerSession? =
-        if (ServerScopedId.isHome(scopedId)) homeSession(userId) else servers?.sessionForItem(scopedId, userId)
-
-    private fun requireSession(scopedId: String, userId: String): ServerSession =
-        sessionFor(scopedId, userId) ?: error("Not signed in to the server this title is on")
-
-    private val links: CrossServerLinks
-        get() = library.links
-
-    private val hasExtraServers: Boolean
-        get() = servers?.availableExtras()?.isNotEmpty() == true
-
-    /** Best-effort call on [session]: null when it fails (an extra server is also time-boxed). */
-    private suspend fun <T : Any> onServer(
-        session: ServerSession,
-        timeoutMs: Long = DETAILS_EXTRA_TIMEOUT_MS,
-        block: suspend (ServerSession) -> T
-    ): T? =
-        if (session.isHome) runCatchingCancellable { block(session) }.getOrNull()
-        else servers?.callExtra(session, timeoutMs, block)
-
-    /**
-     * [onServer] for a secondary part of a screen (a row, extra credits): an extra server that is
-     * offline or backing off is skipped right away, any other is time-boxed like the merged rows.
-     */
-    private suspend fun <T : Any> onServerForRow(
-        session: ServerSession,
-        block: suspend (ServerSession) -> T
-    ): T? {
-        if (!session.isHome && servers?.isAvailable(session.id) == false) return null
-        return onServer(session, ROW_EXTRA_TIMEOUT_MS, block)
-    }
-
-    /**
-     * A list every server contributes to. With no extra server this is exactly [home] (result or
-     * failure). Otherwise the extra servers are asked in parallel within [timeoutMs]; whatever came
-     * back in time is merged with the home list (one entry per title, most recent watch state),
-     * and a server that didn't answer is simply left out.
-     */
-    private suspend fun mergedItems(
-        order: CrossServerMerge.Order = CrossServerMerge.Order.SERVER,
-        timeoutMs: Long = ROW_EXTRA_TIMEOUT_MS,
-        extra: suspend (ServerSession) -> List<JellyfinItemDto>,
-        home: suspend () -> List<JellyfinItemDto>
-    ): List<JellyfinItemDto> {
-        val srv = servers
-        if (srv == null || srv.availableExtras().isEmpty()) return home()
-        return coroutineScope {
-            val extrasDeferred = async { srv.fromExtras(timeoutMs) { s -> extra(s).scopedTo(s.id) } }
-            val homeResult = runCatchingCancellable { home() }
-            val extraLists = extrasDeferred.await().map { it.second }
-            if (homeResult.isFailure && extraLists.all { it.isEmpty() }) homeResult.getOrThrow()
-            CrossServerMerge.mergeItems(listOf(homeResult.getOrDefault(emptyList())) + extraLists, links, order)
-        }
-    }
-
-    private suspend fun resumeDtos(userId: String, limit: Int): List<JellyfinItemDto> = mergedItems(
-        order = CrossServerMerge.Order.LAST_PLAYED,
-        extra = { s -> s.api.getResumeItems(userId = s.userId, limit = limit).items },
-        home = { jellyfinApi.getResumeItems(userId = userId, limit = limit).items }
-    ).take(limit)
-
-    private suspend fun nextUpDtos(userId: String, limit: Int): List<JellyfinItemDto> = mergedItems(
-        // Next Up episodes are unplayed (no play date), so LAST_PLAYED kept the home list first and
-        // take(limit) cut every other server's entries.
-        order = CrossServerMerge.Order.INTERLEAVE,
-        extra = { s -> s.api.getNextUp(userId = s.userId, limit = limit).items },
-        home = { jellyfinApi.getNextUp(userId = userId, limit = limit).items }
-    ).take(limit)
-
-    private suspend fun latestDtos(
-        userId: String,
-        limit: Int,
-        includeItemTypes: String = "Movie,Series"
-    ): List<JellyfinItemDto> {
-        // DateCreated is only needed to interleave several servers' lists.
-        if (!hasExtraServers) {
-            return jellyfinApi.getLatestItems(
-                userId = userId,
-                limit = limit,
-                includeItemTypes = includeItemTypes
-            )
-        }
-        return mergedItems(
-            order = CrossServerMerge.Order.DATE_CREATED,
-            extra = { s ->
-                s.api.getLatestItems(
-                    userId = s.userId,
-                    limit = limit,
-                    includeItemTypes = includeItemTypes,
-                    fields = LATEST_FIELDS_MERGED
-                )
-            },
-            home = {
-                jellyfinApi.getLatestItems(
-                    userId = userId,
-                    limit = limit,
-                    includeItemTypes = includeItemTypes,
-                    fields = LATEST_FIELDS_MERGED
-                )
-            }
-        ).take(limit)
-    }
-
-    private suspend fun playedDtos(userId: String, limit: Int): List<JellyfinItemDto> = mergedItems(
-        order = CrossServerMerge.Order.LAST_PLAYED,
-        extra = { s -> s.api.getPlayedItems(userId = s.userId, limit = limit).items },
-        home = { jellyfinApi.getPlayedItems(userId = userId, limit = limit).items }
-    ).take(limit)
-
-    private suspend fun favoriteDtos(userId: String): List<JellyfinItemDto> = mergedItems(
-        extra = { s -> s.api.getFavoriteItems(userId = s.userId).items },
-        home = { jellyfinApi.getFavoriteItems(userId = userId).items }
-    )
-
-    private suspend fun searchDtos(userId: String, query: String): List<JellyfinItemDto> = mergedItems(
-        extra = { s -> s.api.searchItems(s.userId, query).items },
-        home = { jellyfinApi.searchItems(userId, query).items }
-    )
-
     /**
      * Saves a thumbs rating for [item] on its server: true = liked, false = not for me, null = clear.
      * Returns the rating now stored.
@@ -311,14 +183,14 @@ class UnifiedCatalogRepository @Inject constructor(
     suspend fun setUserRating(userId: String, item: UnifiedMediaItem, likes: Boolean?): Result<Boolean?> = runCatchingCancellable {
         val scopedId = item.jellyfinId ?: error("Not on a Jellyfin server")
         invalidateDetailsCache()
-        val session = requireSession(scopedId, userId)
+        val session = gateway.requireSession(scopedId, userId)
         if (likes == null) session.api.deleteUserItemRating(session.userId, session.raw(scopedId))
         else session.api.updateUserItemRating(session.userId, session.raw(scopedId), likes)
         likes
     }
 
     private suspend fun setFavorite(userId: String, scopedId: String, favorite: Boolean) {
-        val session = requireSession(scopedId, userId)
+        val session = gateway.requireSession(scopedId, userId)
         if (favorite) session.api.addFavorite(session.userId, session.raw(scopedId))
         else session.api.removeFavorite(session.userId, session.raw(scopedId))
     }
@@ -336,12 +208,12 @@ class UnifiedCatalogRepository @Inject constructor(
      */
     suspend fun isPlayableForProfile(itemId: String, profile: UserProfile?): Boolean {
         if (profile == null || profile.effectiveRatingLimit == ContentRatingLimit.ALL && !profile.kidsMode) return true
-        val item = runCatchingCancellable { fetchItem(profile.jellyfinUserId, itemId) }.getOrNull() ?: return false
+        val item = runCatchingCancellable { gateway.fetchItem(profile.jellyfinUserId, itemId) }.getOrNull() ?: return false
         if (item.type.equals("TvChannel", ignoreCase = true) || item.type.equals("Program", ignoreCase = true)) {
             return false
         }
         val series = item.seriesId?.takeIf { item.officialRating.isNullOrBlank() || item.genres.isEmpty() }?.let { sid ->
-            runCatchingCancellable { fetchItem(profile.jellyfinUserId, sid) }.getOrNull()
+            runCatchingCancellable { gateway.fetchItem(profile.jellyfinUserId, sid) }.getOrNull()
         }
         val probe = UnifiedMediaItem(
             id = itemId,
@@ -351,63 +223,6 @@ class UnifiedCatalogRepository @Inject constructor(
             genres = item.genres.ifEmpty { series?.genres.orEmpty() }
         )
         return ContentRatingHelper.isAllowed(probe, profile)
-    }
-
-    /** One item from the server that owns it, ids scoped; null when it can't be loaded. */
-    private suspend fun fetchItem(userId: String, scopedId: String): JellyfinItemDto? {
-        val session = sessionFor(scopedId, userId) ?: return null
-        return onServer(session) { s -> s.api.getItemDetails(s.userId, s.raw(scopedId)) }?.scopedTo(session.id)
-    }
-
-    /** Seasons of a series from every server that has it, merged by season number. */
-    private suspend fun seasonsAcrossServers(userId: String, seriesId: String): List<JellyfinItemDto> = coroutineScope {
-        val perServer = links.copiesOf(seriesId).map { copyId ->
-            async {
-                val session = sessionFor(copyId, userId) ?: return@async emptyList()
-                onServer(session) { s -> s.api.getSeasons(s.raw(copyId), s.userId).items }
-                    ?.scopedTo(session.id).orEmpty()
-            }
-        }.awaitAll()
-        if (perServer.size == 1) perServer.first() else CrossServerMerge.mergeSeasons(perServer).map { it.item }
-    }
-
-    /**
-     * Episodes of one season from every server that has the series, merged by episode number: an
-     * episode missing on one server is filled in from another.
-     */
-    private suspend fun episodesAcrossServers(
-        userId: String,
-        seriesId: String,
-        seasonId: String?,
-        seasonNumber: Int
-    ): List<JellyfinItemDto> = coroutineScope {
-        val seriesCopies = links.copiesOf(seriesId)
-        val perServer = seriesCopies.map { copyId ->
-            async {
-                val session = sessionFor(copyId, userId) ?: return@async emptyList()
-                // A season id only means something on the server it came from; the other copies of
-                // the series are asked for the season by its number.
-                val ownSeasonId = seasonId?.takeIf { session.owns(it) }
-                onServer(session) { s ->
-                    // Without a season id, ask by number even on a single server: an unfiltered
-                    // getEpisodes fetched every episode of the series just to keep one season.
-                    if (ownSeasonId != null) {
-                        s.api.getEpisodes(
-                            seriesId = s.raw(copyId),
-                            userId = s.userId,
-                            seasonId = s.raw(ownSeasonId)
-                        ).items
-                    } else {
-                        s.api.getEpisodesBySeasonNumber(
-                            seriesId = s.raw(copyId),
-                            userId = s.userId,
-                            season = seasonNumber
-                        ).items.filter { it.parentIndexNumber == seasonNumber }
-                    }
-                }?.scopedTo(session.id).orEmpty()
-            }
-        }.awaitAll()
-        if (perServer.size == 1) perServer.first() else CrossServerMerge.mergeEpisodes(perServer).map { it.item }
     }
 
     /**
@@ -423,45 +238,6 @@ class UnifiedCatalogRepository @Inject constructor(
             servers?.serverName(ownServerId)?.takeIf { it.isNotBlank() }
         } else null
         return crossServerVersions(ownServerId, ownServerName, item.mediaSources, others)
-    }
-
-    /**
-     * The index carries no Overview (it is most of the payload). Rows built from index items
-     * back-fill it for their first [max] items with one small by-id request.
-     */
-    private suspend fun withOverviews(
-        userId: String,
-        dtos: List<JellyfinItemDto>,
-        max: Int = OVERVIEW_BACKFILL_LIMIT
-    ): List<JellyfinItemDto> {
-        val missingIds = dtos.asSequence()
-            .filter { it.overview == null }
-            .map { it.id }
-            .distinct()
-            .take(max)
-            .toList()
-        if (missingIds.isEmpty()) return dtos
-        // One by-id request per server that owns some of the items.
-        val overviews = coroutineScope {
-            missingIds.groupBy { ServerScopedId.serverOf(it) }.map { (_, ids) ->
-                async {
-                    val session = sessionFor(ids.first(), userId) ?: return@async emptyMap()
-                    onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
-                        s.api.getLibraryItems(
-                            userId = s.userId,
-                            fields = "Overview",
-                            limit = ids.size,
-                            ids = ids.joinToString(",") { s.raw(it) },
-                            enableImages = false,
-                            enableUserData = false,
-                            enableTotalRecordCount = false
-                        ).items.mapNotNull { dto -> dto.overview?.let { s.scope(dto.id) to it } }.toMap()
-                    }.orEmpty()
-                }
-            }.awaitAll().fold(emptyMap<String, String>()) { acc, part -> if (acc.isEmpty()) part else acc + part }
-        }
-        if (overviews.isEmpty()) return dtos
-        return dtos.map { dto -> overviews[dto.id]?.let { dto.copy(overview = it) } ?: dto }
     }
 
     /**
@@ -485,7 +261,7 @@ class UnifiedCatalogRepository @Inject constructor(
     }
 
     suspend fun markWatched(userId: String, itemId: String, watched: Boolean): Result<Unit> = runCatchingCancellable {
-        val session = requireSession(itemId, userId)
+        val session = gateway.requireSession(itemId, userId)
         if (watched) {
             session.api.markPlayed(session.userId, session.raw(itemId))
         } else {
@@ -528,7 +304,7 @@ class UnifiedCatalogRepository @Inject constructor(
     /** Best effort: marks the season numbered like [seasonId] unplayed on every other copy of its series. */
     private suspend fun markSeasonUnplayedOnOtherServers(userId: String, seasonId: String) {
         if (links.isEmpty) return // a single server: nothing to keep in step
-        val season = fetchItem(userId, seasonId) ?: return
+        val season = gateway.fetchItem(userId, seasonId) ?: return
         val seriesId = season.seriesId ?: return
         val number = season.indexNumber ?: return
         val seasonServer = ServerScopedId.serverOf(seasonId)
@@ -537,8 +313,8 @@ class UnifiedCatalogRepository @Inject constructor(
         coroutineScope {
             others.map { copyId ->
                 async {
-                    val session = sessionFor(copyId, userId) ?: return@async
-                    onServerForRow(session) { s ->
+                    val session = gateway.sessionFor(copyId, userId) ?: return@async
+                    gateway.onServerForRow(session) { s ->
                         val match = s.api.getSeasons(s.raw(copyId), s.userId).items
                             .firstOrNull { it.indexNumber == number } ?: return@onServerForRow Unit
                         s.api.markUnplayed(s.userId, match.id)
@@ -551,7 +327,7 @@ class UnifiedCatalogRepository @Inject constructor(
 
     /** Deletes an item from Jellyfin (only surfaced in UI when Jellyfin reports CanDelete == true). */
     suspend fun deleteItem(userId: String, itemId: String): Result<Unit> = runCatchingCancellable {
-        val session = requireSession(itemId, userId)
+        val session = gateway.requireSession(itemId, userId)
         session.api.deleteItem(session.raw(itemId))
         invalidateDetailsCache()
         _deletedItemIds.update { it + itemId }
@@ -624,9 +400,9 @@ class UnifiedCatalogRepository @Inject constructor(
         playlistId: String,
         activeProfile: UserProfile? = null
     ): List<UnifiedMediaItem> {
-        val session = requireSession(playlistId, userId)
+        val session = gateway.requireSession(playlistId, userId)
         // Time-boxed on another server: a slow or offline one mustn't hang the screen.
-        val items = onServer(session) { s ->
+        val items = gateway.onServer(session) { s ->
             s.api.getPlaylistItems(
                 playlistId = s.raw(playlistId),
                 userId = s.userId
@@ -662,7 +438,7 @@ class UnifiedCatalogRepository @Inject constructor(
         playlistId: String,
         itemIds: List<String>
     ): Result<Unit> = runCatchingCancellable {
-        val session = requireSession(playlistId, userId)
+        val session = gateway.requireSession(playlistId, userId)
         // An id from another server means nothing to the playlist's server: use that server's
         // copy of the title, and fail loudly instead of a silent no-op when it has none.
         val rawIds = itemIds
@@ -686,7 +462,7 @@ class UnifiedCatalogRepository @Inject constructor(
         playlistId: String,
         entryIds: List<String>
     ): Result<Unit> = runCatchingCancellable {
-        val session = requireSession(playlistId, userId)
+        val session = gateway.requireSession(playlistId, userId)
         val cleanIds = entryIds.filter { it.isNotBlank() }
         if (cleanIds.isEmpty()) return@runCatchingCancellable
         session.api.removeItemsFromPlaylist(
@@ -722,7 +498,7 @@ class UnifiedCatalogRepository @Inject constructor(
     }
 
     suspend fun removeFromContinueWatching(userId: String, itemId: String): Result<Unit> = runCatchingCancellable {
-        clearResumePosition(requireSession(itemId, userId), itemId)
+        clearResumePosition(gateway.requireSession(itemId, userId), itemId)
         // In progress on another server too? Clear it there as well, or it comes right back.
         otherCopies(userId, itemId).forEach { copy ->
             runCatchingCancellable { clearResumePosition(copy.session, copy.item.id) }
@@ -747,7 +523,7 @@ class UnifiedCatalogRepository @Inject constructor(
 
     suspend fun loadMyList(userId: String): List<UnifiedMediaItem> = coroutineScope {
         val jfFavsDeferred = async {
-            runCatchingCancellable { favoriteDtos(userId) }.getOrDefault(emptyList())
+            runCatchingCancellable { gateway.favoriteDtos(userId) }.getOrDefault(emptyList())
         }
         ensureLibraryIndex(userId)
         val localEntries = prefs.getLocalMyList(userId)
@@ -800,10 +576,10 @@ class UnifiedCatalogRepository @Inject constructor(
         activeProfile: UserProfile?
     ): Pair<List<UnifiedMediaItem>, List<UnifiedMediaItem>> = coroutineScope {
         val resumeDeferred = async {
-            runCatchingCancellable { resumeDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            runCatchingCancellable { gateway.resumeDtos(userId, limit = 15) }.getOrDefault(emptyList())
         }
         val nextUpDeferred = async {
-            runCatchingCancellable { nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            runCatchingCancellable { gateway.nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
         }
         // Episodes are rated through their series in the index (see seriesForRatingFallback).
         ensureLibraryIndex(userId)
@@ -858,11 +634,11 @@ class UnifiedCatalogRepository @Inject constructor(
         // (first run / Refresh) overlaps them instead of delaying every request.
         val resumeDeferred = async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else runCatchingCancellable { resumeDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            else runCatchingCancellable { gateway.resumeDtos(userId, limit = 15) }.getOrDefault(emptyList())
         }
         val nextUpDeferred = async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE || filterType == MediaType.MOVIE) emptyList()
-            else runCatchingCancellable { nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            else runCatchingCancellable { gateway.nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
         }
         val latestIncludeTypes = when (filterType) {
             MediaType.MOVIE -> "Movie"
@@ -872,12 +648,12 @@ class UnifiedCatalogRepository @Inject constructor(
         val latestDeferred = async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
             else runCatchingCancellable {
-                latestDtos(userId, limit = 20, includeItemTypes = latestIncludeTypes)
+                gateway.latestDtos(userId, limit = 20, includeItemTypes = latestIncludeTypes)
             }.getOrDefault(emptyList())
         }
         val playedDeferred = async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else runCatchingCancellable { playedDtos(userId, limit = 20) }.getOrDefault(emptyList())
+            else runCatchingCancellable { gateway.playedDtos(userId, limit = 20) }.getOrDefault(emptyList())
         }
         val trendingDeferred = async {
             if (!seerrActive) emptyList()
@@ -903,10 +679,10 @@ class UnifiedCatalogRepository @Inject constructor(
                 pinnedIds.map { libId ->
                     async {
                         val view = views[libId]
-                        val session = sessionFor(libId, userId) ?: return@async null
+                        val session = gateway.sessionFor(libId, userId) ?: return@async null
                         val includeTypes = includeTypesForCollectionType(view?.collectionType, folderMode = false)
                         // A library on another server must not hold up Home (or wait on a dead server).
-                        val libItems = onServerForRow(session) { s ->
+                        val libItems = gateway.onServerForRow(session) { s ->
                             s.api.getLibraryItems(
                                 userId = s.userId,
                                 parentId = s.raw(libId),
@@ -1024,7 +800,7 @@ class UnifiedCatalogRepository @Inject constructor(
                     .filter { (it.communityRating ?: 0.0) >= 7.4 && it.allowedFor(activeProfile) }
                     .sortedByDescending { it.communityRating ?: 0.0 }
                     .take(20)
-                withOverviews(userId, topRated).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+                gateway.withOverviews(userId, topRated).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
             } else emptyList()
         }
         val awardWinningTvDeferred = async {
@@ -1155,7 +931,7 @@ class UnifiedCatalogRepository @Inject constructor(
                         (dto.runTimeTicks ?: 0L) in 1L..(35L * 600_000_000L) &&
                         dto.allowedFor(activeProfile)
                 }.take(20)
-                withOverviews(userId, quickShows).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+                gateway.withOverviews(userId, quickShows).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
             } else emptyList()
         }
         val imaginativeTvDeferred = async {
@@ -1216,7 +992,7 @@ class UnifiedCatalogRepository @Inject constructor(
             val genreRows = runCatchingCancellable {
                 libraryGenreRows(userId, filterType, discoveryDeferred.await()?.affinity.orEmpty())
             }.getOrDefault(emptyList())
-            val withText = withOverviews(userId, movieDtos + seriesDtos)
+            val withText = gateway.withOverviews(userId, movieDtos + seriesDtos)
             val movies = withText.take(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
             val series = withText.drop(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
             buildList {
@@ -1647,7 +1423,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 (filterType == null || jellyfinMediaType(dto) == filterType) && matchesGenreLabel(dto, genre) &&
                     dto.allowedFor(activeProfile)
             }.take(OVERVIEW_BACKFILL_LIMIT).toList()
-            withOverviews(userId, matchingDtos)
+            gateway.withOverviews(userId, matchingDtos)
                 .map { mapJellyfinItem(it) }
                 .filter(availabilityFilter::matches)
         }
@@ -1724,7 +1500,7 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val latestDeferred = async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else runCatchingCancellable { latestDtos(userId, limit = 24) }.getOrDefault(emptyList())
+            else runCatchingCancellable { gateway.latestDtos(userId, limit = 24) }.getOrDefault(emptyList())
         }
 
         ensureLibraryIndex(userId, if (forceRefresh) IndexPolicy.FORCE else IndexPolicy.STALE_WHILE_REVALIDATE)
@@ -2529,7 +2305,7 @@ class UnifiedCatalogRepository @Inject constructor(
 
             val combinedDtos = (tagMatches + titleMatches).distinctBy { it.id }.take(CURATED_ROW_SIZE)
             if (combinedDtos.isEmpty()) emptyList()
-            else withOverviews(userId, combinedDtos)
+            else gateway.withOverviews(userId, combinedDtos)
                 .map { mapJellyfinItem(it) }
                 .filter(availabilityFilter::matches)
         }
@@ -2829,7 +2605,7 @@ class UnifiedCatalogRepository @Inject constructor(
         ensureLibraryIndex(userId)
         if (!isSeerrEnabled) {
             return@coroutineScope ContentRatingHelper.filterForProfile(
-                withOverviews(
+                gateway.withOverviews(
                     userId,
                     allLibraryItems.asSequence().filter { it.allowedFor(activeProfile) }.take(20).toList()
                 ).map { mapJellyfinItem(it) },
@@ -2856,7 +2632,7 @@ class UnifiedCatalogRepository @Inject constructor(
     ): List<UnifiedMediaItem> = coroutineScope {
         ensureLibraryIndex(userId)
         if (!isSeerrEnabled) {
-            val matches = withOverviews(userId, allLibraryItems.filter { matchesGenreLabel(it, genre) })
+            val matches = gateway.withOverviews(userId, allLibraryItems.filter { matchesGenreLabel(it, genre) })
                 .map { mapJellyfinItem(it) }
             return@coroutineScope ContentRatingHelper.filterForProfile(matches, activeProfile)
         }
@@ -2903,13 +2679,13 @@ class UnifiedCatalogRepository @Inject constructor(
             // A title that is on several servers is opened as its preferred copy (the home
             // server's when it has one); if that server can't be reached, the copy that was asked for.
             val preferredId = jellyfinId?.let { links.canonical(it) }
-            var jfItem: JellyfinItemDto? = preferredId?.let { id -> fetchItem(userId, id) }
-                ?: jellyfinId?.takeIf { it != preferredId }?.let { id -> fetchItem(userId, id) }
+            var jfItem: JellyfinItemDto? = preferredId?.let { id -> gateway.fetchItem(userId, id) }
+                ?: jellyfinId?.takeIf { it != preferredId }?.let { id -> gateway.fetchItem(userId, id) }
             if (jfItem?.type.equals("Episode", ignoreCase = true) && !jfItem?.seriesId.isNullOrBlank()) {
                 val seriesId = jfItem!!.seriesId!!
                 val preferredSeriesId = links.canonical(seriesId)
-                val parentSeries = fetchItem(userId, preferredSeriesId)
-                    ?: seriesId.takeIf { it != preferredSeriesId }?.let { fetchItem(userId, it) }
+                val parentSeries = gateway.fetchItem(userId, preferredSeriesId)
+                    ?: seriesId.takeIf { it != preferredSeriesId }?.let { gateway.fetchItem(userId, it) }
                 if (parentSeries != null) {
                     jfItem = parentSeries
                 }
@@ -2936,8 +2712,8 @@ class UnifiedCatalogRepository @Inject constructor(
 
             val extrasDeferred = async {
                 jfItem?.id?.let { id ->
-                    sessionFor(id, userId)?.let { session ->
-                        onServer(session) { s -> s.api.getSpecialFeatures(s.raw(id), s.userId) }?.scopedTo(session.id)
+                    gateway.sessionFor(id, userId)?.let { session ->
+                        gateway.onServer(session) { s -> s.api.getSpecialFeatures(s.raw(id), s.userId) }?.scopedTo(session.id)
                     }
                 }.orEmpty().map { extra ->
                     ExtrasItem(
@@ -2953,8 +2729,8 @@ class UnifiedCatalogRepository @Inject constructor(
 
             val localTrailerDeferred = async {
                 jfItem?.id?.let { id ->
-                    sessionFor(id, userId)?.let { session ->
-                        onServer(session) { s -> s.api.getLocalTrailers(s.raw(id), s.userId) }
+                    gateway.sessionFor(id, userId)?.let { session ->
+                        gateway.onServer(session) { s -> s.api.getLocalTrailers(s.raw(id), s.userId) }
                             ?.firstOrNull()?.id?.let { session.scope(it) }
                     }
                 }
@@ -2964,7 +2740,7 @@ class UnifiedCatalogRepository @Inject constructor(
             val jfSeasonsDeferred = async {
                 val id = jfItem?.id
                 if (resolvedType == MediaType.SERIES && id != null) {
-                    seasonsAcrossServers(userId, id)
+                    gateway.seasonsAcrossServers(userId, id)
                 } else emptyList()
             }
 
@@ -3160,7 +2936,7 @@ class UnifiedCatalogRepository @Inject constructor(
     ): List<EpisodeSummary> = coroutineScope {
         val jfEpisodesDeferred = async {
             if (jellyfinSeriesId != null) {
-                episodesAcrossServers(userId, jellyfinSeriesId, jellyfinSeasonId, seasonNumber)
+                gateway.episodesAcrossServers(userId, jellyfinSeriesId, jellyfinSeasonId, seasonNumber)
             } else emptyList()
         }
         val seerrSeasonDeferred = async {
@@ -3242,8 +3018,8 @@ class UnifiedCatalogRepository @Inject constructor(
             }
         }
         if (jellyfinId != null) {
-            val similarDtos = sessionFor(jellyfinId, userId)?.let { session ->
-                onServer(session) { s -> s.api.getSimilarItems(s.raw(jellyfinId), s.userId).items }
+            val similarDtos = gateway.sessionFor(jellyfinId, userId)?.let { session ->
+                gateway.onServer(session) { s -> s.api.getSimilarItems(s.raw(jellyfinId), s.userId).items }
                     ?.scopedTo(session.id)
             }.orEmpty()
             indexReady.await()
@@ -3272,12 +3048,12 @@ class UnifiedCatalogRepository @Inject constructor(
             else emptyList()
         }
         val jfDeferred = async {
-            runCatchingCancellable { searchDtos(userId, query) }.getOrDefault(emptyList())
+            runCatchingCancellable { gateway.searchDtos(userId, query) }.getOrDefault(emptyList())
         }
         val jfPersonsDeferred = async {
             if (isSeerrEnabled) emptyList()
             else runCatchingCancellable {
-                mergedItems(
+                gateway.mergedItems(
                     extra = { s -> s.api.getPersons(searchTerm = query, limit = 15).items },
                     home = { jellyfinApi.getPersons(searchTerm = query, limit = 15).items }
                 )
@@ -3305,7 +3081,7 @@ class UnifiedCatalogRepository @Inject constructor(
             } else {
                 // Even if Seerr is enabled, fall back to Jellyfin /Persons when Seerr returned no people.
                 runCatchingCancellable {
-                    mergedItems(
+                    gateway.mergedItems(
                         extra = { s -> s.api.getPersons(searchTerm = query, limit = 15).items },
                         home = { jellyfinApi.getPersons(searchTerm = query, limit = 15).items }
                     )
@@ -3382,9 +3158,9 @@ class UnifiedCatalogRepository @Inject constructor(
             }
             ?: return@coroutineScope emptyList()
 
-        val owningSession = sessionFor(resolvedJfPersonId, userId) ?: homeSession(userId)
+        val owningSession = gateway.sessionFor(resolvedJfPersonId, userId) ?: gateway.homeSession(userId)
         val owningItemsDeferred = async {
-            onServer(owningSession, ROW_EXTRA_TIMEOUT_MS) { s ->
+            gateway.onServer(owningSession, ROW_EXTRA_TIMEOUT_MS) { s ->
                 s.api.getItemsByPerson(userId = s.userId, personIds = s.raw(resolvedJfPersonId)).items
             }.orEmpty().scopedTo(owningSession.id)
         }
@@ -3394,13 +3170,13 @@ class UnifiedCatalogRepository @Inject constructor(
             val extras = servers?.availableExtras().orEmpty()
             if (extras.isEmpty()) return@async emptyList()
             val otherSessions = buildList {
-                if (!owningSession.isHome) add(homeSession(userId))
+                if (!owningSession.isHome) add(gateway.homeSession(userId))
                 extras.filter { it.id != owningSession.id }.forEach(::add)
             }
             otherSessions.map { session ->
                 async {
                     // Extra credits only: a slow / offline server is time-boxed or skipped.
-                    onServerForRow(session) { s ->
+                    gateway.onServerForRow(session) { s ->
                         val pid = s.api.getPersons(searchTerm = name, limit = 5).items
                             .firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
                             ?: return@onServerForRow emptyList()
@@ -3465,7 +3241,7 @@ class UnifiedCatalogRepository @Inject constructor(
      * returning `null` if the item has no theme song or the server doesn't expose one.
      */
     suspend fun loadThemeSongUrl(userId: String, itemId: String): String? {
-        val session = sessionFor(itemId, userId) ?: return null
+        val session = gateway.sessionFor(itemId, userId) ?: return null
         val resp = runCatchingCancellable {
             session.api.getThemeSongs(itemId = session.raw(itemId), userId = session.userId)
         }.getOrNull() ?: return null
@@ -3538,7 +3314,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 nameStartsWith, nameLessThan, maxOfficialRating, startIndex, limit, years
             )
         }
-        val session = if (parentId != null) requireSession(parentId, userId) else homeSession(userId)
+        val session = if (parentId != null) gateway.requireSession(parentId, userId) else gateway.homeSession(userId)
         val resp = session.api.browseItems(
             userId = session.userId,
             parentId = parentId?.let { session.raw(it) },
@@ -3560,9 +3336,9 @@ class UnifiedCatalogRepository @Inject constructor(
 
     suspend fun loadGenres(userId: String, parentId: String?, includeItemTypes: String): List<String> = coroutineScope {
         if (parentId != null) {
-            val session = sessionFor(parentId, userId) ?: return@coroutineScope emptyList()
+            val session = gateway.sessionFor(parentId, userId) ?: return@coroutineScope emptyList()
             // Time-boxed on another server, like the merged lookup below.
-            return@coroutineScope onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
+            return@coroutineScope gateway.onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
                 s.api.getGenres(
                     userId = s.userId,
                     parentId = s.raw(parentId),
@@ -3628,7 +3404,7 @@ class UnifiedCatalogRepository @Inject constructor(
         ).joinToString("|")
         var state = mergedBrowse
         if (state == null || state.signature != signature || state.emitted != startIndex) {
-            state = MergedBrowse(signature, listOf(BrowseStream(homeSession(userId))) + extras.map { BrowseStream(it) })
+            state = MergedBrowse(signature, listOf(BrowseStream(gateway.homeSession(userId))) + extras.map { BrowseStream(it) })
             mergedBrowse = state
         }
         val comparator = CrossServerMerge.browseComparator(sortBy, sortOrder.equals("Descending", ignoreCase = true))
@@ -3717,7 +3493,7 @@ class UnifiedCatalogRepository @Inject constructor(
             }
         }
         if (matchedDtos.isEmpty()) return emptyList()
-        return withOverviews(userId, matchedDtos).map { matchedDto ->
+        return gateway.withOverviews(userId, matchedDtos).map { matchedDto ->
             mapJellyfinItem(matchedDto).copy(
                 isReminderSet = true,
                 upcomingBadgeLabel = "Now in Library"
@@ -3777,9 +3553,9 @@ class UnifiedCatalogRepository @Inject constructor(
 
     suspend fun loadBoxSetCollections(userId: String): List<CollectionSummary> {
         val base = jfBaseUrl
-        val merged = hasExtraServers
+        val merged = gateway.hasExtraServers
         val boxSets = runCatchingCancellable {
-            mergedItems(
+            gateway.mergedItems(
                 extra = { s -> s.api.getCollections(userId = s.userId).items },
                 home = { jellyfinApi.getCollections(userId = userId).items }
             )
@@ -3813,8 +3589,8 @@ class UnifiedCatalogRepository @Inject constructor(
         tmdbCollectionIdHint: Int? = null
     ): CollectionSummary? {
         ensureLibraryIndex(userId)
-        val ownedDtos = sessionFor(boxSetId, userId)?.let { session ->
-            onServer(session) { s -> s.api.getCollectionItems(userId = s.userId, parentId = s.raw(boxSetId)).items }
+        val ownedDtos = gateway.sessionFor(boxSetId, userId)?.let { session ->
+            gateway.onServer(session) { s -> s.api.getCollectionItems(userId = s.userId, parentId = s.raw(boxSetId)).items }
                 ?.scopedTo(session.id)
         }.orEmpty()
         val ownedItems = ownedDtos
@@ -3960,7 +3736,7 @@ class UnifiedCatalogRepository @Inject constructor(
             val target = withLibraryId(item)
             val updated = prefs.updateTaste(userId) { it.withRating(target, rating, System.currentTimeMillis()) }
             target.jellyfinId?.let { jfId ->
-                sessionFor(jfId, userId)?.let { session ->
+                gateway.sessionFor(jfId, userId)?.let { session ->
                     runCatchingCancellable {
                         if (rating == null) session.api.deleteUserItemRating(session.userId, session.raw(jfId))
                         else session.api.updateUserItemRating(
@@ -4139,7 +3915,7 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val union = raw.values.flatten().distinctBy { it.id }
         if (union.isEmpty()) return emptyMap()
-        val withText = withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
+        val withText = gateway.withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
             .associateBy { it.id }
         return raw.mapValues { (_, dtos) ->
             dtos.map { mapJellyfinItem(withText[it.id] ?: it) }
@@ -4161,7 +3937,7 @@ class UnifiedCatalogRepository @Inject constructor(
         if (genres.isEmpty()) return emptyList()
         val raw = genres.map { g -> g to DiscoveryEngine.libraryGenreRow(index, g, filterType) }
         val union = raw.flatMap { it.second }.distinctBy { it.id }
-        val withText = withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
+        val withText = gateway.withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
             .associateBy { it.id }
         return raw.mapNotNull { (genre, dtos) ->
             val items = dtos.map { mapJellyfinItem(withText[it.id] ?: it) }
@@ -4187,8 +3963,8 @@ class UnifiedCatalogRepository @Inject constructor(
         val ids = seeds.mapNotNull { it.item.jellyfinId }
         val peopleById = ids.groupBy { ServerScopedId.serverOf(it) }.map { (_, group) ->
             async {
-                val session = sessionFor(group.first(), userId) ?: return@async emptyMap()
-                onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
+                val session = gateway.sessionFor(group.first(), userId) ?: return@async emptyMap()
+                gateway.onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
                     s.api.getLibraryItems(
                         userId = s.userId,
                         fields = "People",
@@ -4291,11 +4067,10 @@ class UnifiedCatalogRepository @Inject constructor(
         val dtos = DiscoveryEngine.householdPopular(perUser, nowMs)
             .mapNotNull { byId[it.titleId] }
             .filterNot { it.userData?.played == true }
-        withOverviews(userId, dtos).map { mapJellyfinItem(it) }
+        gateway.withOverviews(userId, dtos).map { mapJellyfinItem(it) }
     }
 
     companion object {
-        private const val OVERVIEW_BACKFILL_LIMIT = 60
         private const val LIBRARY_ROWS_OVERVIEW_LIMIT = 90
         private const val SEEDS_TO_EXPAND = 6
         private const val MAX_BECAUSE_ROWS = 3
@@ -4312,16 +4087,7 @@ class UnifiedCatalogRepository @Inject constructor(
         internal const val STARRING_PREFIX = "Starring "
         internal fun liveTvProgramCap(channelCount: Int): Int = JellyfinLiveTvRepository.liveTvProgramCap(channelCount)
 
-        // Several servers
-        private val HOME_SERVER = JellyfinServer(id = ServerScopedId.HOME, isHome = true)
-        /** How long a row / grid / search waits for an extra server before going on without it. */
-        private const val ROW_EXTRA_TIMEOUT_MS = 3_500L
         private const val SEERR_CACHE_MAX_ENTRIES = 400
-        private const val DETAILS_EXTRA_TIMEOUT_MS = 5_000L
-        /** How long a blocking index load waits for the extra servers' shares. */
-        /** Whole-library fetch of an extra server (runs in the background past the wait above). */
-        private const val LATEST_FIELDS_MERGED =
-            "PrimaryImageAspectRatio,Overview,Genres,ProviderIds,UserData,RunTimeTicks,RemoteTrailers,MediaStreams,DateCreated"
         private const val BROWSE_FIELDS_MERGED =
             "ProviderIds,ProductionYear,OfficialRating,CommunityRating,UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks,SortName,DateCreated"
 
