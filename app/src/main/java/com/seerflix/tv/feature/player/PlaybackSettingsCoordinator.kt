@@ -2,45 +2,17 @@ package com.seerflix.tv.feature.player
 
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.model.FrameRateMatchMode
-import com.seerflix.tv.core.player.AudioDelayProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private const val MAX_SUBTITLE_OFFSET_MS = 60_000L
-
 internal class PlaybackSettingsCoordinator(
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<PlayerUiState>,
     private val authRepository: AuthRepository
 ) {
-    fun adjustAudioOffset(deltaMs: Long) {
-        state.update {
-            val next = (it.audioOffsetMs + deltaMs).coerceIn(
-                -AudioDelayProcessor.MAX_OFFSET_MS,
-                AudioDelayProcessor.MAX_OFFSET_MS
-            )
-            it.copy(audioOffsetMs = next)
-        }
-    }
-
-    fun resetAudioOffset() {
-        state.update { it.copy(audioOffsetMs = 0L) }
-    }
-
-    fun adjustSubtitleOffset(deltaMs: Long) {
-        state.update {
-            val next = (it.subtitleOffsetMs + deltaMs).coerceIn(-MAX_SUBTITLE_OFFSET_MS, MAX_SUBTITLE_OFFSET_MS)
-            it.copy(subtitleOffsetMs = next)
-        }
-    }
-
-    fun resetSubtitleOffset() {
-        state.update { it.copy(subtitleOffsetMs = 0L) }
-    }
-
     fun toggleAutoSkipIntro() {
         val next = !state.value.autoSkipIntro
         state.update { it.copy(autoSkipIntro = next) }

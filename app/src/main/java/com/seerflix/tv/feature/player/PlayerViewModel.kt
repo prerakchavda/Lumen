@@ -112,6 +112,7 @@ class PlayerViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         PlayerUiState(audioPassthroughEnabled = prefs.cachedAudioPassthroughEnabled)
     )
+    private val offsets = PlaybackOffsets(_uiState)
     private val settings = PlaybackSettingsCoordinator(viewModelScope, _uiState, authRepository)
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
@@ -1491,8 +1492,8 @@ class PlayerViewModel @Inject constructor(
     fun setVideoResizeMode(mode: VideoResizeMode) {
         _uiState.update { it.copy(videoResizeMode = mode) }
     }
-    fun adjustAudioOffset(deltaMs: Long) = settings.adjustAudioOffset(deltaMs)
-    fun resetAudioOffset() = settings.resetAudioOffset()
+    fun adjustAudioOffset(deltaMs: Long) = offsets.adjustAudioOffset(deltaMs)
+    fun resetAudioOffset() = offsets.resetAudioOffset()
 
     fun setSleepTimer(option: SleepTimerOption) {
         val nowMs = System.currentTimeMillis()
@@ -1552,8 +1553,8 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun adjustSubtitleOffset(deltaMs: Long) = settings.adjustSubtitleOffset(deltaMs)
-    fun resetSubtitleOffset() = settings.resetSubtitleOffset()
+    fun adjustSubtitleOffset(deltaMs: Long) = offsets.adjustSubtitleOffset(deltaMs)
+    fun resetSubtitleOffset() = offsets.resetSubtitleOffset()
     fun toggleAutoSkipIntro() = settings.toggleAutoSkipIntro()
 
     private var postPlayJob: Job? = null
