@@ -652,9 +652,13 @@ fun EpisodesDrawerOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(
-                                    if (isFocusTarget) Modifier.focusRequester(
-                                        activeEpisodeFocusRequester
-                                    ) else Modifier
+                                    if (isFocusTarget) {
+                                        Modifier.focusRequester(
+                                            activeEpisodeFocusRequester
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                                 .clip(cardCorner)
                                 .background(

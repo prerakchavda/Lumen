@@ -109,7 +109,8 @@ internal fun ChannelsSideSheet(
             add(com.seerflix.tv.core.model.LiveTvFilter.ALL to strings.liveFilterAll)
             if (channels.any {
                     it.isFavorite
-                }) {
+                }
+            ) {
                 add(com.seerflix.tv.core.model.LiveTvFilter.FAVORITES to strings.liveFilterFavorites)
             }
             if (recentChannelIds.isNotEmpty()) {

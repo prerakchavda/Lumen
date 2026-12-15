@@ -218,7 +218,12 @@ class IptvMetadataRepository @Inject constructor(
                         title = if (isPlaceholderEpisodeTitle(
                                 ep.title,
                                 s.name
-                            )) t.name.meaningful() ?: ep.title else ep.title,
+                            )
+                        ) {
+                            t.name.meaningful() ?: ep.title
+                        } else {
+                            ep.title
+                        },
                         plot = ep.plot.meaningful() ?: t.overview.meaningful(),
                         imageUrl = ep.imageUrl ?: MediaImageUrls.tmdbBackdrop(t.stillPath)
                     )

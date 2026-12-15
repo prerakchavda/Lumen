@@ -376,7 +376,7 @@ fun IptvPlayerScreen(
                             currentState.error != null -> viewModel.retry()
                             live -> showChannelList = true
                             else -> {
-                                if (player.isPlaying) player.pause() else player.play();
+                                if (player.isPlaying) player.pause() else player.play()
                                 showOsd()
                             }
                         }
@@ -384,7 +384,7 @@ fun IptvPlayerScreen(
                     }
                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
                         if (!live) { if (player.isPlaying) player.pause() else player.play() }
-                        showOsd();
+                        showOsd()
                         true
                     }
                     Key.DirectionUp, Key.ChannelUp -> {
@@ -424,11 +424,11 @@ fun IptvPlayerScreen(
                         }
                     }
                     Key.MediaNext -> {
-                        if (live) zap(+1) else viewModel.playNext();
+                        if (live) zap(+1) else viewModel.playNext()
                         true
                     }
                     Key.MediaPrevious -> {
-                        if (live) zap(-1) else seekBy(-player.currentPosition);
+                        if (live) zap(-1) else seekBy(-player.currentPosition)
                         true
                     }
                     Key.Menu, Key.Info -> {

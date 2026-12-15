@@ -1719,7 +1719,10 @@ private fun EpgProgramCell(
                     listOf(score.scoreLine, score.detail).filter { it.isNotBlank() }.joinToString("  ·  ")
                 } else {
                     listOfNotNull(
-                        com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(prog, timeFmt).takeIf { it.isNotBlank() },
+                        com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(
+                            prog,
+                            timeFmt
+                        ).takeIf { it.isNotBlank() },
                         prog.episodeTitle ?: prog.seasonEpisodeLabel
                     ).joinToString("  ·  ")
                 }

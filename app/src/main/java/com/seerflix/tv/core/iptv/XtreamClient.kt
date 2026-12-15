@@ -119,9 +119,11 @@ class XtreamClient(
     @OptIn(ExperimentalSerializationApi::class)
     private fun getObject(account: IptvAccount, action: String?, params: Map<String, String> = emptyMap()): JsonObject {
         http.newCall(request(account, action, params)).execute().use { response ->
-            if (response.code == 401 || response.code == 403) throw IptvAuthException(
-                "Login rejected (HTTP ${response.code})"
-            )
+            if (response.code == 401 || response.code == 403) {
+                throw IptvAuthException(
+                    "Login rejected (HTTP ${response.code})"
+                )
+            }
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body ?: throw IOException("Empty response")
             val element = runCatching { json.decodeFromStream<JsonElement>(body.byteStream()) }
@@ -139,9 +141,11 @@ class XtreamClient(
         map: (JsonObject) -> T?
     ): List<T> {
         http.newCall(request(account, action, params)).execute().use { response ->
-            if (response.code == 401 || response.code == 403) throw IptvAuthException(
-                "Login rejected (HTTP ${response.code})"
-            )
+            if (response.code == 401 || response.code == 403) {
+                throw IptvAuthException(
+                    "Login rejected (HTTP ${response.code})"
+                )
+            }
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body ?: return emptyList()
             return decodeObjects(BufferedInputStream(body.byteStream()), json, map)
@@ -269,9 +273,15 @@ class XtreamClient(
                     .toList()
                 '{' -> {
                     val obj = runCatching { json.decodeFromStream<JsonElement>(input) }.getOrNull() as? JsonObject
-                    obj?.values?.mapNotNull { (it as? JsonObject)?.let { o -> runCatching { map(
-                        o
-                    ) }.getOrNull() } }.orEmpty()
+                    obj?.values?.mapNotNull {
+                        (it as? JsonObject)?.let { o ->
+                            runCatching {
+                                map(
+                                    o
+                                )
+                            }.getOrNull()
+                        }
+                    }.orEmpty()
                 }
                 else -> emptyList()
             }
@@ -419,10 +429,14 @@ class XtreamClient(
                 else -> emptyList()
             }
             val episodes = buckets.flatMap { bucket ->
-                (bucket as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> parseEpisode(
-                    o,
-                    series.seriesId
-                ) } }.orEmpty()
+                (bucket as? JsonArray)?.mapNotNull {
+                    (it as? JsonObject)?.let { o ->
+                        parseEpisode(
+                            o,
+                            series.seriesId
+                        )
+                    }
+                }.orEmpty()
             }
             val bySeason = episodes
                 .distinctBy { it.id }
@@ -485,9 +499,11 @@ class XtreamClient(
             if (!looksBase64) return value
             return runCatching { String(Base64.getDecoder().decode(value), Charsets.UTF_8) }
                 .getOrNull()
-                ?.takeIf { decoded -> decoded.isNotBlank() && decoded.none {
-                    it.isISOControl() && it != '\n' && it != '\r' && it != '\t'
-                } }
+                ?.takeIf { decoded ->
+                    decoded.isNotBlank() && decoded.none {
+                        it.isISOControl() && it != '\n' && it != '\r' && it != '\t'
+                    }
+                }
                 ?: value
         }
 

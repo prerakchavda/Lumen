@@ -611,7 +611,9 @@ private fun SeerflixNavGraph(
                     // that has no profile behind it; leave the app instead. (ProfilePickerScreen's own
                     // BackHandler, e.g. for Manage mode, is registered later and still takes priority.)
                     val activity = LocalContext.current as? ComponentActivity
-                    val currentProfile by authRepository.activeProfileFlow.collectAsStateWithLifecycle(initialValue = null)
+                    val currentProfile by authRepository.activeProfileFlow.collectAsStateWithLifecycle(
+                        initialValue = null
+                    )
                     BackHandler(enabled = currentProfile == null) { activity?.finish() }
                     ProfilePickerScreen(
                         onProfileSelected = {
@@ -694,9 +696,11 @@ private fun SeerflixNavGraph(
                     // Drawn over Home, outside its focus handling: offline note / sign-in-again prompt
                     // for the extra servers.
                     ServerStatusOverlay(
-                        onSignInAgain = { serverId -> navController.navigate(
-                            Routes.addServer(serverId)
-                        ) { launchSingleTop = true } }
+                        onSignInAgain = { serverId ->
+                            navController.navigate(
+                                Routes.addServer(serverId)
+                            ) { launchSingleTop = true }
+                        }
                     )
                 }
 
@@ -736,18 +740,22 @@ private fun SeerflixNavGraph(
                         onBack = { navController.popBackStack() },
                         onOpenServerSettings = { navController.navigate(Routes.SETUP) { launchSingleTop = true } },
                         onAddServer = { navController.navigate(Routes.addServer()) { launchSingleTop = true } },
-                        onSignInToServer = { serverId -> navController.navigate(
-                            Routes.addServer(serverId)
-                        ) { launchSingleTop = true } }
+                        onSignInToServer = { serverId ->
+                            navController.navigate(
+                                Routes.addServer(serverId)
+                            ) { launchSingleTop = true }
+                        }
                     )
                 }
 
                 composable(
                     route = Routes.ADD_SERVER,
-                    arguments = listOf(navArgument("serverId") {
-                        type = NavType.StringType
-                        defaultValue = ""
-                    })
+                    arguments = listOf(
+                        navArgument("serverId") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        }
+                    )
                 ) {
                     AddServerScreen(
                         onDone = { navController.popBackStack() },
@@ -785,10 +793,16 @@ private fun SeerflixNavGraph(
                                         navController.navigate(Routes.player(hit.channelId))
                                     }
                                     iptvAccount != null && hit.seriesId != null ->
-                                        navController.navigate(Routes.iptvSeries(hit.seriesId)) { launchSingleTop = true }
+                                        navController.navigate(
+                                            Routes.iptvSeries(hit.seriesId)
+                                        ) { launchSingleTop = true }
                                     iptvAccount != null && hit.playable != null -> {
                                         val item = hit.playable
-                                        iptvRepository.setQueue(listOf(item), 0, iptvData.resumePositionMs(item.resumeKey))
+                                        iptvRepository.setQueue(
+                                            listOf(item),
+                                            0,
+                                            iptvData.resumePositionMs(item.resumeKey)
+                                        )
                                         navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true }
                                     }
                                 }
@@ -841,9 +855,11 @@ private fun SeerflixNavGraph(
                         },
                         onOpenDetails = { item -> navController.navigate(Routes.details(item)) },
                         onPlayIptv = { navController.navigate(Routes.IPTV_PLAYER) { launchSingleTop = true } },
-                        onOpenIptvSeries = { seriesId -> navController.navigate(
-                            Routes.iptvSeries(seriesId)
-                        ) { launchSingleTop = true } },
+                        onOpenIptvSeries = { seriesId ->
+                            navController.navigate(
+                                Routes.iptvSeries(seriesId)
+                            ) { launchSingleTop = true }
+                        },
                         onSearchActor = { name, personId ->
                             navController.navigate(
                                 Routes.search(
@@ -909,10 +925,12 @@ private fun SeerflixNavGraph(
 
                 composable(
                     route = Routes.MULTIVIEW,
-                    arguments = listOf(navArgument("channels") {
-                        type = NavType.StringType
-                        defaultValue = ""
-                    })
+                    arguments = listOf(
+                        navArgument("channels") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        }
+                    )
                 ) {
                     com.seerflix.tv.feature.multiview.MultiviewScreen(
                         onBack = { navController.popBackStack() },
@@ -989,7 +1007,9 @@ private fun SeerflixNavGraph(
                         val result = diagnostics.upload()
                         // Uploads are turned off on this server: retrying on a later launch won't help.
                         if (result == com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer) {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.dismissCrash() }
+                            kotlinx.coroutines.withContext(
+                                kotlinx.coroutines.Dispatchers.IO
+                            ) { diagnostics.dismissCrash() }
                         }
                         serverMessage = "" to when (result) {
                             is com.seerflix.tv.core.diagnostics.LogUploadResult.Uploaded -> crashStrings.settingsLogsSent.format(result.fileName)

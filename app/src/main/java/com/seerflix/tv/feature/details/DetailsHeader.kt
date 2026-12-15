@@ -226,9 +226,13 @@ internal fun DetailsHeaderSection(
                             )
                             ReleaseStatusPill(
                                 icon = Icons.Filled.Event,
-                                label = if (dateLabel != null) strings.statusNotReleasedWithDate.format(
-                                    dateLabel
-                                ) else strings.statusNotReleasedYet,
+                                label = if (dateLabel != null) {
+                                    strings.statusNotReleasedWithDate.format(
+                                        dateLabel
+                                    )
+                                } else {
+                                    strings.statusNotReleasedYet
+                                },
                                 accentColor = Color(0xFFB39DDB)
                             )
                         } else if (item.isTheatricalOnly) {
@@ -238,9 +242,13 @@ internal fun DetailsHeaderSection(
                             )
                             ReleaseStatusPill(
                                 icon = Icons.Filled.Theaters,
-                                label = if (homeLabel != null) strings.statusInTheatersWithDate.format(
-                                    homeLabel
-                                ) else strings.statusInTheaters,
+                                label = if (homeLabel != null) {
+                                    strings.statusInTheatersWithDate.format(
+                                        homeLabel
+                                    )
+                                } else {
+                                    strings.statusInTheaters
+                                },
                                 accentColor = Color(0xFFB39DDB)
                             )
                         }
@@ -473,9 +481,15 @@ internal fun DetailsHeaderSection(
                 }
 
                 if (showReqButton) {
-                    val reqModifier = (if (!canPlay && !showIptvButton) Modifier.focusRequester(
-                        primaryActionFocusRequester
-                    ) else Modifier)
+                    val reqModifier = (
+                        if (!canPlay && !showIptvButton) {
+                            Modifier.focusRequester(
+                                primaryActionFocusRequester
+                            )
+                        } else {
+                            Modifier
+                        }
+                        )
                         .trackActionFocus("act_req")
                     if (canSubmitRequests) {
                         val reqLabel = when {
@@ -509,9 +523,15 @@ internal fun DetailsHeaderSection(
                         icon = if (item.isInMyList) Icons.Filled.Check else Icons.Filled.Add,
                         isPrimary = false,
                         onClick = onToggleMyList,
-                        modifier = (if (!canPlay && !showIptvButton && !showReqButton) Modifier.focusRequester(
-                            primaryActionFocusRequester
-                        ) else Modifier)
+                        modifier = (
+                            if (!canPlay && !showIptvButton && !showReqButton) {
+                                Modifier.focusRequester(
+                                    primaryActionFocusRequester
+                                )
+                            } else {
+                                Modifier
+                            }
+                            )
                             .trackActionFocus("act_mylist")
                     )
                 }
@@ -571,16 +591,20 @@ internal fun DetailsHeaderSection(
                         if (canPlay && item.mediaType == MediaType.SERIES && item.jellyfinId != null) {
                             add(MoreAction(Icons.Filled.Shuffle, strings.actionShuffleSeries, close(onShuffleSeries)))
                         }
-                        if (showTrailer) add(
-                            MoreAction(Icons.Filled.Theaters, strings.actionTrailer, close(onWatchTrailer))
-                        )
-                        if (canPlay) add(
-                            MoreAction(
-                                Icons.AutoMirrored.Filled.OpenInNew,
-                                strings.actionExternalPlayer,
-                                close(onOpenExternalPlayer)
+                        if (showTrailer) {
+                            add(
+                                MoreAction(Icons.Filled.Theaters, strings.actionTrailer, close(onWatchTrailer))
                             )
-                        )
+                        }
+                        if (canPlay) {
+                            add(
+                                MoreAction(
+                                    Icons.AutoMirrored.Filled.OpenInNew,
+                                    strings.actionExternalPlayer,
+                                    close(onOpenExternalPlayer)
+                                )
+                            )
+                        }
                         if (showIptvInMore) {
                             val label = when {
                                 iptvLink.seriesId != null -> strings.detailsEpisodesOnIptv
@@ -616,19 +640,23 @@ internal fun DetailsHeaderSection(
                                 )
                             )
                         }
-                        if (showRmProgress) add(
-                            MoreAction(
-                                Icons.Filled.DeleteOutline,
-                                strings.detailsRemoveProgress,
-                                close(onRemoveFromContinueWatching)
+                        if (showRmProgress) {
+                            add(
+                                MoreAction(
+                                    Icons.Filled.DeleteOutline,
+                                    strings.detailsRemoveProgress,
+                                    close(onRemoveFromContinueWatching)
+                                )
                             )
-                        )
+                        }
                         if (showMediaInfo) {
                             add(MoreAction(Icons.Filled.Info, strings.actionMediaInfo, close(onOpenMediaInfo)))
                         }
-                        if (showIssue) add(
-                            MoreAction(Icons.Filled.Flag, strings.actionReportIssue, close(onOpenReportIssue))
-                        )
+                        if (showIssue) {
+                            add(
+                                MoreAction(Icons.Filled.Flag, strings.actionReportIssue, close(onOpenReportIssue))
+                            )
+                        }
                         if (showCancelReq) {
                             add(
                                 MoreAction(
@@ -711,24 +739,30 @@ internal fun DetailsRateMenu(
     DetailsMoreMenu(
         title = title,
         actions = buildList {
-            add(MoreAction(
-                iconFor(com.seerflix.tv.core.data.TasteRating.DISLIKE, Icons.Filled.ThumbDown),
-                strings.rateNotForMe
-            ) {
-                onRate(com.seerflix.tv.core.data.TasteRating.DISLIKE)
-            })
-            add(MoreAction(
-                iconFor(com.seerflix.tv.core.data.TasteRating.LIKE, Icons.Filled.ThumbUp),
-                strings.rateLike
-            ) {
-                onRate(com.seerflix.tv.core.data.TasteRating.LIKE)
-            })
-            add(MoreAction(
-                iconFor(com.seerflix.tv.core.data.TasteRating.LOVE, Icons.Filled.Favorite),
-                strings.rateLove
-            ) {
-                onRate(com.seerflix.tv.core.data.TasteRating.LOVE)
-            })
+            add(
+                MoreAction(
+                    iconFor(com.seerflix.tv.core.data.TasteRating.DISLIKE, Icons.Filled.ThumbDown),
+                    strings.rateNotForMe
+                ) {
+                    onRate(com.seerflix.tv.core.data.TasteRating.DISLIKE)
+                }
+            )
+            add(
+                MoreAction(
+                    iconFor(com.seerflix.tv.core.data.TasteRating.LIKE, Icons.Filled.ThumbUp),
+                    strings.rateLike
+                ) {
+                    onRate(com.seerflix.tv.core.data.TasteRating.LIKE)
+                }
+            )
+            add(
+                MoreAction(
+                    iconFor(com.seerflix.tv.core.data.TasteRating.LOVE, Icons.Filled.Favorite),
+                    strings.rateLove
+                ) {
+                    onRate(com.seerflix.tv.core.data.TasteRating.LOVE)
+                }
+            )
             if (current != null) add(MoreAction(Icons.Filled.Close, strings.rateClear) { onRate(null) })
             add(MoreAction(Icons.Filled.Block, strings.actionNotInterested, onNotInterested))
         },

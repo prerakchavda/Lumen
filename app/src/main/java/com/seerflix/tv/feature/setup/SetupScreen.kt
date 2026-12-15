@@ -273,11 +273,15 @@ fun SetupContent(
                         .clip(buttonCorner)
                         .background(if (btnFocused) colors.accentDark else colors.accent)
                         .then(
-                            if (btnFocused) Modifier.border(
-                                focusRing(2.dp),
-                                colors.focusBorder,
-                                buttonCorner
-                            ) else Modifier
+                            if (btnFocused) {
+                                Modifier.border(
+                                    focusRing(2.dp),
+                                    colors.focusBorder,
+                                    buttonCorner
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
                         .focusRequester(connectButtonFocusRequester)
                         .onFocusChanged { btnFocused = it.isFocused }
@@ -488,11 +492,15 @@ private fun SetupSwitchTile(
             .clip(RoundedCornerShape(8.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
             .then(
-                if (focused) Modifier.border(
-                    focusRing(2.dp),
-                    colors.focusBorder,
-                    RoundedCornerShape(8.dp)
-                ) else Modifier
+                if (focused) {
+                    Modifier.border(
+                        focusRing(2.dp),
+                        colors.focusBorder,
+                        RoundedCornerShape(8.dp)
+                    )
+                } else {
+                    Modifier
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onToggle)

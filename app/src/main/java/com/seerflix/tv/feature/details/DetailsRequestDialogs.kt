@@ -279,11 +279,15 @@ internal fun RequestQualityModal(
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (advFocused) colors.surfaceElevated else Color.Transparent)
                         .then(
-                            if (advFocused) Modifier.border(
-                                focusRing(1.5.dp),
-                                colors.focusBorder,
-                                RoundedCornerShape(8.dp)
-                            ) else Modifier
+                            if (advFocused) {
+                                Modifier.border(
+                                    focusRing(1.5.dp),
+                                    colors.focusBorder,
+                                    RoundedCornerShape(8.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
                         .onFocusChanged { advFocused = it.isFocused }
                         .clickable { showAdvancedOptions = !showAdvancedOptions }

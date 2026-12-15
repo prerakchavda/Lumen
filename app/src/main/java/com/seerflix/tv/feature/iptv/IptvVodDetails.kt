@@ -406,10 +406,14 @@ internal fun SeriesDetailDialog(
                             ?: ordered.firstOrNull { it.id !in watchedIds } ?: ordered.firstOrNull()
                         if (continueEp != null) {
                             ActionButton(
-                                if (lastWatched != null) S.iptvContinueEpisode.format(
-                                    continueEp.season,
-                                    continueEp.episodeNumber
-                                ) else S.iptvPlayEpisode.format(continueEp.season, continueEp.episodeNumber),
+                                if (lastWatched != null) {
+                                    S.iptvContinueEpisode.format(
+                                        continueEp.season,
+                                        continueEp.episodeNumber
+                                    )
+                                } else {
+                                    S.iptvPlayEpisode.format(continueEp.season, continueEp.episodeNumber)
+                                },
                                 primary = true,
                                 icon = Icons.Filled.PlayArrow,
                                 modifier = Modifier.focusRequester(firstFocus)

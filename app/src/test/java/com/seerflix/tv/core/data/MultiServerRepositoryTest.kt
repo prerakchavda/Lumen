@@ -100,23 +100,23 @@ class MultiServerRepositoryTest {
                     )
                 }
                 "markPlayed" -> {
-                    calls += "markPlayed:${args[0]}:${args[1]}";
+                    calls += "markPlayed:${args[0]}:${args[1]}"
                     Unit
                 }
                 "markUnplayed" -> {
-                    calls += "markUnplayed:${args[0]}:${args[1]}";
+                    calls += "markUnplayed:${args[0]}:${args[1]}"
                     Unit
                 }
                 "reportPlaybackStart" -> {
-                    calls += "start:${(args[0] as JellyfinPlaybackProgressRequest).itemId}";
+                    calls += "start:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"
                     Unit
                 }
                 "reportPlaybackProgress" -> {
-                    calls += "progress:${(args[0] as JellyfinPlaybackProgressRequest).itemId}";
+                    calls += "progress:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"
                     Unit
                 }
                 "reportPlaybackStopped" -> {
-                    calls += "stopped:${(args[0] as JellyfinPlaybackProgressRequest).itemId}";
+                    calls += "stopped:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"
                     Unit
                 }
                 "toString" -> "FakeJellyfin($label)"

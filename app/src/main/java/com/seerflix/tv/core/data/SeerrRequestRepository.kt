@@ -289,10 +289,12 @@ internal class SeerrRequestRepository(
                     if (tmdbId > 0 && (cached == null || (processing && downloadProgress == null))) {
                         detailPermits.withPermit {
                             if (type == MediaType.MOVIE) {
-                                runCatchingCancellable { seerrApi.getMovieDetails(
-                                    tmdbId,
-                                    language = metaLang
-                                ) }.getOrNull()?.let { m ->
+                                runCatchingCancellable {
+                                    seerrApi.getMovieDetails(
+                                        tmdbId,
+                                        language = metaLang
+                                    )
+                                }.getOrNull()?.let { m ->
                                     title = m.title
                                     posterPath = m.posterPath
                                     backdropPath = m.backdropPath
@@ -307,10 +309,12 @@ internal class SeerrRequestRepository(
                                     }
                                 }
                             } else {
-                                runCatchingCancellable { seerrApi.getTvDetails(
-                                    tmdbId,
-                                    language = metaLang
-                                ) }.getOrNull()?.let { tv ->
+                                runCatchingCancellable {
+                                    seerrApi.getTvDetails(
+                                        tmdbId,
+                                        language = metaLang
+                                    )
+                                }.getOrNull()?.let { tv ->
                                     title = tv.name
                                     posterPath = tv.posterPath
                                     backdropPath = tv.backdropPath
@@ -399,19 +403,23 @@ internal class SeerrRequestRepository(
                     } else if (tmdbId > 0) {
                         detailPermits.withPermit {
                             if (type == MediaType.MOVIE) {
-                                runCatchingCancellable { seerrApi.getMovieDetails(
-                                    tmdbId,
-                                    language = metaLang
-                                ) }.getOrNull()?.let { m ->
+                                runCatchingCancellable {
+                                    seerrApi.getMovieDetails(
+                                        tmdbId,
+                                        language = metaLang
+                                    )
+                                }.getOrNull()?.let { m ->
                                     title = m.title
                                     posterPath = m.posterPath
                                     backdropPath = m.backdropPath
                                 }
                             } else {
-                                runCatchingCancellable { seerrApi.getTvDetails(
-                                    tmdbId,
-                                    language = metaLang
-                                ) }.getOrNull()?.let { tv ->
+                                runCatchingCancellable {
+                                    seerrApi.getTvDetails(
+                                        tmdbId,
+                                        language = metaLang
+                                    )
+                                }.getOrNull()?.let { tv ->
                                     title = tv.name
                                     posterPath = tv.posterPath
                                     backdropPath = tv.backdropPath

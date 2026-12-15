@@ -76,17 +76,17 @@ class LiveRecoveryTest {
                 when (LiveRecovery.decide(isDirect, started, reconnects, fresh)) {
                     Action.RECONNECT -> reconnects++
                     Action.FRESH_SESSION -> {
-                        fresh++;
-                        reconnects = 0;
+                        fresh++
+                        reconnects = 0
                         started = false
                     }
                     Action.FALLBACK_TO_SERVER -> {
-                        isDirect = false;
-                        reconnects = 0;
+                        isDirect = false
+                        reconnects = 0
                         started = false
                     }
                     Action.GIVE_UP -> {
-                        gaveUp = true;
+                        gaveUp = true
                         break
                     }
                 }

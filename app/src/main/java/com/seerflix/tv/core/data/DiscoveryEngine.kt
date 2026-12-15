@@ -371,9 +371,11 @@ object DiscoveryEngine {
         val cutoff = nowMs - minAgeDays * DAY_MS
         return index.asSequence()
             .filter { it.isTitle() && it.untouched() && it.matches(typeFilter) }
-            .mapNotNull { dto -> CrossServerMerge.parseDateMs(
-                dto.dateCreated
-            )?.takeIf { it <= cutoff }?.let { dto to it } }
+            .mapNotNull { dto ->
+                CrossServerMerge.parseDateMs(
+                    dto.dateCreated
+                )?.takeIf { it <= cutoff }?.let { dto to it }
+            }
             .map { (dto, created) ->
                 // Gentle preference for things added recently-ish (1-6 months) and that fit the taste.
                 val ageDays = (nowMs - created) / DAY_MS

@@ -1171,7 +1171,11 @@ class ScreenshotGeneratorTest {
         }
         val channels = listOf(
             ch(
-                "ch_espn", "206", "ESPN HD", "art://still/espn/ESPN/0xFF3D0A0E/0xFFE50914", true,
+                "ch_espn",
+                "206",
+                "ESPN HD",
+                "art://still/espn/ESPN/0xFF3D0A0E/0xFFE50914",
+                true,
                 listOf(
                     prog(
                         "e1", "NBA: Celtics at Lakers", -45, 165, sports = true, live = true,
@@ -1184,7 +1188,11 @@ class ScreenshotGeneratorTest {
                 )
             ),
             ch(
-                "ch_hbo", "501", "HBO 4K", "art://still/hbo/HBO/0xFF14182B/0xFF00D2FF", true,
+                "ch_hbo",
+                "501",
+                "HBO 4K",
+                "art://still/hbo/HBO/0xFF14182B/0xFF00D2FF",
+                true,
                 listOf(
                     prog(
                         "h1",
@@ -1200,7 +1208,11 @@ class ScreenshotGeneratorTest {
                 )
             ),
             ch(
-                "ch_cnn", "202", "CNN", "art://still/cnn/CNN/0xFF3D0A0E/0xFFE53935", false,
+                "ch_cnn",
+                "202",
+                "CNN",
+                "art://still/cnn/CNN/0xFF3D0A0E/0xFFE53935",
+                false,
                 listOf(
                     prog("c1", "Anderson Cooper 360", -30, 60, news = true, live = true),
                     prog("c2", "CNN NewsNight", 30, 60, news = true, live = true),
@@ -1209,7 +1221,11 @@ class ScreenshotGeneratorTest {
                 )
             ),
             ch(
-                "ch_sci", "284", "Discovery Sci", "art://still/sci/SCIENCE/0xFF0E3A4C/0xFF1CC8B8", false,
+                "ch_sci",
+                "284",
+                "Discovery Sci",
+                "art://still/sci/SCIENCE/0xFF0E3A4C/0xFF1CC8B8",
+                false,
                 listOf(
                     prog(
                         "s1", "Cosmos: Possible Worlds", -15, 60, season = 1, ep = 3, episode = "Lost Cities of Life", series = true,
@@ -1221,7 +1237,11 @@ class ScreenshotGeneratorTest {
                 )
             ),
             ch(
-                "ch_cn", "120", "Cartoon Network", "art://still/cn/CARTOON NETWORK/0xFF1B1B1B/0xFFFFEB3B", false,
+                "ch_cn",
+                "120",
+                "Cartoon Network",
+                "art://still/cn/CARTOON NETWORK/0xFF1B1B1B/0xFFFFEB3B",
+                false,
                 listOf(
                     prog("k1", "Adventure Time", -10, 30, kids = true),
                     prog("k2", "Steven Universe", 20, 30, kids = true),
@@ -1231,7 +1251,11 @@ class ScreenshotGeneratorTest {
                 )
             ),
             ch(
-                "ch_food", "310", "Food Network", "art://still/food/FOOD/0xFF4A1E08/0xFFFF7043", false,
+                "ch_food",
+                "310",
+                "Food Network",
+                "art://still/food/FOOD/0xFF4A1E08/0xFFFF7043",
+                false,
                 listOf(
                     prog("f1", "Chopped", -20, 60, season = 58, ep = 4),
                     prog("f2", "Beat Bobby Flay", 40, 30),
@@ -1240,14 +1264,22 @@ class ScreenshotGeneratorTest {
                 )
             ),
             ch(
-                "ch_amc", "404", "AMC", "art://still/amc/AMC/0xFF102A12/0xFF66BB6A", false,
+                "ch_amc",
+                "404",
+                "AMC",
+                "art://still/amc/AMC/0xFF102A12/0xFF66BB6A",
+                false,
                 listOf(
                     prog("a1", "The Matrix", -60, 150, movie = true),
                     prog("a2", "The Matrix Reloaded", 90, 150, movie = true)
                 )
             ),
             ch(
-                "ch_natgeo", "330", "National Geographic", "art://still/natgeo/NAT GEO/0xFF2A2A0E/0xFFFFD600", false,
+                "ch_natgeo",
+                "330",
+                "National Geographic",
+                "art://still/natgeo/NAT GEO/0xFF2A2A0E/0xFFFFD600",
+                false,
                 listOf(
                     prog("n1", "Life Below Zero", 0, 60),
                     prog("n2", "Wicked Tuna", 60, 60),

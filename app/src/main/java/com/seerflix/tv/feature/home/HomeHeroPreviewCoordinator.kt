@@ -39,7 +39,8 @@ internal class HomeHeroPreviewCoordinator(
             val state = _uiState.value
             if (_featuredState.value.previewStream == null && state.profile?.let {
                     it.autoplayPreviews && !it.reduceMotion
-                } == true) {
+                } == true
+            ) {
                 onItemFocused(featured, force = true)
             }
         }

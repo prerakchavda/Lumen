@@ -330,13 +330,16 @@ internal fun CatchupDialog(state: IptvCatchupState, onPlay: (IptvProgramme) -> U
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
         val nowSec = System.currentTimeMillis() / 1000
         // Panels that flag recorded shows: list only those. Others don't flag any: list the archive window.
-        val shows = state.programmes.let { all -> if (all.any {
-                it.hasArchive
-            }) {
-            all.filter { it.hasArchive || it.isOnAir(nowSec) }
-        } else {
-            all
-        } }
+        val shows = state.programmes.let { all ->
+            if (all.any {
+                    it.hasArchive
+                }
+            ) {
+                all.filter { it.hasArchive || it.isOnAir(nowSec) }
+            } else {
+                all
+            }
+        }
         when {
             state.loading -> Text(S.iptvCatchupLoading, color = TiviPalette.textMuted, fontSize = 14.sp)
             state.failed -> Text(S.iptvCatchupFailed, color = TiviPalette.textSecondary, fontSize = 14.sp)

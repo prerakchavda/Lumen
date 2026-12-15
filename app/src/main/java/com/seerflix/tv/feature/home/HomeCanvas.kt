@@ -665,7 +665,9 @@ internal fun HomeMainCanvas(
                                 ) {
                                     Text(
                                         text = if (isFiltered) {
-                                            strings.homeNoTitlesMatch.format(state.availabilityFilter.localized(strings))
+                                            strings.homeNoTitlesMatch.format(
+                                                state.availabilityFilter.localized(strings)
+                                            )
                                         } else {
                                             strings.homeNothingYet
                                         },

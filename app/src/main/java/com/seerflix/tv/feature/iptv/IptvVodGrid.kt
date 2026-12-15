@@ -72,9 +72,13 @@ internal fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult
             when (state.selectedCategoryId) {
                 IptvVirtualCategory.CONTINUE -> S.iptvEmptyContinueMovies
                 IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavMovies
-                else -> if (state.query.isNotBlank()) S.iptvNoMoviesMatch.format(
-                    state.query.trim()
-                ) else S.iptvNoMoviesInCategory
+                else -> if (state.query.isNotBlank()) {
+                    S.iptvNoMoviesMatch.format(
+                        state.query.trim()
+                    )
+                } else {
+                    S.iptvNoMoviesInCategory
+                }
             }
         )
         return
@@ -230,9 +234,13 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
         EmptyBox(
             when (state.selectedCategoryId) {
                 IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavSeries
-                else -> if (state.query.isNotBlank()) S.iptvNoSeriesMatch.format(
-                    state.query.trim()
-                ) else S.iptvNoSeriesInCategory
+                else -> if (state.query.isNotBlank()) {
+                    S.iptvNoSeriesMatch.format(
+                        state.query.trim()
+                    )
+                } else {
+                    S.iptvNoSeriesInCategory
+                }
             }
         )
         return

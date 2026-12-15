@@ -91,7 +91,12 @@ internal object CrossServerMerge {
         var best: JellyfinUserDataDto? = primary
         var bestMs = if (hasProgress(
                 primary
-            )) parseDateMs(primary?.lastPlayedDate) ?: Long.MIN_VALUE else Long.MIN_VALUE
+            )
+        ) {
+            parseDateMs(primary?.lastPlayedDate) ?: Long.MIN_VALUE
+        } else {
+            Long.MIN_VALUE
+        }
         var bestHasProgress = hasProgress(primary)
         for (i in 1 until copies.size) {
             val candidate = copies[i]

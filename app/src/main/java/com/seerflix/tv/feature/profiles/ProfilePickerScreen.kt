@@ -149,7 +149,10 @@ fun ProfilePickerContent(
                 androidx.compose.runtime.withFrameNanos { }
                 if (runCatching {
                         firstTileFocusRequester.requestFocus(FocusDirection.Enter)
-                    }.getOrDefault(false)) return@LaunchedEffect
+                    }.getOrDefault(false)
+                ) {
+                    return@LaunchedEffect
+                }
             }
         }
     }
@@ -223,9 +226,13 @@ fun ProfilePickerContent(
 
                 AddProfileTile(
                     onClick = onOpenAddProfile,
-                    modifier = if (state.profiles.isEmpty()) Modifier.focusRequester(
-                        firstTileFocusRequester
-                    ) else Modifier
+                    modifier = if (state.profiles.isEmpty()) {
+                        Modifier.focusRequester(
+                            firstTileFocusRequester
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
             }
         }
@@ -953,10 +960,14 @@ private fun ProfileSettingsDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         WatchTimeRules.LIMIT_CHOICES_MINUTES.forEach { minutes ->
                             PrefChip(
-                                label = if (minutes == 0) strings.optionOff else WatchTimeRules.formatDuration(
-                                    minutes.toLong(),
-                                    strings
-                                ),
+                                label = if (minutes == 0) {
+                                    strings.optionOff
+                                } else {
+                                    WatchTimeRules.formatDuration(
+                                        minutes.toLong(),
+                                        strings
+                                    )
+                                },
                                 selected = dailyWatchLimit == minutes,
                                 onClick = { dailyWatchLimit = minutes },
                                 modifier = Modifier.weight(1f)
@@ -1158,11 +1169,15 @@ private fun PreferenceSwitchRow(
             .clip(RoundedCornerShape(6.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)
             .then(
-                if (focused) Modifier.border(
-                    focusRing(2.dp),
-                    colors.focusBorder,
-                    RoundedCornerShape(6.dp)
-                ) else Modifier
+                if (focused) {
+                    Modifier.border(
+                        focusRing(2.dp),
+                        colors.focusBorder,
+                        RoundedCornerShape(6.dp)
+                    )
+                } else {
+                    Modifier
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onToggle)
@@ -1430,11 +1445,15 @@ private fun DialogButton(
                 }
             )
             .then(
-                if (focused) Modifier.border(
-                    focusRing(2.dp),
-                    colors.focusBorder,
-                    RoundedCornerShape(6.dp)
-                ) else Modifier
+                if (focused) {
+                    Modifier.border(
+                        focusRing(2.dp),
+                        colors.focusBorder,
+                        RoundedCornerShape(6.dp)
+                    )
+                } else {
+                    Modifier
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),

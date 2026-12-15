@@ -1074,9 +1074,13 @@ class SessionPreferences private constructor(
             runCatching {
                 File(dir, "home_cache").listFiles()?.forEach { file ->
                     if (file.isFile && file.name.endsWith(".json")) {
-                        val prefix = runCatching { file.bufferedReader().use { r -> r.readText().take(
-                            512
-                        ) } }.getOrDefault("")
+                        val prefix = runCatching {
+                            file.bufferedReader().use { r ->
+                                r.readText().take(
+                                    512
+                                )
+                            }
+                        }.getOrDefault("")
                         if (prefix.contains("p=$profileId|")) file.delete()
                     }
                 }
@@ -1129,9 +1133,11 @@ class SessionPreferences private constructor(
         val raw = dataStore.data.first()[Keys.traktToken(userId)] ?: return null
         val plain = SecretCipher.decrypt(raw)
         if (plain.isBlank()) return null
-        return runCatching { json.decodeFromString<TraktTokenDto>(
-            plain
-        ) }.getOrNull()?.takeIf { it.accessToken.isNotBlank() }
+        return runCatching {
+            json.decodeFromString<TraktTokenDto>(
+                plain
+            )
+        }.getOrNull()?.takeIf { it.accessToken.isNotBlank() }
     }
 
     suspend fun saveTraktToken(userId: String, token: TraktTokenDto?) {

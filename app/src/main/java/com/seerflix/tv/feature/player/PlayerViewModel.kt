@@ -16,14 +16,14 @@ import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.SeriesTrackChoice
-import com.seerflix.tv.core.model.WatchTimeRules
-import java.time.LocalDateTime
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleSelectionMode
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.VideoResizeMode
+import com.seerflix.tv.core.model.WatchTimeRules
+import com.seerflix.tv.core.network.JellyfinSocketClient
+import com.seerflix.tv.core.network.ServerEvent
 import com.seerflix.tv.core.network.SessionPreferences
-import com.seerflix.tv.core.player.AudioDelayProcessor
 import com.seerflix.tv.core.player.ExternalPlayerHelper
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.NextEpisodeInfo
@@ -34,28 +34,25 @@ import com.seerflix.tv.core.player.QueueEntry
 import com.seerflix.tv.core.player.SubtitleTrackSelector
 import com.seerflix.tv.core.player.SyncPlayAction
 import com.seerflix.tv.core.player.SyncPlayManager
-import com.seerflix.tv.core.network.JellyfinSocketClient
-import com.seerflix.tv.core.network.ServerEvent
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.filterIsInstance
 import com.seerflix.tv.core.player.YouTubeTrailerResolver
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import java.time.LocalDateTime
 import javax.inject.Inject
 
 @HiltViewModel
@@ -80,14 +77,24 @@ class PlayerViewModel @Inject constructor(
         get() = prefs.cachedSoftwareAudioDecoding
 
     private val initialItemId: String = savedStateHandle.get<String>("itemId").orEmpty()
-    private val initialMediaSourceId: String? = savedStateHandle.get<String>("mediaSourceId")?.takeIf { it.isNotBlank() }
-    private val initialAudioStreamIndex: Int? = savedStateHandle.get<String>("audioIndex")?.toIntOrNull()?.takeIf { it >= 0 }
+    private val initialMediaSourceId: String? = savedStateHandle.get<String>(
+        "mediaSourceId"
+    )?.takeIf { it.isNotBlank() }
+    private val initialAudioStreamIndex: Int? = savedStateHandle.get<String>("audioIndex")?.toIntOrNull()?.takeIf {
+        it >= 0
+    }
+
     /** A Jellyfin subtitle index, [PlayerTrackSelection.SUBTITLE_OFF], or null (automatic). */
     private val initialSubtitleSelection: Int? = savedStateHandle.get<String>("subtitleIndex")?.toIntOrNull()
         ?.takeIf { it >= 0 || it == PlayerTrackSelection.SUBTITLE_OFF }
-    private val trailerYoutubeKey: String? = savedStateHandle.get<String>("youtubeKey")?.takeIf { it.isNotBlank() && it != "none" }
-    private val localTrailerId: String? = savedStateHandle.get<String>("localTrailerId")?.takeIf { it.isNotBlank() && it != "none" }
+    private val trailerYoutubeKey: String? = savedStateHandle.get<String>("youtubeKey")?.takeIf {
+        it.isNotBlank() && it != "none"
+    }
+    private val localTrailerId: String? = savedStateHandle.get<String>("localTrailerId")?.takeIf {
+        it.isNotBlank() && it != "none"
+    }
     private val trailerTitle: String? = savedStateHandle.get<String>("title")?.takeIf { it.isNotBlank() }
+
     /** Start position handed over by "Play on" from another app or by a SyncPlay group. */
     private val initialStartMs: Long? = savedStateHandle.get<String>("startMs")?.toLongOrNull()?.takeIf { it >= 0L }
     private val startFromBeginning: Boolean = savedStateHandle.get<String>("fromStart") == "true"
@@ -105,6 +112,7 @@ class PlayerViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         PlayerUiState(audioPassthroughEnabled = prefs.cachedAudioPassthroughEnabled)
     )
+    private val settings = PlaybackSettingsCoordinator(viewModelScope, _uiState, authRepository)
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     /** UI strings for the active profile's language, read when a message is produced. */
@@ -119,16 +127,21 @@ class PlayerViewModel @Inject constructor(
 
     /** The in-flight item/trailer load; a newer load cancels it so a stale result can't win. */
     private var loadJob: Job? = null
+
     /** The item the last loadItem() asked for (differs from session.itemId while it loads or after it failed). */
     private var requestedItemId: String? = null
+
     /** True when onPlaybackError pinned a transcode quality; the next item starts at AUTO again. */
     private var qualityPinnedByError = false
+
     /** Item+source key that already fell back from silent/failed DirectPlay audio to server audio transcode. */
     private var audioTranscodeFallbackKey: String? = null
 
     private val cinemaIntroQueue = com.seerflix.tv.core.player.CinemaIntroQueue()
+
     /** Timed clear of [PlayerUiState.feedbackMessage]. */
     private var feedbackJob: Job? = null
+
     /**
      * Where playback was when the player screen left composition while this ViewModel stayed in
      * the back stack (a remote "show details" command or a deep link pushed a screen on top).
@@ -162,21 +175,31 @@ class PlayerViewModel @Inject constructor(
         )
         return true
     }
+
     /** Whether the last loadItem() asked to skip Cinema Intros / was an intro clip (for Retry). */
     private var requestedSkipCinemaIntros = false
     private var requestedIsCinemaIntroClip = false
+
     /** Whether the current play session's subtitle pick has been applied to its tracks. */
     private var subtitlePickApplied = false
+
     /** The "now playing" entry this ViewModel published (a newer player may have replaced it). */
     private var ownNowPlaying: QueueEntry? = null
 
     private val drawer = PlayerEpisodeDrawerCoordinator(viewModelScope, _uiState, catalogRepository) { activeUserId }
     private val reporting = PlayerReportingCoordinator(
-        _uiState, playbackManager, traktAccount, { activeUserId }, { drawer.seriesTmdbId },
+        _uiState,
+        playbackManager,
+        traktAccount,
+        { activeUserId },
+        { drawer.seriesTmdbId },
         catalogRepository::invalidateDetailsCache
     )
     private val remoteSubtitles = PlayerRemoteSubtitleCoordinator(
-        viewModelScope, _uiState, playbackManager, { strings }
+        viewModelScope,
+        _uiState,
+        playbackManager,
+        { strings }
     ) { itemId, position, existingTracks ->
         reportStopped(position)
         loadItem(itemId, resumeOverrideMs = position, preselectNewSubtitleExcluding = existingTracks)
@@ -184,7 +207,10 @@ class PlayerViewModel @Inject constructor(
 
     private val assSubtitles = PlayerAssSubtitleCoordinator(viewModelScope, _uiState, mediaHttpClient)
     private val liveChannels = PlayerLiveChannelCoordinator(
-        viewModelScope, _uiState, authRepository, { strings },
+        viewModelScope,
+        _uiState,
+        authRepository,
+        { strings },
         { message -> showFeedback(message) },
         { position, report -> reportStopped(position, report) }
     ) { id ->
@@ -206,7 +232,9 @@ class PlayerViewModel @Inject constructor(
                     val live = st.session?.takeIf { it.isLiveTv }?.itemId
                     if (live != null && st.showLiveScores && st.liveTvChannels.isNotEmpty()) {
                         listOfNotNull(live, st.previousLiveChannelId)
-                    } else emptyList()
+                    } else {
+                        emptyList()
+                    }
                 }
                 .distinctUntilChanged()
                 .collectLatest { channelIds ->
@@ -233,15 +261,17 @@ class PlayerViewModel @Inject constructor(
         // A trailer player has nothing to do with the app-wide play queue (an earlier Play All /
         // Shuffle may still be in it): no queue Next / Previous on trailers.
         val isTrailerPlayer = !trailerYoutubeKey.isNullOrBlank() || !localTrailerId.isNullOrBlank()
-        if (!isTrailerPlayer) viewModelScope.launch {
-            playbackQueueManager.state.collect { q ->
-                _uiState.update {
-                    it.copy(
-                        hasQueueNext = q.hasNext,
-                        hasQueuePrevious = q.hasPrevious,
-                        queuePositionLabel = q.positionLabel,
-                        queueNextTitle = q.nextEntry?.title
-                    )
+        if (!isTrailerPlayer) {
+            viewModelScope.launch {
+                playbackQueueManager.state.collect { q ->
+                    _uiState.update {
+                        it.copy(
+                            hasQueueNext = q.hasNext,
+                            hasQueuePrevious = q.hasPrevious,
+                            queuePositionLabel = q.positionLabel,
+                            queueNextTitle = q.nextEntry?.title
+                        )
+                    }
                 }
             }
         }
@@ -356,14 +386,20 @@ class PlayerViewModel @Inject constructor(
         val audio = SubtitleTrackSelector.normalizeLanguage(audioLang)
         val subtitle = if (subtitleLang == SeriesTrackChoice.SUBTITLES_OFF) {
             SeriesTrackChoice.SUBTITLES_OFF
-        } else SubtitleTrackSelector.normalizeLanguage(subtitleLang)
+        } else {
+            SubtitleTrackSelector.normalizeLanguage(subtitleLang)
+        }
         if (audio == null && subtitle == null && speed == null) return
         viewModelScope.launch {
             val profileId = authRepository.activeProfileFlow.first()?.id ?: return@launch
             authRepository.updateProfile(profileId) {
                 it.copy(
                     seriesTrackChoices = com.seerflix.tv.core.model.UserProfile.withSeriesTrackChoice(
-                        it.seriesTrackChoices, seriesId, audio, subtitle, speed
+                        it.seriesTrackChoices,
+                        seriesId,
+                        audio,
+                        subtitle,
+                        speed
                     )
                 )
             }
@@ -453,7 +489,9 @@ class PlayerViewModel @Inject constructor(
         val quality = if (!isSameItem && qualityPinnedByError && qualityOverride == _uiState.value.selectedQuality) {
             qualityPinnedByError = false
             QualityPreset.AUTO
-        } else qualityOverride
+        } else {
+            qualityOverride
+        }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update {
@@ -511,7 +549,9 @@ class PlayerViewModel @Inject constructor(
             // Only the picker's choice for the item the player was opened with goes to PlaybackInfo.
             val resolvedInitialSubIndex = if (!isSameItem && itemId == initialItemId) {
                 initialSubtitleSelection?.takeIf { it >= 0 }
-            } else null
+            } else {
+                null
+            }
             _uiState.update {
                 it.copy(
                     autoplayNextEpisode = profile.autoplayNextEpisode,
@@ -524,10 +564,12 @@ class PlayerViewModel @Inject constructor(
                     subtitlePosition = profile.subtitlePosition,
                     autoSkipIntro = profile.autoSkipIntro,
                     autoSkipRecap = profile.autoSkipRecap,
-                    nightModeEnabled = if (isSameItem) it.nightModeEnabled else {
-                        nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
+                    nightModeEnabled = if (isSameItem) {
+                        it.nightModeEnabled
+                    } else {
+                        settings.nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
                             WatchTimeRules.isNightModeHour(LocalDateTime.now())
-                        profile.nightModeEnabled || nightModeOnByClock
+                        profile.nightModeEnabled || settings.nightModeOnByClock
                     },
                     autoSkipCommercials = profile.autoSkipCommercials,
                     preferAudioDescription = profile.preferAudioDescription,
@@ -598,7 +640,9 @@ class PlayerViewModel @Inject constructor(
                         prepared.session.copy(
                             resumeTicks = (prepared.session.resumeTicks - profile.resumeRewindSeconds * 10_000_000L).coerceAtLeast(0L)
                         )
-                    } else prepared.session
+                    } else {
+                        prepared.session
+                    }
                     if (isCinemaIntroClip) {
                         adjustedSession = adjustedSession.copy(
                             isCinemaIntro = true,
@@ -694,10 +738,14 @@ class PlayerViewModel @Inject constructor(
                         adjustedSession.seriesId?.takeIf { it.isNotBlank() }?.let { sid ->
                             profile.seriesTrackChoices.firstOrNull { it.seriesId == sid }
                         }
-                    } else null
+                    } else {
+                        null
+                    }
                     val seriesAudioIndex = if (resolvedAudioIndex == null && mappedAudio == null) {
                         seriesChoice?.audioLang?.let { lang -> seriesAudioTrackIndex(adjustedSession, lang) }
-                    } else null
+                    } else {
+                        null
+                    }
                     if (adjustedSession.isHls && seriesAudioIndex != null &&
                         seriesAudioIndex != adjustedSession.activeAudioStreamIndex
                     ) {
@@ -948,7 +996,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     /** A parent's PIN on the time's-up screen: [minutes] more, then playback picks up again. */
-    suspend fun grantMoreWatchTime(pin: String, minutes: Int, positionMs: Long): com.seerflix.tv.core.player.WatchTimeGrantor.Result {
+    suspend fun grantMoreWatchTime(
+        pin: String,
+        minutes: Int,
+        positionMs: Long
+    ): com.seerflix.tv.core.player.WatchTimeGrantor.Result {
         val profileId = watchTime.currentProfileId ?: return com.seerflix.tv.core.player.WatchTimeGrantor.Result.WrongPin
         val result = watchTimeGrantor.grant(profileId, pin, minutes)
         if (result == com.seerflix.tv.core.player.WatchTimeGrantor.Result.Granted) retryPlayback(positionMs)
@@ -1204,7 +1256,12 @@ class PlayerViewModel @Inject constructor(
         )
         reportStopped(currentPosMs)
         // Same title, so it keeps its place in the queue (loadItem would otherwise clear it).
-        if (otherCopyId != null) playbackQueueManager.replaceCurrentItemId(otherCopyId, expectedCurrentId = session.itemId)
+        if (otherCopyId != null) {
+            playbackQueueManager.replaceCurrentItemId(
+                otherCopyId,
+                expectedCurrentId = session.itemId
+            )
+        }
         loadItem(
             itemId = otherCopyId ?: session.itemId,
             mediaSourceIdOverride = mediaSourceId,
@@ -1325,7 +1382,14 @@ class PlayerViewModel @Inject constructor(
         if (!syncPlayManager.isActive) return
         val ticks = positionMs.coerceAtLeast(0L) * 10_000L
         viewModelScope.launch {
-            if (ready) syncPlayManager.reportReady(ticks, isPlaying) else syncPlayManager.reportBuffering(ticks, isPlaying)
+            if (ready) {
+                syncPlayManager.reportReady(
+                    ticks,
+                    isPlaying
+                )
+            } else {
+                syncPlayManager.reportBuffering(ticks, isPlaying)
+            }
         }
     }
 
@@ -1406,17 +1470,8 @@ class PlayerViewModel @Inject constructor(
     fun setVideoResizeMode(mode: VideoResizeMode) {
         _uiState.update { it.copy(videoResizeMode = mode) }
     }
-
-    fun adjustAudioOffset(deltaMs: Long) {
-        _uiState.update {
-            val next = (it.audioOffsetMs + deltaMs).coerceIn(-AudioDelayProcessor.MAX_OFFSET_MS, AudioDelayProcessor.MAX_OFFSET_MS)
-            it.copy(audioOffsetMs = next)
-        }
-    }
-
-    fun resetAudioOffset() {
-        _uiState.update { it.copy(audioOffsetMs = 0L) }
-    }
+    fun adjustAudioOffset(deltaMs: Long) = settings.adjustAudioOffset(deltaMs)
+    fun resetAudioOffset() = settings.resetAudioOffset()
 
     fun setSleepTimer(option: SleepTimerOption) {
         val nowMs = System.currentTimeMillis()
@@ -1476,24 +1531,9 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun adjustSubtitleOffset(deltaMs: Long) {
-        _uiState.update {
-            val next = (it.subtitleOffsetMs + deltaMs).coerceIn(-60_000L, 60_000L)
-            it.copy(subtitleOffsetMs = next)
-        }
-    }
-
-    fun resetSubtitleOffset() {
-        _uiState.update { it.copy(subtitleOffsetMs = 0L) }
-    }
-
-    fun toggleAutoSkipIntro() {
-        val next = !_uiState.value.autoSkipIntro
-        _uiState.update { it.copy(autoSkipIntro = next) }
-        viewModelScope.launch {
-            authRepository.updatePlaybackPreferences(autoSkipIntro = next)
-        }
-    }
+    fun adjustSubtitleOffset(deltaMs: Long) = settings.adjustSubtitleOffset(deltaMs)
+    fun resetSubtitleOffset() = settings.resetSubtitleOffset()
+    fun toggleAutoSkipIntro() = settings.toggleAutoSkipIntro()
 
     private var postPlayJob: Job? = null
 
@@ -1538,69 +1578,16 @@ class PlayerViewModel @Inject constructor(
         loadItem(id)
     }
 
-    fun toggleAutoSkipCommercials() {
-        val next = !_uiState.value.autoSkipCommercials
-        _uiState.update { it.copy(autoSkipCommercials = next) }
-        viewModelScope.launch {
-            val profile = authRepository.activeProfileFlow.first() ?: return@launch
-            authRepository.updateProfile(profile.id) { it.copy(autoSkipCommercials = next) }
-        }
-    }
-
-    /** Night mode is on only because of the automatic night-time setting (not saved as on). */
-    private var nightModeOnByClock = false
-
-    fun toggleNightMode() {
-        val next = !_uiState.value.nightModeEnabled
-        _uiState.update { it.copy(nightModeEnabled = next) }
-        if (nightModeOnByClock) {
-            // Switched off over the automatic setting: for this session only.
-            nightModeOnByClock = false
-            return
-        }
-        viewModelScope.launch {
-            authRepository.updatePlaybackPreferences(nightModeEnabled = next)
-        }
-    }
-
-    fun toggleAutoSkipRecap() {
-        val next = !_uiState.value.autoSkipRecap
-        _uiState.update { it.copy(autoSkipRecap = next) }
-        viewModelScope.launch {
-            authRepository.updatePlaybackPreferences(autoSkipRecap = next)
-        }
-    }
-
-    fun setFrameRateMatchMode(mode: FrameRateMatchMode) {
-        _uiState.update { it.copy(frameRateMatchMode = mode) }
-        viewModelScope.launch {
-            authRepository.updatePlaybackPreferences(frameRateMatchMode = mode)
-        }
-    }
-
-    fun setSubtitleAppearance(fontScale: Float, bgAlpha: Float) {
-        _uiState.update { it.copy(subtitleFontScale = fontScale, subtitleBackgroundAlpha = bgAlpha) }
-        viewModelScope.launch {
-            authRepository.updateSubtitleAppearance(fontScale, bgAlpha)
-        }
-    }
-
+    fun toggleAutoSkipCommercials() = settings.toggleAutoSkipCommercials()
+    fun toggleNightMode() = settings.toggleNightMode()
+    fun toggleAutoSkipRecap() = settings.toggleAutoSkipRecap()
+    fun setFrameRateMatchMode(mode: FrameRateMatchMode) = settings.setFrameRateMatchMode(mode)
+    fun setSubtitleAppearance(fontScale: Float, bgAlpha: Float) = settings.setSubtitleAppearance(fontScale, bgAlpha)
     fun setSubtitleStyle(
         textColor: com.seerflix.tv.core.model.SubtitleTextColor? = null,
         edgeStyle: com.seerflix.tv.core.model.SubtitleEdgeStyle? = null,
         position: com.seerflix.tv.core.model.SubtitlePosition? = null
-    ) {
-        _uiState.update {
-            it.copy(
-                subtitleTextColor = textColor ?: it.subtitleTextColor,
-                subtitleEdgeStyle = edgeStyle ?: it.subtitleEdgeStyle,
-                subtitlePosition = position ?: it.subtitlePosition
-            )
-        }
-        viewModelScope.launch {
-            authRepository.updateSubtitleStyle(textColor, edgeStyle, position)
-        }
-    }
+    ) = settings.setSubtitleStyle(textColor, edgeStyle, position)
 
     fun toggleStreamInfo() {
         _uiState.update { it.copy(showStreamInfo = !it.showStreamInfo) }
@@ -1735,7 +1722,11 @@ class PlayerViewModel @Inject constructor(
 
     fun surfChannel(delta: Int, currentPosMs: Long, reportState: PlaybackReportState? = null): Boolean =
         liveChannels.surfChannel(delta, currentPosMs, reportState)
-    fun tuneChannel(channel: com.seerflix.tv.core.model.LiveTvChannel, currentPosMs: Long, reportState: PlaybackReportState? = null) =
+    fun tuneChannel(
+        channel: com.seerflix.tv.core.model.LiveTvChannel,
+        currentPosMs: Long,
+        reportState: PlaybackReportState? = null
+    ) =
         liveChannels.tuneChannel(channel, currentPosMs, reportState)
     fun tuneChannelByNumber(number: String, currentPosMs: Long, reportState: PlaybackReportState? = null): Boolean =
         liveChannels.tuneChannelByNumber(number, currentPosMs, reportState)
@@ -1764,10 +1755,12 @@ class PlayerViewModel @Inject constructor(
 
     private companion object {
         const val TRAILER_RESOLVE_TIMEOUT_MS = 15_000L
+
         /** Sentinel: keep the current version (same item only). Compared by identity. */
         val KEEP_SOURCE: String = String(charArrayOf('\u0000'))
         const val KEEP_BURN_IN = Int.MIN_VALUE
         const val KEEP_AUDIO_INDEX = Int.MIN_VALUE
+
         /** Sentinel: carry the current subtitle selection over (same item) / initial pick. */
         const val KEEP_SUBTITLE = Int.MIN_VALUE
         const val FEEDBACK_MS = 4_000L

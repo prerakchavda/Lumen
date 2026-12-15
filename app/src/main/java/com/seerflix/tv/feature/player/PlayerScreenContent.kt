@@ -315,10 +315,14 @@ internal fun BoxScope.PlayerScreenContent(
                     typed,
                     allowPrefix = true
                 )
-                if (target != null) "CH $typed  →  ${listOfNotNull(
-                    target.number,
-                    target.name
-                ).joinToString(" ")}" else "CH $typed"
+                if (target != null) {
+                    "CH $typed  →  ${listOfNotNull(
+                        target.number,
+                        target.name
+                    ).joinToString(" ")}"
+                } else {
+                    "CH $typed"
+                }
             }
             (channelHud ?: subtitleOffsetHudText ?: audioOffsetHudText ?: sleepTimerHudText ?: syncPlayNotice ?: state.feedbackMessage)?.let { hudText ->
                 Box(

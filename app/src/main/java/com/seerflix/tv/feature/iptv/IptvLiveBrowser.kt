@@ -104,9 +104,13 @@ internal fun LiveContent(
             when (state.selectedCategoryId) {
                 IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavChannels
                 IptvVirtualCategory.RECENT -> S.iptvEmptyRecentChannels
-                else -> if (state.query.isNotBlank()) S.iptvNoChannelsMatch.format(
-                    state.query.trim()
-                ) else S.iptvNoChannelsInCategory
+                else -> if (state.query.isNotBlank()) {
+                    S.iptvNoChannelsMatch.format(
+                        state.query.trim()
+                    )
+                } else {
+                    S.iptvNoChannelsInCategory
+                }
             }
         )
         return
@@ -166,9 +170,13 @@ internal fun LiveContent(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     now.title,
-                                    color = if (focused) TiviPalette.textPrimary.copy(
-                                        alpha = 0.85f
-                                    ) else TiviPalette.textSecondary,
+                                    color = if (focused) {
+                                        TiviPalette.textPrimary.copy(
+                                            alpha = 0.85f
+                                        )
+                                    } else {
+                                        TiviPalette.textSecondary
+                                    },
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -299,11 +307,13 @@ private fun ChannelPreview(
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallButton(S.iptvWatch, primary = true) { onWatch(channel) }
-            if (channel.hasArchive) SmallButton(
-                S.iptvCatchup,
-                primary = false,
-                icon = Icons.Filled.History
-            ) { onCatchup(channel) }
+            if (channel.hasArchive) {
+                SmallButton(
+                    S.iptvCatchup,
+                    primary = false,
+                    icon = Icons.Filled.History
+                ) { onCatchup(channel) }
+            }
             SmallButton(
                 if (isFavorite) S.iptvRemoveFavorite else S.iptvAddFavorite,
                 primary = false,

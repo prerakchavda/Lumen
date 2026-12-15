@@ -350,9 +350,13 @@ fun LibraryScreen(
                                     )
                                     else -> Modifier
                                 }.then(
-                                    if (returnTargetId != null && item.id == returnTargetId) Modifier.focusRequester(
-                                        lastFocusedRequester
-                                    ) else Modifier
+                                    if (returnTargetId != null && item.id == returnTargetId) {
+                                        Modifier.focusRequester(
+                                            lastFocusedRequester
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                             )
                         }
@@ -401,9 +405,13 @@ fun LibraryScreen(
                         label = letter,
                         selected = state.letter == letter,
                         onClick = { viewModel.setLetter(letter) },
-                        modifier = if (state.letter == letter) Modifier.focusRequester(
-                            selectedLetterFocus
-                        ) else Modifier
+                        modifier = if (state.letter == letter) {
+                            Modifier.focusRequester(
+                                selectedLetterFocus
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
                 }
             }

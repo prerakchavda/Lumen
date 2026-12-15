@@ -671,7 +671,7 @@ class IptvViewModel @Inject constructor(
         if (query.isEmpty()) return this
         val words = searchForm(query).split(' ').filter { it.isNotBlank() }
         return filter { item ->
-            val n = searchForm(name(item));
+            val n = searchForm(name(item))
             words.all { it in n }
         }
     }
@@ -859,7 +859,7 @@ class IptvViewModel @Inject constructor(
         // No guide id: most panels have no listings for it, so don't spend a request.
         if (channel.epgChannelId.isNullOrBlank()) return
         repository.cachedNowAndNext(channel.streamId)?.let {
-            putEpg(channel.streamId, it);
+            putEpg(channel.streamId, it)
             return
         }
         requestListing(channel.streamId, timeline = false)

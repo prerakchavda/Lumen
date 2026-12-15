@@ -128,9 +128,11 @@ class IptvRepository internal constructor(
         val pass = password.ifEmpty { creds?.second.orEmpty() }
         val server = XtreamClient.normalizeServerUrl(serverInput)
             ?: return Result.failure(IllegalArgumentException("Enter the server address from your provider"))
-        if (user.isEmpty() || pass.isEmpty()) return Result.failure(
-            IllegalArgumentException("Enter your username and password")
-        )
+        if (user.isEmpty() || pass.isEmpty()) {
+            return Result.failure(
+                IllegalArgumentException("Enter your username and password")
+            )
+        }
         val account = IptvAccount(server, user, pass, userAgent.trim())
         return runCatching { client.authenticate(account) }.onSuccess { info ->
             clearCaches()

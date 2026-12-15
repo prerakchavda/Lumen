@@ -215,9 +215,13 @@ internal fun MultiviewContent(
                                             onFailed = { started -> onFailed(slot.slotId, started) },
                                             onFocused = { focusedSlotId = slot.slotId },
                                             onClick = { menuSlotId = slot.slotId },
-                                            modifier = if (index == 0) tileModifier.focusRequester(
-                                                firstTileFocus
-                                            ) else tileModifier
+                                            modifier = if (index == 0) {
+                                                tileModifier.focusRequester(
+                                                    firstTileFocus
+                                                )
+                                            } else {
+                                                tileModifier
+                                            }
                                         )
                                     }
                                 }

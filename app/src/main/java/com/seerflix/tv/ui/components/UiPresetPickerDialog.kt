@@ -128,9 +128,13 @@ fun UiPresetPickerCard(
                 preset = preset,
                 selected = preset == currentPreset,
                 onClick = { onSelectPreset(preset) },
-                modifier = if (preset == currentPreset) Modifier.focusRequester(
-                    selectedPresetFocusRequester
-                ) else Modifier
+                modifier = if (preset == currentPreset) {
+                    Modifier.focusRequester(
+                        selectedPresetFocusRequester
+                    )
+                } else {
+                    Modifier
+                }
             )
         }
 

@@ -14,14 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -32,11 +27,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
@@ -44,13 +37,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.AudioAttributes
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.Timeline
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -58,47 +52,38 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.common.MediaMetadata
-import com.seerflix.tv.core.player.SyncPlayAction
-import com.seerflix.tv.core.model.SleepTimerOption
-import com.seerflix.tv.core.model.SubtitleSelectionMode
-import com.seerflix.tv.feature.settings.localized
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.PlaybackSessionData
-import com.seerflix.tv.core.player.AudioDelayProcessor
-import com.seerflix.tv.core.player.ChannelDownmixProcessor
-import com.seerflix.tv.core.player.NightModeProcessor
+import com.seerflix.tv.core.model.SleepTimerOption
+import com.seerflix.tv.core.model.SubtitleSelectionMode
 import com.seerflix.tv.core.player.AudioDescriptionPicker
-import com.seerflix.tv.core.player.LiveRecovery
-import com.seerflix.tv.core.player.BufferingWatchdog
-import com.seerflix.tv.core.player.StablePlaybackEffect
-import com.seerflix.tv.core.player.WatchTimeEffect
 import com.seerflix.tv.core.player.AutoSkipHelper
+import com.seerflix.tv.core.player.BufferingWatchdog
 import com.seerflix.tv.core.player.FrameRateMatcher
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
-import com.seerflix.tv.core.player.OffsetSubtitleParserFactory
+import com.seerflix.tv.core.player.LiveRecovery
 import com.seerflix.tv.core.player.PlaybackReportState
 import com.seerflix.tv.core.player.PlayerTuning
-import com.seerflix.tv.core.player.SkipSegment
-import com.seerflix.tv.core.player.SkipSegmentType
+import com.seerflix.tv.core.player.StablePlaybackEffect
 import com.seerflix.tv.core.player.SubtitleTrackSelector
+import com.seerflix.tv.core.player.SyncPlayAction
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
+import com.seerflix.tv.core.player.WatchTimeEffect
+import com.seerflix.tv.feature.settings.localized
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicLong
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -114,50 +99,8 @@ fun PlayerScreen(
     val context = LocalContext.current
     val activity = remember(context) { FrameRateMatcher.findActivity(context) }
 
-    val subtitleOffsetUsRef = remember { AtomicLong(0L) }
-    val audioDelayProcessor = remember { AudioDelayProcessor() }
-    val nightModeProcessor = remember { NightModeProcessor() }
-    val channelDownmixProcessor = remember {
-        ChannelDownmixProcessor(
-            initialMaxOutputChannels = if (state.stereoDownmixEnabled) 2 else state.sinkMaxPcmChannels
-        )
-    }
-    // The audio sink (HDMI passthrough vs. local PCM decoding) is fixed when the renderers are
-    // built, so toggling passthrough builds a new player; the VM reloads the item into it.
-    val audioPassthroughForPlayer = state.audioPassthroughEnabled
-    val player = remember(context, audioPassthroughForPlayer) {
-        val subtitleParserFactory = OffsetSubtitleParserFactory { subtitleOffsetUsRef.get() }
-        val upstreamFactory = OkHttpDataSource.Factory(viewModel.mediaHttpClient)
-        val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, upstreamFactory))
-            .setSubtitleParserFactory(subtitleParserFactory)
-            .experimentalParseSubtitlesDuringExtraction(true)
-        ExoPlayer.Builder(
-            context,
-            PlayerTuning.buildRenderersFactory(
-                context = context,
-                enableSoftwareAudioDecoding = viewModel.softwareAudioDecodingEnabled,
-                audioDelayProcessor = audioDelayProcessor,
-                nightModeProcessor = nightModeProcessor,
-                channelDownmixProcessor = channelDownmixProcessor,
-                audioPassthroughEnabled = audioPassthroughForPlayer
-            )
-        )
-            .setMediaSourceFactory(mediaSourceFactory)
-            // Faster start + a heap-bounded buffer so 4K remuxes can't OOM 2 GB sticks.
-            .setLoadControl(PlayerTuning.buildLoadControl())
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build(),
-                /* handleAudioFocus = */ true
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .build()
-            .apply {
-                playWhenReady = true
-            }
-    }
+    val engine = rememberPlaybackEngine(state, viewModel)
+    val player = engine.player
     // For long-running effects that aren't restarted when the player is rebuilt.
     val currentPlayer by rememberUpdatedState(player)
 
@@ -193,20 +136,26 @@ fun PlayerScreen(
     var syncPlayNotice by overlay.syncPlayNotice
     var channelNumberBuffer by overlay.channelNumberBuffer
     var behindLiveWindowRetries by remember { mutableIntStateOf(0) }
+
     /** Live TV: this stream has played (so an error is a drop to reconnect, not a bad URL). */
     var liveStreamStarted by remember { mutableStateOf(false) }
+
     /** Live TV: reconnects since the stream last played; reset once it plays again. */
     var liveReconnects by remember { mutableIntStateOf(0) }
+
     /** Live TV: fresh sessions opened for [liveFreshSessionsChannel] since it last played. */
     var liveFreshSessions by remember { mutableIntStateOf(0) }
     var liveFreshSessionsChannel by remember { mutableStateOf<String?>(null) }
+
     /**
      * Live TV timeshift: how far playback is behind the live edge, or null when the stream has no
      * seekable live window (then there is no rewind, only pause).
      */
     var liveBehindMs by overlay.liveBehindMs
+
     /** Live TV: the viewer paused or rewound on purpose, so playing behind live is wanted. */
     var liveViewerTimeshifted by remember { mutableStateOf(false) }
+
     /** Live TV: the stream rebuffered since it was last at the live edge. */
     var liveRebufferedSinceLive by remember { mutableStateOf(false) }
     var transientIoRetries by remember { mutableIntStateOf(0) }
@@ -394,7 +343,11 @@ fun PlayerScreen(
                     // Paused live TV resumes where it was paused (when the stream allows it).
                     liveViewerTimeshifted = true
                 }
-                viewModel.reportProgress(player.currentPosition.coerceAtLeast(0L), !playWhenReady, buildLiveReportState())
+                viewModel.reportProgress(
+                    player.currentPosition.coerceAtLeast(0L),
+                    !playWhenReady,
+                    buildLiveReportState()
+                )
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -403,13 +356,17 @@ fun PlayerScreen(
                     Player.STATE_BUFFERING -> {
                         if (liveStreamStarted) liveRebufferedSinceLive = true
                         viewModel.reportSyncPlayState(
-                            ready = false, positionMs = player.currentPosition, isPlaying = player.playWhenReady
+                            ready = false,
+                            positionMs = player.currentPosition,
+                            isPlaying = player.playWhenReady
                         )
                     }
                     Player.STATE_READY -> {
                         liveStreamStarted = true
                         viewModel.reportSyncPlayState(
-                            ready = true, positionMs = player.currentPosition, isPlaying = player.playWhenReady
+                            ready = true,
+                            positionMs = player.currentPosition,
+                            isPlaying = player.playWhenReady
                         )
                     }
                 }
@@ -441,7 +398,9 @@ fun PlayerScreen(
                     // a track was picked explicitly.
                     val describedTrackIndex = if (state.preferAudioDescription && state.requestedAudioStreamIndex == null) {
                         AudioDescriptionPicker.pick(containerAudioTracks, state.preferredAudioLang)?.index
-                    } else null
+                    } else {
+                        null
+                    }
                     if (activeSession.isHls && describedTrackIndex != null &&
                         audioDescriptionAppliedForItem != activeSession.itemId &&
                         describedTrackIndex != (state.selectedAudioStreamIndex ?: activeSession.activeAudioStreamIndex)
@@ -484,24 +443,42 @@ fun PlayerScreen(
                                     .build()
                             } else {
                                 // Not decodable here: let the server convert that track instead.
-                                viewModel.selectServerAudioTrack(requestedAudio, player.currentPosition.coerceAtLeast(0L), forceHls = true)
+                                viewModel.selectServerAudioTrack(
+                                    requestedAudio,
+                                    player.currentPosition.coerceAtLeast(0L),
+                                    forceHls = true
+                                )
                                 return
                             }
                         }
                     }
                     val selectedAudioGroup = audioGroups.firstOrNull { it.isSelected }
                     val selectedAudioFmt = selectedAudioGroup
-                        ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+                        ?.let { g ->
+                            (0 until g.length).firstOrNull {
+                                g.isTrackSelected(
+                                    it
+                                )
+                            }?.let { g.getTrackFormat(it) }
+                        }
                     val selectedTextFmt = tracks.groups
                         .firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
-                        ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+                        ?.let { g ->
+                            (0 until g.length).firstOrNull {
+                                g.isTrackSelected(
+                                    it
+                                )
+                            }?.let { g.getTrackFormat(it) }
+                        }
                     val matchedAudioIdx = if (activeSession.isHls) {
                         state.selectedAudioStreamIndex ?: activeSession.activeAudioStreamIndex
                     } else {
                         val selectedOrdinal = selectedAudioGroup?.let { audioGroups.indexOf(it) } ?: -1
                         val byOrdinal = if (audioGroups.size == containerAudioTracks.size) {
                             containerAudioTracks.getOrNull(selectedOrdinal)?.index
-                        } else null
+                        } else {
+                            null
+                        }
                         byOrdinal ?: selectedAudioFmt?.let { fmt ->
                             activeSession.audioTracks.firstOrNull {
                                 SubtitleTrackSelector.languagesMatch(it.language, fmt.language) &&
@@ -657,7 +634,7 @@ fun PlayerScreen(
 
     // Apply live subtitle sync offset & re-parse buffered cues when user adjusts offset
     LaunchedEffect(player, state.subtitleOffsetMs) {
-        subtitleOffsetUsRef.set(state.subtitleOffsetMs * 1000L)
+        engine.subtitleOffsetUsRef.set(state.subtitleOffsetMs * 1000L)
         if (!hasInitializedOffsetEffect) {
             hasInitializedOffsetEffect = true
             return@LaunchedEffect
@@ -690,12 +667,12 @@ fun PlayerScreen(
 
     // Night mode is applied live in the PCM chain (fades in/out, no reload).
     LaunchedEffect(state.nightModeEnabled) {
-        nightModeProcessor.setEnabled(state.nightModeEnabled)
+        engine.nightModeProcessor.setEnabled(state.nightModeEnabled)
     }
 
     // Apply live PCM audio sync offset & show quick HUD badge
     LaunchedEffect(state.audioOffsetMs) {
-        audioDelayProcessor.setDelayMs(state.audioOffsetMs)
+        engine.audioDelayProcessor.setDelayMs(state.audioOffsetMs)
         if (!hasInitializedAudioOffsetEffect) {
             hasInitializedAudioOffsetEffect = true
             return@LaunchedEffect
@@ -793,7 +770,13 @@ fun PlayerScreen(
     // Declared before the media-setup effect: with Jellyfin's frame-rate metadata the display mode
     // switch (an HDMI resync of 1-3 s on most TVs) is requested before prepare() and overlaps with
     // initial buffering, instead of blanking the screen right after the first frame.
-    LaunchedEffect(player, state.frameRateMatchMode, state.session?.isTrailer, detectedVideoFrameRate, state.videoFrameRateHint) {
+    LaunchedEffect(
+        player,
+        state.frameRateMatchMode,
+        state.session?.isTrailer,
+        detectedVideoFrameRate,
+        state.videoFrameRateHint
+    ) {
         val isTrailer = state.session?.isTrailer == true
         val mode = state.frameRateMatchMode
         val videoFrameRate = detectedVideoFrameRate.takeIf { it > 1f } ?: state.videoFrameRateHint ?: 0f
@@ -931,7 +914,7 @@ fun PlayerScreen(
         autoSkipUndoPrompt = null
         // Update the PCM channel-downmix limit before preparing the new stream so multi-channel
         // FFmpeg PCM (e.g. 7.1 DTS-HD MA) is always folded to what this TV / ARC / AVR accepts.
-        channelDownmixProcessor.setMaxOutputChannels(
+        engine.channelDownmixProcessor.setMaxOutputChannels(
             if (state.stereoDownmixEnabled) 2 else state.sinkMaxPcmChannels
         )
         // Drop the previous item's position so auto-skip / up-next don't evaluate the new item
@@ -1017,8 +1000,10 @@ fun PlayerScreen(
         }
         if (state.burnInSubtitleIndex != null ||
             state.preselectedSubtitleStreamIndex == PlayerTrackSelection.SUBTITLE_OFF ||
-            (state.preselectedSubtitleStreamIndex == null &&
-                (state.subtitleSelectionMode == SubtitleSelectionMode.NONE || state.preferredSubtitleLang == "off"))
+            (
+                state.preselectedSubtitleStreamIndex == null &&
+                    (state.subtitleSelectionMode == SubtitleSelectionMode.NONE || state.preferredSubtitleLang == "off")
+                )
         ) {
             paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         } else {
@@ -1303,8 +1288,13 @@ fun PlayerScreen(
     // Pause screen: after PAUSE_INFO_DELAY_MS paused with no key presses, the controls give way to
     // the title, episode and synopsis over a dimmed frame. Any key brings the controls back.
     LaunchedEffect(
-        isPlaying, state.isLoading, activeSheet, showEpisodesDrawer, state.showStillWatchingPrompt,
-        playbackEnded, session?.itemId
+        isPlaying,
+        state.isLoading,
+        activeSheet,
+        showEpisodesDrawer,
+        state.showStillWatchingPrompt,
+        playbackEnded,
+        session?.itemId
     ) {
         val s = state.session
         if (isPlaying || state.isLoading || activeSheet != null || showEpisodesDrawer ||
@@ -1351,7 +1341,9 @@ fun PlayerScreen(
 
     // Back closes an open side sheet or episodes drawer, then hides the OSD, and only then leaves the player.
     val playerSurfaceActive = session != null && !state.isLoading && state.errorMessage == null
-    BackHandler(enabled = !hasExited && (activeSheet != null || showEpisodesDrawer || (osdVisible && playerSurfaceActive))) {
+    BackHandler(
+        enabled = !hasExited && (activeSheet != null || showEpisodesDrawer || (osdVisible && playerSurfaceActive))
+    ) {
         when {
             activeSheet != null -> activeSheet = null
             showEpisodesDrawer -> showEpisodesDrawer = false
@@ -1365,6 +1357,7 @@ fun PlayerScreen(
         viewModel.notifySyncPlaySeek(target)
         currentPosMs = target
     }
+
     /** Live TV timeshift: rewind / forward within the live window, never past the live edge. */
     val liveSeekBy: (Long) -> Unit = { deltaMs ->
         liveEdgeMs()?.let { edge ->
@@ -1617,49 +1610,77 @@ fun PlayerScreen(
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER,
                         KeyEvent.KEYCODE_ENTER -> {
-                            if (activeSheet != null || showEpisodesDrawer) false
-                            else if (!osdVisible && hiddenOsdOkAction != null) {
+                            if (activeSheet != null || showEpisodesDrawer) {
+                                false
+                            } else if (!osdVisible && hiddenOsdOkAction != null) {
                                 hiddenOsdOkAction()
                                 true
                             } else if (!osdVisible) {
                                 osdVisible = true
                                 true
-                            } else false
+                            } else {
+                                false
+                            }
                         }
                         KeyEvent.KEYCODE_CHANNEL_UP -> {
                             if (session?.isLiveTv == true && activeSheet == null) {
-                                viewModel.surfChannel(+1, player.currentPosition.coerceAtLeast(0L), buildLiveReportState())
+                                viewModel.surfChannel(
+                                    +1,
+                                    player.currentPosition.coerceAtLeast(0L),
+                                    buildLiveReportState()
+                                )
                                 osdVisible = true
                                 true
-                            } else false
+                            } else {
+                                false
+                            }
                         }
                         KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                             if (session?.isLiveTv == true && activeSheet == null) {
-                                viewModel.surfChannel(-1, player.currentPosition.coerceAtLeast(0L), buildLiveReportState())
+                                viewModel.surfChannel(
+                                    -1,
+                                    player.currentPosition.coerceAtLeast(0L),
+                                    buildLiveReportState()
+                                )
                                 osdVisible = true
                                 true
-                            } else false
+                            } else {
+                                false
+                            }
                         }
                         KeyEvent.KEYCODE_LAST_CHANNEL -> {
                             if (session?.isLiveTv == true && activeSheet == null) {
-                                viewModel.tunePreviousChannel(player.currentPosition.coerceAtLeast(0L), buildLiveReportState())
-                            } else false
+                                viewModel.tunePreviousChannel(
+                                    player.currentPosition.coerceAtLeast(0L),
+                                    buildLiveReportState()
+                                )
+                            } else {
+                                false
+                            }
                         }
                         KeyEvent.KEYCODE_DPAD_UP,
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (activeSheet != null || showEpisodesDrawer) false
-                            else if (!osdVisible && session?.isLiveTv == true && state.liveTvChannels.size > 1) {
+                            if (activeSheet != null || showEpisodesDrawer) {
+                                false
+                            } else if (!osdVisible && session?.isLiveTv == true && state.liveTvChannels.size > 1) {
                                 val delta = if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) +1 else -1
-                                viewModel.surfChannel(delta, player.currentPosition.coerceAtLeast(0L), buildLiveReportState())
+                                viewModel.surfChannel(
+                                    delta,
+                                    player.currentPosition.coerceAtLeast(0L),
+                                    buildLiveReportState()
+                                )
                                 true
                             } else if (!osdVisible) {
                                 osdVisible = true
                                 true
-                            } else false
+                            } else {
+                                false
+                            }
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (activeSheet != null || showEpisodesDrawer) false
-                            else if (!osdVisible && session?.isLiveTv != true) {
+                            if (activeSheet != null || showEpisodesDrawer) {
+                                false
+                            } else if (!osdVisible && session?.isLiveTv != true) {
                                 seekBy(-10_000L)
                                 osdVisible = true
                                 true
@@ -1667,11 +1688,14 @@ fun PlayerScreen(
                                 // What's on, without the full controls.
                                 viewModel.showChannelBanner()
                                 true
-                            } else false
+                            } else {
+                                false
+                            }
                         }
                         KeyEvent.KEYCODE_SPACE -> {
-                            if (activeSheet != null || showEpisodesDrawer) false
-                            else {
+                            if (activeSheet != null || showEpisodesDrawer) {
+                                false
+                            } else {
                                 togglePlayPause()
                                 osdVisible = true
                                 true
@@ -1696,7 +1720,9 @@ fun PlayerScreen(
                                 activeSheet = if (activeSheet == PlayerSheet.CHANNELS) null else PlayerSheet.CHANNELS
                                 osdVisible = true
                                 true
-                            } else false
+                            } else {
+                                false
+                            }
                         }
                         in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {
                             if (session?.isLiveTv == true && activeSheet == null && !showEpisodesDrawer) {
@@ -1705,11 +1731,14 @@ fun PlayerScreen(
                                     channelNumberBuffer += digit.toString()
                                 }
                                 true
-                            } else false
+                            } else {
+                                false
+                            }
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (activeSheet != null || showEpisodesDrawer) false
-                            else if (!osdVisible && session?.isLiveTv != true) {
+                            if (activeSheet != null || showEpisodesDrawer) {
+                                false
+                            } else if (!osdVisible && session?.isLiveTv != true) {
                                 seekBy(10_000L)
                                 osdVisible = true
                                 true
@@ -1718,11 +1747,15 @@ fun PlayerScreen(
                                 viewModel.hideChannelBanner()
                                 activeSheet = PlayerSheet.CHANNELS
                                 true
-                            } else false
+                            } else {
+                                false
+                            }
                         }
                         else -> false
                     }
-                } else false
+                } else {
+                    false
+                }
             }
             .focusRequester(rootFocusRequester)
             .focusable()
@@ -1736,8 +1769,12 @@ fun PlayerScreen(
             playPauseFocusRequester = playPauseFocusRequester,
             trickplayLoader = trickplayLoader,
             presentation = PlayerOverlayPresentation(
-                useAssOverlay, activeSkipSegment, showNextEpisode,
-                showPostPlay, activeChapterName, skipSegmentsForBar
+                useAssOverlay,
+                activeSkipSegment,
+                showNextEpisode,
+                showPostPlay,
+                activeChapterName,
+                skipSegmentsForBar
             ),
             actions = PlayerOverlayActions(
                 ::buildLiveReportState, seekFast, seekExact, openExternalPlayer,

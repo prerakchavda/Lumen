@@ -653,11 +653,13 @@ class HomeViewModel @Inject constructor(
                 }
             )
         }
-        _uiState.update { it.copy(
-            profile = it.profile?.let(transform),
-            liveTvMenuChannel = null,
-            liveTvMenuProgram = null
-        ) }
+        _uiState.update {
+            it.copy(
+                profile = it.profile?.let(transform),
+                liveTvMenuChannel = null,
+                liveTvMenuProgram = null
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             com.seerflix.tv.core.player.runCatchingCancellable { authRepository.updateProfile(profile.id, transform) }
         }
@@ -1304,11 +1306,13 @@ class HomeViewModel @Inject constructor(
                 // Persist edits from the previous tab asynchronously.
                 if (editedContent != null) {
                     viewModelScope.launch(Dispatchers.IO) {
-                        runCatching { homeContentCache.write(
-                            editedContent.first,
-                            editedContent.second,
-                            currentJellyfinBase()
-                        ) }
+                        runCatching {
+                            homeContentCache.write(
+                                editedContent.first,
+                                editedContent.second,
+                                currentJellyfinBase()
+                            )
+                        }
                     }
                 }
 
@@ -1323,13 +1327,17 @@ class HomeViewModel @Inject constructor(
                 // Fast Path 2 (0 ms on Main): RAM-only lookup in HomeContentCache (e.g. warmed
                 // during startup or when focusing the tab in the top bar).
                 val cfg = latestServerConfig
-                val ramKey = if (cfg != null) prefs.homeCacheKeyFor(
-                    currentProfile,
-                    tab,
-                    genre,
-                    availabilityFilter,
-                    cfg
-                ) else null
+                val ramKey = if (cfg != null) {
+                    prefs.homeCacheKeyFor(
+                        currentProfile,
+                        tab,
+                        genre,
+                        availabilityFilter,
+                        cfg
+                    )
+                } else {
+                    null
+                }
                 val ramRows = ramKey?.let { homeContentCache.peekMemory(it, currentJellyfinBase()) }
                     ?.withoutDeleted()
                     ?.takeIf { it.isNotEmpty() }

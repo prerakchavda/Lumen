@@ -220,12 +220,16 @@ class AppStartupPreloader @Inject constructor(
                 rows = fetched
                 fromNetwork = true
                 if (cacheKey != null) {
-                    backgroundScope.launch { runCatching { homeContentCache.write(
-                        cacheKey,
-                        fetched,
-                        jfBase,
-                        extraBases
-                    ) } }
+                    backgroundScope.launch {
+                        runCatching {
+                            homeContentCache.write(
+                                cacheKey,
+                                fetched,
+                                jfBase,
+                                extraBases
+                            )
+                        }
+                    }
                 }
             }
         }

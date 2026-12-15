@@ -390,11 +390,15 @@ internal fun CaptionsSideSheet(
                         val details = listOfNotNull(
                             sub.format?.uppercase(),
                             sub.downloadCount?.let { strings.playerSubtitleDownloads.format(it) },
-                            if (sub.communityRating != null) String.format(
-                                Locale.US,
-                                "★%.1f",
-                                sub.communityRating
-                            ) else null
+                            if (sub.communityRating != null) {
+                                String.format(
+                                    Locale.US,
+                                    "★%.1f",
+                                    sub.communityRating
+                                )
+                            } else {
+                                null
+                            }
                         ).joinToString(" • ")
                         val label = if (details.isBlank()) sub.name else "${sub.name} ($details)"
                         TrackChoiceRow(
@@ -447,10 +451,12 @@ internal fun AudioSideSheet(
     val activeAudioLabel =
         remember(tracksRevision, audioGroups, useServerAudioList, activeServerAudioIndex, serverAudioTracks) {
             if (useServerAudioList) {
-                serverAudioTracks.firstOrNull { it.index == activeServerAudioIndex }?.let { formatServerAudioTrackLabel(
-                    it,
-                    strings
-                ) }
+                serverAudioTracks.firstOrNull { it.index == activeServerAudioIndex }?.let {
+                    formatServerAudioTrackLabel(
+                        it,
+                        strings
+                    )
+                }
             } else {
                 audioGroups.firstOrNull { it.isSelected }?.let { group ->
                     formatAudioTrackLabel(group.getTrackFormat(0), 0, strings)
@@ -545,9 +551,13 @@ internal fun AudioSideSheet(
                 fontSize = 11.sp
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val offsetMod = if (hasNoTracks) Modifier.weight(
-                    1f
-                ).focusRequester(firstFocusRequester) else Modifier.weight(1f)
+                val offsetMod = if (hasNoTracks) {
+                    Modifier.weight(
+                        1f
+                    ).focusRequester(firstFocusRequester)
+                } else {
+                    Modifier.weight(1f)
+                }
                 SettingChip(
                     label = "-250ms",
                     selected = false,

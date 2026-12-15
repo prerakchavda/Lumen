@@ -136,10 +136,12 @@ internal class CatalogSearchRepository(
         //    (full filmography, requestable). The Jellyfin person id is only the fallback below.
         if (isSeerrEnabled && personId != null && personId > 0) {
             library.ensureLibraryIndex(userId)
-            val credits = runCatchingCancellable { seerrApi.getPersonCredits(
-                personId,
-                language = metaLang
-            ) }.getOrNull()
+            val credits = runCatchingCancellable {
+                seerrApi.getPersonCredits(
+                    personId,
+                    language = metaLang
+                )
+            }.getOrNull()
             if (credits != null) {
                 val combined = (credits.cast + credits.crew)
                     .mapNotNull { res ->

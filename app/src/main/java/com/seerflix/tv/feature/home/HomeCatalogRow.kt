@@ -113,9 +113,15 @@ internal fun CatalogRowSection(
                 // Up/Down into a row you've visited lands on the card you left in it. The first row's
                 // requester targets the row itself (not a card, whose node may be recycled), so
                 // focusing it enters the row at its remembered card, or the first one.
-                modifier = (if (firstCardFocusRequester != null) Modifier.focusRequester(
-                    firstCardFocusRequester
-                ) else Modifier)
+                modifier = (
+                    if (firstCardFocusRequester != null) {
+                        Modifier.focusRequester(
+                            firstCardFocusRequester
+                        )
+                    } else {
+                        Modifier
+                    }
+                    )
                     .focusRestorer(),
                 contentPadding = PaddingValues(horizontal = horizontalPad),
                 horizontalArrangement = Arrangement.spacedBy(if (spec.preset == UiPreset.APPLE_TV) 18.dp else 14.dp)

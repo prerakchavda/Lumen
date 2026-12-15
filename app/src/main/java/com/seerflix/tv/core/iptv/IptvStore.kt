@@ -204,10 +204,14 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
         raw?.let { runCatching { json.decodeFromString(stringMap, it) }.getOrNull() }.orEmpty()
 
     private fun decodeStrings(raw: String?): List<String> =
-        raw?.let { runCatching { json.decodeFromString(
-            ListSerializer(String.serializer()),
-            it
-        ) }.getOrNull() }.orEmpty()
+        raw?.let {
+            runCatching {
+                json.decodeFromString(
+                    ListSerializer(String.serializer()),
+                    it
+                )
+            }.getOrNull()
+        }.orEmpty()
 
     companion object {
         const val MAX_RECENT_CHANNELS = 20

@@ -319,9 +319,13 @@ internal class CatalogItemMapper(
                     episodeCount = s.episodeCount ?: s.episodes.size,
                     overview = s.overview,
                     posterUrl = MediaImageUrls.tmdbPoster(s.posterPath),
-                    hdStatus = if (jfS != null) AvailabilityTier.AVAILABLE else AvailabilityTier.fromSeerrCode(
-                        sStatus?.status
-                    ),
+                    hdStatus = if (jfS != null) {
+                        AvailabilityTier.AVAILABLE
+                    } else {
+                        AvailabilityTier.fromSeerrCode(
+                            sStatus?.status
+                        )
+                    },
                     uhdStatus = AvailabilityTier.fromSeerrCode(sStatus?.status4k),
                     jellyfinSeasonId = jfS?.id
                 )

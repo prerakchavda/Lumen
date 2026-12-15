@@ -108,9 +108,11 @@ internal fun TransparentEpgOverlay(
     val density = LocalDensity.current
 
     var focused by remember(state.queue) {
-        mutableStateOf<Pair<IptvPlayable, IptvProgramme?>?>(state.current?.let {
-            it to state.programmes.firstOrNull { p -> p.isOnAir(nowSec) }
-        })
+        mutableStateOf<Pair<IptvPlayable, IptvProgramme?>?>(
+            state.current?.let {
+                it to state.programmes.firstOrNull { p -> p.isOnAir(nowSec) }
+            }
+        )
     }
 
     LaunchedEffect(state.queue, showGroups) {
