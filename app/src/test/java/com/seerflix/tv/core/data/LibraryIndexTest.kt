@@ -59,7 +59,7 @@ class LibraryIndexTest {
                 )
             )
         } as JellyfinApi
-        val repo = JellyfinLibraryIndexRepository(api, prefs, null, null)
+        val repo = JellyfinLibraryIndexRepository(api, prefs, null, null, backgroundScope)
         repo.ensureLibraryIndex("adult", IndexPolicy.FORCE)
         assertEquals("adult-only", repo.findJellyfinIdForTmdb(123, MediaType.MOVIE))
         repo.ensureLibraryIndex("child", IndexPolicy.FORCE)

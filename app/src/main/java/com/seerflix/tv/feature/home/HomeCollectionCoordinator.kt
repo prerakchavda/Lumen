@@ -59,8 +59,9 @@ internal class HomeCollectionCoordinator(
                 // Never leave the dialog spinning forever (or crash the app) on a network error.
                 null
             }
+            ensureActive()
             stateFlow.update { state ->
-                if (state.activeCollectionDetails?.id != boxSetId) {
+                if (state.activeCollectionDetails?.id != boxSetId || state.profile?.id != profile.id) {
                     state
                 } else {
                     state.copy(

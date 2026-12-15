@@ -45,6 +45,7 @@ import com.seerflix.tv.core.network.SeerrMovieDetailsDto
 import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -81,7 +82,8 @@ class UnifiedCatalogRepository @Inject constructor(
     private val copies: CrossServerCopies? = null,
     /** "Connect Trakt" recommendations; null (unit tests) or not connected = no Trakt row. */
     private val traktAccount: TraktAccount? = null,
-    private val charts: SeerrChartProvider = SeerrChartProvider(seerrApi)
+    private val charts: SeerrChartProvider = SeerrChartProvider(seerrApi),
+    @CatalogScope indexScope: CoroutineScope = CatalogScopeModule.provideScope()
 ) {
     init {
         // formatHttpError() is static; let it follow the active profile's language.
@@ -91,7 +93,7 @@ class UnifiedCatalogRepository @Inject constructor(
     private val strings: UiStrings
         get() = stringsForLanguage(uiLanguageSource())
 
-    private val library = JellyfinLibraryIndexRepository(jellyfinApi, prefs, indexStore, servers)
+    private val library = JellyfinLibraryIndexRepository(jellyfinApi, prefs, indexStore, servers, indexScope)
     private val gateway = JellyfinCatalogGateway(jellyfinApi, servers) { library.links }
     private val links: CrossServerLinks get() = library.links
     private val itemMapper = CatalogItemMapper(prefs, servers, library)

@@ -14,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -40,7 +39,8 @@ internal class JellyfinLibraryIndexRepository(
     private val jellyfinApi: JellyfinApi,
     private val prefs: SessionPreferences,
     private val indexStore: LibraryIndexStore?,
-    private val servers: JellyfinServers?
+    private val servers: JellyfinServers?,
+    private val indexScope: CoroutineScope
 ) {
     @Volatile
     private var libraryIndex: LibraryIndex? = null
@@ -65,7 +65,6 @@ internal class JellyfinLibraryIndexRepository(
         get() = currentIndex?.items.orEmpty()
 
     /** Index fetches outlive the (cancellable) caller that started them: others may be awaiting. */
-    private val indexScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val indexLock = Any()
     private var indexFetch: Pair<String, Deferred<LibraryIndex?>>? = null
     private var backgroundIndexRefresh: Job? = null
@@ -189,6 +188,8 @@ internal class JellyfinLibraryIndexRepository(
     private fun selectIndexUser(userId: String) {
         synchronized(indexLock) {
             if (requestedIndexUserId != userId) {
+                backgroundIndexRefresh?.cancel()
+                backgroundIndexRefresh = null
                 requestedIndexUserId = userId
                 servers?.links = currentIndex?.links ?: CrossServerLinks.EMPTY
             }
