@@ -118,6 +118,28 @@ class OnboardingNetworkingAndUpdatesTest {
     }
 
     @Test
+    fun `stable updater pairs the versioned APK with its own checksum regardless of asset order`() {
+        val checker = AppUpdateChecker(OkHttpClient(), json)
+        val release = """
+            {
+              "tag_name": "v0.9.31",
+              "assets": [
+                {"name": "other.apk.sha256", "browser_download_url": "other-checksum"},
+                {"name": "other.apk", "browser_download_url": "other"},
+                {"name": "lumen-tv-v0.9.31.apk", "browser_download_url": "release"},
+                {"name": "lumen-tv-v0.9.31.apk.sha256", "browser_download_url": "release-checksum"}
+              ]
+            }
+        """.trimIndent()
+        val update = requireNotNull(checker.parseRelease(release, "0.9.28"))
+        assertEquals("release", update.downloadUrl)
+        assertEquals("release-checksum", update.sha256Url)
+        assertNull(checker.parseRelease(release, "0.9.31"))
+        val ambiguous = release.replace("lumen-tv-v0.9.31.apk.sha256", "unknown.sha256")
+        assertNull(requireNotNull(checker.parseRelease(ambiguous, "0.9.28")).downloadUrl)
+    }
+
+    @Test
     fun `AppUpdateInstaller validates release URLs, filenames, and APK magic header`() {
         assertTrue(
             AppUpdateInstaller.isTrustedReleaseUrl(
