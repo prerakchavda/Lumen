@@ -14,6 +14,17 @@ import java.time.LocalDate
 class SeasonalCatalogEngineTest {
 
     @Test
+    fun `Canadian Thanksgiving cache identity follows the exact seven day row window`() {
+        val holiday = SeasonalCatalogEngine.caThanksgiving(2026)
+        for (offset in -7L..1L) {
+            val plan = SeasonalCatalogEngine.activePlan(holiday.plusDays(offset), " ca ")
+            val visible = offset in -6L..0L
+            assertEquals(visible, plan.rows.any { it.id == "seasonal_picks_ca_thanksgiving" })
+            assertEquals(if (visible) "halloween_ca_thanksgiving" else "halloween", plan.seasonKey)
+        }
+    }
+
+    @Test
     fun `floating holiday dates are computed accurately`() {
         assertEquals(LocalDate.of(2026, 11, 26), SeasonalCatalogEngine.usThanksgiving(2026))
         assertEquals(LocalDate.of(2025, 11, 27), SeasonalCatalogEngine.usThanksgiving(2025))

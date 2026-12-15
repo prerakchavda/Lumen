@@ -756,13 +756,15 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val awardWinningTvDeferred = async {
             if (seerrActive && filterType == null) {
-                fetchCuratedTv(
-                    cacheTag = "award_tv",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 250,
-                    voteAverageGte = 7.6
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        sortBy = "vote_average.desc",
+                        voteCountGte = 250,
+                        voteAverageGte = 7.6
+                    )
                 )
             } else {
                 emptyList()
@@ -786,14 +788,16 @@ class UnifiedCatalogRepository @Inject constructor(
         // Movies curated editorial & genre poster rows
         val needAGoodLaughDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies(
-                    cacheTag = "good_laugh",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    genre = "35",
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 300,
-                    voteAverageGte = 6.8
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        genre = "35",
+                        sortBy = "vote_average.desc",
+                        voteCountGte = 300,
+                        voteAverageGte = 6.8
+                    )
                 )
             } else {
                 emptyList()
@@ -801,14 +805,16 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val animationCriticsDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies(
-                    cacheTag = "anim_critics",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    genre = "16",
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 250,
-                    voteAverageGte = 7.4
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        genre = "16",
+                        sortBy = "vote_average.desc",
+                        voteCountGte = 250,
+                        voteAverageGte = 7.4
+                    )
                 )
             } else {
                 emptyList()
@@ -816,12 +822,14 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val blockbusterMoviesDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies(
-                    cacheTag = "blockbusters",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    sortBy = "popularity.desc",
-                    voteCountGte = 1500
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        sortBy = "popularity.desc",
+                        voteCountGte = 1500
+                    )
                 )
             } else {
                 emptyList()
@@ -829,42 +837,72 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val movieComediesDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_comedy", today, availabilityFilter, genre = "35")
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "35")
+                )
             } else {
                 emptyList()
             }
         }
         val movieActionDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_action", today, availabilityFilter, genre = "28")
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "28")
+                )
             } else {
                 emptyList()
             }
         }
         val movieHorrorDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_horror", today, availabilityFilter, genre = "27")
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "27")
+                )
             } else {
                 emptyList()
             }
         }
         val movieDramaDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_drama", today, availabilityFilter, genre = "18")
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "18")
+                )
             } else {
                 emptyList()
             }
         }
         val movieFamilyAnimationDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_family_anim", today, availabilityFilter, genre = "16,10751")
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "16,10751")
+                )
             } else {
                 emptyList()
             }
         }
         val movieSciFiDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_scifi", today, availabilityFilter, genre = "878")
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "878")
+                )
             } else {
                 emptyList()
             }
@@ -873,14 +911,16 @@ class UnifiedCatalogRepository @Inject constructor(
         // TV Shows curated editorial & genre poster rows
         val awardWinningTvDramasDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv(
-                    cacheTag = "award_tv_dramas",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    genre = "18",
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 200,
-                    voteAverageGte = 7.6
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        genre = "18",
+                        sortBy = "vote_average.desc",
+                        voteCountGte = 200,
+                        voteAverageGte = 7.6
+                    )
                 )
             } else {
                 emptyList()
@@ -890,14 +930,16 @@ class UnifiedCatalogRepository @Inject constructor(
             if (filterType != MediaType.SERIES) {
                 emptyList()
             } else if (seerrActive) {
-                fetchCuratedTv(
-                    cacheTag = "tv_30min",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    genre = "35",
-                    sortBy = "popularity.desc",
-                    voteCountGte = 80,
-                    withRuntimeLte = 35
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        genre = "35",
+                        sortBy = "popularity.desc",
+                        voteCountGte = 80,
+                        withRuntimeLte = 35
+                    )
                 )
             } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
                 val quickShows = allLibraryItems.filter { dto ->
@@ -915,19 +957,26 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val imaginativeTvDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv("tv_imaginative", today, availabilityFilter, genre = "10765")
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "10765")
+                )
             } else {
                 emptyList()
             }
         }
         val familiarTvFavoritesDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv(
-                    cacheTag = "tv_familiar",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    sortBy = "popularity.desc",
-                    voteCountGte = 500
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        sortBy = "popularity.desc",
+                        voteCountGte = 500
+                    )
                 )
             } else {
                 emptyList()
@@ -935,21 +984,36 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val tvComediesDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv("tv_comedy", today, availabilityFilter, genre = "35")
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "35")
+                )
             } else {
                 emptyList()
             }
         }
         val tvRealityDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv("tv_reality", today, availabilityFilter, genre = "10764", voteCountGte = 5)
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "10764", voteCountGte = 5)
+                )
             } else {
                 emptyList()
             }
         }
         val tvCrimeDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv("tv_crime", today, availabilityFilter, genre = "80")
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "80")
+                )
             } else {
                 emptyList()
             }
@@ -1750,50 +1814,7 @@ class UnifiedCatalogRepository @Inject constructor(
         else -> "Top 10 on ${service.displayName}"
     }
 
-    private class StreamingChartCacheEntry(val atMs: Long, val results: List<SeerrMediaResultDto>)
-
-    private val streamingProviderCache = java.util.concurrent.ConcurrentHashMap<String, StreamingChartCacheEntry>()
-
-    private suspend fun fetchStreamingProviderPage(
-        service: StreamingService,
-        type: MediaType,
-        page: Int,
-        today: LocalDate
-    ): List<SeerrMediaResultDto> {
-        val region = watchRegion
-        val cacheKey = "${service.id}_${type.name}_${page}_${region}_$metaLang"
-        val now = System.currentTimeMillis()
-        streamingProviderCache[cacheKey]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.let {
-            return it.results
-        }
-        val fetched = runCatchingCancellable {
-            if (type == MediaType.MOVIE) {
-                seerrApi.getDiscoverMovies(
-                    page = page,
-                    language = metaLang,
-                    sortBy = "popularity.desc",
-                    primaryReleaseDateLte = today.toString(),
-                    voteCountGte = 10,
-                    watchRegion = region,
-                    watchProviders = service.providerIds
-                ).results
-            } else {
-                seerrApi.getDiscoverTv(
-                    page = page,
-                    language = metaLang,
-                    sortBy = "popularity.desc",
-                    firstAirDateLte = today.toString(),
-                    voteCountGte = 10,
-                    watchRegion = region,
-                    watchProviders = service.providerIds
-                ).results
-            }
-        }.getOrDefault(emptyList())
-        if (fetched.isNotEmpty()) {
-            putBounded(streamingProviderCache, cacheKey, StreamingChartCacheEntry(now, fetched)) { it.atMs }
-        }
-        return fetched
-    }
+    private val discoveryApi = SeerrDiscovery(seerrApi)
 
     /**
      * Top 10 titles currently streaming on [service] (via Seerr/TMDB watch providers for the local
@@ -1807,14 +1828,14 @@ class UnifiedCatalogRepository @Inject constructor(
     ): List<UnifiedMediaItem> {
         if (filterType == MediaType.MOVIE) {
             return fetchTop10Matching(availabilityFilter) { page ->
-                fetchStreamingProviderPage(service, MediaType.MOVIE, page, today)
+                discoveryApi.streaming(service, MediaType.MOVIE, page, today, metaLang, watchRegion)
                     .filter { isReleasedOnOrBefore(it.releaseDate, today) }
                     .map { mapSeerrResult(it, MediaType.MOVIE, today) }
             }
         }
         if (filterType == MediaType.SERIES) {
             return fetchTop10Matching(availabilityFilter) { page ->
-                fetchStreamingProviderPage(service, MediaType.SERIES, page, today)
+                discoveryApi.streaming(service, MediaType.SERIES, page, today, metaLang, watchRegion)
                     .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
                     .map { mapSeerrResult(it, MediaType.SERIES, today) }
             }
@@ -1825,7 +1846,7 @@ class UnifiedCatalogRepository @Inject constructor(
             val maxPages = if (availabilityFilter == AvailabilityFilter.ALL) 1 else 2
             val moviesDeferred = async {
                 (1..maxPages).flatMap { page ->
-                    fetchStreamingProviderPage(service, MediaType.MOVIE, page, today)
+                    discoveryApi.streaming(service, MediaType.MOVIE, page, today, metaLang, watchRegion)
                 }
                     .filter { isReleasedOnOrBefore(it.releaseDate, today) }
                     .map { dto -> dto.popularity to mapSeerrResult(dto, MediaType.MOVIE, today) }
@@ -1833,7 +1854,7 @@ class UnifiedCatalogRepository @Inject constructor(
             }
             val tvDeferred = async {
                 (1..maxPages).flatMap { page ->
-                    fetchStreamingProviderPage(service, MediaType.SERIES, page, today)
+                    discoveryApi.streaming(service, MediaType.SERIES, page, today, metaLang, watchRegion)
                 }
                     .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
                     .map { dto -> dto.popularity to mapSeerrResult(dto, MediaType.SERIES, today) }
@@ -2008,28 +2029,6 @@ class UnifiedCatalogRepository @Inject constructor(
         return collected
     }
 
-    /**
-     * The TTL is only checked on read, so these caches would otherwise grow for the life of the
-     * process (curated keys include the date). Past [SEERR_CACHE_MAX_ENTRIES], expired entries
-     * are dropped, then the oldest ones.
-     */
-    private fun <V> putBounded(
-        cache: java.util.concurrent.ConcurrentHashMap<String, V>,
-        key: String,
-        value: V,
-        atMs: (V) -> Long
-    ) {
-        cache[key] = value
-        if (cache.size <= SEERR_CACHE_MAX_ENTRIES) return
-        val now = System.currentTimeMillis()
-        cache.entries.removeIf { now - atMs(it.value) !in 0 until CHART_CARD_TTL_MS }
-        if (cache.size > SEERR_CACHE_MAX_ENTRIES) {
-            cache.entries.sortedBy { atMs(it.value) }
-                .take(cache.size - SEERR_CACHE_MAX_ENTRIES)
-                .forEach { cache.remove(it.key, it.value) }
-        }
-    }
-
     private suspend fun movieReleaseDetails(tmdbId: Int): SeerrMovieDetailsDto? =
         charts.card(tmdbId, MediaType.MOVIE, metaLang, watchRegion)?.movieDetails
 
@@ -2051,100 +2050,21 @@ class UnifiedCatalogRepository @Inject constructor(
         return ratedCard to entry.movieDetails
     }
 
-    private class CuratedDiscoverCacheEntry(val atMs: Long, val results: List<SeerrMediaResultDto>)
-
-    private val curatedDiscoverCache = java.util.concurrent.ConcurrentHashMap<String, CuratedDiscoverCacheEntry>()
-    private val tmdbKeywordIdCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
-
-    /**
-     * Resolves a TMDB keyword name (e.g. "christmas", "thanksgiving", "halloween", "valentine's day")
-     * through Seerr's `/api/v1/search/keyword` endpoint and caches the numeric ID for the session.
-     * Falls back to [SeasonalCatalogEngine.KNOWN_TMDB_KEYWORD_IDS] if lookup fails or returns empty.
-     */
-    private suspend fun resolveTmdbKeywordId(query: String): Int? {
-        val normalized = query.trim().lowercase()
-        if (normalized.isEmpty()) return null
-        tmdbKeywordIdCache[normalized]?.let { cached -> return cached.takeIf { it > 0 } }
-        val resolved = runCatchingCancellable {
-            val results = seerrApi.searchKeywords(query = normalized, page = 1).results
-            results.firstOrNull { it.name.trim().equals(normalized, ignoreCase = true) }?.id
-                ?: results.firstOrNull()?.id
-        }.getOrNull() ?: SeasonalCatalogEngine.KNOWN_TMDB_KEYWORD_IDS[normalized]
-        if (tmdbKeywordIdCache.size >= 500) {
-            tmdbKeywordIdCache.keys.firstOrNull()?.let { tmdbKeywordIdCache.remove(it) }
+    private suspend fun curatedTitles(
+        type: MediaType,
+        today: LocalDate,
+        availabilityFilter: AvailabilityFilter,
+        filters: DiscoveryFilters
+    ): List<UnifiedMediaItem> {
+        val language = metaLang
+        return fetchCuratedPool(availabilityFilter) { page ->
+            discoveryApi.curated(type, page, today, language, filters)
+                .filter {
+                    val date = if (type == MediaType.MOVIE) it.releaseDate else it.firstAirDate
+                    isReleasedOnOrBefore(date, today)
+                }
+                .map { mapSeerrResult(it, type, today) }
         }
-        tmdbKeywordIdCache[normalized] = resolved ?: -1
-        return resolved
-    }
-
-    private suspend fun fetchCuratedMovies(
-        cacheTag: String,
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter,
-        genre: String? = null,
-        sortBy: String = "popularity.desc",
-        voteCountGte: Int = GENRE_MIN_VOTES_MOVIE,
-        voteAverageGte: Double? = null,
-        withRuntimeLte: Int? = null,
-        keywords: String? = null,
-        excludeKeywords: String? = null
-    ): List<UnifiedMediaItem> = fetchCuratedPool(availabilityFilter) { page ->
-        val key = "m_${cacheTag}_${keywords.orEmpty()}_${page}_${today}_$metaLang"
-        val now = System.currentTimeMillis()
-        val raw = curatedDiscoverCache[key]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.results
-            ?: runCatchingCancellable {
-                seerrApi.getDiscoverMovies(
-                    page = page,
-                    language = metaLang,
-                    sortBy = sortBy,
-                    genre = genre,
-                    primaryReleaseDateLte = today.toString(),
-                    voteAverageGte = voteAverageGte,
-                    voteCountGte = voteCountGte,
-                    withRuntimeLte = withRuntimeLte,
-                    keywords = keywords,
-                    excludeKeywords = excludeKeywords
-                ).results
-            }.getOrDefault(emptyList()).also {
-                if (it.isNotEmpty()) putBounded(curatedDiscoverCache, key, CuratedDiscoverCacheEntry(now, it)) { e -> e.atMs }
-            }
-        raw.filter { isReleasedOnOrBefore(it.releaseDate, today) }
-            .map { mapSeerrResult(it, MediaType.MOVIE, today) }
-    }
-
-    private suspend fun fetchCuratedTv(
-        cacheTag: String,
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter,
-        genre: String? = null,
-        sortBy: String = "popularity.desc",
-        voteCountGte: Int = GENRE_MIN_VOTES_TV,
-        voteAverageGte: Double? = null,
-        withRuntimeLte: Int? = null,
-        keywords: String? = null,
-        excludeKeywords: String? = null
-    ): List<UnifiedMediaItem> = fetchCuratedPool(availabilityFilter) { page ->
-        val key = "tv_${cacheTag}_${keywords.orEmpty()}_${page}_${today}_$metaLang"
-        val now = System.currentTimeMillis()
-        val raw = curatedDiscoverCache[key]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.results
-            ?: runCatchingCancellable {
-                seerrApi.getDiscoverTv(
-                    page = page,
-                    language = metaLang,
-                    sortBy = sortBy,
-                    genre = genre,
-                    firstAirDateLte = today.toString(),
-                    voteAverageGte = voteAverageGte,
-                    voteCountGte = voteCountGte,
-                    withRuntimeLte = withRuntimeLte,
-                    keywords = keywords,
-                    excludeKeywords = excludeKeywords
-                ).results
-            }.getOrDefault(emptyList()).also {
-                if (it.isNotEmpty()) putBounded(curatedDiscoverCache, key, CuratedDiscoverCacheEntry(now, it)) { e -> e.atMs }
-            }
-        raw.filter { isReleasedOnOrBefore(it.firstAirDate, today) }
-            .map { mapSeerrResult(it, MediaType.SERIES, today) }
     }
 
     private suspend fun fetchGemsForYou(
@@ -2152,23 +2072,27 @@ class UnifiedCatalogRepository @Inject constructor(
         availabilityFilter: AvailabilityFilter
     ): List<UnifiedMediaItem> = coroutineScope {
         val moviesDeferred = async {
-            fetchCuratedMovies(
-                cacheTag = "gems_movies",
-                today = today,
-                availabilityFilter = availabilityFilter,
-                sortBy = "vote_average.desc",
-                voteCountGte = 200,
-                voteAverageGte = 7.6
+            curatedTitles(
+                MediaType.MOVIE,
+                today,
+                availabilityFilter,
+                DiscoveryFilters(
+                    sortBy = "vote_average.desc",
+                    voteCountGte = 200,
+                    voteAverageGte = 7.6
+                )
             )
         }
         val tvDeferred = async {
-            fetchCuratedTv(
-                cacheTag = "gems_tv",
-                today = today,
-                availabilityFilter = availabilityFilter,
-                sortBy = "vote_average.desc",
-                voteCountGte = 150,
-                voteAverageGte = 7.7
+            curatedTitles(
+                MediaType.SERIES,
+                today,
+                availabilityFilter,
+                DiscoveryFilters(
+                    sortBy = "vote_average.desc",
+                    voteCountGte = 150,
+                    voteAverageGte = 7.7
+                )
             )
         }
         val movies = moviesDeferred.await()
@@ -2213,7 +2137,6 @@ class UnifiedCatalogRepository @Inject constructor(
             spec to async {
                 fetchSeasonalRowItems(
                     userId = userId,
-                    seasonKey = plan.seasonKey,
                     spec = spec,
                     filterType = filterType,
                     today = today,
@@ -2254,7 +2177,6 @@ class UnifiedCatalogRepository @Inject constructor(
 
     private suspend fun fetchSeasonalRowItems(
         userId: String,
-        seasonKey: String,
         spec: SeasonalRowSpec,
         filterType: MediaType?,
         today: LocalDate,
@@ -2318,7 +2240,7 @@ class UnifiedCatalogRepository @Inject constructor(
         val discoveredDeferred = async {
             if (!seerrActive) return@async emptyList<UnifiedMediaItem>()
             val keywordIds = spec.keywordQueries
-                .map { q -> async { resolveTmdbKeywordId(q) } }
+                .map { q -> async { discoveryApi.keywordId(q) } }
                 .mapNotNull { it.await() }
                 .distinct()
 
@@ -2331,15 +2253,17 @@ class UnifiedCatalogRepository @Inject constructor(
                 val kwJobs = keywordIds.map { kwId ->
                     val mDef = if (wantMovies) {
                         async {
-                            fetchCuratedMovies(
-                                cacheTag = "seasonal_${seasonKey}_${spec.id}_kw$kwId",
-                                today = today,
-                                availabilityFilter = availabilityFilter,
-                                genre = movieGenreParam,
-                                sortBy = spec.sortBy,
-                                voteCountGte = spec.voteCountGte,
-                                voteAverageGte = spec.voteAverageGte,
-                                keywords = kwId.toString()
+                            curatedTitles(
+                                MediaType.MOVIE,
+                                today,
+                                availabilityFilter,
+                                DiscoveryFilters(
+                                    genre = movieGenreParam,
+                                    sortBy = spec.sortBy,
+                                    voteCountGte = spec.voteCountGte,
+                                    voteAverageGte = spec.voteAverageGte,
+                                    keywords = kwId.toString()
+                                )
                             )
                         }
                     } else {
@@ -2347,15 +2271,17 @@ class UnifiedCatalogRepository @Inject constructor(
                     }
                     val tvDef = if (wantTv) {
                         async {
-                            fetchCuratedTv(
-                                cacheTag = "seasonal_${seasonKey}_${spec.id}_kw$kwId",
-                                today = today,
-                                availabilityFilter = availabilityFilter,
-                                genre = tvGenreParam,
-                                sortBy = spec.sortBy,
-                                voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(10),
-                                voteAverageGte = spec.voteAverageGte,
-                                keywords = kwId.toString()
+                            curatedTitles(
+                                MediaType.SERIES,
+                                today,
+                                availabilityFilter,
+                                DiscoveryFilters(
+                                    genre = tvGenreParam,
+                                    sortBy = spec.sortBy,
+                                    voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(10),
+                                    voteAverageGte = spec.voteAverageGte,
+                                    keywords = kwId.toString()
+                                )
                             )
                         }
                     } else {
@@ -2375,14 +2301,16 @@ class UnifiedCatalogRepository @Inject constructor(
             if (needsFallback && (spec.movieGenre != null || spec.tvGenre != null || spec.voteAverageGte != null)) {
                 val fallbackMovies = if (wantMovies && (spec.movieGenre != null || spec.voteAverageGte != null)) {
                     async {
-                        fetchCuratedMovies(
-                            cacheTag = "seasonal_fb_${seasonKey}_${spec.id}",
-                            today = today,
-                            availabilityFilter = availabilityFilter,
-                            genre = spec.movieGenre,
-                            sortBy = spec.sortBy,
-                            voteCountGte = spec.voteCountGte,
-                            voteAverageGte = spec.voteAverageGte
+                        curatedTitles(
+                            MediaType.MOVIE,
+                            today,
+                            availabilityFilter,
+                            DiscoveryFilters(
+                                genre = spec.movieGenre,
+                                sortBy = spec.sortBy,
+                                voteCountGte = spec.voteCountGte,
+                                voteAverageGte = spec.voteAverageGte
+                            )
                         )
                     }
                 } else {
@@ -2390,14 +2318,16 @@ class UnifiedCatalogRepository @Inject constructor(
                 }
                 val fallbackTv = if (wantTv && (spec.tvGenre != null || spec.voteAverageGte != null)) {
                     async {
-                        fetchCuratedTv(
-                            cacheTag = "seasonal_fb_${seasonKey}_${spec.id}",
-                            today = today,
-                            availabilityFilter = availabilityFilter,
-                            genre = spec.tvGenre,
-                            sortBy = spec.sortBy,
-                            voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(15),
-                            voteAverageGte = spec.voteAverageGte
+                        curatedTitles(
+                            MediaType.SERIES,
+                            today,
+                            availabilityFilter,
+                            DiscoveryFilters(
+                                genre = spec.tvGenre,
+                                sortBy = spec.sortBy,
+                                voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(15),
+                                voteAverageGte = spec.voteAverageGte
+                            )
                         )
                     }
                 } else {
@@ -3750,8 +3680,6 @@ class UnifiedCatalogRepository @Inject constructor(
         internal const val STARRING_PREFIX = "Starring "
         internal fun liveTvProgramCap(channelCount: Int): Int = JellyfinLiveTvRepository.liveTvProgramCap(channelCount)
 
-        private const val SEERR_CACHE_MAX_ENTRIES = 400
-
         // Top 10 charts & curated rows
         private const val TOP_N = 10
         private const val CURATED_ROW_SIZE = 20
@@ -3761,7 +3689,6 @@ class UnifiedCatalogRepository @Inject constructor(
         /** Chart titles looked up in parallel per round; 12 leaves room for a couple of misses. */
         private const val CHART_BATCH = 12
         private const val CHART_MAX_BATCHES = 3
-        private const val CHART_CARD_TTL_MS = 10L * 60 * 1000
         private const val TMDB_STATUS_RETURNING = "0"
         private const val GENRE_MIN_VOTES_MOVIE = 25
         private const val GENRE_MIN_VOTES_TV = 10
