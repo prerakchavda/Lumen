@@ -62,6 +62,9 @@ data class SeasonalPlan(
  * Early Autumn, Halloween, Thanksgiving, and Christmas) with deterministic daily rotation.
  */
 object SeasonalCatalogEngine {
+    private const val ROTATION_DAY_WEIGHT = 31L
+    private const val ROTATION_PROFILE_WEIGHT = 7L
+
 
     /**
      * Verified TMDB keyword IDs used as immediate fallbacks when Seerr's keyword lookup is
@@ -136,80 +139,8 @@ object SeasonalCatalogEngine {
         excludeGenreNames: Set<String> = emptySet(),
         limit: Int = 20
     ): List<UnifiedMediaItem> {
-        val excluded = excludeGenreNames.mapTo(HashSet()) { DiscoveryEngine.normalizeGenre(it) }
-        val merged = LinkedHashMap<String, Pair<UnifiedMediaItem, Double>>()
-
-        fun isAllowed(item: UnifiedMediaItem): Boolean {
-            if (taste.isNotInterested(item) || taste.ratingFor(item) == TasteRating.DISLIKE) return false
-            if (excluded.isNotEmpty() && item.genres.any {
-                    DiscoveryEngine.normalizeGenre(it) in excluded
-                }
-            ) {
-                return false
-            }
-            return true
-        }
-
-        fun dailyJitter(itemKey: String): Double {
-            val hash = (
-                today.toEpochDay() * 31L +
-                    profileId.hashCode() * 17L + rowId.hashCode() * 13L + itemKey.hashCode()
-                )
-            // Deterministic hash mix -> [0.0, 1.0)
-            var z = hash xor (hash ushr 33)
-            z *= -49064778989728563L
-            z = z xor (z ushr 33)
-            z *= -4265267296055464877L
-            z = z xor (z ushr 33)
-            val unit = (abs(z % 10_000L)).toDouble() / 10_000.0
-            return unit * 0.9
-        }
-
-        // Score discovered items first (preserves TMDB popularity rank signal).
-        discovered.forEachIndexed { idx, item ->
-            if (!isAllowed(item)) return@forEachIndexed
-            val key = DiscoveryEngine.identity(item)
-            val rankScore = 3.0 / (1.0 + idx * 0.14)
-            val ownedBonus = if (item.isPlayable) 1.1 else 0.0
-            val affinityBonus = DiscoveryEngine.affinityOf(item.genres, affinity) * 0.8
-            val ratingBonus = (((item.voteAverage ?: 6.5) - 6.0) * 0.18).coerceIn(-0.4, 0.7)
-            val score = rankScore + ownedBonus + affinityBonus + ratingBonus + dailyJitter(key)
-            val existing = merged[key]
-            if (existing == null || score > existing.second) {
-                val chosen = if (existing != null && existing.first.isPlayable &&
-                    !item.isPlayable
-                ) {
-                    existing.first
-                } else {
-                    item
-                }
-                merged[key] = chosen to score
-            }
-        }
-
-        // Owned library matches (from Jellyfin Tags / title match) get a strong watch-now boost.
-        owned.forEachIndexed { idx, item ->
-            if (!isAllowed(item)) return@forEachIndexed
-            val key = DiscoveryEngine.identity(item)
-            val existing = merged[key]
-            val rankScore = 2.6 / (1.0 + idx * 0.16)
-            val ownedBonus = 1.4
-            val affinityBonus = DiscoveryEngine.affinityOf(item.genres, affinity) * 0.8
-            val ratingBonus = (((item.voteAverage ?: 6.5) - 6.0) * 0.18).coerceIn(-0.4, 0.7)
-            val score = rankScore + ownedBonus + affinityBonus + ratingBonus + dailyJitter(key)
-            if (existing == null) {
-                merged[key] = item to score
-            } else {
-                // Keep the richer playable item and boost its score for matching both owned & TMDB.
-                val bestItem = if (item.isPlayable) item else existing.first
-                merged[key] = bestItem to (maxOf(existing.second, score) + 0.6)
-            }
-        }
-
-        return merged.values
-            .sortedByDescending { it.second }
-            .map { it.first }
-            .take(limit)
+        val ranking = SeasonalRanking(affinity, taste, excludeGenreNames, today, profileId, rowId)
+        return ranking.merge(owned, discovered, limit)
     }
 
     /**
@@ -227,8 +158,10 @@ object SeasonalCatalogEngine {
         if (items.size <= pinnedPrefix + 2) return items
         val head = items.take(pinnedPrefix)
         val tail = items.drop(pinnedPrefix)
-        val seed = abs((today.toEpochDay() * 31L + profileId.hashCode() * 7L + rowId.hashCode()).toInt())
-        val shift = seed % tail.size
+        val seed = today.toEpochDay() * ROTATION_DAY_WEIGHT + profileId.hashCode() * ROTATION_PROFILE_WEIGHT +
+            rowId.hashCode()
+        // Preserve the existing 32-bit rotation, including when the seed is Int.MIN_VALUE.
+        val shift = (abs(seed.toInt().toLong()) % tail.size).toInt()
         if (shift == 0) return items
         return head + tail.drop(shift) + tail.take(shift)
     }

@@ -243,6 +243,17 @@ class SeasonalCatalogEngineTest {
     }
 
     @Test
+    fun minimumRotationSeedKeepsThePinnedPrefixAndEveryItem() {
+        val items = (1..10).map { UnifiedMediaItem(id = "m$it", mediaType = MediaType.MOVIE, title = "Movie $it") }
+        val rowId = "polygenelubricants"
+        assertEquals(Int.MIN_VALUE, rowId.hashCode())
+        val result = SeasonalCatalogEngine.applyDailyFreshness(items, LocalDate.ofEpochDay(0), "", rowId)
+        assertEquals(items.take(3), result.take(3))
+        assertEquals(items.size, result.size)
+        assertEquals(items.toSet(), result.toSet())
+    }
+
+    @Test
     fun `applyDailyFreshness keeps pinned top items stable while rotating the tail`() {
         val items = (1..10).map { i ->
             UnifiedMediaItem(id = "m$i", mediaType = MediaType.MOVIE, title = "Movie $i")

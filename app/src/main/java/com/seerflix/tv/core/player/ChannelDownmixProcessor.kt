@@ -9,6 +9,16 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 
+private const val PCM_FULL_SCALE = 32768f
+private const val PCM_PEAK = PCM_FULL_SCALE - 1f
+private const val STEREO = 2
+private const val THREE_FRONT = 3
+private const val QUAD = 4
+private const val SURROUND_50 = 5
+private const val SURROUND_51 = 6
+private const val SURROUND_61 = 7
+private const val SURROUND_71 = 8
+
 /**
  * Downmixes multi-channel PCM (e.g. 7.1 / 5.1 decoded locally by FFmpeg from DTS-HD MA or TrueHD)
  * down to what the connected TV / HDMI sink can actually play (typically 2.0 stereo on TV speakers
@@ -24,6 +34,15 @@ import java.util.concurrent.atomic.AtomicInteger
  * - 8ch (7.1): FL, FR, FC, LFE, BL, BR, SL, SR
  */
 object ChannelDownmixer {
+    private const val CENTER = 2
+    private const val LFE = 3
+    private const val BACK_LEFT = 4
+    private const val BACK_RIGHT = 5
+    private const val BACK_CENTER_61 = 4
+    private const val SIDE_LEFT_61 = 5
+    private const val SIDE_RIGHT_61 = 6
+    private const val SIDE_LEFT_71 = 6
+    private const val SIDE_RIGHT_71 = 7
     private const val CENTER_COEF = 0.70710677f // -3 dB (1 / sqrt(2))
     private const val SURROUND_COEF = 0.70710677f
     private const val REAR_71_COEF = 0.5f
@@ -41,9 +60,13 @@ object ChannelDownmixer {
      * Returns [inputChannels] unchanged when no downmix is needed.
      */
     fun targetOutputChannels(inputChannels: Int, maxOutputChannels: Int): Int {
-        val clampedMax = maxOutputChannels.coerceAtLeast(2)
-        if (inputChannels <= clampedMax) return inputChannels
-        return if (clampedMax >= 6 && inputChannels > 6) 6 else 2
+        val clampedMax = maxOutputChannels.coerceAtLeast(STEREO)
+        return when {
+            inputChannels <= clampedMax -> inputChannels
+            clampedMax >= SURROUND_51 && inputChannels in SURROUND_61..SURROUND_71 -> SURROUND_51
+            // Unknown layouts use the generic stereo mixer. Never advertise unwritten channels.
+            else -> STEREO
+        }
     }
 
     /**
@@ -57,74 +80,68 @@ object ChannelDownmixer {
         inputChannels: Int,
         outputChannels: Int
     ) {
-        if (outputChannels == 6 && inputChannels == 8) {
-            // 7.1 -> 5.1: preserve FL, FR, FC, LFE; fold back + side surrounds into BL/BR.
-            for (f in 0 until frames) {
-                val i = f * 8
-                val o = f * 6
-                output[o] = clamp(input[i])
-                output[o + 1] = clamp(input[i + 1])
-                output[o + 2] = clamp(input[i + 2])
-                output[o + 3] = clamp(input[i + 3])
-                output[o + 4] = clamp((input[i + 4] + input[i + 6]) * SURROUND_COEF)
-                output[o + 5] = clamp((input[i + 5] + input[i + 7]) * SURROUND_COEF)
-            }
-            return
+        if (outputChannels == SURROUND_51 && inputChannels in SURROUND_61..SURROUND_71) {
+            mixSurround(input, output, frames, inputChannels)
+        } else {
+            mixStereo(input, output, frames, inputChannels)
         }
-        if (outputChannels == 6 && inputChannels == 7) {
-            // 6.1 (FL, FR, FC, LFE, BC, SL, SR) -> 5.1
-            for (f in 0 until frames) {
-                val i = f * 7
-                val o = f * 6
-                val bc = input[i + 4] * CENTER_COEF
-                output[o] = clamp(input[i])
-                output[o + 1] = clamp(input[i + 1])
-                output[o + 2] = clamp(input[i + 2])
-                output[o + 3] = clamp(input[i + 3])
-                output[o + 4] = clamp((input[i + 5] + bc) * SURROUND_COEF)
-                output[o + 5] = clamp((input[i + 6] + bc) * SURROUND_COEF)
+    }
+
+    private fun mixSurround(input: FloatArray, output: FloatArray, frames: Int, channels: Int) {
+        for (frame in 0 until frames) {
+            val i = frame * channels
+            val o = frame * SURROUND_51
+            // Front channels and LFE have the same positions in all three layouts.
+            for (channel in 0..LFE) output[o + channel] = clamp(input[i + channel])
+            if (channels == SURROUND_71) {
+                output[o + BACK_LEFT] = clamp((input[i + BACK_LEFT] + input[i + SIDE_LEFT_71]) * SURROUND_COEF)
+                output[o + BACK_RIGHT] = clamp((input[i + BACK_RIGHT] + input[i + SIDE_RIGHT_71]) * SURROUND_COEF)
+            } else {
+                val back = input[i + BACK_CENTER_61] * CENTER_COEF
+                output[o + BACK_LEFT] = clamp((input[i + SIDE_LEFT_61] + back) * SURROUND_COEF)
+                output[o + BACK_RIGHT] = clamp((input[i + SIDE_RIGHT_61] + back) * SURROUND_COEF)
             }
-            return
         }
+    }
+
+    private fun mixStereo(input: FloatArray, output: FloatArray, frames: Int, inputChannels: Int) {
         // Stereo (2.0) downmix for any 3+ channel layout (ITU-R BS.775 / ATSC).
         for (f in 0 until frames) {
             val i = f * inputChannels
-            val o = f * 2
-            var l: Float
-            var r: Float
+            val o = f * STEREO
+            val l: Float
+            val r: Float
             when (inputChannels) {
-                3 -> {
-                    val c = input[i + 2] * CENTER_COEF
+                THREE_FRONT -> {
+                    val c = input[i + CENTER] * CENTER_COEF
                     l = (input[i] + c) * NORM_3_TO_2
                     r = (input[i + 1] + c) * NORM_3_TO_2
                 }
-                4 -> {
-                    l = (input[i] + input[i + 2] * SURROUND_COEF) * NORM_4_TO_2
-                    r = (input[i + 1] + input[i + 3] * SURROUND_COEF) * NORM_4_TO_2
+                QUAD -> {
+                    l = (input[i] + input[i + STEREO] * SURROUND_COEF) * NORM_4_TO_2
+                    r = (input[i + 1] + input[i + QUAD - 1] * SURROUND_COEF) * NORM_4_TO_2
                 }
-                5 -> {
-                    val c = input[i + 2] * CENTER_COEF
-                    l = (input[i] + c + input[i + 3] * SURROUND_COEF) * NORM_6_TO_2
-                    r = (input[i + 1] + c + input[i + 4] * SURROUND_COEF) * NORM_6_TO_2
+                SURROUND_50, SURROUND_51 -> {
+                    // Both layouts end in the rear pair. Omit the optional LFE channel.
+                    val rear = i + inputChannels - STEREO
+                    val c = input[i + CENTER] * CENTER_COEF
+                    l = (input[i] + c + input[rear] * SURROUND_COEF) * NORM_6_TO_2
+                    r = (input[i + 1] + c + input[rear + 1] * SURROUND_COEF) * NORM_6_TO_2
                 }
-                6 -> {
-                    // 5.1: FL, FR, FC, LFE (omitted per ITU-R BS.775), BL, BR
-                    val c = input[i + 2] * CENTER_COEF
-                    l = (input[i] + c + input[i + 4] * SURROUND_COEF) * NORM_6_TO_2
-                    r = (input[i + 1] + c + input[i + 5] * SURROUND_COEF) * NORM_6_TO_2
-                }
-                7 -> {
+                SURROUND_61 -> {
                     // 6.1: FL, FR, FC, LFE, BC, SL, SR
-                    val c = input[i + 2] * CENTER_COEF
-                    val bc = input[i + 4] * REAR_71_COEF
-                    l = (input[i] + c + bc + input[i + 5] * REAR_71_COEF) * NORM_7_TO_2
-                    r = (input[i + 1] + c + bc + input[i + 6] * REAR_71_COEF) * NORM_7_TO_2
+                    val c = input[i + CENTER] * CENTER_COEF
+                    val bc = input[i + BACK_CENTER_61] * REAR_71_COEF
+                    l = (input[i] + c + bc + input[i + SIDE_LEFT_61] * REAR_71_COEF) * NORM_7_TO_2
+                    r = (input[i + 1] + c + bc + input[i + SIDE_RIGHT_61] * REAR_71_COEF) * NORM_7_TO_2
                 }
-                8 -> {
+                SURROUND_71 -> {
                     // 7.1: FL, FR, FC, LFE, BL, BR, SL, SR
-                    val c = input[i + 2] * CENTER_COEF
-                    l = (input[i] + c + input[i + 4] * REAR_71_COEF + input[i + 6] * REAR_71_COEF) * NORM_8_TO_2
-                    r = (input[i + 1] + c + input[i + 5] * REAR_71_COEF + input[i + 7] * REAR_71_COEF) * NORM_8_TO_2
+                    val c = input[i + CENTER] * CENTER_COEF
+                    val left = input[i] + c + input[i + BACK_LEFT] * REAR_71_COEF
+                    val right = input[i + 1] + c + input[i + BACK_RIGHT] * REAR_71_COEF
+                    l = (left + input[i + SIDE_LEFT_71] * REAR_71_COEF) * NORM_8_TO_2
+                    r = (right + input[i + SIDE_RIGHT_71] * REAR_71_COEF) * NORM_8_TO_2
                 }
                 else -> {
                     // Fallback for unusual >8ch layouts: fold odd/even extras cleanly into L/R.
@@ -158,28 +175,27 @@ object ChannelDownmixer {
  * the decoded stream already fits within [maxOutputChannels].
  */
 @OptIn(UnstableApi::class)
-class ChannelDownmixProcessor(initialMaxOutputChannels: Int = 8) : BaseAudioProcessor() {
-    private val maxOutputChannels = AtomicInteger(initialMaxOutputChannels.coerceAtLeast(2))
+class ChannelDownmixProcessor(initialMaxOutputChannels: Int = SURROUND_71) : BaseAudioProcessor() {
+    private val maxOutputChannels = AtomicInteger(initialMaxOutputChannels.coerceAtLeast(STEREO))
     private var inScratch = FloatArray(0)
     private var outScratch = FloatArray(0)
 
     fun setMaxOutputChannels(channels: Int) {
-        maxOutputChannels.set(channels.coerceAtLeast(2))
+        maxOutputChannels.set(channels.coerceAtLeast(STEREO))
     }
 
     fun getMaxOutputChannels(): Int = maxOutputChannels.get()
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
-        ) {
-            return AudioProcessor.AudioFormat.NOT_SET
+        val encoding = inputAudioFormat.encoding
+        val supported = encoding == C.ENCODING_PCM_16BIT || encoding == C.ENCODING_PCM_FLOAT
+        val channels = inputAudioFormat.channelCount
+        val target = ChannelDownmixer.targetOutputChannels(channels, maxOutputChannels.get())
+        return if (supported && target < channels) {
+            AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, target, encoding)
+        } else {
+            AudioProcessor.AudioFormat.NOT_SET
         }
-        val inCh = inputAudioFormat.channelCount
-        if (inCh <= 2) return AudioProcessor.AudioFormat.NOT_SET
-        val outCh = ChannelDownmixer.targetOutputChannels(inCh, maxOutputChannels.get())
-        if (outCh >= inCh) return AudioProcessor.AudioFormat.NOT_SET
-        return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, outCh, inputAudioFormat.encoding)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -188,7 +204,7 @@ class ChannelDownmixProcessor(initialMaxOutputChannels: Int = 8) : BaseAudioProc
         val inCh = inputAudioFormat.channelCount
         val outCh = outputAudioFormat.channelCount
         val in16 = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT
-        val bytesPerSample = if (in16) 2 else 4
+        val bytesPerSample = if (in16) Short.SIZE_BYTES else Float.SIZE_BYTES
         val inBytesPerFrame = inCh * bytesPerSample
         val frames = remaining / inBytesPerFrame
         if (frames <= 0) {
@@ -203,7 +219,7 @@ class ChannelDownmixProcessor(initialMaxOutputChannels: Int = 8) : BaseAudioProc
 
         val src = inputBuffer.order(ByteOrder.nativeOrder())
         if (in16) {
-            for (i in 0 until inSamples) inScratch[i] = src.getShort().toFloat() / 32768f
+            for (i in 0 until inSamples) inScratch[i] = src.getShort().toFloat() / PCM_FULL_SCALE
         } else {
             for (i in 0 until inSamples) inScratch[i] = src.getFloat()
         }
@@ -215,7 +231,7 @@ class ChannelDownmixProcessor(initialMaxOutputChannels: Int = 8) : BaseAudioProc
         val out = replaceOutputBuffer(outSamples * bytesPerSample).order(ByteOrder.nativeOrder())
         if (in16) {
             for (i in 0 until outSamples) {
-                out.putShort((outScratch[i] * 32767f).coerceIn(-32768f, 32767f).toInt().toShort())
+                out.putShort((outScratch[i] * PCM_PEAK).coerceIn(-PCM_FULL_SCALE, PCM_PEAK).toInt().toShort())
             }
         } else {
             for (i in 0 until outSamples) out.putFloat(outScratch[i])
