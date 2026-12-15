@@ -19,7 +19,6 @@ import com.seerflix.tv.core.network.TraktWatchedShowDto
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -148,7 +147,11 @@ class PlaybackEngineHardeningTest {
 
     @Test
     fun `TraktAccount scrobbles START, PAUSE, and STOP for movies and episodes`() = runTest {
-        val prefs = SessionPreferences(File(tempFolder.root, "trakt_scrobble.preferences_pb"), Json { ignoreUnknownKeys = true })
+        val prefs =
+            SessionPreferences(
+                File(tempFolder.root, "trakt_scrobble.preferences_pb"),
+                Json { ignoreUnknownKeys = true }
+            )
         prefs.saveTraktToken(
             "u1",
             TraktTokenDto(
@@ -164,21 +167,65 @@ class PlaybackEngineHardeningTest {
             override suspend fun deviceToken(body: TraktDeviceTokenRequest): retrofit2.Response<TraktTokenDto> =
                 throw UnsupportedOperationException()
             override suspend fun refreshToken(body: TraktRefreshRequest) = TraktTokenDto()
-            override suspend fun recommendedMovies(bearer: String, limit: Int, ignoreCollected: Boolean, ignoreWatchlisted: Boolean) =
+            override suspend fun recommendedMovies(
+                bearer: String,
+                limit: Int,
+                ignoreCollected: Boolean,
+                ignoreWatchlisted: Boolean
+            ) =
                 emptyList<TraktTitleDto>()
-            override suspend fun recommendedShows(bearer: String, limit: Int, ignoreCollected: Boolean, ignoreWatchlisted: Boolean) =
+            override suspend fun recommendedShows(
+                bearer: String,
+                limit: Int,
+                ignoreCollected: Boolean,
+                ignoreWatchlisted: Boolean
+            ) =
                 emptyList<TraktTitleDto>()
-            override suspend fun watchedMovies(period: String, limit: Int, years: String?) = emptyList<TraktWatchedMovieDto>()
-            override suspend fun watchedShows(period: String, limit: Int, status: String?) = emptyList<TraktWatchedShowDto>()
+            override suspend fun watchedMovies(
+                period: String,
+                limit: Int,
+                years: String?
+            ) = emptyList<TraktWatchedMovieDto>()
+            override suspend fun watchedShows(
+                period: String,
+                limit: Int,
+                status: String?
+            ) = emptyList<TraktWatchedShowDto>()
             override suspend fun scrobbleStart(bearer: String, body: TraktScrobbleRequest) { calls += "start" to body }
             override suspend fun scrobblePause(bearer: String, body: TraktScrobbleRequest) { calls += "pause" to body }
             override suspend fun scrobbleStop(bearer: String, body: TraktScrobbleRequest) { calls += "stop" to body }
         }
         val account = TraktAccount(fakeApi, prefs, clientId = "cid", clientSecret = "csec") { 1_000_050_000L }
 
-        assertTrue(account.scrobble("u1", TraktAccount.ScrobbleAction.START, tmdbId = 603, isEpisode = false, progressPercent = 5f))
-        assertTrue(account.scrobble("u1", TraktAccount.ScrobbleAction.PAUSE, tmdbId = 1396, isEpisode = true, seasonNumber = 1, episodeNumber = 2, progressPercent = 42f))
-        assertTrue(account.scrobble("u1", TraktAccount.ScrobbleAction.STOP, tmdbId = 603, isEpisode = false, progressPercent = 96f))
+        assertTrue(
+            account.scrobble(
+                "u1",
+                TraktAccount.ScrobbleAction.START,
+                tmdbId = 603,
+                isEpisode = false,
+                progressPercent = 5f
+            )
+        )
+        assertTrue(
+            account.scrobble(
+                "u1",
+                TraktAccount.ScrobbleAction.PAUSE,
+                tmdbId = 1396,
+                isEpisode = true,
+                seasonNumber = 1,
+                episodeNumber = 2,
+                progressPercent = 42f
+            )
+        )
+        assertTrue(
+            account.scrobble(
+                "u1",
+                TraktAccount.ScrobbleAction.STOP,
+                tmdbId = 603,
+                isEpisode = false,
+                progressPercent = 96f
+            )
+        )
 
         assertEquals(3, calls.size)
         assertEquals("start", calls[0].first)

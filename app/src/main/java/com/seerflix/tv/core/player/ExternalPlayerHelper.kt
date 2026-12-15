@@ -92,6 +92,7 @@ object ExternalPlayerHelper {
      */
     fun resultPositionMs(data: Intent?, runtimeMs: Long = 0L): Long? {
         val extras = data?.extras ?: return null
+
         // Players send either an int or a long (Bundle.get is the only untyped read).
         @Suppress("DEPRECATION")
         fun longExtra(key: String): Long? = when (val value = extras.get(key)) {

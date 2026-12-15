@@ -16,11 +16,33 @@ import java.time.Instant
 
 class DiscoveryEngineTest {
 
-    private fun movie(tmdb: Int, title: String = "M$tmdb", genres: List<String> = emptyList(), jf: String? = null, vote: Double? = 7.0, watched: Boolean = false) =
-        UnifiedMediaItem(id = jf ?: "tmdb_$tmdb", tmdbId = tmdb, jellyfinId = jf, mediaType = MediaType.MOVIE, title = title, genres = genres, voteAverage = vote, isWatched = watched)
+    private fun movie(
+        tmdb: Int,
+        title: String = "M$tmdb",
+        genres: List<String> = emptyList(),
+        jf: String? = null,
+        vote: Double? = 7.0,
+        watched: Boolean = false
+    ) =
+        UnifiedMediaItem(
+            id = jf ?: "tmdb_$tmdb",
+            tmdbId = tmdb,
+            jellyfinId = jf,
+            mediaType = MediaType.MOVIE,
+            title = title,
+            genres = genres,
+            voteAverage = vote,
+            isWatched = watched
+        )
 
     private fun show(tmdb: Int, title: String = "S$tmdb", genres: List<String> = emptyList()) =
-        UnifiedMediaItem(id = "tmdb_tv_$tmdb", tmdbId = tmdb, mediaType = MediaType.SERIES, title = title, genres = genres)
+        UnifiedMediaItem(
+            id = "tmdb_tv_$tmdb",
+            tmdbId = tmdb,
+            mediaType = MediaType.SERIES,
+            title = title,
+            genres = genres
+        )
 
     private fun dto(
         id: String,
@@ -83,7 +105,12 @@ class DiscoveryEngineTest {
         val taste = TasteData()
             .withRating(b, TasteRating.LOVE, 1L)
             .withRating(c, TasteRating.DISLIKE, 2L)
-        val seeds = DiscoveryEngine.buildSeeds(resume = emptyList(), played = listOf(a, b, c), favorites = emptyList(), taste = taste)
+        val seeds = DiscoveryEngine.buildSeeds(
+            resume = emptyList(),
+            played = listOf(a, b, c),
+            favorites = emptyList(),
+            taste = taste
+        )
 
         assertEquals(listOf(2, 1), seeds.map { it.item.tmdbId })
         assertEquals(DiscoveryEngine.SeedReason.LOVED, seeds.first().reason)
@@ -171,7 +198,10 @@ class DiscoveryEngineTest {
     fun `household ranks titles watched by more people and counts episodes toward their series`() {
         val recent = NOW.minusSeconds(86_400)
         val users = listOf(
-            listOf(dto("ep1", type = "Episode", seriesId = "showA", lastPlayed = recent), dto("m1", lastPlayed = recent)),
+            listOf(
+                dto("ep1", type = "Episode", seriesId = "showA", lastPlayed = recent),
+                dto("m1", lastPlayed = recent)
+            ),
             listOf(dto("ep2", type = "Episode", seriesId = "showA", lastPlayed = recent)),
             listOf(dto("old", lastPlayed = NOW.minusSeconds(400L * 86_400)))
         )
@@ -188,7 +218,12 @@ class DiscoveryEngineTest {
             CatalogRow("todays_top_picks", "Picks", RowStyle.POSTER, shared),
             CatalogRow("top10_movies_now", "Top 10", RowStyle.TOP_10, shared.take(3)),
             CatalogRow("because_you_watched", "B", RowStyle.POSTER, shared.take(4) + (20..27).map { movie(it) }),
-            CatalogRow("recently_added", "Recently Added", RowStyle.POSTER, shared.take(2) + (40..46).map { movie(it) }),
+            CatalogRow(
+                "recently_added",
+                "Recently Added",
+                RowStyle.POSTER,
+                shared.take(2) + (40..46).map { movie(it) }
+            ),
             CatalogRow("hidden_gems", "Gems", RowStyle.POSTER, shared.take(5) + movie(30))
         )
         val out = DiscoveryEngine.dedupeAcrossRows(rows).associateBy { it.id }

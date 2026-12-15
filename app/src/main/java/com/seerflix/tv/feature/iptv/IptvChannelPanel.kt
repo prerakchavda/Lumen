@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.iptv.IptvCategory
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 
@@ -69,11 +71,11 @@ internal fun ChannelListPanel(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (state.index - 4).coerceAtLeast(0))
     val currentFocus = remember { FocusRequester() }
     val groupsFocus = remember { FocusRequester() }
-    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / MS_PER_SECOND) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(30_000L)
-            nowSec = System.currentTimeMillis() / 1000
+            nowSec = System.currentTimeMillis() / MS_PER_SECOND
         }
     }
 
@@ -182,7 +184,12 @@ internal fun ChannelListPanel(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
             ) {
                 if (state.liveGroups.isNotEmpty() && !showGroups) {
-                    Icon(Icons.Filled.ChevronLeft, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Filled.ChevronLeft,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(Modifier.width(2.dp))
                 }
                 Text(
@@ -196,7 +203,12 @@ internal fun ChannelListPanel(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TechBadge(text = "EPG", textColor = colors.accent, borderColor = colors.accent.copy(alpha = 0.45f))
-                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
                 Spacer(Modifier.width(8.dp))
                 TechBadge(text = state.queue.size.toString(), textColor = TiviPalette.textSecondary)
@@ -230,14 +242,22 @@ internal fun ChannelListPanel(
                 itemsIndexed(state.queue, key = { _, item -> item.id }) { index, item ->
                     val playing = index == state.index
                     val fav = IptvRepository.favoriteKey(IptvSection.LIVE, item.id) in state.favorites
-                    val now = state.channelEpg[item.id]?.firstOrNull { it.startEpochSec <= nowSec && it.endEpochSec > nowSec }
-                    LaunchedEffect(item.id, nowSec / 60L) {
+                    val now = state.channelEpg[item.id]?.firstOrNull {
+                        it.startEpochSec <= nowSec && it.endEpochSec > nowSec
+                    }
+                    LaunchedEffect(item.id, nowSec / SECONDS_PER_MINUTE) {
                         delay(200)
                         onRequestEpg(item.id)
                     }
                     ListRow(
                         selected = playing,
-                        modifier = if (index == state.index.coerceAtLeast(0)) Modifier.focusRequester(currentFocus) else Modifier,
+                        modifier = if (index == state.index.coerceAtLeast(0)) {
+                            Modifier.focusRequester(
+                                currentFocus
+                            )
+                        } else {
+                            Modifier
+                        },
                         onClick = { onSelectChannel(index) },
                         onLongClick = if (playing) onToggleFavorite else null,
                         verticalPadding = 7.dp
@@ -279,7 +299,12 @@ internal fun ChannelListPanel(
                         }
                         if (fav) {
                             Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Filled.Star, contentDescription = S.iptvFavorite, tint = TiviPalette.gold, modifier = Modifier.size(15.dp))
+                            Icon(
+                                Icons.Filled.Star,
+                                contentDescription = S.iptvFavorite,
+                                tint = TiviPalette.gold,
+                                modifier = Modifier.size(15.dp)
+                            )
                         }
                     }
                 }

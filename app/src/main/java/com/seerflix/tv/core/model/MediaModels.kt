@@ -1,7 +1,6 @@
 package com.seerflix.tv.core.model
 
 import androidx.compose.runtime.Immutable
-import com.seerflix.tv.core.data.UpcomingDateFormatter
 import com.seerflix.tv.core.i18n.UiStrings
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -94,10 +93,12 @@ data class EpisodeSummary(
     val progressFraction: Float
         get() = if (runtimeTicks > 0L && resumePositionTicks > 0L) {
             (resumePositionTicks.toFloat() / runtimeTicks.toFloat()).coerceIn(0f, 1f)
-        } else 0f
+        } else {
+            0f
+        }
 
     val runtimeMinutes: Int
-        get() = (runtimeTicks / 600_000_000L).toInt()
+        get() = (runtimeTicks / TICKS_PER_MINUTE).toInt()
 
     fun isUnreleased(today: LocalDate = LocalDate.now()): Boolean =
         !isAvailableInJellyfin && UpcomingDateFormatter.isFutureDate(airDate, today)
@@ -282,7 +283,15 @@ data class MediaRequestSummary(
         }
         if (requestStatus == 3) return strings.statusDeclined
         if (requestStatus == 1) {
-            val dateLabel = if (isUnreleased) UpcomingDateFormatter.formatReleaseDateLabel(releaseDate, strings, today) else null
+            val dateLabel = if (isUnreleased) {
+                UpcomingDateFormatter.formatReleaseDateLabel(
+                    releaseDate,
+                    strings,
+                    today
+                )
+            } else {
+                null
+            }
             return if (dateLabel != null) {
                 strings.statusWaitingApprovalWithDate.format(dateLabel)
             } else {
@@ -427,12 +436,14 @@ data class UnifiedMediaItem(
     val watchProgressFraction: Float
         get() = if (runtimeTicks > 0L && resumePositionTicks > 0L) {
             (resumePositionTicks.toFloat() / runtimeTicks.toFloat()).coerceIn(0f, 1f)
-        } else 0f
+        } else {
+            0f
+        }
 
     val formattedRuntime: String?
         get() = runtimeMinutes?.takeIf { it > 0 }?.let { mins ->
-            val h = mins / 60
-            val m = mins % 60
+            val h = mins / MINUTES_PER_HOUR
+            val m = mins % MINUTES_PER_HOUR
             if (h > 0) "${h}h ${m}m" else "${m}m"
         }
 }
@@ -659,7 +670,14 @@ enum class LiveTvFilter {
     /** [recentIds]: channels this profile watched lately (only read by [RECENT]). */
     fun matches(channel: LiveTvChannel, recentIds: Collection<String> = emptyList()): Boolean {
         val current = channel.currentProgram
-        val allProgs = if (channel.programs.isNotEmpty()) channel.programs else listOfNotNull(current, channel.nextProgram)
+        val allProgs = if (channel.programs.isNotEmpty()) {
+            channel.programs
+        } else {
+            listOfNotNull(
+                current,
+                channel.nextProgram
+            )
+        }
         return when (this) {
             ALL -> true
             FAVORITES -> channel.isFavorite
@@ -838,4 +856,3 @@ data class PlaybackSessionData(
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null
 )
-

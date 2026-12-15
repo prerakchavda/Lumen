@@ -24,17 +24,51 @@ object IptvTitles {
      */
     private val TAGS = setOf(
         "EN", "ENG", "US", "USA", "UK", "GB", "CA", "AU", "IE", "NZ", "FR", "DE", "GER", "ES", "SP", "IT", "PT", "BR",
-        "NL", "BE", "AR", "TR", "PL", "RU", "IN", "HI", "IR", "PK", "SE", "NO", "DK", "FI", "GR", "RO", "HU", "CZ", "AL",
+        "NL",
+        "BE",
+        "AR",
+        "TR",
+        "PL",
+        "RU",
+        "IN",
+        "HI",
+        "IR",
+        "PK",
+        "SE",
+        "NO",
+        "DK",
+        "FI",
+        "GR",
+        "RO",
+        "HU",
+        "CZ",
+        "AL",
         "EX", "YU", "LAT", "LATAM", "MX", "KR", "JP", "CN", "PH", "AF", "EU", "INT", "MULTI", "MULTISUB", "VOST",
         "VOSTFR", "VF", "VO", "SUB", "SUBS", "DUB", "DUAL", "4K", "UHD", "FHD", "HD", "SD", "HDR", "HEVC", "H265",
-        "X265", "1080P", "720P", "2160P", "1080p", "720p", "2160p", "x265", "NF", "NETFLIX", "AMZ", "DSNP", "ATVP", "VIP"
+        "X265",
+        "1080P",
+        "720P",
+        "2160P",
+        "1080p",
+        "720p",
+        "2160p",
+        "x265",
+        "NF",
+        "NETFLIX",
+        "AMZ",
+        "DSNP",
+        "ATVP",
+        "VIP"
     )
 
     private val TAG_ALT = TAGS.joinToString("|") { Regex.escape(it) }
+
     /** `EN - `, `EN: `, `|EN| `, `[EN] `, `(EN) `, `EN| ` at the start. */
     private val LEADING_TAG = Regex(
-        """^\s*(?:[\[(|]\s*(?:$TAG_ALT)(?:[\s/+-]+(?:$TAG_ALT))*\s*[\])|]\s*[-:|]?|(?:$TAG_ALT)(?:[\s/+-]+(?:$TAG_ALT))*\s*[-:|])\s*"""
+        """^\s*(?:[\[(|]\s*(?:$TAG_ALT)(?:[\s/+-]+(?:$TAG_ALT))*\s*[\])|]\s*[-:|]?""" +
+            """|(?:$TAG_ALT)(?:[\s/+-]+(?:$TAG_ALT))*\s*[-:|])\s*"""
     )
+
     /** Tags at the end: `[4K]`, `(MULTI)`, ` 4K`, ` - FHD`, `|EN|`. */
     private val TRAILING_TAG = Regex(
         """\s*(?:[\[(|]\s*(?:$TAG_ALT)(?:[\s/+-]+(?:$TAG_ALT))*\s*[\])|]|[-|]?\s+(?:$TAG_ALT))\s*$"""

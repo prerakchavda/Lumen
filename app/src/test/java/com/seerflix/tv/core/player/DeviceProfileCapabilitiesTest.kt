@@ -46,7 +46,9 @@ class DeviceProfileCapabilitiesTest {
     @Test
     fun `Dolby Vision needs both a DV display and a DV decoder`() {
         val displayOnly = DeviceMediaCapabilities.BASELINE.copy(
-            hevcMain10 = true, displayHdr10 = true, displayDolbyVision = true
+            hevcMain10 = true,
+            displayHdr10 = true,
+            displayDolbyVision = true
         )
         assertFalse("DOVI" in DeviceMediaCapabilities.allowedVideoRanges(displayOnly))
 
@@ -100,7 +102,10 @@ class DeviceProfileCapabilitiesTest {
         assertEquals("aac,mp3", noSink.transcodingProfiles.first().audioCodec)
 
         val avr = DeviceMediaCapabilities.BASELINE.copy(
-            passthroughAc3 = true, passthroughEac3 = true, passthroughDts = true, passthroughTrueHd = true
+            passthroughAc3 = true,
+            passthroughEac3 = true,
+            passthroughDts = true,
+            passthroughTrueHd = true
         )
         val withSink = JellyfinPlaybackManager.buildDeviceProfile(audioPassthroughEnabled = true, capabilities = avr)
         assertTrue("dts" in withSink.directAudio())
@@ -150,7 +155,13 @@ class DeviceProfileCapabilitiesTest {
         // Lone DTS track without the default flag: the server's quirk case.
         assertTrue(JellyfinPlaybackManager.directPlaysUnsupportedAudio(info(true, "dts" to false), null, profile))
         // Default AAC track: fine even if a DTS track exists.
-        assertFalse(JellyfinPlaybackManager.directPlaysUnsupportedAudio(info(true, "dts" to false, "aac" to true), null, profile))
+        assertFalse(
+            JellyfinPlaybackManager.directPlaysUnsupportedAudio(
+                info(true, "dts" to false, "aac" to true),
+                null,
+                profile
+            )
+        )
         // Server already chose a transcode.
         assertFalse(JellyfinPlaybackManager.directPlaysUnsupportedAudio(info(false, "dts" to false), null, profile))
         // Permissive profile allows DTS.

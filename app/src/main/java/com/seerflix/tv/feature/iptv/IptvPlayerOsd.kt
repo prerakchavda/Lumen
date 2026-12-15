@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.iptv.IptvProgramme
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.ui.theme.SeerflixTokens
 
 @Composable
@@ -40,7 +41,7 @@ internal fun LiveBanner(
     hasRecents: Boolean = false
 ) {
     val colors = SeerflixTokens.colors
-    val nowSec = System.currentTimeMillis() / 1000
+    val nowSec = System.currentTimeMillis() / MS_PER_SECOND
     val now = programmes.firstOrNull { it.startEpochSec <= nowSec && it.endEpochSec > nowSec }
     val next = programmes.firstOrNull { it.startEpochSec >= (now?.endEpochSec ?: nowSec) }
     val shape = RoundedCornerShape(16.dp)
@@ -80,12 +81,20 @@ internal fun LiveBanner(
                         )
                         if (isFavorite) {
                             Spacer(Modifier.width(8.dp))
-                            Icon(Icons.Filled.Star, contentDescription = S.iptvFavorite, tint = TiviPalette.gold, modifier = Modifier.size(19.dp))
+                            Icon(
+                                Icons.Filled.Star,
+                                contentDescription = S.iptvFavorite,
+                                tint = TiviPalette.gold,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                     }
                     if (now != null) {
                         Spacer(Modifier.height(3.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
                                 now.title,
                                 color = TiviPalette.textPrimary,
@@ -101,7 +110,12 @@ internal fun LiveBanner(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        ProgressBar(now.progress(nowSec), Modifier.width(440.dp), track = Color.White.copy(alpha = 0.14f), height = 4.dp)
+                        ProgressBar(
+                            now.progress(nowSec),
+                            Modifier.width(440.dp),
+                            track = Color.White.copy(alpha = 0.14f),
+                            height = 4.dp
+                        )
                     }
                     if (next != null) {
                         Spacer(Modifier.height(5.dp))
@@ -148,7 +162,14 @@ internal fun LiveBanner(
 }
 
 @Composable
-internal fun VodOsd(title: String, subtitle: String?, positionMs: Long, durationMs: Long, isPlaying: Boolean, hasNext: Boolean) {
+internal fun VodOsd(
+    title: String,
+    subtitle: String?,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    hasNext: Boolean
+) {
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier
@@ -161,8 +182,23 @@ internal fun VodOsd(title: String, subtitle: String?, positionMs: Long, duration
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = TiviPalette.textPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                subtitle?.let { Text(it, color = TiviPalette.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(
+                    title,
+                    color = TiviPalette.textPrimary,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                subtitle?.let {
+                    Text(
+                        it,
+                        color = TiviPalette.textSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             LiveClock(fontSize = 18.sp)
         }
@@ -171,15 +207,26 @@ internal fun VodOsd(title: String, subtitle: String?, positionMs: Long, duration
         ProgressBar(progress, Modifier.fillMaxWidth(), track = Color.White.copy(alpha = 0.16f), height = 5.dp)
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text(formatDuration(positionMs), color = TiviPalette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                formatDuration(positionMs),
+                color = TiviPalette.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(Modifier.weight(1f))
             Text(
-                (if (isPlaying) "" else S.iptvPlayerPaused + " · ") + S.iptvPlayerVodHint + if (hasNext) " · " + S.iptvPlayerNextEpisode else "",
+                (if (isPlaying) "" else S.iptvPlayerPaused + " · ") +
+                    S.iptvPlayerVodHint + if (hasNext) " · " + S.iptvPlayerNextEpisode else "",
                 color = TiviPalette.textMuted,
                 fontSize = 12.sp
             )
             Spacer(Modifier.weight(1f))
-            Text(if (durationMs > 0) "-" + formatDuration(durationMs - positionMs) else "", color = TiviPalette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (durationMs > 0) "-" + formatDuration(durationMs - positionMs) else "",
+                color = TiviPalette.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }

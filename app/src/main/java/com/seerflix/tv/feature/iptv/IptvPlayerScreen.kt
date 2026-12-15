@@ -59,16 +59,20 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.player.BufferingWatchdog
+import com.seerflix.tv.core.player.FAST_SEEK_STEP_MS
+import com.seerflix.tv.core.player.MAX_SEEK_STEP_MS
+import com.seerflix.tv.core.player.SEEK_STEP_MS
 import com.seerflix.tv.core.player.StablePlaybackEffect
 import com.seerflix.tv.core.player.WatchTimeEffect
-import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val OSD_TIMEOUT_MS = 4_500L
 private const val SAVE_EVERY_MS = 10_000L
+
 /** Rapid channel presses only tune the last channel picked. */
 private const val ZAP_SETTLE_MS = 450L
 
@@ -109,7 +113,9 @@ fun IptvPlayerScreen(
             onBack = onBack,
             onGrant = if (state.watchTimeCanGrant) {
                 { pin, minutes -> viewModel.grantMoreWatchTime(pin, minutes) }
-            } else null
+            } else {
+                null
+            }
         )
         return
     }
@@ -167,7 +173,12 @@ fun IptvPlayerScreen(
     }
 
     fun saveNow() {
-        if (!currentState.isLive && player.playbackState == Player.STATE_READY && player.currentPosition > 0) viewModel.savePosition(player.currentPosition, player.duration.coerceAtLeast(0))
+        if (!currentState.isLive && player.playbackState == Player.STATE_READY && player.currentPosition > 0) {
+            viewModel.savePosition(
+                player.currentPosition,
+                player.duration.coerceAtLeast(0)
+            )
+        }
     }
 
     DisposableEffect(player) {
@@ -188,8 +199,11 @@ fun IptvPlayerScreen(
             }
             override fun onPlayerError(error: PlaybackException) {
                 val cause = error.cause?.message ?: error.errorCodeName
-                viewModel.onPlaybackError(cause, player.currentPosition,
-                    transient = error.errorCode in 2000..2099 || error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT)
+                viewModel.onPlaybackError(
+                    cause,
+                    player.currentPosition,
+                    transient = error.errorCode in 2000..2099 || error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
+                )
             }
             override fun onTracksChanged(t: Tracks) {
                 tracks = t
@@ -216,7 +230,7 @@ fun IptvPlayerScreen(
         }
     }
 
-    // (Re)load whenever the view model hands over a new stream, reusing the live stream seamlessly when already playing.
+    // Reuse the live stream when it is already playing.
     LaunchedEffect(state.stream?.token) {
         val stream = state.stream ?: return@LaunchedEffect
         val liveStreamId = if (stream.playable.kind == IptvSection.LIVE && !stream.playable.isCatchup) {
@@ -364,13 +378,17 @@ fun IptvPlayerScreen(
                         when {
                             currentState.error != null -> viewModel.retry()
                             live -> showChannelList = true
-                            else -> { if (player.isPlaying) player.pause() else player.play(); showOsd() }
+                            else -> {
+                                if (player.isPlaying) player.pause() else player.play()
+                                showOsd()
+                            }
                         }
                         true
                     }
                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
                         if (!live) { if (player.isPlaying) player.pause() else player.play() }
-                        showOsd(); true
+                        showOsd()
+                        true
                     }
                     Key.DirectionUp, Key.ChannelUp -> {
                         if (live) zap(+1) else showOsd()
@@ -385,8 +403,11 @@ fun IptvPlayerScreen(
                         true
                     }
                     Key.DirectionLeft, Key.MediaRewind -> {
-                        if (live) showChannelList = true
-                        else seekBy(-seekStep(repeat))
+                        if (live) {
+                            showChannelList = true
+                        } else {
+                            seekBy(-seekStep(repeat))
+                        }
                         true
                     }
                     Key.DirectionRight, Key.MediaFastForward -> {
@@ -405,8 +426,14 @@ fun IptvPlayerScreen(
                             false
                         }
                     }
-                    Key.MediaNext -> { if (live) zap(+1) else viewModel.playNext(); true }
-                    Key.MediaPrevious -> { if (live) zap(-1) else seekBy(-player.currentPosition); true }
+                    Key.MediaNext -> {
+                        if (live) zap(+1) else viewModel.playNext()
+                        true
+                    }
+                    Key.MediaPrevious -> {
+                        if (live) zap(-1) else seekBy(-player.currentPosition)
+                        true
+                    }
                     Key.Menu, Key.Info -> {
                         if (live) showOptions = true else showTracks = true
                         true
@@ -655,9 +682,9 @@ private fun digitKey(key: Key): Char? = when (key) {
 
 /** Hold to seek faster: 10 s, then 30 s, then a minute per step. */
 private fun seekStep(repeatCount: Int): Long = when {
-    repeatCount > 20 -> 60_000L
-    repeatCount > 6 -> 30_000L
-    else -> 10_000L
+    repeatCount > 20 -> MAX_SEEK_STEP_MS
+    repeatCount > 6 -> FAST_SEEK_STEP_MS
+    else -> SEEK_STEP_MS
 }
 
 private fun resolutionBadge(width: Int, height: Int): String = when {

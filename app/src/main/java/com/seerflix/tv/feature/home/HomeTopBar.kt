@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.home
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
@@ -8,12 +7,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,13 +33,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -52,6 +51,7 @@ import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.ui.components.TabularNumbers
 import com.seerflix.tv.ui.components.tvFocusScale
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -328,7 +328,13 @@ internal fun activeTabModifier(isActive: Boolean, requester: FocusRequester?): M
     if (isActive && requester != null) Modifier.focusRequester(requester) else Modifier
 
 internal fun focusRestoreModifier(cardKey: String, restoreKey: String?, requester: FocusRequester?): Modifier =
-    if (requester != null && restoreKey != null && cardKey == restoreKey) Modifier.focusRequester(requester) else Modifier
+    if (requester != null && restoreKey != null && cardKey == restoreKey) {
+        Modifier.focusRequester(
+            requester
+        )
+    } else {
+        Modifier
+    }
 
 @Composable
 private fun TopNavTabPill(

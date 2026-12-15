@@ -4,10 +4,10 @@ import com.seerflix.tv.core.model.MediaSourceOption
 import com.seerflix.tv.core.model.ServerScopedId
 import com.seerflix.tv.core.network.JellyfinItemDto
 import com.seerflix.tv.core.network.JellyfinMediaSourceDto
-import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.network.JellyfinServers
 import com.seerflix.tv.core.network.ServerSession
 import com.seerflix.tv.core.network.scopedTo
+import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -99,8 +99,11 @@ class CrossServerCopies @Inject constructor(
                     val session = servers.sessionForItem(linkedId, homeUserId) ?: return@async null
                     if (!servers.isAvailable(session.id)) return@async null
                     val dto = onServer(session, timeoutMs) { s ->
-                        if (isEpisode) findEpisode(s, s.raw(linkedId), item, itemFields)
-                        else s.api.getItemDetails(s.userId, s.raw(linkedId), fields = itemFields)
+                        if (isEpisode) {
+                            findEpisode(s, s.raw(linkedId), item, itemFields)
+                        } else {
+                            s.api.getItemDetails(s.userId, s.raw(linkedId), fields = itemFields)
+                        }
                     } ?: return@async null
                     ItemCopy(session, dto.scopedTo(session.id))
                 }
@@ -141,8 +144,11 @@ class CrossServerCopies @Inject constructor(
         ).items.firstOrNull {
             it.parentIndexNumber == episode.parentIndexNumber && it.indexNumber == episode.indexNumber
         } ?: throw NoSuchElementException("Episode not on ${session.id}")
-        return if (itemFields.isBlank()) match
-        else session.api.getItemDetails(session.userId, match.id, fields = itemFields)
+        return if (itemFields.isBlank()) {
+            match
+        } else {
+            session.api.getItemDetails(session.userId, match.id, fields = itemFields)
+        }
     }
 
     private suspend fun <T : Any> onServer(

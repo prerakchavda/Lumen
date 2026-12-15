@@ -1,12 +1,19 @@
 package com.seerflix.tv.core.data
 
 import com.seerflix.tv.core.model.DownloadProgressInfo
+import com.seerflix.tv.core.model.HOURS_PER_DAY
+import com.seerflix.tv.core.model.MINUTES_PER_HOUR
+import com.seerflix.tv.core.model.SECONDS_PER_DAY
+import com.seerflix.tv.core.model.SECONDS_PER_HOUR
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.core.network.SeerrDownloadStatusDto
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
 
 object DownloadProgressParser {
+    private const val COMPLETE_PERCENT = 100f
+    private const val TIME_FIELDS = 3
 
     fun parse(
         downloads: List<SeerrDownloadStatusDto>,
@@ -20,9 +27,9 @@ object DownloadProgressParser {
         val totalLeft = downloads.sumOf { it.sizeLeft.coerceAtLeast(0L) }
 
         val percentage = if (totalSize > 0L) {
-            (((totalSize - totalLeft).toDouble() / totalSize.toDouble()) * 100.0)
+            (((totalSize - totalLeft).toDouble() / totalSize.toDouble()) * COMPLETE_PERCENT)
                 .toFloat()
-                .coerceIn(0f, 100f)
+                .coerceIn(0f, COMPLETE_PERCENT)
         } else {
             0f
         }
@@ -50,47 +57,37 @@ object DownloadProgressParser {
         rawTimeLeft: String?,
         now: Instant = Instant.now()
     ): String? {
-        if (!estimatedCompletionIso.isNullOrBlank()) {
-            val target = runCatching { Instant.parse(estimatedCompletionIso) }
-                .recoverCatching { OffsetDateTime.parse(estimatedCompletionIso).toInstant() }
-                .getOrNull()
-            if (target != null) {
-                val seconds = Duration.between(now, target).seconds
-                if (seconds > 0) {
-                    return formatSeconds(seconds)
-                }
-            }
+        val target = estimatedCompletionIso?.takeIf { it.isNotBlank() }?.let { iso ->
+            runCatching { Instant.parse(iso) }.recoverCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()
         }
-        if (!rawTimeLeft.isNullOrBlank()) {
-            val seconds = parseTimeLeftSeconds(rawTimeLeft)
-            if (seconds != null && seconds > 0) {
-                return formatSeconds(seconds)
-            }
-        }
-        return null
+        val remaining = target?.let { Duration.between(now, it).seconds }?.takeIf { it > 0 }
+            ?: rawTimeLeft?.let(::parseTimeLeftSeconds)?.takeIf { it > 0 }
+        return remaining?.let(::formatSeconds)
     }
 
     internal fun parseTimeLeftSeconds(raw: String): Long? {
-        // Formats seen from Radarr/Sonarr/Seerr (.NET TimeSpan): "00:05:42", "01:23:10.500",
-        // "1.02:15:00" (days.hours), "1.02:15:00.250".
+        // .NET TimeSpan uses [days.]hours:minutes:seconds[.fraction].
         val parts = raw.trim().split(":")
-        if (parts.size != 3) return null
-        // Fractional seconds only ever follow the last colon.
-        val seconds = parts[2].substringBefore(".").toLongOrNull() ?: return null
-        val minutes = parts[1].toLongOrNull() ?: return null
-        val head = parts[0]
-        val days = if ('.' in head) head.substringBefore('.').toLongOrNull() ?: return null else 0L
-        val hours = head.substringAfter('.').toLongOrNull() ?: return null
-        return days * 86400L + hours * 3600L + minutes * 60L + seconds
+        if (parts.size != TIME_FIELDS) return null
+        val head = parts.first()
+        val days = head.substringBefore('.', "0").toLongOrNull()
+        val hours = head.substringAfter('.').toLongOrNull()
+        val minutes = parts[1].toLongOrNull()
+        val seconds = parts.last().substringBefore('.').toLongOrNull()
+        return when {
+            days == null || hours == null -> null
+            minutes == null || seconds == null -> null
+            else -> days * SECONDS_PER_DAY + hours * SECONDS_PER_HOUR + minutes * SECONDS_PER_MINUTE + seconds
+        }
     }
 
     private fun formatSeconds(totalSeconds: Long): String {
-        val minutes = totalSeconds / 60
-        val hours = minutes / 60
-        val remMinutes = minutes % 60
+        val minutes = totalSeconds / SECONDS_PER_MINUTE
+        val hours = minutes / MINUTES_PER_HOUR
+        val remMinutes = minutes % MINUTES_PER_HOUR
         return when {
-            totalSeconds < 60 -> "< 1m left"
-            hours >= 24 -> "~${hours / 24}d ${hours % 24}h left"
+            totalSeconds < SECONDS_PER_MINUTE -> "< 1m left"
+            hours >= HOURS_PER_DAY -> "~${hours / HOURS_PER_DAY}d ${hours % HOURS_PER_DAY}h left"
             hours > 0 -> if (remMinutes > 0) "~${hours}h ${remMinutes}m left" else "~${hours}h left"
             else -> "~${minutes}m left"
         }

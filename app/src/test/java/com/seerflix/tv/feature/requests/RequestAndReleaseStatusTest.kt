@@ -172,7 +172,10 @@ class RequestAndReleaseStatusTest {
     @Test
     fun `formatReleaseDateLabel includes year for future years and handles relative dates`() {
         assertEquals("Today", UpcomingDateFormatter.formatReleaseDateLabel("2026-12-05", strings, today))
-        assertEquals("Tonight", UpcomingDateFormatter.formatReleaseDateLabel("2026-12-05", strings, today, isEpisode = true))
+        assertEquals(
+            "Tonight",
+            UpcomingDateFormatter.formatReleaseDateLabel("2026-12-05", strings, today, isEpisode = true)
+        )
         assertEquals("Tomorrow", UpcomingDateFormatter.formatReleaseDateLabel("2026-12-06", strings, today))
         assertEquals("In 7 days", UpcomingDateFormatter.formatReleaseDateLabel("2026-12-12", strings, today))
         assertEquals("Dec 25", UpcomingDateFormatter.formatReleaseDateLabel("2026-12-25", strings, today))

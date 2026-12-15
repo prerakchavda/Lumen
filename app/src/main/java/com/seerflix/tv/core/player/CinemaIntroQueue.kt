@@ -1,6 +1,7 @@
 package com.seerflix.tv.core.player
 
 import com.seerflix.tv.core.model.PlaybackSessionData
+import com.seerflix.tv.core.model.TICKS_PER_MS
 
 /**
  * Pure state machine for optional Jellyfin Cinema Intros:
@@ -43,7 +44,7 @@ class CinemaIntroQueue {
     ): Boolean {
         if (!cinemaIntrosEnabled || skipCinemaIntros || isCinemaIntroClip || fromSyncPlay) return false
         if (session.isLiveTv || session.isTrailer || !session.seriesId.isNullOrBlank()) return false
-        val effectiveResumeTicks = resumeOverrideMs?.let { it * 10_000L } ?: session.resumeTicks
+        val effectiveResumeTicks = resumeOverrideMs?.let { it * TICKS_PER_MS } ?: session.resumeTicks
         return effectiveResumeTicks <= 0L
     }
 

@@ -1,0 +1,18 @@
+# No custom baselines or path exclusions: existing debt is visible in CI.
+build:
+  maxIssues: 0
+complexity:
+  CognitiveComplexMethod:
+    active: true
+    threshold: 20
+  CyclomaticComplexMethod:
+    threshold: 20
+  LongMethod:
+    threshold: 100
+  LargeClass:
+    threshold: 600
+  NestedBlockDepth:
+    threshold: 5
+formatting:
+  active: true
+  autoCorrect: false

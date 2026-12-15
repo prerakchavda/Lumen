@@ -27,7 +27,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -49,10 +48,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.DiscoveredServer
 import com.seerflix.tv.core.network.QrCodeGenerator
+import com.seerflix.tv.ui.components.EXTENDED_FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.TvTextFieldContainer
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.Dispatchers
@@ -156,7 +157,7 @@ private fun AddressStep(
         }
     }
     LaunchedEffect(Unit) {
-        delay(80L)
+        delay(EXTENDED_FOCUS_SETTLE_MS)
         runCatching { firstField.requestFocus() }
     }
     // The phone companion filled the address in: put focus on Continue.
@@ -289,7 +290,7 @@ private fun SignInStep(
     val usernameField = remember { FocusRequester() }
     val passwordField = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(80L)
+        delay(EXTENDED_FOCUS_SETTLE_MS)
         runCatching {
             if (state.username.isBlank()) usernameField.requestFocus() else passwordField.requestFocus()
         }
@@ -348,7 +349,7 @@ private fun QuickConnectStep(
     val colors = SeerflixTokens.colors
     val backButton = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(80L)
+        delay(EXTENDED_FOCUS_SETTLE_MS)
         runCatching { backButton.requestFocus() }
     }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.widthIn(max = 760.dp)) {

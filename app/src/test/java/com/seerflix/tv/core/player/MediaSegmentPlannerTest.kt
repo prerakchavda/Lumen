@@ -94,7 +94,15 @@ class MediaSegmentPlannerTest {
     fun `auto-skip follows the intro and recap switches and never skips credits`() {
         val segments = AutoSkipHelper.segmentsOf(session(allSegments))
         fun candidate(pos: Long, intro: Boolean, recap: Boolean, skipped: Set<String> = emptySet()) =
-            AutoSkipHelper.autoSkipCandidate("movie-1", segments, sec(pos), intro, recap, skipped, autoSkipCommercials = intro)
+            AutoSkipHelper.autoSkipCandidate(
+                "movie-1",
+                segments,
+                sec(pos),
+                intro,
+                recap,
+                skipped,
+                autoSkipCommercials = intro
+            )
 
         assertEquals(SkipSegmentType.RECAP, candidate(10, intro = false, recap = true)?.type)
         assertNull(candidate(10, intro = true, recap = false))
@@ -108,7 +116,15 @@ class MediaSegmentPlannerTest {
     fun `ad breaks and previews follow their own switch`() {
         val segments = AutoSkipHelper.segmentsOf(session(allSegments))
         fun candidate(pos: Long, intro: Boolean, ads: Boolean) =
-            AutoSkipHelper.autoSkipCandidate("movie-1", segments, sec(pos), intro, false, emptySet(), autoSkipCommercials = ads)
+            AutoSkipHelper.autoSkipCandidate(
+                "movie-1",
+                segments,
+                sec(pos),
+                intro,
+                false,
+                emptySet(),
+                autoSkipCommercials = ads
+            )
         assertNull(candidate(950, intro = true, ads = false))
         assertEquals(SkipSegmentType.COMMERCIAL, candidate(950, intro = false, ads = true)?.type)
         assertEquals(SkipSegmentType.PREVIEW, candidate(7160, intro = false, ads = true)?.type)
@@ -120,14 +136,26 @@ class MediaSegmentPlannerTest {
         val segments = AutoSkipHelper.segmentsOf(session(allSegments))
         val first = AutoSkipHelper.autoSkipCandidate("movie-1", segments, sec(950), true, true, emptySet())!!
         val again = AutoSkipHelper.autoSkipCandidate(
-            "movie-1", segments, sec(950), true, true, setOf(first.key("movie-1"))
+            "movie-1",
+            segments,
+            sec(950),
+            true,
+            true,
+            setOf(first.key("movie-1"))
         )
         assertNull(again)
         // A different commercial in the same item still skips.
         val other = segments + SkipSegment(SkipSegmentType.COMMERCIAL, sec(4000), sec(4100))
         assertEquals(
             sec(4000),
-            AutoSkipHelper.autoSkipCandidate("movie-1", other, sec(4050), true, true, setOf(first.key("movie-1")))?.startTicks
+            AutoSkipHelper.autoSkipCandidate(
+                "movie-1",
+                other,
+                sec(4050),
+                true,
+                true,
+                setOf(first.key("movie-1"))
+            )?.startTicks
         )
     }
 }

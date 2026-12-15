@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.home
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.ReadyRequestAlert
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 
 @Composable
 internal fun ReadyRequestAlertsBanner(
@@ -97,7 +97,17 @@ internal fun ReadyRequestAlertsBanner(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (playFocused) colors.white else colors.matchGreen)
-                            .then(if (playFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+                            .then(
+                                if (playFocused) {
+                                    Modifier.border(
+                                        focusRing(2.dp),
+                                        colors.focusBorder,
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .onFocusChanged { playFocused = it.isFocused || it.hasFocus }
                             .clickable { onPlayAlert(alert) }
                             .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -114,7 +124,17 @@ internal fun ReadyRequestAlertsBanner(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (dismissFocused) colors.surfaceElevated else colors.surface)
-                            .then(if (dismissFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp)) else Modifier)
+                            .then(
+                                if (dismissFocused) {
+                                    Modifier.border(
+                                        focusRing(2.dp),
+                                        colors.focusBorder,
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .onFocusChanged { dismissFocused = it.isFocused || it.hasFocus }
                             .clickable { onDismissAlert(alert.requestId) }
                             .padding(horizontal = 12.dp, vertical = 7.dp)

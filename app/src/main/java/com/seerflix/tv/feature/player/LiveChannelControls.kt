@@ -1,7 +1,5 @@
 package com.seerflix.tv.feature.player
 
-import com.seerflix.tv.ui.theme.focusRing
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +44,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.i18n.AppStrings
+import com.seerflix.tv.core.model.MS_PER_MINUTE
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
 
 @Composable
@@ -87,7 +89,7 @@ internal fun ChannelsSideSheet(
     val channelListState = rememberLazyListState()
     LaunchedEffect(Unit) {
         if (shown.isNotEmpty()) runCatching { channelListState.scrollToItem(activeIdx) }
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         if (shown.isNotEmpty()) {
             runCatching { activeFocusRequester.requestFocus() }
         } else {
@@ -107,8 +109,17 @@ internal fun ChannelsSideSheet(
     ) {
         val filters = buildList {
             add(com.seerflix.tv.core.model.LiveTvFilter.ALL to strings.liveFilterAll)
-            if (channels.any { it.isFavorite }) add(com.seerflix.tv.core.model.LiveTvFilter.FAVORITES to strings.liveFilterFavorites)
-            if (recentChannelIds.isNotEmpty()) add(com.seerflix.tv.core.model.LiveTvFilter.RECENT to strings.liveFilterRecent)
+            if (channels.any {
+                    it.isFavorite
+                }
+            ) {
+                add(com.seerflix.tv.core.model.LiveTvFilter.FAVORITES to strings.liveFilterFavorites)
+            }
+            if (recentChannelIds.isNotEmpty()) {
+                add(
+                    com.seerflix.tv.core.model.LiveTvFilter.RECENT to strings.liveFilterRecent
+                )
+            }
         }
         if (filters.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
@@ -129,13 +140,22 @@ internal fun ChannelsSideSheet(
                             .clickable { filter = f }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text(label, color = if (chipFocused) colors.deepBlack else colors.white, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            label,
+                            color = if (chipFocused) colors.deepBlack else colors.white,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
         }
         if (shown.isEmpty()) {
-            Text(if (channels.isEmpty()) strings.liveNoChannels else strings.liveFilterEmpty, color = colors.textSecondary, fontSize = 14.sp)
+            Text(
+                if (channels.isEmpty()) strings.liveNoChannels else strings.liveFilterEmpty,
+                color = colors.textSecondary,
+                fontSize = 14.sp
+            )
         } else {
             LazyColumn(
                 state = channelListState,
@@ -186,9 +206,13 @@ private fun ChannelSheetRow(
                 }
             )
             .then(
-                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
-                else if (isCurrent) Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
-                else Modifier
+                if (focused) {
+                    Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
+                } else if (isCurrent) {
+                    Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
+                } else {
+                    Modifier
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -222,7 +246,12 @@ private fun ChannelSheetRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (channel.isFavorite) {
-                    Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(12.dp))
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFFFB300),
+                        modifier = Modifier.size(12.dp)
+                    )
                 }
                 Text(
                     text = channel.name,
@@ -251,7 +280,13 @@ private fun ChannelSheetRow(
             }
             if (focused) {
                 channel.nextProgram?.let { nxt ->
-                    val at = if (nxt.startMs > 0L) timeFmt.format(java.time.Instant.ofEpochMilli(nxt.startMs)) else nxt.timeRangeLabel
+                    val at = if (nxt.startMs > 0L) {
+                        timeFmt.format(
+                            java.time.Instant.ofEpochMilli(nxt.startMs)
+                        )
+                    } else {
+                        nxt.timeRangeLabel
+                    }
                     Text(
                         strings.liveNextAt.format(nxt.title, at),
                         color = colors.textMuted,
@@ -287,7 +322,7 @@ internal fun LiveChannelBanner(
         }
     }
     val timeFmt = com.seerflix.tv.feature.home.rememberLiveTvClockFormatter(strings.languageCode)
-    val (cur, next) = remember(channel, nowMs / 60_000L) {
+    val (cur, next) = remember(channel, nowMs / MS_PER_MINUTE) {
         com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(channel, nowMs)
     }
     val shape = RoundedCornerShape(14.dp)
@@ -295,12 +330,15 @@ internal fun LiveChannelBanner(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .then(
-                if (embedded) Modifier.padding(bottom = 6.dp)
-                else Modifier
-                    .clip(shape)
-                    .background(Color(0xE6101010))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                if (embedded) {
+                    Modifier.padding(bottom = 6.dp)
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(Color(0xE6101010))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                }
             )
     ) {
         Box(
@@ -334,7 +372,12 @@ internal fun LiveChannelBanner(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (channel.isFavorite) {
-                    Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(15.dp))
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFFFB300),
+                        modifier = Modifier.size(15.dp)
+                    )
                 }
                 val score = cur?.id?.let { liveScores[it] }
                 if (score != null) {
@@ -346,7 +389,12 @@ internal fun LiveChannelBanner(
                             .background(Color(0xFFE53935))
                             .padding(horizontal = 6.dp, vertical = 1.dp)
                     ) {
-                        Text(strings.liveBadgeLive, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                        Text(
+                            strings.liveBadgeLive,
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black
+                        )
                     }
                 }
             }
@@ -360,7 +408,10 @@ internal fun LiveChannelBanner(
                 overflow = TextOverflow.Ellipsis
             )
             if (cur != null && cur.startMs > 0L && cur.endMs > cur.startMs) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         timeFmt.format(java.time.Instant.ofEpochMilli(cur.startMs)),
                         color = colors.textSecondary,
@@ -378,7 +429,9 @@ internal fun LiveChannelBanner(
                         fontSize = 12.sp
                     )
                     Text(
-                        strings.liveMinutesLeft.format(((cur.endMs - nowMs + 59_999L) / 60_000L).toInt().coerceAtLeast(0)),
+                        strings.liveMinutesLeft.format(
+                            ((cur.endMs - nowMs + MS_PER_MINUTE - 1) / MS_PER_MINUTE).toInt().coerceAtLeast(0)
+                        ),
                         color = colors.matchGreen,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -386,7 +439,13 @@ internal fun LiveChannelBanner(
                 }
             }
             val nextLine = next?.let { nxt ->
-                val at = if (nxt.startMs > 0L) timeFmt.format(java.time.Instant.ofEpochMilli(nxt.startMs)) else nxt.timeRangeLabel
+                val at = if (nxt.startMs > 0L) {
+                    timeFmt.format(
+                        java.time.Instant.ofEpochMilli(nxt.startMs)
+                    )
+                } else {
+                    nxt.timeRangeLabel
+                }
                 strings.liveNextAt.format(nxt.title, at)
             }
             val prevLine = previousChannel?.let { prev ->

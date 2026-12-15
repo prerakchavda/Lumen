@@ -17,6 +17,7 @@ data class DisplayModeCandidate(
 object FrameRateMatcher {
     /** Tight tolerance for treating the current mode as already matching a fractional NTSC rate. */
     private const val EXACT_TOLERANCE_HZ = 0.03f
+
     /** Looser tolerance when searching fallback modes if no exact fractional rate exists. */
     private const val MULTIPLE_TOLERANCE_HZ = 0.25f
 

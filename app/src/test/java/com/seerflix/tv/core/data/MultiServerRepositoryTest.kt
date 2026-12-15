@@ -70,7 +70,7 @@ class MultiServerRepositoryTest {
             arrayOf(JellyfinApi::class.java)
         ) { _, method, args ->
             if (failing && method.name !in setOf("toString", "hashCode", "equals")) {
-                throw IllegalStateException("$label is down")
+                error("$label is down")
             }
             when (method.name) {
                 "getLibraryItems" -> {
@@ -88,19 +88,39 @@ class MultiServerRepositoryTest {
                 "getSeasons" -> JellyfinItemsResponse(items = seasons[args[0] as String].orEmpty())
                 "getEpisodes" -> JellyfinItemsResponse(items = episodes[args[0] as String].orEmpty())
                 "getEpisodesBySeasonNumber" -> JellyfinItemsResponse(
-                    items = episodes[args[0] as String].orEmpty().filter { args[2] == null || it.parentIndexNumber == args[2] }
+                    items = episodes[args[0] as String].orEmpty().filter {
+                        args[2] == null || it.parentIndexNumber == args[2]
+                    }
                 )
                 "getEpisodesLite" -> JellyfinItemsResponse(items = episodes[args[0] as String].orEmpty())
                 "getSpecialFeatures", "getLocalTrailers" -> emptyList<JellyfinItemDto>()
                 "getPlaybackInfo" -> {
                     calls += "playbackInfo:${args[0]}"
-                    JellyfinPlaybackInfoResponse(mediaSources = item(args[0] as String).mediaSources, playSessionId = "ps-$label")
+                    JellyfinPlaybackInfoResponse(
+                        mediaSources = item(args[0] as String).mediaSources,
+                        playSessionId = "ps-$label"
+                    )
                 }
-                "markPlayed" -> { calls += "markPlayed:${args[0]}:${args[1]}"; Unit }
-                "markUnplayed" -> { calls += "markUnplayed:${args[0]}:${args[1]}"; Unit }
-                "reportPlaybackStart" -> { calls += "start:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"; Unit }
-                "reportPlaybackProgress" -> { calls += "progress:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"; Unit }
-                "reportPlaybackStopped" -> { calls += "stopped:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"; Unit }
+                "markPlayed" -> {
+                    calls += "markPlayed:${args[0]}:${args[1]}"
+                    Unit
+                }
+                "markUnplayed" -> {
+                    calls += "markUnplayed:${args[0]}:${args[1]}"
+                    Unit
+                }
+                "reportPlaybackStart" -> {
+                    calls += "start:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"
+                    Unit
+                }
+                "reportPlaybackProgress" -> {
+                    calls += "progress:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"
+                    Unit
+                }
+                "reportPlaybackStopped" -> {
+                    calls += "stopped:${(args[0] as JellyfinPlaybackProgressRequest).itemId}"
+                    Unit
+                }
                 "toString" -> "FakeJellyfin($label)"
                 "hashCode" -> label.hashCode()
                 "equals" -> false
@@ -117,7 +137,13 @@ class MultiServerRepositoryTest {
     private fun source(id: String, bitrate: Long = 8_000_000L) =
         JellyfinMediaSourceDto(id = id, name = id, container = "mkv", bitrate = bitrate, supportsDirectPlay = true)
 
-    private fun movie(id: String, name: String, tmdb: String, userData: JellyfinUserDataDto? = null, rating: String? = null) =
+    private fun movie(
+        id: String,
+        name: String,
+        tmdb: String,
+        userData: JellyfinUserDataDto? = null,
+        rating: String? = null
+    ) =
         JellyfinItemDto(
             id = id,
             name = name,
@@ -128,7 +154,12 @@ class MultiServerRepositoryTest {
             mediaSources = listOf(source("src-$id"))
         )
 
-    private fun episode(id: String, seriesId: String, number: Int, userData: JellyfinUserDataDto? = null) = JellyfinItemDto(
+    private fun episode(
+        id: String,
+        seriesId: String,
+        number: Int,
+        userData: JellyfinUserDataDto? = null
+    ) = JellyfinItemDto(
         id = id,
         name = "Episode $number",
         type = "Episode",
@@ -142,7 +173,10 @@ class MultiServerRepositoryTest {
 
     @Before
     fun setUp() = runBlocking {
-        prefs = SessionPreferences(File(tempFolder.root, "multi_repo.preferences_pb"), Json { ignoreUnknownKeys = true })
+        prefs = SessionPreferences(
+            File(tempFolder.root, "multi_repo.preferences_pb"),
+            Json { ignoreUnknownKeys = true }
+        )
         prefs.saveServerUrls(jellyfinUrl = "http://home.test:8096", seerrUrl = "")
         prefs.upsertServer(
             JellyfinServer(
@@ -224,7 +258,10 @@ class MultiServerRepositoryTest {
     @Test
     fun `Kids filtering applies to titles from every server`() = runBlocking {
         val kid = UserProfile(
-            id = homeUser, name = "Kid", jellyfinUserId = homeUser, jellyfinToken = "home-token",
+            id = homeUser,
+            name = "Kid",
+            jellyfinUserId = homeUser,
+            jellyfinToken = "home-token",
             kidsMode = true,
             serverCredentials = mapOf(friendId to ServerCredentials(friendUser, "friend-token"))
         )
@@ -248,7 +285,12 @@ class MultiServerRepositoryTest {
         repo.refreshLibraryIndex(homeUser)
 
         // Asking for the friend's copy opens the title as the home copy.
-        val details = repo.loadFullDetails(homeUser, tmdbId = null, jellyfinId = "s1a2b3~matrix", mediaType = MediaType.MOVIE).getOrThrow()
+        val details = repo.loadFullDetails(
+            homeUser,
+            tmdbId = null,
+            jellyfinId = "s1a2b3~matrix",
+            mediaType = MediaType.MOVIE
+        ).getOrThrow()
         assertEquals("matrix", details.jellyfinId)
         assertEquals(9_000L, details.resumePositionTicks)
         assertEquals(listOf("src-matrix", "s1a2b3~src-matrix"), details.mediaVersions.map { it.id })
@@ -258,12 +300,23 @@ class MultiServerRepositoryTest {
         assertTrue(details.mediaVersions[1].displayLabel.startsWith("Friend"))
 
         // A title only the friend has: one version, labelled with its server.
-        val dune = repo.loadFullDetails(homeUser, tmdbId = null, jellyfinId = "s1a2b3~dune", mediaType = MediaType.MOVIE).getOrThrow()
+        val dune = repo.loadFullDetails(
+            homeUser,
+            tmdbId = null,
+            jellyfinId = "s1a2b3~dune",
+            mediaType = MediaType.MOVIE
+        ).getOrThrow()
         assertEquals("s1a2b3~dune", dune.jellyfinId)
         assertEquals(listOf("Friend"), dune.mediaVersions.map { it.serverName })
 
         // Episodes: 1 and 2 from home, 3 only at the friend's; 2 resumes from the friend's progress.
-        val episodes = repo.loadSeasonEpisodes(homeUser, tmdbId = null, jellyfinSeriesId = "show", jellyfinSeasonId = null, seasonNumber = 1)
+        val episodes = repo.loadSeasonEpisodes(
+            homeUser,
+            tmdbId = null,
+            jellyfinSeriesId = "show",
+            jellyfinSeasonId = null,
+            seasonNumber = 1
+        )
         assertEquals(listOf("h-e1", "h-e2", "s1a2b3~f-e3"), episodes.map { it.id })
         assertEquals(4_000L, episodes[1].resumePositionTicks)
     }
@@ -283,7 +336,7 @@ class MultiServerRepositoryTest {
     }
 
     @Test
-    fun `playback prefers the home copy, resumes from the newest progress and reports only to the playing server`() = runBlocking {
+    fun `home copy resumes newest progress and reports only to playback server`() = runBlocking {
         repo.refreshLibraryIndex(homeUser)
 
         // Started from the friend's copy (e.g. its Continue Watching entry): the home copy plays.
@@ -297,8 +350,13 @@ class MultiServerRepositoryTest {
         playback.reportStart(session, 9_000L)
         playback.reportProgress(session, 9_500L, isPaused = false)
         playback.reportStopped(session, 9_900L)
-        assertEquals(listOf("start:matrix", "progress:matrix", "stopped:matrix"), home.calls.filter { it.substringBefore(":") in setOf("start", "progress", "stopped") })
-        assertTrue(friend.calls.none { it.startsWith("start") || it.startsWith("progress") || it.startsWith("stopped") })
+        assertEquals(
+            listOf("start:matrix", "progress:matrix", "stopped:matrix"),
+            home.calls.filter { it.substringBefore(":") in setOf("start", "progress", "stopped") }
+        )
+        assertTrue(
+            friend.calls.none { it.startsWith("start") || it.startsWith("progress") || it.startsWith("stopped") }
+        )
     }
 
     @Test
@@ -327,7 +385,7 @@ class MultiServerRepositoryTest {
     }
 
     @Test
-    fun `a title only on the other server plays from it and the next episode can come from either server`() = runBlocking {
+    fun `remote title can continue on either server`() = runBlocking {
         repo.refreshLibraryIndex(homeUser)
 
         val dune = playback.preparePlayback(userId = homeUser, itemId = "s1a2b3~dune").getOrThrow()
@@ -335,7 +393,11 @@ class MultiServerRepositoryTest {
         assertTrue(dune.streamUrl.startsWith("https://friend.test/Videos/dune/"))
 
         // Episode 2 is at home; episode 3 only exists at the friend's.
-        val prepared = playback.preparePlaybackWithExtras(extrasScope = this, userId = homeUser, itemId = "h-e2").getOrThrow()
+        val prepared = playback.preparePlaybackWithExtras(
+            extrasScope = this,
+            userId = homeUser,
+            itemId = "h-e2"
+        ).getOrThrow()
         assertEquals("h-e2", prepared.session.itemId)
         assertEquals(4_000L, prepared.session.resumeTicks)
         val next = prepared.nextEpisode!!.await()
@@ -354,6 +416,9 @@ class MultiServerRepositoryTest {
         assertEquals(20_000_000L, prefs.serverById(friendId)?.maxStreamingBitrateBps)
         // Uncapped (home) profile vs capped (friend) profile sent with PlaybackInfo.
         assertEquals(120_000_000L, JellyfinPlaybackManager.buildDeviceProfile(maxBitrateBps = null).maxStreamingBitrate)
-        assertEquals(20_000_000L, JellyfinPlaybackManager.buildDeviceProfile(maxBitrateBps = 20_000_000L).maxStreamingBitrate)
+        assertEquals(
+            20_000_000L,
+            JellyfinPlaybackManager.buildDeviceProfile(maxBitrateBps = 20_000_000L).maxStreamingBitrate
+        )
     }
 }

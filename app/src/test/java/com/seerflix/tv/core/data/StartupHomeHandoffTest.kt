@@ -11,7 +11,10 @@ import org.junit.Test
 
 class StartupHomeHandoffTest {
 
-    private fun sampleData(profileId: String = "p1", tab: HomeTab = HomeTab.HOME): AppStartupPreloader.PreloadedHomeData {
+    private fun sampleData(
+        profileId: String = "p1",
+        tab: HomeTab = HomeTab.HOME
+    ): AppStartupPreloader.PreloadedHomeData {
         val item = UnifiedMediaItem(
             id = "tmdb_MOVIE_1",
             tmdbId = 1,

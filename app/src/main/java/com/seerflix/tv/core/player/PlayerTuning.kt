@@ -55,7 +55,7 @@ object PlayerTuning {
 
     fun buildLoadControl(maxHeapBytes: Long = Runtime.getRuntime().maxMemory()): LoadControl =
         DefaultLoadControl.Builder()
-            .setAllocator(DefaultAllocator(/* trimOnReset = */ true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
             .setBufferDurationsMs(
                 MIN_BUFFER_MS,
                 MAX_BUFFER_MS,
@@ -112,7 +112,9 @@ object PlayerTuning {
                     androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                 } else {
                     androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()
-                        .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                        .setAudioCapabilities(
+                            androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
+                        )
                 }
                 builder
                     .setEnableFloatOutput(enableFloatOutput)

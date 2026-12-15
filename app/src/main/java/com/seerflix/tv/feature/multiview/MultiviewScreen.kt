@@ -2,8 +2,8 @@ package com.seerflix.tv.feature.multiview
 
 import android.net.Uri
 import android.view.ViewGroup
-import androidx.annotation.OptIn
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -65,9 +65,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -75,6 +75,7 @@ import androidx.media3.ui.PlayerView
 import com.seerflix.tv.core.data.LiveTvEpgHelper
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.LiveTvChannel
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.player.LiveRecovery
 import com.seerflix.tv.core.player.PlayerTuning
@@ -98,7 +99,7 @@ fun MultiviewScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val nowMs by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
         while (true) {
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            delay(MS_PER_MINUTE - System.currentTimeMillis() % MS_PER_MINUTE)
             value = System.currentTimeMillis()
         }
     }
@@ -182,7 +183,13 @@ internal fun MultiviewContent(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(strings.liveMultiview, color = colors.white, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(strings.liveMultiviewHint, color = colors.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    strings.liveMultiviewHint,
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (r in 0 until rows) {
@@ -209,7 +216,13 @@ internal fun MultiviewContent(
                                             onFailed = { started -> onFailed(slot.slotId, started) },
                                             onFocused = { focusedSlotId = slot.slotId },
                                             onClick = { menuSlotId = slot.slotId },
-                                            modifier = if (index == 0) tileModifier.focusRequester(firstTileFocus) else tileModifier
+                                            modifier = if (index == 0) {
+                                                tileModifier.focusRequester(
+                                                    firstTileFocus
+                                                )
+                                            } else {
+                                                tileModifier
+                                            }
                                         )
                                     }
                                 }
@@ -299,8 +312,9 @@ private fun MultiviewTile(
                 height = 270.dp,
                 modifier = Modifier.fillMaxSize()
             )
-            if (slot.failed) TileMessage(strings.liveMultiviewTileError, strings.liveMultiviewRetry)
-            else if (slot.loading) TileMessage(strings.liveMultiviewLoading, null)
+            if (slot.failed) {
+                TileMessage(strings.liveMultiviewTileError, strings.liveMultiviewRetry)
+            } else if (slot.loading) TileMessage(strings.liveMultiviewLoading, null)
             TileLabel(channel, program, hasAudio, program?.id?.let { liveScores[it] })
         }
         return
@@ -316,11 +330,14 @@ private fun MultiviewTile(
             )
         )
             // Four players share the heap: each gets a quarter of the usual buffer budget.
-            .setLoadControl(PlayerTuning.buildLoadControl(Runtime.getRuntime().maxMemory() / LiveTvEpgHelper.MULTIVIEW_MAX_TILES))
+            .setLoadControl(
+                PlayerTuning.buildLoadControl(Runtime.getRuntime().maxMemory() / LiveTvEpgHelper.MULTIVIEW_MAX_TILES)
+            )
             // Four players can't all hold audio focus; the screen decides who is heard.
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-                /* handleAudioFocus = */ false
+                /* handleAudioFocus = */
+                false
             )
             .build()
             .apply { playWhenReady = true }
@@ -497,7 +514,10 @@ private fun androidx.compose.foundation.layout.BoxScope.TileLabel(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = listOfNotNull(channel?.number?.takeIf { it.isNotBlank() }, channel?.name).joinToString("  ").ifBlank { " " },
+                text = listOfNotNull(
+                    channel?.number?.takeIf { it.isNotBlank() },
+                    channel?.name
+                ).joinToString("  ").ifBlank { " " },
                 color = colors.white,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
@@ -556,7 +576,12 @@ private fun TileMessage(text: String, action: String?) {
     val colors = SeerflixTokens.colors
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Filled.LiveTv, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(32.dp))
+            Icon(
+                Icons.Filled.LiveTv,
+                contentDescription = null,
+                tint = colors.textMuted,
+                modifier = Modifier.size(32.dp)
+            )
             Spacer(Modifier.height(6.dp))
             Text(text, color = colors.textSecondary, fontSize = 14.sp)
             if (action != null) {
@@ -586,9 +611,19 @@ private fun AddChannelTile(onClick: () -> Unit, onFocused: () -> Unit, modifier:
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Filled.Add, contentDescription = null, tint = if (focused) colors.deepBlack else colors.white, modifier = Modifier.size(40.dp))
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = null,
+                tint = if (focused) colors.deepBlack else colors.white,
+                modifier = Modifier.size(40.dp)
+            )
             Spacer(Modifier.height(6.dp))
-            Text(strings.liveMultiviewAddChannel, color = if (focused) colors.deepBlack else colors.white, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                strings.liveMultiviewAddChannel,
+                color = if (focused) colors.deepBlack else colors.white,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
@@ -649,7 +684,12 @@ private fun MenuButton(label: String, onClick: () -> Unit, modifier: Modifier = 
             .tvClickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp)
     ) {
-        Text(label, color = if (focused) colors.deepBlack else colors.white, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(
+            label,
+            color = if (focused) colors.deepBlack else colors.white,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -742,7 +782,14 @@ private fun PickerRow(channel: LiveTvChannel, nowTitle: String?, onClick: () -> 
             }
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(channel.name, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                channel.name,
+                color = fg,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             if (nowTitle != null) {
                 Text(
                     nowTitle,

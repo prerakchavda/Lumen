@@ -8,8 +8,12 @@ import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.isAdultCategoryName
 
 internal fun IptvChannel.toPlayable() = IptvPlayable(
-    kind = IptvSection.LIVE, id = streamId, title = name,
-    imageUrl = logoUrl, channelNumber = number, hasArchive = hasArchive
+    kind = IptvSection.LIVE,
+    id = streamId,
+    title = name,
+    imageUrl = logoUrl,
+    channelNumber = number,
+    hasArchive = hasArchive
 )
 
 internal class ChannelVisibility(
@@ -26,13 +30,21 @@ internal class ChannelVisibility(
 
     fun allows(channel: IptvChannel): Boolean {
         val id = channel.categoryId
-        if (id != null && (id in excluded ||
-                (hidden.isNotEmpty() && IptvRepository.categoryKey(IptvSection.LIVE, id) in hidden))) return false
+        if (id != null && (
+                id in excluded ||
+                    (hidden.isNotEmpty() && IptvRepository.categoryKey(IptvSection.LIVE, id) in hidden)
+                )
+        ) {
+            return false
+        }
         return !hideAdult || !isAdultCategoryName(channel.name)
     }
 }
 
-internal fun List<IptvChannel>.numberedQueue(number: Int, allowed: (IptvChannel) -> Boolean): Pair<List<IptvPlayable>, Int>? {
+internal fun List<IptvChannel>.numberedQueue(
+    number: Int,
+    allowed: (IptvChannel) -> Boolean
+): Pair<List<IptvPlayable>, Int>? {
     if (none { it.number == number && allowed(it) }) return null
     val items = asSequence().filter(allowed).distinctBy { it.streamId }
         .sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }

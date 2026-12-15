@@ -3,46 +3,38 @@ package com.seerflix.tv.feature.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AppUpdateChecker
-import com.seerflix.tv.core.data.homeCacheKeyFor
-import com.seerflix.tv.core.data.AppUpdateInstallState
 import com.seerflix.tv.core.data.AppUpdateInstaller
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.HomeContentCache
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
+import com.seerflix.tv.core.data.homeCacheKeyFor
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
-import com.seerflix.tv.core.model.AppUpdateInfo
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.AvailabilityTier
-import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.CatalogRow
-import com.seerflix.tv.core.model.CollectionSummary
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.LiveTvChannel
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.ReadyRequestAlert
-import com.seerflix.tv.core.iptv.IPTV_CARD
 import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.ServerConfig
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
+import com.seerflix.tv.core.network.JellyfinSocketClient
 import com.seerflix.tv.core.network.MediaClient
+import com.seerflix.tv.core.network.ServerEvent
 import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.player.SyncPlayManager
-import com.seerflix.tv.core.network.JellyfinSocketClient
-import com.seerflix.tv.core.network.ServerEvent
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filterIsInstance
 import com.seerflix.tv.core.player.YouTubeTrailerResolver
 import com.seerflix.tv.core.tv.TvChannelSyncManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -51,15 +43,17 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import java.io.File
 import javax.inject.Inject
 
 @OptIn(FlowPreview::class)
@@ -113,29 +107,16 @@ class HomeViewModel @Inject constructor(
     private val strings: UiStrings
         get() = stringsForLanguage(prefs.cachedUiLanguage)
 
-    @Volatile private var focusPreviewJob: Job? = null
-    /** The item the hero is showing or about to show (the target of [focusPreviewJob]). */
-    @Volatile private var focusTargetId: String? = null
-    /** False while Home is scrolled into the rows (the hero, and so its trailer, is off screen). */
-    @Volatile private var heroVisible = true
-
-    fun setHeroVisible(visible: Boolean) {
-        if (heroVisible == visible) return
-        heroVisible = visible
-        if (visible) {
-            // Back at the top: resolve the trailer that was skipped while scrolled away.
-            val featured = _featuredState.value.featuredItem ?: _uiState.value.featuredItem ?: return
-            val state = _uiState.value
-            if (_featuredState.value.previewStream == null && state.profile?.let { it.autoplayPreviews && !it.reduceMotion } == true) {
-                onItemFocused(featured, force = true)
-            }
-        }
-    }
     private var feedbackJob: Job? = null
     private var catalogJob: Job? = null
-    private var collectionJob: Job? = null
+    private val collections = HomeCollectionCoordinator(
+        viewModelScope,
+        _uiState,
+        catalogRepository,
+        { strings },
+        ::showActionFeedback
+    )
     private var auxiliaryJob: Job? = null
-    private var appUpdateJob: Job? = null
     private var warmTabsJob: Job? = null
 
     /** Cached latest [ServerConfig] so tab switches can build cache keys synchronously on Main. */
@@ -178,6 +159,7 @@ class HomeViewModel @Inject constructor(
     /** Tab whose content is currently held in [HomeUiState.rows]/collections/live TV. */
     @Volatile
     private var lastLoadedTab: HomeTab? = initialPreload?.tab
+
     /** When the current tab's data last came from the network ([android.os.SystemClock.elapsedRealtime]). */
     private var lastNetworkLoadAtMs: Long =
         if (initialPreload?.fromNetwork == true) android.os.SystemClock.elapsedRealtime() else 0L
@@ -195,18 +177,18 @@ class HomeViewModel @Inject constructor(
     @Volatile
     private var pendingLibraryRefresh = false
 
-    /** Version we already auto-triggered during this session so dismissing "Later" won't re-nag. */
-    private var autoUpdateTriggeredForVersion: String? = null
-
-    /** True when an auto-update APK finished downloading while Home was hidden; prompt on return. */
-    private var pendingAutoUpdateReady = false
+    private val heroPreview =
+        HomeHeroPreviewCoordinator(viewModelScope, _uiState, _featuredState, catalogRepository, trailerResolver)
+    private val updates =
+        HomeUpdateCoordinator(viewModelScope, _uiState, prefs, appUpdateChecker, appUpdateInstaller) { isScreenVisible }
 
     init {
         // Live scores while the Live TV tab is on screen (and the profile wants them).
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
                 _uiState.map { st ->
-                    st.activeTab == HomeTab.LIVE_TV && st.profile?.showLiveScores != false && st.liveTvChannels.isNotEmpty()
+                    st.activeTab == HomeTab.LIVE_TV && st.profile?.showLiveScores != false &&
+                        st.liveTvChannels.isNotEmpty()
                 }.distinctUntilChanged(),
                 screenVisibleFlow
             ) { liveTab, visible -> liveTab && visible }
@@ -240,8 +222,11 @@ class HomeViewModel @Inject constructor(
                     val featuredGone = before?.isDeletedBy(deleted) == true
                     state.copy(
                         rows = rows,
-                        featuredItem = if (!featuredGone) state.featuredItem
-                            else rows.firstOrNull()?.items?.firstOrNull(),
+                        featuredItem = if (!featuredGone) {
+                            state.featuredItem
+                        } else {
+                            rows.firstOrNull()?.items?.firstOrNull()
+                        },
                         // The deleted title's trailer must not keep playing under the new hero.
                         previewStream = if (featuredGone) null else state.previewStream
                     )
@@ -295,8 +280,11 @@ class HomeViewModel @Inject constructor(
                 _uiState.update { it.copy(profile = active) }
                 // The launcher's Watch Next row is shared by every profile: "Ready" promotions made
                 // while an adult profile was active must not stay there for this one.
-                if (active.isRestricted && (previous == null || previous.id != active.id ||
-                        previous.effectiveRatingLimit != active.effectiveRatingLimit || previous.kidsMode != active.kidsMode)
+                if (active.isRestricted && (
+                        previous == null || previous.id != active.id ||
+                            previous.effectiveRatingLimit != active.effectiveRatingLimit ||
+                            previous.kidsMode != active.kidsMode
+                        )
                 ) {
                     // removeReadyPromotions() swallows provider errors itself.
                     viewModelScope.launch {
@@ -313,8 +301,7 @@ class HomeViewModel @Inject constructor(
                     val ratingChanged = previous.effectiveRatingLimit != active.effectiveRatingLimit ||
                         previous.kidsMode != active.kidsMode || previous.id != active.id
                     if (ratingChanged) {
-                        focusPreviewJob?.cancel()
-                        focusTargetId = null
+                        heroPreview.reset()
                         continueWatchingJob?.cancel()
                         lastLoadedTab = null
                         displayedContent = null
@@ -356,7 +343,11 @@ class HomeViewModel @Inject constructor(
             val rawStartTab = initialProfile?.defaultStartupTab?.toHomeTab() ?: HomeTab.HOME
             val startTab = if (initialProfile?.isRestricted == true &&
                 (rawStartTab == HomeTab.LIVE_TV || rawStartTab == HomeTab.COLLECTIONS)
-            ) HomeTab.HOME else rawStartTab
+            ) {
+                HomeTab.HOME
+            } else {
+                rawStartTab
+            }
             val preloaded = initialProfile?.let { startupPreloader.consumePreloadedHome(it.id, startTab) }
             if (preloaded != null && preloaded.rows.isNotEmpty()) {
                 val filteredRows = preloaded.rows.withoutDeleted()
@@ -407,28 +398,7 @@ class HomeViewModel @Inject constructor(
                 }
             }
         }
-        viewModelScope.launch {
-            prefs.autoUpdateEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(autoUpdateEnabled = enabled) }
-            }
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            // Defer update network check until Home has settled so it doesn't compete with launch.
-            delay(4_500L)
-            val upd = runCatching { appUpdateChecker.checkForUpdate() }.getOrNull()
-            if (upd != null) {
-                _uiState.update { it.copy(updateInfo = upd) }
-                val autoEnabled = runCatching { prefs.autoUpdateEnabledFlow.first() }.getOrDefault(false)
-                if (autoEnabled && !upd.downloadUrl.isNullOrBlank()) {
-                    withContext(Dispatchers.Main) {
-                        maybeTriggerAutoUpdate(upd)
-                    }
-                }
-            } else {
-                // Up to date (e.g. right after installing an update): reclaim cached APK space.
-                runCatching { appUpdateInstaller.cleanupCachedApks() }
-            }
-        }
+        updates.start()
     }
 
     fun openAppearanceDialog() {
@@ -595,158 +565,15 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun setAutoUpdateEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            prefs.setAutoUpdateEnabled(enabled)
-        }
-    }
+    fun setAutoUpdateEnabled(enabled: Boolean) = updates.setAutoUpdateEnabled(enabled)
+    fun openUpdateDialog() = updates.openUpdateDialog()
+    fun dismissUpdateDialog() = updates.dismissUpdateDialog()
+    fun startAppUpdate() = updates.startAppUpdate()
+    fun cancelAppUpdate() = updates.cancelAppUpdate()
+    fun onResumeAppUpdateDialog() = updates.onResumeAppUpdateDialog()
 
-    private fun maybeTriggerAutoUpdate(upd: AppUpdateInfo) {
-        if (autoUpdateTriggeredForVersion == upd.latestVersion) return
-        if (_uiState.value.profile?.isRestricted == true) return
-        autoUpdateTriggeredForVersion = upd.latestVersion
-        if (isScreenVisible) {
-            _uiState.update { it.copy(showUpdateDialog = true) }
-            startAppUpdate(silentBackground = false)
-        } else {
-            // User already navigated away (e.g. straight into a video): silently pre-download
-            // the APK so it's ready to install the moment they return to Home.
-            startAppUpdate(silentBackground = true)
-        }
-    }
-
-    fun openUpdateDialog() {
-        pendingAutoUpdateReady = false
-        _uiState.update { it.copy(showUpdateDialog = true) }
-    }
-
-    fun dismissUpdateDialog() {
-        pendingAutoUpdateReady = false
-        val currentState = _uiState.value.updateInstallState
-        if (currentState is AppUpdateInstallState.Downloading) {
-            appUpdateJob?.cancel()
-            appUpdateJob = null
-        }
-        _uiState.update {
-            it.copy(
-                showUpdateDialog = false,
-                updateInstallState = when (currentState) {
-                    is AppUpdateInstallState.Downloading,
-                    is AppUpdateInstallState.Failed -> AppUpdateInstallState.Idle
-                    else -> currentState
-                }
-            )
-        }
-    }
-
-    fun startAppUpdate() = startAppUpdate(silentBackground = false)
-
-    private fun startAppUpdate(silentBackground: Boolean) {
-        val currentState = _uiState.value.updateInstallState
-        if (currentState is AppUpdateInstallState.Downloading) return
-
-        val existingPath = when (currentState) {
-            is AppUpdateInstallState.ReadyToInstall -> currentState.apkPath
-            is AppUpdateInstallState.NeedsInstallPermission -> currentState.apkPath
-            else -> null
-        }
-        if (existingPath != null && File(existingPath).isFile) {
-            if (silentBackground && !isScreenVisible) {
-                pendingAutoUpdateReady = true
-            } else {
-                triggerInstallOrPermission(existingPath)
-            }
-            return
-        }
-
-        val info = _uiState.value.updateInfo ?: return
-        appUpdateJob?.cancel()
-        _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.Downloading(0L, -1L)) }
-        appUpdateJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val apkFile = appUpdateInstaller.downloadApk(info) { bytesRead, totalBytes ->
-                    _uiState.update {
-                        it.copy(
-                            updateInstallState = AppUpdateInstallState.Downloading(
-                                bytesRead = bytesRead,
-                                totalBytes = totalBytes
-                            )
-                        )
-                    }
-                }
-                withContext(Dispatchers.Main) {
-                    val canPromptNow = isScreenVisible &&
-                        (!silentBackground || (_uiState.value.autoUpdateEnabled && _uiState.value.profile?.isRestricted != true))
-                    if (canPromptNow) {
-                        if (!_uiState.value.showUpdateDialog) {
-                            _uiState.update { it.copy(showUpdateDialog = true) }
-                        }
-                        triggerInstallOrPermission(apkFile.absolutePath)
-                    } else {
-                        // Don't interrupt playback on another screen; keep cached APK ready for Home.
-                        _uiState.update {
-                            it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkFile.absolutePath))
-                        }
-                        if (_uiState.value.autoUpdateEnabled) {
-                            pendingAutoUpdateReady = true
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        updateInstallState = if (silentBackground && !it.showUpdateDialog) {
-                            AppUpdateInstallState.Idle
-                        } else {
-                            AppUpdateInstallState.Failed(
-                                e.message?.takeIf { msg -> msg.isNotBlank() } ?: strings.updateDownloadFailed
-                            )
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-    fun cancelAppUpdate() {
-        pendingAutoUpdateReady = false
-        appUpdateJob?.cancel()
-        appUpdateJob = null
-        _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.Idle) }
-    }
-
-    fun onResumeAppUpdateDialog() {
-        val state = _uiState.value.updateInstallState
-        if (state is AppUpdateInstallState.NeedsInstallPermission &&
-            appUpdateInstaller.canRequestPackageInstalls()
-        ) {
-            triggerInstallOrPermission(state.apkPath)
-        }
-    }
-
-    private fun triggerInstallOrPermission(apkPath: String) {
-        if (appUpdateInstaller.canRequestPackageInstalls()) {
-            if (appUpdateInstaller.launchInstaller(apkPath)) {
-                _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
-            } else {
-                _uiState.update {
-                    it.copy(updateInstallState = AppUpdateInstallState.Failed(strings.updateInstallerUnavailable))
-                }
-            }
-            return
-        }
-        if (appUpdateInstaller.openUnknownAppSourcesSettings()) {
-            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
-        } else if (appUpdateInstaller.launchInstaller(apkPath)) {
-            // Some Android TV / Fire TV boxes omit ACTION_MANAGE_UNKNOWN_APP_SOURCES and prompt
-            // for unknown-sources permission inline when the package installer launches.
-            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.ReadyToInstall(apkPath)) }
-        } else {
-            _uiState.update { it.copy(updateInstallState = AppUpdateInstallState.NeedsInstallPermission(apkPath)) }
-        }
-    }
+    fun setHeroVisible(visible: Boolean) = heroPreview.setHeroVisible(visible)
+    fun onItemFocused(item: UnifiedMediaItem, force: Boolean = false) = heroPreview.onItemFocused(item, force)
 
     fun dismissReadyAlert(requestId: Int) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -762,7 +589,11 @@ class HomeViewModel @Inject constructor(
         val state = _uiState.value
         val effectiveTab = if (state.profile?.isRestricted == true &&
             (tab == HomeTab.LIVE_TV || tab == HomeTab.COLLECTIONS)
-        ) HomeTab.HOME else tab
+        ) {
+            HomeTab.HOME
+        } else {
+            tab
+        }
         if (state.activeTab == effectiveTab) {
             // Re-selecting the tab that is already loading: don't restart the same request.
             if (state.isLoading && catalogJob?.isActive == true) return
@@ -818,11 +649,20 @@ class HomeViewModel @Inject constructor(
         val hide = channel.id !in profile.hiddenLiveChannelIds
         val transform: (UserProfile) -> UserProfile = { p ->
             p.copy(
-                hiddenLiveChannelIds = if (hide) (p.hiddenLiveChannelIds - channel.id) + channel.id
-                else p.hiddenLiveChannelIds - channel.id
+                hiddenLiveChannelIds = if (hide) {
+                    (p.hiddenLiveChannelIds - channel.id) + channel.id
+                } else {
+                    p.hiddenLiveChannelIds - channel.id
+                }
             )
         }
-        _uiState.update { it.copy(profile = it.profile?.let(transform), liveTvMenuChannel = null, liveTvMenuProgram = null) }
+        _uiState.update {
+            it.copy(
+                profile = it.profile?.let(transform),
+                liveTvMenuChannel = null,
+                liveTvMenuProgram = null
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             com.seerflix.tv.core.player.runCatchingCancellable { authRepository.updateProfile(profile.id, transform) }
         }
@@ -845,8 +685,11 @@ class HomeViewModel @Inject constructor(
         )
         val transform: (UserProfile) -> UserProfile = { p ->
             p.copy(
-                liveTvReminders = if (exists) p.liveTvReminders.filterNot { it.programId == program.id }
-                else UserProfile.withReminder(p.liveTvReminders, reminder, now)
+                liveTvReminders = if (exists) {
+                    p.liveTvReminders.filterNot { it.programId == program.id }
+                } else {
+                    UserProfile.withReminder(p.liveTvReminders, reminder, now)
+                }
             )
         }
         _uiState.update { it.copy(profile = it.profile?.let(transform)) }
@@ -887,19 +730,7 @@ class HomeViewModel @Inject constructor(
 
     fun onScreenResumed() {
         isScreenVisible = true
-        if (pendingAutoUpdateReady &&
-            _uiState.value.autoUpdateEnabled &&
-            _uiState.value.profile?.isRestricted != true
-        ) {
-            val ready = _uiState.value.updateInstallState as? AppUpdateInstallState.ReadyToInstall
-            if (ready != null && File(ready.apkPath).isFile) {
-                pendingAutoUpdateReady = false
-                _uiState.update { it.copy(showUpdateDialog = true) }
-                triggerInstallOrPermission(ready.apkPath)
-            } else {
-                pendingAutoUpdateReady = false
-            }
-        }
+        updates.onScreenResumed()
         // While Home was paused/backgrounded (or the TV was asleep), the WebSocket was closed and
         // may have missed UserDataChanged events from other devices: drop stale Details cache.
         catalogRepository.invalidateDetailsCache()
@@ -956,7 +787,9 @@ class HomeViewModel @Inject constructor(
             state.availabilityFilter != AvailabilityFilter.ALL ||
             // A genre page has no Continue Watching row; don't inject an unfiltered one.
             state.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id
-        ) return
+        ) {
+            return
+        }
         if (lastLoadedTab != tab || state.isLoading || catalogJob?.isActive == true) return
         val profile = state.profile ?: return
         val startGeneration = catalogGeneration
@@ -992,7 +825,9 @@ class HomeViewModel @Inject constructor(
                     catalogGeneration != startGeneration ||
                     s.availabilityFilter != AvailabilityFilter.ALL ||
                     s.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id
-                ) return@update s
+                ) {
+                    return@update s
+                }
                 val updated = s.rows.withViewingProgress(
                     cwItems, nextUpItems, hiddenRows, cwTitle, cwStrings.rowNextUp
                 )
@@ -1060,13 +895,18 @@ class HomeViewModel @Inject constructor(
             catalogRepository.markWatched(profile.jellyfinUserId, jfId, nextWatched)
                 .onSuccess {
                     _featuredState.update { fs ->
-                        if (fs.featuredItem?.id == item.id) fs.copy(featuredItem = fs.featuredItem.copy(isWatched = nextWatched))
-                        else fs
+                        if (fs.featuredItem?.id == item.id) {
+                            fs.copy(featuredItem = fs.featuredItem.copy(isWatched = nextWatched))
+                        } else {
+                            fs
+                        }
                     }
                     _uiState.update { state ->
                         val updatedFeatured = if (state.featuredItem?.id == item.id) {
                             state.featuredItem.copy(isWatched = nextWatched)
-                        } else state.featuredItem
+                        } else {
+                            state.featuredItem
+                        }
                         val updatedRows = state.rows.map { row ->
                             row.copy(
                                 items = row.items.map {
@@ -1078,8 +918,11 @@ class HomeViewModel @Inject constructor(
                     }
                     val s = strings
                     showActionFeedback(
-                        if (nextWatched) s.homeMarkedWatched.format(item.title)
-                        else s.homeMarkedUnwatched.format(item.title)
+                        if (nextWatched) {
+                            s.homeMarkedWatched.format(item.title)
+                        } else {
+                            s.homeMarkedUnwatched.format(item.title)
+                        }
                     )
                 }
                 .onFailure { err ->
@@ -1095,13 +938,18 @@ class HomeViewModel @Inject constructor(
             catalogRepository.toggleMyList(profile.jellyfinUserId, target)
                 .onSuccess { inList ->
                     _featuredState.update { fs ->
-                        if (fs.featuredItem?.id == target.id) fs.copy(featuredItem = fs.featuredItem.copy(isInMyList = inList))
-                        else fs
+                        if (fs.featuredItem?.id == target.id) {
+                            fs.copy(featuredItem = fs.featuredItem.copy(isInMyList = inList))
+                        } else {
+                            fs
+                        }
                     }
                     _uiState.update { state ->
                         val updatedFeatured = if (state.featuredItem?.id == target.id) {
                             state.featuredItem.copy(isInMyList = inList)
-                        } else state.featuredItem
+                        } else {
+                            state.featuredItem
+                        }
 
                         val updatedRows = state.rows.map { row ->
                             if (row.id == "my_list" || row.id == "my_list_page") {
@@ -1127,8 +975,11 @@ class HomeViewModel @Inject constructor(
                     }
                     val s = strings
                     showActionFeedback(
-                        if (inList) s.homeAddedToMyList.format(target.title)
-                        else s.homeRemovedFromMyList.format(target.title)
+                        if (inList) {
+                            s.homeAddedToMyList.format(target.title)
+                        } else {
+                            s.homeRemovedFromMyList.format(target.title)
+                        }
                     )
                 }
                 .onFailure { err ->
@@ -1192,12 +1043,28 @@ class HomeViewModel @Inject constructor(
     /** Takes a title out of every discovery row on screen (personal rows like My List keep it). */
     private fun removeFromDiscoveryRows(item: UnifiedMediaItem) {
         val key = com.seerflix.tv.core.data.DiscoveryEngine.identity(item)
-        val keep = setOf("continue_watching", "next_up", "my_list", "my_list_page", "my_list_shows", "my_list_movies", "watch_it_again")
+        val keep =
+            setOf(
+                "continue_watching",
+                "next_up",
+                "my_list",
+                "my_list_page",
+                "my_list_shows",
+                "my_list_movies",
+                "watch_it_again"
+            )
         _uiState.update { state ->
             state.copy(
                 rows = state.rows.map { row ->
-                    if (row.id in keep) row
-                    else row.copy(items = row.items.filterNot { com.seerflix.tv.core.data.DiscoveryEngine.identity(it) == key })
+                    if (row.id in keep) {
+                        row
+                    } else {
+                        row.copy(
+                            items = row.items.filterNot {
+                                com.seerflix.tv.core.data.DiscoveryEngine.identity(it) == key
+                            }
+                        )
+                    }
                 }.filter { it.items.isNotEmpty() }
             )
         }
@@ -1239,7 +1106,9 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val seasons = if (item.mediaType == MediaType.SERIES) {
                 item.seasons.map { it.seasonNumber }.filter { it > 0 }.ifEmpty { null }
-            } else null
+            } else {
+                null
+            }
 
             catalogRepository.submitRequest(
                 tmdbId = tmdbId,
@@ -1249,9 +1118,14 @@ class HomeViewModel @Inject constructor(
             ).onSuccess {
                 val applyStatus: (UnifiedMediaItem) -> UnifiedMediaItem = { current ->
                     if (current.id == item.id || (current.tmdbId == tmdbId && current.mediaType == item.mediaType)) {
-                        if (is4k) current.copy(uhdStatus = AvailabilityTier.PENDING)
-                        else current.copy(hdStatus = AvailabilityTier.PENDING)
-                    } else current
+                        if (is4k) {
+                            current.copy(uhdStatus = AvailabilityTier.PENDING)
+                        } else {
+                            current.copy(hdStatus = AvailabilityTier.PENDING)
+                        }
+                    } else {
+                        current
+                    }
                 }
                 _featuredState.update { fs -> fs.copy(featuredItem = fs.featuredItem?.let(applyStatus)) }
                 _uiState.update { state ->
@@ -1290,7 +1164,9 @@ class HomeViewModel @Inject constructor(
                             if (row.id == "continue_watching") {
                                 val filtered = row.items.filterNot { it.id == item.id }
                                 if (filtered.isEmpty()) null else row.copy(items = filtered)
-                            } else row
+                            } else {
+                                row
+                            }
                         }
                         state.copy(rows = nextRows)
                     }
@@ -1303,232 +1179,15 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun openCollection(boxSetId: String, title: String, tmdbCollectionId: Int? = null) {
-        val profile = _uiState.value.profile ?: return
-        _uiState.update {
-            it.copy(
-                activeCollectionDetails = CollectionSummary(
-                    id = boxSetId,
-                    tmdbCollectionId = tmdbCollectionId,
-                    name = title
-                ),
-                collectionDetailsLoading = true
-            )
-        }
-        collectionJob?.cancel()
-        collectionJob = viewModelScope.launch(Dispatchers.IO) {
-            val details = try {
-                catalogRepository.loadBoxSetDetails(
-                    userId = profile.jellyfinUserId,
-                    boxSetId = boxSetId,
-                    fallbackTitle = title,
-                    tmdbCollectionIdHint = tmdbCollectionId
-                )?.let { col ->
-                    // Same parental filter as every row: a collection can mix ratings.
-                    val allowed = ContentRatingHelper.filterForProfile(col.items, profile)
-                    col.copy(items = allowed, ownedCount = allowed.count { it.isPlayable }, totalCount = col.totalCount?.let { allowed.size })
-                }
-            } catch (e: CancellationException) {
-                ensureActive() // rethrow if the dialog was dismissed / superseded
-                null
-            } catch (e: Exception) {
-                // Never leave the dialog spinning forever (or crash the app) on a network error.
-                null
-            }
-            _uiState.update { state ->
-                if (state.activeCollectionDetails?.id != boxSetId) state
-                else state.copy(
-                    activeCollectionDetails = details ?: state.activeCollectionDetails,
-                    collectionDetailsLoading = false
-                )
-            }
-        }
-    }
+    fun openCollection(boxSetId: String, title: String, tmdbCollectionId: Int? = null) =
+        collections.openCollection(boxSetId, title, tmdbCollectionId)
 
-    fun dismissCollectionDetails() {
-        collectionJob?.cancel()
-        _uiState.update { it.copy(activeCollectionDetails = null, collectionDetailsLoading = false) }
-    }
+    fun dismissCollectionDetails() = collections.dismissCollectionDetails()
 
-    fun requestCollectionItem(item: UnifiedMediaItem, is4k: Boolean = false) {
-        val tmdbId = item.tmdbId ?: return
-        val profile = _uiState.value.profile
-        if (!_uiState.value.isSeerrConfigured) {
-            showActionFeedback(strings.requestNeedsSeerr)
-            return
-        }
-        if (profile != null && !profile.canSubmitRequests) {
-            showActionFeedback(strings.requestsLockedKids)
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.submitRequest(tmdbId = tmdbId, mediaType = item.mediaType, is4k = is4k)
-                .onSuccess {
-                    _uiState.update { state ->
-                        val updatedCol = state.activeCollectionDetails?.let { col ->
-                            col.copy(
-                                items = col.items.map { part ->
-                                    if (part.tmdbId == tmdbId) {
-                                        if (is4k) part.copy(uhdStatus = AvailabilityTier.PENDING)
-                                        else part.copy(hdStatus = AvailabilityTier.PENDING)
-                                    } else part
-                                }
-                            )
-                        }
-                        state.copy(
-                            activeCollectionDetails = updatedCol,
-                            activeDownloadCount = state.activeDownloadCount + 1
-                        )
-                    }
-                    showActionFeedback(strings.requestedTitleFeedback.format(item.title))
-                }
-                .onFailure { err ->
-                    val s = strings
-                    showActionFeedback(s.requestFailed.format(err.message ?: s.commonUnknownError))
-                }
-        }
-    }
+    fun requestCollectionItem(item: UnifiedMediaItem, is4k: Boolean = false) =
+        collections.requestCollectionItem(item, is4k)
 
-    private var requestAllJob: Job? = null
-
-    fun requestAllMissingInCollection(is4k: Boolean = false) {
-        val profile = _uiState.value.profile
-        if (!_uiState.value.isSeerrConfigured) {
-            showActionFeedback(strings.requestNeedsSeerr)
-            return
-        }
-        if (profile != null && !profile.canSubmitRequests) {
-            showActionFeedback(strings.requestsLockedKids)
-            return
-        }
-        val col = _uiState.value.activeCollectionDetails ?: return
-        val missing = col.items.filter { !it.isPlayable && it.canRequestHd && it.tmdbId != null }
-        if (missing.isEmpty()) return
-        // A second OK while the batch runs would request every title again.
-        if (requestAllJob?.isActive == true) return
-        requestAllJob = viewModelScope.launch(Dispatchers.IO) {
-            var count = 0
-            val requestedTmdbIds = mutableSetOf<Int>()
-            missing.forEach { part ->
-                val tmdb = part.tmdbId ?: return@forEach
-                catalogRepository.submitRequest(tmdbId = tmdb, mediaType = part.mediaType, is4k = is4k)
-                    .onSuccess {
-                        count++
-                        requestedTmdbIds += tmdb
-                    }
-            }
-            if (requestedTmdbIds.isNotEmpty()) {
-                _uiState.update { state ->
-                    val updatedCol = state.activeCollectionDetails?.let { cur ->
-                        cur.copy(
-                            items = cur.items.map { part ->
-                                if (part.tmdbId in requestedTmdbIds) {
-                                    if (is4k) part.copy(uhdStatus = AvailabilityTier.PENDING)
-                                    else part.copy(hdStatus = AvailabilityTier.PENDING)
-                                } else part
-                            }
-                        )
-                    }
-                    state.copy(
-                        activeCollectionDetails = updatedCol,
-                        activeDownloadCount = state.activeDownloadCount + count
-                    )
-                }
-            }
-            val s = strings
-            showActionFeedback(
-                when {
-                    count == 1 -> s.requestedMissingInOne.format(col.name)
-                    count > 1 -> s.requestedMissingInMany.format(count, col.name)
-                    else -> s.requestsSubmitFailed
-                }
-            )
-        }
-    }
-
-    fun onItemFocused(item: UnifiedMediaItem, force: Boolean = false) {
-        if (!force) {
-            if (focusTargetId == item.id) return
-            if (_featuredState.value.featuredItem?.id == item.id) {
-                // Back on the featured card (A -> B -> A) before B's delayed switch fired:
-                // cancel it, or the hero would change to B while A is focused.
-                focusPreviewJob?.cancel()
-                focusTargetId = item.id
-                return
-            }
-        }
-        focusTargetId = item.id
-        focusPreviewJob?.cancel()
-        focusPreviewJob = viewModelScope.launch(Dispatchers.IO) {
-            if (!force) {
-                delay(160L)
-            }
-            // Only update _featuredState so Home rows, nav bar, and LazyColumn never recompose on focus moves.
-            _featuredState.update { it.copy(featuredItem = item, previewStream = null) }
-
-            if (item.boxSetId != null || item.id.startsWith(IPTV_CARD)) return@launch
-            val profile = _uiState.value.profile ?: return@launch
-
-            val needsMetadataEnrichment = item.overview.isBlank() ||
-                (item.backdropUrl == null && item.posterUrl == null)
-            val needsTrailerEnrichment = heroVisible && profile.autoplayPreviews && !profile.reduceMotion &&
-                item.youtubeTrailerKey == null &&
-                item.localTrailerItemId == null
-
-            // Extra dwell before firing network detail enrichment so rapid D-pad scanning never
-            // spams HTTP requests or GC allocations on titles the user only passed through.
-            if (!force && (needsMetadataEnrichment || needsTrailerEnrichment)) {
-                delay(320L)
-            }
-
-            val mergedFeatured: UnifiedMediaItem? = if (needsMetadataEnrichment || needsTrailerEnrichment) {
-                val enriched = catalogRepository.loadFullDetails(
-                    userId = profile.jellyfinUserId,
-                    tmdbId = item.tmdbId,
-                    jellyfinId = item.jellyfinId,
-                    mediaType = item.mediaType
-                ).getOrNull()
-
-                ensureActive()
-                enriched?.copy(
-                    id = item.id,
-                    jellyfinId = if (item.mediaType == MediaType.EPISODE && !item.jellyfinId.isNullOrBlank()) {
-                        item.jellyfinId
-                    } else {
-                        enriched.jellyfinId ?: item.jellyfinId
-                    },
-                    episodeLabel = item.episodeLabel ?: enriched.episodeLabel,
-                    resumePositionTicks = if (item.resumePositionTicks > 0L) item.resumePositionTicks else enriched.resumePositionTicks
-                )?.also { merged ->
-                    _featuredState.update { state ->
-                        if (state.featuredItem?.id == item.id) {
-                            state.copy(featuredItem = merged)
-                        } else state
-                    }
-                }
-            } else {
-                item
-            }
-
-            if (!profile.autoplayPreviews || profile.reduceMotion || !heroVisible) return@launch
-
-            delay(1400L)
-            if (!heroVisible) return@launch
-            val target = mergedFeatured ?: item
-            val stream = trailerResolver.resolvePreview(
-                localTrailerId = target.localTrailerItemId,
-                youtubeKey = target.youtubeTrailerKey
-            )
-            ensureActive()
-            if (stream != null) {
-                _featuredState.update { state ->
-                    if (state.featuredItem?.id == item.id) {
-                        state.copy(previewStream = stream)
-                    } else state
-                }
-            }
-        }
-    }
+    fun requestAllMissingInCollection(is4k: Boolean = false) = collections.requestAllMissingInCollection(is4k)
 
     /**
      * Called when D-pad focus highlights a tab in the top navigation bar (before OK is pressed).
@@ -1567,7 +1226,8 @@ class HomeViewModel @Inject constructor(
             ).filter { it != excludeTab }
             val jfBase = currentJellyfinBase()
             tabsToWarm.forEach { tab ->
-                val key = prefs.homeCacheKeyFor(profile, tab, defaultGenre, AvailabilityFilter.ALL, config) ?: return@forEach
+                val key = prefs.homeCacheKeyFor(profile, tab, defaultGenre, AvailabilityFilter.ALL, config)
+                    ?: return@forEach
                 runCatching { homeContentCache.read(key, jfBase) }
             }
         }
@@ -1605,7 +1265,8 @@ class HomeViewModel @Inject constructor(
             currentState.rows.takeIf { it !== original && it.isNotEmpty() }?.let { key to it }
         }
         if (editedContent != null && lastLoadedTab != null && currentSignature != null) {
-            val prevKey = TabViewKey(currentState.activeTab, currentState.selectedGenre.id, currentState.availabilityFilter)
+            val prevKey =
+                TabViewKey(currentState.activeTab, currentState.selectedGenre.id, currentState.availabilityFilter)
             tabSnapshots[prevKey]?.let { prevSnap ->
                 tabSnapshots[prevKey] = prevSnap.copy(
                     bundle = prevSnap.bundle.copy(rows = editedContent.second)
@@ -1625,7 +1286,9 @@ class HomeViewModel @Inject constructor(
             val snapshot = tabSnapshots[viewKey]?.takeIf { it.profileSignature == currentSignature }
             if (snapshot != null && snapshot.bundle.hasContentFor(tab)) {
                 val filteredRows = snapshot.bundle.rows.withoutDeleted()
-                val featured = snapshot.bundle.featured?.takeUnless { it.isDeletedBy(catalogRepository.deletedItemIds.value) }
+                val featured = snapshot.bundle.featured?.takeUnless {
+                    it.isDeletedBy(catalogRepository.deletedItemIds.value)
+                }
                     ?: pickInitialFeatured(filteredRows)
                 lastLoadedTab = tab
                 displayedContent = snapshot.cacheKey?.let { it to filteredRows }
@@ -1651,7 +1314,13 @@ class HomeViewModel @Inject constructor(
                 // Persist edits from the previous tab asynchronously.
                 if (editedContent != null) {
                     viewModelScope.launch(Dispatchers.IO) {
-                        runCatching { homeContentCache.write(editedContent.first, editedContent.second, currentJellyfinBase()) }
+                        runCatching {
+                            homeContentCache.write(
+                                editedContent.first,
+                                editedContent.second,
+                                currentJellyfinBase()
+                            )
+                        }
                     }
                 }
 
@@ -1666,7 +1335,17 @@ class HomeViewModel @Inject constructor(
                 // Fast Path 2 (0 ms on Main): RAM-only lookup in HomeContentCache (e.g. warmed
                 // during startup or when focusing the tab in the top bar).
                 val cfg = latestServerConfig
-                val ramKey = if (cfg != null) prefs.homeCacheKeyFor(currentProfile, tab, genre, availabilityFilter, cfg) else null
+                val ramKey = if (cfg != null) {
+                    prefs.homeCacheKeyFor(
+                        currentProfile,
+                        tab,
+                        genre,
+                        availabilityFilter,
+                        cfg
+                    )
+                } else {
+                    null
+                }
                 val ramRows = ramKey?.let { homeContentCache.peekMemory(it, currentJellyfinBase()) }
                     ?.withoutDeleted()
                     ?.takeIf { it.isNotEmpty() }
@@ -1782,80 +1461,108 @@ class HomeViewModel @Inject constructor(
             }
 
             val result: Result<CatalogLoadBundle> = try {
-                Result.success(coroutineScope {
-                    val collectionsDeferred = async {
-                        // Collections carry no rating of their own, so restricted profiles don't get
-                        // the hub at all (an adult saga's poster and name would otherwise show).
-                        if (tab == HomeTab.COLLECTIONS && !profile.isRestricted) {
-                            catalogRepository.loadBoxSetCollections(profile.jellyfinUserId)
-                        } else emptyList()
-                    }
-                    val liveTvChannelsDeferred = async {
-                        if (tab == HomeTab.LIVE_TV && !profile.isRestricted) {
-                            catalogRepository.loadLiveTvChannelsAndPrograms(profile.jellyfinUserId)
-                        } else emptyList()
-                    }
-                    val playlistsDeferred = async {
-                        if (tab == HomeTab.MY_LIST) {
-                            catalogRepository.loadPlaylists(profile.jellyfinUserId)
-                        } else emptyList()
-                    }
-                    val rowsDeferred = async {
-                        when (tab) {
-                            HomeTab.COLLECTIONS, HomeTab.LIVE_TV -> emptyList()
-                            HomeTab.NEW_AND_POPULAR -> catalogRepository.loadNewAndPopular(
-                                userId = profile.jellyfinUserId,
-                                availabilityFilter = availabilityFilter,
-                                activeProfile = profile,
-                                forceRefresh = forceRefresh
-                            )
-                            HomeTab.MY_LIST -> {
-                                val listItems = catalogRepository.loadMyList(profile.jellyfinUserId)
-                                if (listItems.isEmpty()) {
-                                    emptyList()
-                                } else {
-                                    val movies = listItems.filter { it.mediaType == MediaType.MOVIE }
-                                    val shows = listItems.filter { it.mediaType != MediaType.MOVIE }
-                                    buildList {
-                                        add(
-                                            CatalogRow(
-                                                id = "my_list_page",
-                                                title = "My List",
-                                                style = RowStyle.POSTER,
-                                                items = listItems
-                                            )
-                                        )
-                                        if (shows.isNotEmpty() && movies.isNotEmpty()) {
-                                            add(CatalogRow("my_list_shows", "Saved TV Shows", RowStyle.POSTER, shows))
-                                            add(CatalogRow("my_list_movies", "Saved Movies", RowStyle.POSTER, movies))
-                                        }
-                                    }
-                                }
+                Result.success(
+                    coroutineScope {
+                        val collectionsDeferred = async {
+                            // Collections carry no rating of their own, so restricted profiles don't get
+                            // the hub at all (an adult saga's poster and name would otherwise show).
+                            if (tab == HomeTab.COLLECTIONS && !profile.isRestricted) {
+                                catalogRepository.loadBoxSetCollections(profile.jellyfinUserId)
+                            } else {
+                                emptyList()
                             }
-                            HomeTab.HOME, HomeTab.SHOWS, HomeTab.MOVIES -> {
-                                val activeGenre = if (genre.movieGenreId == null && genre.tvGenreId == null) null else genre
-                                catalogRepository.loadHomeRows(
+                        }
+                        val liveTvChannelsDeferred = async {
+                            if (tab == HomeTab.LIVE_TV && !profile.isRestricted) {
+                                catalogRepository.loadLiveTvChannelsAndPrograms(profile.jellyfinUserId)
+                            } else {
+                                emptyList()
+                            }
+                        }
+                        val playlistsDeferred = async {
+                            if (tab == HomeTab.MY_LIST) {
+                                catalogRepository.loadPlaylists(profile.jellyfinUserId)
+                            } else {
+                                emptyList()
+                            }
+                        }
+                        val rowsDeferred = async {
+                            when (tab) {
+                                HomeTab.COLLECTIONS, HomeTab.LIVE_TV -> emptyList()
+                                HomeTab.NEW_AND_POPULAR -> catalogRepository.loadNewAndPopular(
                                     userId = profile.jellyfinUserId,
-                                    filterType = tab.filter,
-                                    genreFilter = activeGenre,
                                     availabilityFilter = availabilityFilter,
                                     activeProfile = profile,
                                     forceRefresh = forceRefresh
                                 )
+                                HomeTab.MY_LIST -> {
+                                    val listItems = catalogRepository.loadMyList(profile.jellyfinUserId)
+                                    if (listItems.isEmpty()) {
+                                        emptyList()
+                                    } else {
+                                        val movies = listItems.filter { it.mediaType == MediaType.MOVIE }
+                                        val shows = listItems.filter { it.mediaType != MediaType.MOVIE }
+                                        buildList {
+                                            add(
+                                                CatalogRow(
+                                                    id = "my_list_page",
+                                                    title = "My List",
+                                                    style = RowStyle.POSTER,
+                                                    items = listItems
+                                                )
+                                            )
+                                            if (shows.isNotEmpty() && movies.isNotEmpty()) {
+                                                add(
+                                                    CatalogRow(
+                                                        "my_list_shows",
+                                                        "Saved TV Shows",
+                                                        RowStyle.POSTER,
+                                                        shows
+                                                    )
+                                                )
+                                                add(
+                                                    CatalogRow(
+                                                        "my_list_movies",
+                                                        "Saved Movies",
+                                                        RowStyle.POSTER,
+                                                        movies
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                HomeTab.HOME, HomeTab.SHOWS, HomeTab.MOVIES -> {
+                                    val activeGenre = if (genre.movieGenreId == null &&
+                                        genre.tvGenreId == null
+                                    ) {
+                                        null
+                                    } else {
+                                        genre
+                                    }
+                                    catalogRepository.loadHomeRows(
+                                        userId = profile.jellyfinUserId,
+                                        filterType = tab.filter,
+                                        genreFilter = activeGenre,
+                                        availabilityFilter = availabilityFilter,
+                                        activeProfile = profile,
+                                        forceRefresh = forceRefresh
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    // The library index can lag a deletion: never bring a deleted title back.
-                    val rows = rowsDeferred.await().withoutDeleted()
-                    CatalogLoadBundle(
-                        rows = rows,
-                        collections = collectionsDeferred.await(),
-                        playlists = playlistsDeferred.await(),
-                        liveChannels = liveTvChannelsDeferred.await(),
-                        featured = pickInitialFeatured(rows)
-                    )
-                })
+                        // The library index can lag a deletion: never bring a deleted title back.
+                        val rows = rowsDeferred.await().withoutDeleted()
+                        CatalogLoadBundle(
+                            rows = rows,
+                            collections = collectionsDeferred.await(),
+                            playlists = playlistsDeferred.await(),
+                            liveChannels = liveTvChannelsDeferred.await(),
+                            featured = pickInitialFeatured(rows)
+                        )
+                    }
+                )
             } catch (e: CancellationException) {
                 // Superseded by a newer load (or ViewModel cleared): rethrow, never surface as an
                 // error. A stray CancellationException from a child (e.g. a timeout) while this job
@@ -1982,7 +1689,9 @@ class HomeViewModel @Inject constructor(
                     val libraryViewsDeferred = async {
                         if (_uiState.value.libraryViews.isEmpty()) {
                             catalogRepository.loadUserLibraryViews(profile.jellyfinUserId)
-                        } else _uiState.value.libraryViews
+                        } else {
+                            _uiState.value.libraryViews
+                        }
                     }
                     val downloads = downloadsDeferred.await()
                     val has4kMovie = has4kMovieDeferred.await()
@@ -2025,38 +1734,11 @@ class HomeViewModel @Inject constructor(
         return { jfId -> catalogRepository.isLibraryTitleAllowed(jfId, profile) }
     }
 
-    private fun pickInitialFeatured(rows: List<CatalogRow>): UnifiedMediaItem? =
-        rows.firstOrNull { it.id != "continue_watching" }?.items?.firstOrNull()
-            ?: rows.firstOrNull()?.items?.firstOrNull()
-
     private fun currentJellyfinBase(): String =
         prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
-
-    /** Only the row-based tabs are cached; Collections / Live TV load as before. */
-
-    private data class CatalogLoadBundle(
-        val rows: List<CatalogRow>,
-        val collections: List<CollectionSummary>,
-        val playlists: List<com.seerflix.tv.core.model.PlaylistSummary> = emptyList(),
-        val liveChannels: List<LiveTvChannel>,
-        val featured: UnifiedMediaItem?
-    ) {
-        fun hasContentFor(tab: HomeTab): Boolean = when (tab) {
-            HomeTab.COLLECTIONS -> collections.isNotEmpty()
-            HomeTab.LIVE_TV -> liveChannels.isNotEmpty()
-            HomeTab.MY_LIST -> rows.isNotEmpty() || playlists.isNotEmpty()
-            else -> rows.isNotEmpty()
-        }
-    }
 }
 
 private const val LIBRARY_CHANGE_DEBOUNCE_MS = 8_000L
 private const val USER_DATA_DEBOUNCE_MS = 3_000L
-private const val LIVE_TV_STALE_MS = 5 * 60_000L
-private const val TAB_FRESH_TTL_MS = 3 * 60_000L
-
-/** The profile fields that change what Home shows. */
-private fun UserProfile.homeContentSignature(): List<Any?> = listOf(
-    id, jellyfinUserId, effectiveRatingLimit, kidsMode, allowKidsRequests, hiddenHomeRowIds, homeRowOrder,
-    pinnedLibraryIds, mergeNextUpIntoContinueWatching, metadataLanguage
-)
+private const val LIVE_TV_STALE_MS = 5 * MS_PER_MINUTE
+private const val TAB_FRESH_TTL_MS = 3 * MS_PER_MINUTE

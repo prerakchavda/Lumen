@@ -27,10 +27,10 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import javax.net.ssl.SSLHandshakeException
 import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
+import javax.net.ssl.SSLHandshakeException
 
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
@@ -67,14 +67,20 @@ internal data class JellyfinServerTag(val serverId: String)
 
 /** Placeholder base URL of the Retrofit instance for [serverId]; the host names the server. */
 internal fun jellyfinPlaceholderBaseUrl(serverId: String): String =
-    if (serverId == ServerScopedId.HOME) "http://$JELLYFIN_PLACEHOLDER_HOST/"
-    else "http://$serverId.$JELLYFIN_PLACEHOLDER_HOST/"
+    if (serverId == ServerScopedId.HOME) {
+        "http://$JELLYFIN_PLACEHOLDER_HOST/"
+    } else {
+        "http://$serverId.$JELLYFIN_PLACEHOLDER_HOST/"
+    }
 
 /** Inverse of [jellyfinPlaceholderBaseUrl]: the server a placeholder host stands for. */
 internal fun serverIdForPlaceholderHost(host: String): String {
     val suffix = ".$JELLYFIN_PLACEHOLDER_HOST"
-    return if (host.endsWith(suffix, ignoreCase = true)) host.substring(0, host.length - suffix.length)
-    else ServerScopedId.HOME
+    return if (host.endsWith(suffix, ignoreCase = true)) {
+        host.substring(0, host.length - suffix.length)
+    } else {
+        ServerScopedId.HOME
+    }
 }
 
 private const val JELLYFIN_PLACEHOLDER_HOST = "jellyfin.local"
@@ -82,6 +88,7 @@ private const val JELLYFIN_PLACEHOLDER_HOST = "jellyfin.local"
 /** Extra servers get tighter timeouts than the home server so a slow one can't hold up a screen. */
 private const val EXTRA_SERVER_CONNECT_TIMEOUT_S = 5
 private const val EXTRA_SERVER_READ_TIMEOUT_S = 20
+
 /** Private LAN IPs respond in milliseconds when reachable; cap failover stall when off-LAN. */
 private const val LAN_FAILOVER_CONNECT_TIMEOUT_S = 3
 
@@ -141,7 +148,9 @@ internal class FailoverBaseUrlInterceptor(
         val baseChain = if (isExtraServer) {
             chain.withConnectTimeout(EXTRA_SERVER_CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
                 .withReadTimeout(EXTRA_SERVER_READ_TIMEOUT_S, TimeUnit.SECONDS)
-        } else chain
+        } else {
+            chain
+        }
 
         var lastError: IOException? = null
         for ((idx, rawBase) in candidates.withIndex()) {
@@ -149,7 +158,9 @@ internal class FailoverBaseUrlInterceptor(
             val hasFallback = idx < candidates.lastIndex
             val effectiveChain = if (hasFallback && isPrivateLanHost(targetBase.host)) {
                 baseChain.withConnectTimeout(LAN_FAILOVER_CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
-            } else baseChain
+            } else {
+                baseChain
+            }
             val updated = rewriteRequestUrl(original, targetBase).newBuilder()
                 .tag(JellyfinServerTag::class.java, JellyfinServerTag(serverId))
                 .build()
@@ -240,7 +251,10 @@ internal fun buildJellyfinAuthHeader(deviceId: String, token: String?): String =
         ?.replace(Regex("[^A-Za-z0-9 ._\\-]"), "")
         ?.takeIf { it.isNotBlank() }
         ?: "Google TV"
-    append("""MediaBrowser Client="Lumen", Device="$deviceName", DeviceId="$deviceId", Version="${BuildConfig.VERSION_NAME}"""")
+    append(
+        """MediaBrowser Client="Lumen", Device="$deviceName", """ +
+            """DeviceId="$deviceId", Version="${BuildConfig.VERSION_NAME}""""
+    )
     if (!token.isNullOrBlank()) {
         append(""", Token="$token"""")
     }
@@ -249,8 +263,10 @@ internal fun buildJellyfinAuthHeader(deviceId: String, token: String?): String =
 internal sealed interface SeerrKeyMode {
     /** No API key: the profile's own Seerr session cookie (if any) authenticates the call. */
     data object NONE : SeerrKeyMode
+
     /** The API key alone, which Seerr treats as its admin (user 1). */
     data object ADMIN : SeerrKeyMode
+
     /** The API key acting as this Seerr user (`X-API-User`), with that user's permissions. */
     data class AsUser(val seerrUserId: Int) : SeerrKeyMode
 }
@@ -328,9 +344,10 @@ private class SeerrAuthInterceptor(
         when (mode) {
             SeerrKeyMode.NONE -> builder.removeHeader("X-Api-Key").removeHeader("X-API-User")
             SeerrKeyMode.ADMIN -> builder.header("X-Api-Key", apiKey).removeHeader("X-API-User")
-            is SeerrKeyMode.AsUser -> builder
-                .header("X-Api-Key", apiKey)
-                .header("X-API-User", mode.seerrUserId.toString())
+            is SeerrKeyMode.AsUser ->
+                builder
+                    .header("X-Api-Key", apiKey)
+                    .header("X-API-User", mode.seerrUserId.toString())
         }
         return chain.proceed(builder.build())
     }
@@ -386,7 +403,9 @@ private object UnitConverterFactory : retrofit2.Converter.Factory() {
                 body.close()
                 Unit
             }
-        } else null
+        } else {
+            null
+        }
     }
 }
 

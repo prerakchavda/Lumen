@@ -24,7 +24,9 @@ internal class IptvDiskCache(private val root: File?, private val json: Json) {
     @OptIn(ExperimentalSerializationApi::class)
     fun <T> read(account: IptvAccount, name: String, serializer: KSerializer<T>): Pair<Long, T>? {
         val f = file(account, name)?.takeIf { it.isFile } ?: return null
-        return runCatching { f.lastModified() to f.inputStream().buffered().use { json.decodeFromStream(serializer, it) } }
+        return runCatching {
+            f.lastModified() to f.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
+        }
             .onFailure { f.delete() }
             .getOrNull()
     }
@@ -57,7 +59,9 @@ internal class IptvDiskCache(private val root: File?, private val json: Json) {
     }
 
     private fun accountKey(account: IptvAccount): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest("${account.serverUrl}|${account.username}".toByteArray())
+        val digest = MessageDigest.getInstance(
+            "SHA-256"
+        ).digest("${account.serverUrl}|${account.username}".toByteArray())
         return digest.take(10).joinToString("") { "%02x".format(it) }
     }
 }

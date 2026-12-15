@@ -77,6 +77,11 @@ jobs:
             exit 1
           fi
 
+      - name: Check architecture and Kotlin quality before signing
+        run: |
+          python3 scripts/check_architecture.py
+          ./gradlew detekt
+
       - name: Decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.SEERFLIX_KEYSTORE_BASE64 }}
@@ -109,6 +114,20 @@ jobs:
           mkdir -p release-assets
           cp app/build/outputs/apk/release/app-release.apk "release-assets/lumen-tv-${TAG_NAME}.apk"
           (cd release-assets && sha256sum "lumen-tv-${TAG_NAME}.apk" > "lumen-tv-${TAG_NAME}.apk.sha256")
+
+      - name: Verify stable APK upgrade compatibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            previous=$(gh release view --json tagName --jq .tagName)
+            [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh release download "$previous" --dir previous --pattern "lumen-tv-$previous.apk*"
+            python3 scripts/verify_apk_upgrade.py \
+              "previous/lumen-tv-$previous.apk" "release-assets/lumen-tv-$TAG_NAME.apk"
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

@@ -60,8 +60,11 @@ class AppUpdateChecker @Inject constructor(
                 if (!response.isSuccessful) return@use AppUpdateCheckResult.Failed
                 val body = response.body?.string() ?: return@use AppUpdateCheckResult.Failed
                 val parsed = parseRelease(body, currentVersion)
-                if (parsed != null) AppUpdateCheckResult.UpdateAvailable(parsed)
-                else AppUpdateCheckResult.UpToDate
+                if (parsed != null) {
+                    AppUpdateCheckResult.UpdateAvailable(parsed)
+                } else {
+                    AppUpdateCheckResult.UpToDate
+                }
             }
         }.getOrElse { AppUpdateCheckResult.Failed }
     }
@@ -75,12 +78,15 @@ class AppUpdateChecker @Inject constructor(
         val latest = dto.tagName.trim()
         if (latest.isBlank() || !isNewerVersion(currentVersion, latest)) return null
 
-        val apkAsset = dto.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-        val apkUrl = apkAsset?.browserDownloadUrl
-        val sha256Url = dto.assets.firstOrNull { asset ->
-            asset.name.equals("${apkAsset?.name}.sha256", ignoreCase = true) ||
-                asset.name.endsWith(".sha256", ignoreCase = true)
-        }?.browserDownloadUrl
+        val packages = dto.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        val apkAsset = packages.firstOrNull { it.name.equals("lumen-tv-$latest.apk", ignoreCase = true) }
+            ?: packages.firstOrNull()
+        val checksums = dto.assets.filter { it.name.endsWith(".sha256", ignoreCase = true) }
+        val checksum = checksums.firstOrNull { it.name.equals("${apkAsset?.name}.sha256", ignoreCase = true) }
+            ?: checksums.singleOrNull()?.takeIf { packages.size == 1 }
+        val sha256Url = checksum?.browserDownloadUrl?.takeIf { it.isNotBlank() }
+        // Preserve older releases without checksums. Ambiguous metadata only offers the release page.
+        val apkUrl = apkAsset?.browserDownloadUrl?.takeIf { checksums.isEmpty() || sha256Url != null }
         return AppUpdateInfo(
             latestVersion = latest,
             releaseNotes = dto.body?.trim().orEmpty(),

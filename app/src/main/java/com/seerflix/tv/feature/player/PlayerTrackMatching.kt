@@ -9,9 +9,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.player.SubtitleTrackSelector
 import kotlinx.coroutines.flow.first
 
@@ -68,7 +67,9 @@ internal fun matchAudioGroupByFormat(
     val best = candidates.maxOf { score(it) }
     val bestGroups = candidates.filter { score(it) == best }
     if (bestGroups.size == 1) return bestGroups.first()
-    val sameLanguageTracks = containerTracks.filter { SubtitleTrackSelector.normalizeLanguage(it.language) == wantedLang }
+    val sameLanguageTracks = containerTracks.filter {
+        SubtitleTrackSelector.normalizeLanguage(it.language) == wantedLang
+    }
     val positionInLanguage = sameLanguageTracks.indexOfFirst { it.index == wanted.index }
     return candidates.getOrNull(positionInLanguage)?.takeIf { it in bestGroups } ?: bestGroups.first()
 }

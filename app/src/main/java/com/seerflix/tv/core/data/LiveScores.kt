@@ -2,6 +2,7 @@ package com.seerflix.tv.core.data
 
 import androidx.compose.runtime.Immutable
 import com.seerflix.tv.core.model.LiveTvProgram
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.network.GeneralClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -69,22 +70,62 @@ enum class ScoreLeague(
     /** The league's own public feed, tried before ESPN's (NHL and MLB publish one). */
     val officialFeed: OfficialFeed? = null
 ) {
-    NFL("football/nfl", "NFL", listOf("nfl", "night football", "redzone"), listOf("football", "american football"), true),
-    NCAAF("football/college-football", "NCAAF", listOf("college football", "ncaaf", "ncaa football", "cfb"), listOf("football", "american football", "college football"), false),
+    NFL(
+        "football/nfl",
+        "NFL",
+        listOf("nfl", "night football", "redzone"),
+        listOf("football", "american football"),
+        true
+    ),
+    NCAAF(
+        "football/college-football",
+        "NCAAF",
+        listOf("college football", "ncaaf", "ncaa football", "cfb"),
+        listOf("football", "american football", "college football"),
+        false
+    ),
     NBA("basketball/nba", "NBA", listOf("nba"), listOf("basketball"), true),
     WNBA("basketball/wnba", "WNBA", listOf("wnba"), listOf("basketball"), true),
-    NCAAB("basketball/mens-college-basketball", "NCAAB", listOf("college basketball", "ncaab", "ncaa basketball", "march madness"), listOf("basketball", "college basketball"), false),
-    MLB("baseball/mlb", "MLB", listOf("mlb", "baseball"), listOf("baseball"), true, officialFeed = OfficialFeed.MLB_STATS),
-    NHL("hockey/nhl", "NHL", listOf("nhl", "hockey"), listOf("hockey", "ice hockey"), true, officialFeed = OfficialFeed.NHL_WEB),
+    NCAAB(
+        "basketball/mens-college-basketball",
+        "NCAAB",
+        listOf("college basketball", "ncaab", "ncaa basketball", "march madness"),
+        listOf("basketball", "college basketball"),
+        false
+    ),
+    MLB(
+        "baseball/mlb",
+        "MLB",
+        listOf("mlb", "baseball"),
+        listOf("baseball"),
+        true,
+        officialFeed = OfficialFeed.MLB_STATS
+    ),
+    NHL(
+        "hockey/nhl",
+        "NHL",
+        listOf("nhl", "hockey"),
+        listOf("hockey", "ice hockey"),
+        true,
+        officialFeed = OfficialFeed.NHL_WEB
+    ),
     EPL("soccer/eng.1", "EPL", listOf("premier league", "epl"), listOf("soccer", "football"), false, homeFirst = true),
     MLS("soccer/usa.1", "MLS", listOf("mls", "major league soccer"), listOf("soccer"), false, homeFirst = true),
-    UCL("soccer/uefa.champions", "UCL", listOf("champions league", "ucl"), listOf("soccer", "football"), false, homeFirst = true)
+    UCL(
+        "soccer/uefa.champions",
+        "UCL",
+        listOf("champions league", "ucl"),
+        listOf("soccer", "football"),
+        false,
+        homeFirst = true
+    )
 }
 
 /** Score feeds run by the leagues themselves (free, no key). */
 enum class OfficialFeed {
     /** statsapi.mlb.com: the feed behind MLB.com. */
     MLB_STATS,
+
     /** api-web.nhle.com: the feed behind NHL.com. */
     NHL_WEB
 }
@@ -159,7 +200,10 @@ object LiveScoreMatcher {
         val competitors = (competition["competitors"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: return null
         val home = competitors.firstOrNull { it.str("homeAway") == "home" } ?: return null
         val away = competitors.firstOrNull { it.str("homeAway") == "away" } ?: return null
-        val statusType = ((ev["status"] as? JsonObject)?.get("type") ?: (competition["status"] as? JsonObject)?.get("type")) as? JsonObject
+        val statusType = (
+            (ev["status"] as? JsonObject)?.get("type")
+                ?: (competition["status"] as? JsonObject)?.get("type")
+            ) as? JsonObject
         val state = when (statusType?.str("state")) {
             "in" -> GameState.IN
             "post" -> GameState.POST
@@ -172,7 +216,8 @@ object LiveScoreMatcher {
             home = team(home),
             away = team(away),
             state = state,
-            detail = statusType?.str("shortDetail") ?: statusType?.str("detail") ?: statusType?.str("description").orEmpty(),
+            detail = statusType?.str("shortDetail") ?: statusType?.str("detail")
+                ?: statusType?.str("description").orEmpty(),
             startMs = start
         )
     }
@@ -307,12 +352,16 @@ object LiveScoreMatcher {
     }
 
     /** ESPN writes "2026-12-13T00:30Z" (no seconds) as well as full ISO instants. */
-    private fun parseDate(text: String): Long? = runCatching { java.time.Instant.parse(text).toEpochMilli() }.getOrNull()
+    private fun parseDate(
+        text: String
+    ): Long? = runCatching { java.time.Instant.parse(text).toEpochMilli() }.getOrNull()
         ?: runCatching { java.time.OffsetDateTime.parse(text, DATE_NO_SECONDS).toInstant().toEpochMilli() }.getOrNull()
 
     private val DATE_NO_SECONDS = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mmX")
 
-    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf {
+        it.isNotBlank()
+    }
 }
 
 /**
@@ -330,7 +379,10 @@ class LiveScoresRepository @Inject constructor(
     private val cache = ConcurrentHashMap<ScoreLeague, Cached>()
 
     /** Score for each of [programs] (by programme id) that is a game being played or just over. */
-    suspend fun scoresFor(programs: Collection<LiveTvProgram>, nowMs: Long = System.currentTimeMillis()): Map<String, LiveGame> {
+    suspend fun scoresFor(
+        programs: Collection<LiveTvProgram>,
+        nowMs: Long = System.currentTimeMillis()
+    ): Map<String, LiveGame> {
         val sports = programs.filter { isSportsCandidate(it) }.distinctBy { it.id }
         if (sports.isEmpty()) return emptyMap()
         val leagues = sports.flatMapTo(LinkedHashSet()) { LiveScoreMatcher.leaguesFor(it) }
@@ -363,7 +415,9 @@ class LiveScoresRepository @Inject constructor(
         OfficialFeed.NHL_WEB -> fetch(NHL_SCORE_URL) { LiveScoreMatcher.parseNhlScore(it, json) }
         OfficialFeed.MLB_STATS -> {
             // MLB's schedule day is US Eastern, like its scoreboard.
-            val day = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.of("America/New_York")).toLocalDate()
+            val day = java.time.Instant.ofEpochMilli(
+                nowMs
+            ).atZone(java.time.ZoneId.of("America/New_York")).toLocalDate()
             fetch("$MLB_SCHEDULE_URL&date=$day") { LiveScoreMatcher.parseMlbSchedule(it, json) }
         }
     }
@@ -382,7 +436,8 @@ class LiveScoresRepository @Inject constructor(
         private const val MLB_SCHEDULE_URL = "https://statsapi.mlb.com/api/v1/schedule?sportId=1&hydrate=linescore,team"
         private const val BASE_URL = "https://site.api.espn.com/apis/site/v2/sports"
         private const val LIVE_TTL_MS = 45_000L
-        private const val IDLE_TTL_MS = 5 * 60_000L
+        private const val IDLE_TTL_MS = 5 * MS_PER_MINUTE
+
         /** How often screens showing scores ask again. */
         const val REFRESH_MS = 45_000L
 

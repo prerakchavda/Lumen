@@ -2,17 +2,20 @@ package com.seerflix.tv.core.data
 
 import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.LiveTvProgram
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 
 /**
  * Pure time-grid math and channel-surfing helpers for Live TV EPG & in-player channel switching.
  */
 object LiveTvEpgHelper {
 
-    const val HALF_HOUR_MS: Long = 30L * 60_000L
+    const val HALF_HOUR_MS: Long = 30L * MS_PER_MINUTE
     const val GRID_SLOTS: Int = 6 // 3 hours visible per page (6 × 30 min)
     const val GRID_WINDOW_MS: Long = HALF_HOUR_MS * GRID_SLOTS
+
     /** How far the grid moves when focus runs off its left / right edge (half the window). */
     const val SCROLL_SLOTS: Int = GRID_SLOTS / 2
+
     /** The guide loads 36 hours; the last window still has to start inside it. */
     const val MAX_WINDOW_OFFSET_SLOTS: Int = 66
 
@@ -96,7 +99,14 @@ object LiveTvEpgHelper {
     ): List<Pair<OnNowSection, List<LiveTvChannel>>> {
         val live = channels.map { ch ->
             val (cur, nxt) = nowAndNext(ch, nowMs)
-            if (cur == ch.currentProgram && nxt == ch.nextProgram) ch else ch.copy(currentProgram = cur, nextProgram = nxt)
+            if (cur == ch.currentProgram && nxt == ch.nextProgram) {
+                ch
+            } else {
+                ch.copy(
+                    currentProgram = cur,
+                    nextProgram = nxt
+                )
+            }
         }
         fun airing(category: ProgramCategory) = live.filter { categoryOf(it.currentProgram) == category }
         return listOf(
@@ -261,8 +271,11 @@ object LiveTvEpgHelper {
         hiddenIds: Collection<String>,
         keepId: String? = null
     ): List<LiveTvChannel> =
-        if (hiddenIds.isEmpty()) channels
-        else channels.filter { it.id !in hiddenIds || it.id == keepId }
+        if (hiddenIds.isEmpty()) {
+            channels
+        } else {
+            channels.filter { it.id !in hiddenIds || it.id == keepId }
+        }
 
     // ---- Guide search ----
 
@@ -298,12 +311,21 @@ object LiveTvEpgHelper {
         val seen = HashSet<String>()
         val programmeHits = ArrayList<GuideSearchHit>()
         channels.forEach { ch ->
-            val programs = if (ch.programs.isNotEmpty()) ch.programs else listOfNotNull(ch.currentProgram, ch.nextProgram)
+            val programs = if (ch.programs.isNotEmpty()) {
+                ch.programs
+            } else {
+                listOfNotNull(
+                    ch.currentProgram,
+                    ch.nextProgram
+                )
+            }
             programs.forEach { p ->
                 val over = p.endMs in 1..nowMs
                 if (!over && seen.add(ch.id + "|" + p.id) &&
-                    (normalizeForSearch(p.title).contains(q) ||
-                        p.episodeTitle?.let { normalizeForSearch(it).contains(q) } == true)
+                    (
+                        normalizeForSearch(p.title).contains(q) ||
+                            p.episodeTitle?.let { normalizeForSearch(it).contains(q) } == true
+                        )
                 ) {
                     programmeHits += GuideSearchHit(ch, p)
                 }
@@ -316,7 +338,7 @@ object LiveTvEpgHelper {
     // ---- Reminders ----
 
     /** How long before a programme starts its reminder pops up. */
-    const val REMINDER_LEAD_MS: Long = 60_000L
+    const val REMINDER_LEAD_MS: Long = MS_PER_MINUTE
 
     /** Reminders whose programme starts within [leadMs] (or has started and not ended yet). */
     fun dueReminders(

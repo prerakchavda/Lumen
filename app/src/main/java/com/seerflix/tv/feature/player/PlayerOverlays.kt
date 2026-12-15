@@ -1,24 +1,9 @@
 package com.seerflix.tv.feature.player
 
-import com.seerflix.tv.ui.theme.focusRing
-import android.net.Uri
-import android.os.Build
-import android.view.KeyEvent
-import android.view.View
-import android.view.ViewGroup
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,153 +22,59 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
-import androidx.media3.common.VideoSize
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.CaptionStyleCompat
-import androidx.media3.common.ForwardingPlayer
-import androidx.media3.common.MediaMetadata
-import androidx.media3.session.MediaSession
-import com.seerflix.tv.core.player.SyncPlayAction
-import com.seerflix.tv.core.model.PlayMethod
-import com.seerflix.tv.core.model.SleepTimerOption
-import com.seerflix.tv.core.model.SubtitleEdgeStyle
-import com.seerflix.tv.core.model.SubtitlePosition
-import com.seerflix.tv.core.model.SubtitleSelectionMode
-import com.seerflix.tv.core.model.SubtitleTextColor
-import com.seerflix.tv.core.model.TrackOption
-import com.seerflix.tv.core.model.VideoResizeMode
-import com.seerflix.tv.feature.settings.localized
-import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
-import coil3.compose.AsyncImage
 import com.seerflix.tv.core.i18n.AppStrings
-import com.seerflix.tv.core.i18n.UiStrings
-import com.seerflix.tv.core.model.AssSubtitleMode
-import com.seerflix.tv.core.model.ChapterMarker
 import com.seerflix.tv.core.model.EpisodeSummary
-import com.seerflix.tv.core.model.ExternalSubtitleFile
-import com.seerflix.tv.core.model.FrameRateMatchMode
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.PlayMethod
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
-import com.seerflix.tv.core.model.RemoteSubtitleOption
 import com.seerflix.tv.core.model.SeasonSummary
+import com.seerflix.tv.core.model.SubtitleEdgeStyle
+import com.seerflix.tv.core.model.SubtitlePosition
+import com.seerflix.tv.core.model.SubtitleTextColor
 import com.seerflix.tv.core.model.TrickplayCrop
-import com.seerflix.tv.core.model.TrickplayInfo
 import com.seerflix.tv.core.player.AssActiveCuesOverlay
 import com.seerflix.tv.core.player.AssCue
 import com.seerflix.tv.core.player.AssCueIndex
-import com.seerflix.tv.core.player.AudioDelayProcessor
-import com.seerflix.tv.core.player.ChannelDownmixProcessor
-import com.seerflix.tv.core.player.NextPreviousCommandsListener
-import com.seerflix.tv.core.player.NightModeProcessor
-import com.seerflix.tv.core.player.withNextPrevious
-import com.seerflix.tv.core.player.AudioDescriptionPicker
-import com.seerflix.tv.core.player.AutoSkipHelper
-import com.seerflix.tv.core.player.FrameRateMatcher
-import com.seerflix.tv.core.player.JellyfinPlaybackManager
-import com.seerflix.tv.core.player.OffsetSubtitleParserFactory
-import com.seerflix.tv.core.player.PlaybackReportState
-import com.seerflix.tv.core.player.PlayerTuning
-import com.seerflix.tv.core.player.SkipSegment
-import com.seerflix.tv.core.player.SkipSegmentType
-import com.seerflix.tv.core.player.SubtitleTrackSelector
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
+import com.seerflix.tv.feature.settings.localized
+import com.seerflix.tv.ui.components.EXTENDED_FOCUS_SETTLE_MS
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.HeroPillButton
+import com.seerflix.tv.ui.components.VIDEO_ASPECT_RATIO
 import com.seerflix.tv.ui.theme.SeerflixTokens
-import kotlinx.coroutines.Job
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicLong
-
 
 /** "More Like This" after a movie: a row of titles to play next, plus Watch Credits / Close. */
 @Composable
@@ -197,7 +88,7 @@ internal fun PostPlayOverlay(
     val strings = AppStrings.current
     val firstCardFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(80L)
+        delay(EXTENDED_FOCUS_SETTLE_MS)
         runCatching { firstCardFocus.requestFocus() }
     }
     Box(
@@ -406,7 +297,10 @@ fun StreamInfoOverlay(
         }
         if (liveStats != null) {
             Text(
-                text = strings.statsBufferDroppedLine.format(liveStats.bufferedDurationMs / 1000.0, liveStats.droppedFrames),
+                text = strings.statsBufferDroppedLine.format(
+                    liveStats.bufferedDurationMs / MS_PER_SECOND.toDouble(),
+                    liveStats.droppedFrames
+                ),
                 color = colors.textSecondary,
                 fontSize = 11.sp
             )
@@ -431,7 +325,7 @@ internal fun StillWatchingOverlay(
     val corner = RoundedCornerShape(spec.dialogCornerRadiusDp.dp)
     val continueFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { continueFocus.requestFocus() }
     }
     Box(
@@ -541,7 +435,6 @@ fun NextEpisodeOverlayCard(
     }
 }
 
-
 /**
  * Styled ASS/SSA overlay with its own ~10 Hz position ticker. It only recomposes when the set of
  * visible cues changes (instead of the whole player screen 10x per second).
@@ -608,7 +501,7 @@ internal fun TrickplayPreviewCard(
             Box(
                 modifier = Modifier
                     .width(176.dp)
-                    .aspectRatio(16f / 9f)
+                    .aspectRatio(VIDEO_ASPECT_RATIO)
                     .clip(RoundedCornerShape(6.dp))
                     .border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp))
                     .background(Color.Black)
@@ -706,8 +599,11 @@ fun EpisodesDrawerOverlay(
                                     }
                                 )
                                 .then(
-                                    if (focused) Modifier.border(2.dp, colors.accent, tabCorner)
-                                    else Modifier
+                                    if (focused) {
+                                        Modifier.border(2.dp, colors.accent, tabCorner)
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                                 .onFocusChanged { focused = it.isFocused }
                                 .clickable { onSelectSeason(season.seasonNumber) }
@@ -742,7 +638,7 @@ fun EpisodesDrawerOverlay(
                         // yet, and focusing an unattached requester silently does nothing.
                         val idx = episodes.indexOfFirst { it.id == targetFocusEpisodeId }
                         if (idx >= 0) runCatching { episodeListState.scrollToItem(idx) }
-                        delay(60L)
+                        delay(FOCUS_SETTLE_MS)
                         runCatching { activeEpisodeFocusRequester.requestFocus() }
                     }
                 }
@@ -759,7 +655,15 @@ fun EpisodesDrawerOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(if (isFocusTarget) Modifier.focusRequester(activeEpisodeFocusRequester) else Modifier)
+                                .then(
+                                    if (isFocusTarget) {
+                                        Modifier.focusRequester(
+                                            activeEpisodeFocusRequester
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .clip(cardCorner)
                                 .background(
                                     when {
@@ -769,9 +673,13 @@ fun EpisodesDrawerOverlay(
                                     }
                                 )
                                 .then(
-                                    if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, cardCorner)
-                                    else if (isCurrent) Modifier.border(1.dp, colors.accent, cardCorner)
-                                    else Modifier
+                                    if (focused) {
+                                        Modifier.border(focusRing(2.dp), colors.focusBorder, cardCorner)
+                                    } else if (isCurrent) {
+                                        Modifier.border(1.dp, colors.accent, cardCorner)
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                                 .onFocusChanged { focused = it.isFocused }
                                 .clickable { onSelectEpisode(ep) }
@@ -780,7 +688,7 @@ fun EpisodesDrawerOverlay(
                             Box(
                                 modifier = Modifier
                                     .width(120.dp)
-                                    .aspectRatio(16f / 9f)
+                                    .aspectRatio(VIDEO_ASPECT_RATIO)
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(colors.surfaceElevated)
                             ) {
@@ -805,9 +713,13 @@ fun EpisodesDrawerOverlay(
                                 )
                                 Spacer(Modifier.height(3.dp))
                                 Text(
-                                    text = if (!ep.isAvailableInJellyfin) strings.playerNotOnJellyfin
-                                    else if (isCurrent) strings.playerNowPlaying
-                                    else ep.overview.ifBlank { strings.commonMinutesShort.format(ep.runtimeMinutes) },
+                                    text = if (!ep.isAvailableInJellyfin) {
+                                        strings.playerNotOnJellyfin
+                                    } else if (isCurrent) {
+                                        strings.playerNowPlaying
+                                    } else {
+                                        ep.overview.ifBlank { strings.commonMinutesShort.format(ep.runtimeMinutes) }
+                                    },
                                     color = if (isCurrent) colors.accent else colors.textSecondary,
                                     fontSize = 12.sp,
                                     maxLines = 2,
@@ -821,4 +733,3 @@ fun EpisodesDrawerOverlay(
         }
     }
 }
-

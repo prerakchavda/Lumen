@@ -299,8 +299,12 @@ class AppUpdateInstaller @Inject constructor(
             val call = client.newCall(request)
             // Fire as soon as the job starts cancelling (not when it completes, which a coroutine
             // blocked inside execute()/read() never would), so Cancel aborts a stalled download.
+
             @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
-            val cancelHandle = coroutineContext[Job]?.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
+            val cancelHandle = coroutineContext[Job]?.invokeOnCompletion(
+                onCancelling = true,
+                invokeImmediately = true
+            ) { cause ->
                 if (cause != null) call.cancel()
             }
 

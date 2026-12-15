@@ -3,6 +3,7 @@ package com.seerflix.tv.core.player
 import android.util.Log
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.SyncPlayGroup
 import com.seerflix.tv.core.network.JellyfinApi
 import com.seerflix.tv.core.network.JellyfinCreateSyncPlayRequest
@@ -156,7 +157,9 @@ class SyncPlayManager @Inject constructor(
         val joinedViaSocket = _activeGroup.value?.groupId
         val created = groups.firstOrNull { it.groupId == joinedViaSocket }
             ?: groups.filter { it.groupId !in existingIds }
-                .let { fresh -> fresh.singleOrNull() ?: fresh.firstOrNull { it.groupName.equals(clean, ignoreCase = true) } }
+                .let { fresh ->
+                    fresh.singleOrNull() ?: fresh.firstOrNull { it.groupName.equals(clean, ignoreCase = true) }
+                }
             ?: groups.firstOrNull { it.groupName.equals(clean, ignoreCase = true) }
             ?: groups.lastOrNull()
         _activeGroup.value = created
@@ -273,8 +276,10 @@ class SyncPlayManager @Inject constructor(
                 val t0 = System.currentTimeMillis()
                 val resp = jellyfinApi.getUtcTime()
                 val t3 = System.currentTimeMillis()
-                val t1 = JellyfinSocketClient.parseServerTime(resp.requestReceptionTime) ?: return@runCatchingCancellable
-                val t2 = JellyfinSocketClient.parseServerTime(resp.responseTransmissionTime) ?: return@runCatchingCancellable
+                val t1 = JellyfinSocketClient.parseServerTime(resp.requestReceptionTime)
+                    ?: return@runCatchingCancellable
+                val t2 = JellyfinSocketClient.parseServerTime(resp.responseTransmissionTime)
+                    ?: return@runCatchingCancellable
                 val sample = clockSample(t0, t1, t2, t3)
                 if (best == null || sample.first < best!!.first) best = sample
             }
@@ -375,7 +380,7 @@ class SyncPlayManager @Inject constructor(
     companion object {
         private const val TAG = "LumenSyncPlay"
         private const val CLOCK_SAMPLES = 3
-        private const val CLOCK_RESYNC_MS = 60_000L
+        private const val CLOCK_RESYNC_MS = MS_PER_MINUTE
 
         /** Queue changes that mean "play a different item now"; others (shuffle, reorder) don't. */
         private val ITEM_CHANGE_REASONS = setOf("NewPlaylist", "SetCurrentItem", "NextItem", "PreviousItem")

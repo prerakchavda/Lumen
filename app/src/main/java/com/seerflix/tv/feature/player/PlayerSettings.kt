@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.player
 
-import com.seerflix.tv.ui.theme.focusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,15 +31,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.media3.common.Player
-import com.seerflix.tv.core.model.SleepTimerOption
-import com.seerflix.tv.core.model.VideoResizeMode
-import com.seerflix.tv.feature.settings.localized
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
+import com.seerflix.tv.core.model.SleepTimerOption
+import com.seerflix.tv.core.model.VideoResizeMode
+import com.seerflix.tv.feature.settings.localized
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
 
 @Composable
@@ -76,7 +76,7 @@ internal fun PlaybackSettingsSideSheet(
     val firstFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { firstFocusRequester.requestFocus() }
     }
 
@@ -128,7 +128,9 @@ internal fun PlaybackSettingsSideSheet(
                     onClick = { onSelectResizeMode(mode) },
                     modifier = if (isTrailer && idx == 0) {
                         Modifier.weight(1f).focusRequester(firstFocusRequester)
-                    } else Modifier.weight(1f)
+                    } else {
+                        Modifier.weight(1f)
+                    }
                 )
             }
         }
@@ -242,8 +244,11 @@ internal fun SettingChip(
                 }
             )
             .then(
-                if (focused) Modifier.border(2.dp, colors.accent, corner)
-                else Modifier
+                if (focused) {
+                    Modifier.border(2.dp, colors.accent, corner)
+                } else {
+                    Modifier
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -284,9 +289,13 @@ internal fun TrackChoiceRow(
                 }
             )
             .then(
-                if (focused) Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
-                else if (selected) Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
-                else Modifier
+                if (focused) {
+                    Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
+                } else if (selected) {
+                    Modifier.border(1.dp, colors.accent.copy(alpha = 0.6f), corner)
+                } else {
+                    Modifier
+                }
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)

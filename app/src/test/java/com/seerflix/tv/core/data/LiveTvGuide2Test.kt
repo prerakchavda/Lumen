@@ -18,14 +18,41 @@ class LiveTvGuide2Test {
 
     private val hour = 3_600_000L
 
-    private fun channel(id: String, number: String?, current: LiveTvProgram? = null, fav: Boolean = false, groups: List<String> = emptyList()) =
+    private fun channel(
+        id: String,
+        number: String?,
+        current: LiveTvProgram? = null,
+        fav: Boolean = false,
+        groups: List<String> = emptyList()
+    ) =
         LiveTvChannel(
-            id = id, number = number, name = "Ch $id", logoUrl = null,
-            currentProgram = current, programs = listOfNotNull(current), isFavorite = fav, groups = groups
+            id = id,
+            number = number,
+            name = "Ch $id",
+            logoUrl = null,
+            currentProgram = current,
+            programs = listOfNotNull(current),
+            isFavorite = fav,
+            groups = groups
         )
 
-    private fun program(id: String, sports: Boolean = false, movie: Boolean = false, news: Boolean = false, kids: Boolean = false) =
-        LiveTvProgram(id = id, title = id, startMs = 0L, endMs = 2 * hour, isSports = sports, isMovie = movie, isNews = news, isKids = kids)
+    private fun program(
+        id: String,
+        sports: Boolean = false,
+        movie: Boolean = false,
+        news: Boolean = false,
+        kids: Boolean = false
+    ) =
+        LiveTvProgram(
+            id = id,
+            title = id,
+            startMs = 0L,
+            endMs = 2 * hour,
+            isSports = sports,
+            isMovie = movie,
+            isNews = news,
+            isKids = kids
+        )
 
     private val lineup = listOf(
         channel("a", "2"),
@@ -96,7 +123,11 @@ class LiveTvGuide2Test {
         )
         assertEquals(
             ZonedDateTime.of(2026, 12, 14, 8, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli(),
-            LiveTvEpgHelper.tomorrowAt(ZonedDateTime.of(2026, 12, 13, 23, 59, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli(), 8, ZoneOffset.UTC)
+            LiveTvEpgHelper.tomorrowAt(
+                ZonedDateTime.of(2026, 12, 13, 23, 59, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli(),
+                8,
+                ZoneOffset.UTC
+            )
         )
     }
 
@@ -145,7 +176,14 @@ class LiveTvGuide2Test {
         )
         val sections = LiveTvEpgHelper.onNowSections(channels, nowMs = hour, recentIds = listOf("cnn"))
         assertEquals(
-            listOf(OnNowSection.RECENT, OnNowSection.FAVORITES, OnNowSection.SPORTS, OnNowSection.MOVIES, OnNowSection.NEWS, OnNowSection.ALL),
+            listOf(
+                OnNowSection.RECENT,
+                OnNowSection.FAVORITES,
+                OnNowSection.SPORTS,
+                OnNowSection.MOVIES,
+                OnNowSection.NEWS,
+                OnNowSection.ALL
+            ),
             sections.map { it.first }
         )
         assertEquals(listOf("cnn"), sections.first { it.first == OnNowSection.RECENT }.second.map { it.id })

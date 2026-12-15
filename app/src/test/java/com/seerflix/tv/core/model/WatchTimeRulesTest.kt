@@ -13,6 +13,12 @@ class WatchTimeRulesTest {
     private val profile = UserProfile(id = "p", name = "Kid", jellyfinUserId = "u", jellyfinToken = "t")
 
     @Test
+    fun profileSettingsRetainTheExistingLimitAndBedtimeChoices() {
+        assertEquals(listOf(0, 30, 60, 90, 120, 180), WatchTimeRules.LIMIT_CHOICES_MINUTES)
+        assertEquals(listOf(-1, 19, 20, 21, 22), WatchTimeRules.BEDTIME_CHOICES)
+    }
+
+    @Test
     fun `bedtime covers the evening and the night until morning`() {
         assertFalse(WatchTimeRules.isBedtime(20, evening))
         assertTrue(WatchTimeRules.isBedtime(20, evening.withHour(20)))
@@ -60,7 +66,11 @@ class WatchTimeRulesTest {
 
     @Test
     fun `minutes left rounds up and stops at zero`() {
-        val limited = profile.copy(dailyWatchLimitMinutes = 30, watchTimeDay = "2026-03-10", watchTimeTodayMs = 10 * 60_000L + 1)
+        val limited = profile.copy(
+            dailyWatchLimitMinutes = 30,
+            watchTimeDay = "2026-03-10",
+            watchTimeTodayMs = 10 * 60_000L + 1
+        )
         assertEquals(20L, WatchTimeRules.minutesLeftToday(limited, evening))
         assertEquals(0L, WatchTimeRules.minutesLeftToday(limited.copy(watchTimeTodayMs = 40 * 60_000L), evening))
         assertNull(WatchTimeRules.minutesLeftToday(profile, evening))

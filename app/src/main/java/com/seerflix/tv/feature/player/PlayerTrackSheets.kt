@@ -1,6 +1,5 @@
 package com.seerflix.tv.feature.player
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,19 +24,20 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.exoplayer.ExoPlayer
+import com.seerflix.tv.core.i18n.AppStrings
+import com.seerflix.tv.core.model.AssSubtitleMode
+import com.seerflix.tv.core.model.ExternalSubtitleFile
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.PlaybackSessionData
+import com.seerflix.tv.core.model.RemoteSubtitleOption
 import com.seerflix.tv.core.model.SeriesTrackChoice
 import com.seerflix.tv.core.model.SubtitleEdgeStyle
 import com.seerflix.tv.core.model.SubtitlePosition
 import com.seerflix.tv.core.model.SubtitleTextColor
-import com.seerflix.tv.feature.settings.localized
-import androidx.media3.ui.SubtitleView
-import com.seerflix.tv.core.i18n.AppStrings
-import com.seerflix.tv.core.model.AssSubtitleMode
-import com.seerflix.tv.core.model.ExternalSubtitleFile
-import com.seerflix.tv.core.model.PlaybackSessionData
-import com.seerflix.tv.core.model.RemoteSubtitleOption
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.SubtitleTrackSelector
+import com.seerflix.tv.feature.settings.localized
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -106,32 +104,37 @@ internal fun CaptionsSideSheet(
     val bitmapSubtitleTracks = remember(session?.subtitleTracks) {
         session?.subtitleTracks.orEmpty().filter { JellyfinPlaybackManager.isImageBasedSubtitle(it.codec) }
     }
-    val hasAnySubtitles = textGroups.isNotEmpty() || assExternalTracks.isNotEmpty() || (!isTrailer && bitmapSubtitleTracks.isNotEmpty())
+    val hasAnySubtitles = textGroups.isNotEmpty() || assExternalTracks.isNotEmpty() ||
+        (!isTrailer && bitmapSubtitleTracks.isNotEmpty())
 
-    val activeCaptionLabel = remember(tracksRevision, activeAssSubtitleIndex, burnInSubtitleIndex, assExternalTracks, bitmapSubtitleTracks) {
-        when {
-            burnInSubtitleIndex != null -> {
-                val bmp = bitmapSubtitleTracks.firstOrNull { it.index == burnInSubtitleIndex }
-                listOfNotNull(
-                    bmp?.language?.uppercase(),
-                    bmp?.label?.takeIf { it.isNotBlank() },
-                    strings.playerBurnInBadge
-                ).distinct().joinToString(" • ").ifBlank { strings.playerBurnInBadge }
+    val activeCaptionLabel =
+        remember(tracksRevision, activeAssSubtitleIndex, burnInSubtitleIndex, assExternalTracks, bitmapSubtitleTracks) {
+            when {
+                burnInSubtitleIndex != null -> {
+                    val bmp = bitmapSubtitleTracks.firstOrNull { it.index == burnInSubtitleIndex }
+                    listOfNotNull(
+                        bmp?.language?.uppercase(),
+                        bmp?.label?.takeIf { it.isNotBlank() },
+                        strings.playerBurnInBadge
+                    ).distinct().joinToString(" • ").ifBlank { strings.playerBurnInBadge }
+                }
+                activeAssSubtitleIndex != null -> {
+                    val ext = assExternalTracks.firstOrNull { it.index == activeAssSubtitleIndex }
+                    listOfNotNull(ext?.language?.uppercase(), ext?.title?.takeIf { it.isNotBlank() })
+                        .joinToString(" • ").ifBlank { strings.assStyled }
+                }
+                else -> textGroups.firstOrNull { it.isSelected }?.let { group ->
+                    val fmt = group.getTrackFormat(0)
+                    listOfNotNull(
+                        fmt.language?.uppercase(),
+                        fmt.label
+                    ).joinToString(" • ").ifBlank { strings.settingsSubtitlesSection }
+                } ?: strings.optionOff
             }
-            activeAssSubtitleIndex != null -> {
-                val ext = assExternalTracks.firstOrNull { it.index == activeAssSubtitleIndex }
-                listOfNotNull(ext?.language?.uppercase(), ext?.title?.takeIf { it.isNotBlank() })
-                    .joinToString(" • ").ifBlank { strings.assStyled }
-            }
-            else -> textGroups.firstOrNull { it.isSelected }?.let { group ->
-                val fmt = group.getTrackFormat(0)
-                listOfNotNull(fmt.language?.uppercase(), fmt.label).joinToString(" • ").ifBlank { strings.settingsSubtitlesSection }
-            } ?: strings.optionOff
         }
-    }
 
     LaunchedEffect(Unit) {
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { firstFocusRequester.requestFocus() }
     }
 
@@ -158,7 +161,8 @@ internal fun CaptionsSideSheet(
         } else {
             TrackChoiceRow(
                 label = strings.optionOff,
-                selected = textGroups.none { it.isSelected } && activeAssSubtitleIndex == null && burnInSubtitleIndex == null,
+                selected = textGroups.none { it.isSelected } && activeAssSubtitleIndex == null &&
+                    burnInSubtitleIndex == null,
                 onClick = {
                     player.trackSelectionParameters = player.trackSelectionParameters
                         .buildUpon()
@@ -258,7 +262,7 @@ internal fun CaptionsSideSheet(
 
         // Subtitle Timing Sync (±ms)
         if (!isTrailer) {
-            val offsetSec = subtitleOffsetMs / 1000.0
+            val offsetSec = subtitleOffsetMs / MS_PER_SECOND.toDouble()
             val offsetLabel = String.format(Locale.US, "%+.2fs", offsetSec)
             SheetSectionHeader(strings.playerSubtitleSync.format(offsetLabel))
             if (isBitmapSubtitle) {
@@ -271,12 +275,30 @@ internal fun CaptionsSideSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val syncModifier = if (!hasAnySubtitles) {
                     Modifier.weight(1f).focusRequester(firstFocusRequester)
-                } else Modifier.weight(1f)
-                SettingChip(label = "-0.5s", selected = false, onClick = { onAdjustSubtitleOffset(-500L) }, modifier = syncModifier)
-                SettingChip(label = "-0.25s", selected = false, onClick = { onAdjustSubtitleOffset(-250L) }, modifier = Modifier.weight(1f))
-                SettingChip(label = "0.0s", selected = subtitleOffsetMs == 0L, onClick = onResetSubtitleOffset, modifier = Modifier.weight(1f))
-                SettingChip(label = "+0.25s", selected = false, onClick = { onAdjustSubtitleOffset(250L) }, modifier = Modifier.weight(1f))
-                SettingChip(label = "+0.5s", selected = false, onClick = { onAdjustSubtitleOffset(500L) }, modifier = Modifier.weight(1f))
+                } else {
+                    Modifier.weight(1f)
+                }
+                SettingChip(
+                    label = "-0.5s",
+                    selected = false,
+                    onClick = { onAdjustSubtitleOffset(-500L) },
+                    modifier = syncModifier
+                )
+                SettingChip(label = "-0.25s", selected = false, onClick = {
+                    onAdjustSubtitleOffset(-250L)
+                }, modifier = Modifier.weight(1f))
+                SettingChip(
+                    label = "0.0s",
+                    selected = subtitleOffsetMs == 0L,
+                    onClick = onResetSubtitleOffset,
+                    modifier = Modifier.weight(1f)
+                )
+                SettingChip(label = "+0.25s", selected = false, onClick = {
+                    onAdjustSubtitleOffset(250L)
+                }, modifier = Modifier.weight(1f))
+                SettingChip(label = "+0.5s", selected = false, onClick = {
+                    onAdjustSubtitleOffset(500L)
+                }, modifier = Modifier.weight(1f))
             }
         }
 
@@ -285,7 +307,11 @@ internal fun CaptionsSideSheet(
 
         Text(strings.playerSubtitleSize, color = colors.textSecondary, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(strings.sizeSmall to 0.8f, strings.sizeMedium to 1.0f, strings.sizeLarge to 1.3f).forEach { (label, scale) ->
+            listOf(
+                strings.sizeSmall to 0.8f,
+                strings.sizeMedium to 1.0f,
+                strings.sizeLarge to 1.3f
+            ).forEach { (label, scale) ->
                 SettingChip(
                     label = label,
                     selected = kotlin.math.abs(subtitleFontScale - scale) < 0.05f,
@@ -371,7 +397,15 @@ internal fun CaptionsSideSheet(
                         val details = listOfNotNull(
                             sub.format?.uppercase(),
                             sub.downloadCount?.let { strings.playerSubtitleDownloads.format(it) },
-                            if (sub.communityRating != null) String.format(Locale.US, "★%.1f", sub.communityRating) else null
+                            if (sub.communityRating != null) {
+                                String.format(
+                                    Locale.US,
+                                    "★%.1f",
+                                    sub.communityRating
+                                )
+                            } else {
+                                null
+                            }
                         ).joinToString(" • ")
                         val label = if (details.isBlank()) sub.name else "${sub.name} ($details)"
                         TrackChoiceRow(
@@ -421,18 +455,24 @@ internal fun AudioSideSheet(
         ?: serverAudioTracks.firstOrNull { it.isDefault }?.index
         ?: serverAudioTracks.firstOrNull()?.index
 
-    val activeAudioLabel = remember(tracksRevision, audioGroups, useServerAudioList, activeServerAudioIndex, serverAudioTracks) {
-        if (useServerAudioList) {
-            serverAudioTracks.firstOrNull { it.index == activeServerAudioIndex }?.let { formatServerAudioTrackLabel(it, strings) }
-        } else {
-            audioGroups.firstOrNull { it.isSelected }?.let { group ->
-                formatAudioTrackLabel(group.getTrackFormat(0), 0, strings)
+    val activeAudioLabel =
+        remember(tracksRevision, audioGroups, useServerAudioList, activeServerAudioIndex, serverAudioTracks) {
+            if (useServerAudioList) {
+                serverAudioTracks.firstOrNull { it.index == activeServerAudioIndex }?.let {
+                    formatServerAudioTrackLabel(
+                        it,
+                        strings
+                    )
+                }
+            } else {
+                audioGroups.firstOrNull { it.isSelected }?.let { group ->
+                    formatAudioTrackLabel(group.getTrackFormat(0), 0, strings)
+                }
             }
         }
-    }
 
     LaunchedEffect(Unit) {
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { firstFocusRequester.requestFocus() }
     }
 
@@ -518,12 +558,43 @@ internal fun AudioSideSheet(
                 fontSize = 11.sp
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val offsetMod = if (hasNoTracks) Modifier.weight(1f).focusRequester(firstFocusRequester) else Modifier.weight(1f)
-                SettingChip(label = "-250ms", selected = false, onClick = { onAdjustAudioOffset(-250L) }, modifier = offsetMod)
-                SettingChip(label = "-50ms", selected = false, onClick = { onAdjustAudioOffset(-50L) }, modifier = Modifier.weight(1f))
-                SettingChip(label = "0ms", selected = audioOffsetMs == 0L, onClick = onResetAudioOffset, modifier = Modifier.weight(1f))
-                SettingChip(label = "+50ms", selected = false, onClick = { onAdjustAudioOffset(50L) }, modifier = Modifier.weight(1f))
-                SettingChip(label = "+250ms", selected = false, onClick = { onAdjustAudioOffset(250L) }, modifier = Modifier.weight(1f))
+                val offsetMod = if (hasNoTracks) {
+                    Modifier.weight(
+                        1f
+                    ).focusRequester(firstFocusRequester)
+                } else {
+                    Modifier.weight(1f)
+                }
+                SettingChip(
+                    label = "-250ms",
+                    selected = false,
+                    onClick = { onAdjustAudioOffset(-250L) },
+                    modifier = offsetMod
+                )
+                SettingChip(
+                    label = "-50ms",
+                    selected = false,
+                    onClick = { onAdjustAudioOffset(-50L) },
+                    modifier = Modifier.weight(1f)
+                )
+                SettingChip(
+                    label = "0ms",
+                    selected = audioOffsetMs == 0L,
+                    onClick = onResetAudioOffset,
+                    modifier = Modifier.weight(1f)
+                )
+                SettingChip(
+                    label = "+50ms",
+                    selected = false,
+                    onClick = { onAdjustAudioOffset(50L) },
+                    modifier = Modifier.weight(1f)
+                )
+                SettingChip(
+                    label = "+250ms",
+                    selected = false,
+                    onClick = { onAdjustAudioOffset(250L) },
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             SheetSectionHeader(strings.playerAudioRouting)

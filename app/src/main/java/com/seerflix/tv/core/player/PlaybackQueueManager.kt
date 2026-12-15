@@ -31,7 +31,9 @@ data class PlaybackQueueState(
     val positionLabel: String?
         get() = if (items.size > 1 && currentIndex in items.indices) {
             "${currentIndex + 1} / ${items.size}"
-        } else null
+        } else {
+            null
+        }
 }
 
 /**

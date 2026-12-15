@@ -72,11 +72,13 @@ object CrashRecorder {
 
     internal fun deviceHeader(): String =
         "App: Lumen ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
-            "Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}"
+            "Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), " +
+            "Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}"
 }
 
 sealed interface LogUploadResult {
     data class Uploaded(val fileName: String) : LogUploadResult
+
     /** The server has "Allow client log upload" switched off (Dashboard > General). */
     data object DisabledOnServer : LogUploadResult
     data class Failed(val message: String) : LogUploadResult
@@ -102,7 +104,11 @@ class DiagnosticsRepository @Inject constructor(
             appendLine("Lumen diagnostics")
             appendLine("Time: ${CrashRecorder.timestamp()}")
             appendLine(CrashRecorder.deviceHeader())
-            appendLine("Playback capabilities: ${runCatching { capabilityProvider.current().summary() }.getOrDefault("unknown")}")
+            appendLine(
+                "Playback capabilities: ${runCatching { capabilityProvider.current().summary() }.getOrDefault(
+                    "unknown"
+                )}"
+            )
             appendLine()
             if (includeCrash) {
                 pendingCrash()?.let {
@@ -125,8 +131,11 @@ class DiagnosticsRepository @Inject constructor(
             dismissCrash()
             LogUploadResult.Uploaded(response.fileName.ifBlank { "client log" })
         } catch (e: HttpException) {
-            if (e.code() == 403) LogUploadResult.DisabledOnServer
-            else LogUploadResult.Failed("Server returned HTTP ${e.code()}")
+            if (e.code() == 403) {
+                LogUploadResult.DisabledOnServer
+            } else {
+                LogUploadResult.Failed("Server returned HTTP ${e.code()}")
+            }
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -137,7 +146,13 @@ class DiagnosticsRepository @Inject constructor(
     /** The last lines this process wrote to logcat (an app may read its own log without permissions). */
     private fun readOwnLog(): String = runCatching {
         val proc = ProcessBuilder(
-            "logcat", "-d", "-v", "threadtime", "-t", LOG_LINES.toString(), "--pid=${Process.myPid()}"
+            "logcat",
+            "-d",
+            "-v",
+            "threadtime",
+            "-t",
+            LOG_LINES.toString(),
+            "--pid=${Process.myPid()}"
         ).redirectErrorStream(true).start()
         val output = StringBuilder()
         val readerThread = Thread {
@@ -171,9 +186,16 @@ class DiagnosticsRepository @Inject constructor(
             Regex("(api_key=|api_key%3D)[^&\\s\"%]+", RegexOption.IGNORE_CASE),
             Regex("(Token=\")[^\"]+", RegexOption.IGNORE_CASE),
             Regex("(Bearer\\s+)\\S+", RegexOption.IGNORE_CASE),
-            Regex("((?:X-Api-Key|X-Lumen-User-Token|X-Emby-Token|X-MediaBrowser-Token):\\s*)\\S+", RegexOption.IGNORE_CASE),
+            Regex(
+                "((?:X-Api-Key|X-Lumen-User-Token|X-Emby-Token|X-MediaBrowser-Token):\\s*)\\S+",
+                RegexOption.IGNORE_CASE
+            ),
             Regex("(connect\\.sid=)[^;\\s\"]+", RegexOption.IGNORE_CASE),
-            Regex("(\"(?:AccessToken|access_token|refresh_token|password|Pw|seerrApiKey|jellyfinToken|seerrCookie)\"\\s*:\\s*\")[^\"]+", RegexOption.IGNORE_CASE)
+            Regex(
+                "(\"(?:AccessToken|access_token|refresh_token|password" +
+                    "|Pw|seerrApiKey|jellyfinToken|seerrCookie)\"\\s*:\\s*\")[^\"]+",
+                RegexOption.IGNORE_CASE
+            )
         )
 
         /** Strips access tokens / cookies / passwords from log text before it leaves the device. */

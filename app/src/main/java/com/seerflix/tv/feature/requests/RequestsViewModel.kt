@@ -191,11 +191,15 @@ class RequestsViewModel @Inject constructor(
                     loadedRawCount = list.size
                     val visible = if (profile?.isRestricted == true) {
                         list.filter { req -> req.requestedByJellyfinUsername.equals(profile.name, ignoreCase = true) }
-                    } else list
+                    } else {
+                        list
+                    }
                     val issues = issuesResult.getOrElse { _uiState.value.issues }.let { raw ->
                         if (profile?.isRestricted == true) {
                             raw.filter { it.reportedByJellyfinUsername.equals(profile.name, ignoreCase = true) }
-                        } else raw
+                        } else {
+                            raw
+                        }
                     }
                     _uiState.update {
                         it.copy(
@@ -241,7 +245,9 @@ class RequestsViewModel @Inject constructor(
                     loadedRawCount = skip + more.size
                     val visibleMore = if (profile?.isRestricted == true) {
                         more.filter { req -> req.requestedByJellyfinUsername.equals(profile.name, ignoreCase = true) }
-                    } else more
+                    } else {
+                        more
+                    }
                     _uiState.update { cur ->
                         cur.copy(
                             allRequests = (cur.allRequests + visibleMore).distinctBy { it.requestId },
@@ -283,7 +289,10 @@ class RequestsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             busyRequestId = null,
-                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsDeclineFailed),
+                            actionMessage = UnifiedCatalogRepository.formatHttpError(
+                                err,
+                                strings.requestsDeclineFailed
+                            ),
                             actionIsError = true
                         )
                     }
@@ -316,7 +325,10 @@ class RequestsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             busyRequestId = null,
-                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsApproveFailed),
+                            actionMessage = UnifiedCatalogRepository.formatHttpError(
+                                err,
+                                strings.requestsApproveFailed
+                            ),
                             actionIsError = true
                         )
                     }
@@ -348,7 +360,10 @@ class RequestsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             busyRequestId = null,
-                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsDeclineFailed),
+                            actionMessage = UnifiedCatalogRepository.formatHttpError(
+                                err,
+                                strings.requestsDeclineFailed
+                            ),
                             actionIsError = true
                         )
                     }

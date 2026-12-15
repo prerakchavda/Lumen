@@ -59,6 +59,7 @@ import coil3.compose.AsyncImage
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvResumeEntry
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.launch
@@ -72,7 +73,13 @@ internal fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult
             when (state.selectedCategoryId) {
                 IptvVirtualCategory.CONTINUE -> S.iptvEmptyContinueMovies
                 IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavMovies
-                else -> if (state.query.isNotBlank()) S.iptvNoMoviesMatch.format(state.query.trim()) else S.iptvNoMoviesInCategory
+                else -> if (state.query.isNotBlank()) {
+                    S.iptvNoMoviesMatch.format(
+                        state.query.trim()
+                    )
+                } else {
+                    S.iptvNoMoviesInCategory
+                }
             }
         )
         return
@@ -83,14 +90,16 @@ internal fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult
         state.movies.firstOrNull { it.streamId == focusedMovieId } ?: state.movies.firstOrNull()
     }
     val focusedResume = focusedMovie?.let { state.resumeByKey["movies:${it.streamId}"] }
-    val focusedFav = focusedMovie?.let { IptvRepository.favoriteKey(IptvSection.MOVIES, it.streamId) in state.favorites } == true
+    val focusedFav = focusedMovie?.let {
+        IptvRepository.favoriteKey(IptvSection.MOVIES, it.streamId) in state.favorites
+    } == true
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (focusedMovie != null) {
             val heroPoster = focusedMovie.posterUrl ?: fallbackPosters["movie:${focusedMovie.streamId}"]
             val addedDate = remember(focusedMovie.addedEpochSec) {
                 focusedMovie.addedEpochSec?.takeIf { it > 0L }?.let {
-                    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000L))
+                    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * MS_PER_SECOND))
                 }
             }
             val remainingText = focusedResume?.let {
@@ -112,14 +121,17 @@ internal fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult
                 isFavorite = focusedFav,
                 resumeProgress = focusedResume?.progress,
                 resumeLabel = focusedResume?.let { r ->
-                    if (remainingText != null) "${S.iptvResumeAt.format(formatDuration(r.positionMs))} · $remainingText"
-                    else S.iptvResumeAt.format(formatDuration(r.positionMs))
+                    if (remainingText != null) {
+                        "${S.iptvResumeAt.format(formatDuration(r.positionMs))} · $remainingText"
+                    } else {
+                        S.iptvResumeAt.format(formatDuration(r.positionMs))
+                    }
                 }
             )
             Spacer(Modifier.height(10.dp))
         }
         PosterGrid(state.itemsKey, modifier = Modifier.weight(1f)) {
-            itemsIndexed(state.movies, key = { _, it -> it.streamId }) { index, movie ->
+            itemsIndexed(state.movies, key = { _, item -> item.streamId }) { index, movie ->
                 val resume = state.resumeByKey["movies:${movie.streamId}"]
                 PosterCard(
                     modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
@@ -193,7 +205,7 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
                 Spacer(Modifier.height(10.dp))
             }
             PosterGrid(state.itemsKey, modifier = Modifier.weight(1f)) {
-                itemsIndexed(state.continueEpisodes, key = { _, it -> it.key }) { index, entry ->
+                itemsIndexed(state.continueEpisodes, key = { _, item -> item.key }) { index, entry ->
                     PosterCard(
                         modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                         title = entry.title,
@@ -223,7 +235,13 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
         EmptyBox(
             when (state.selectedCategoryId) {
                 IptvVirtualCategory.FAVORITES -> S.iptvEmptyFavSeries
-                else -> if (state.query.isNotBlank()) S.iptvNoSeriesMatch.format(state.query.trim()) else S.iptvNoSeriesInCategory
+                else -> if (state.query.isNotBlank()) {
+                    S.iptvNoSeriesMatch.format(
+                        state.query.trim()
+                    )
+                } else {
+                    S.iptvNoSeriesInCategory
+                }
             }
         )
         return
@@ -233,7 +251,9 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
     val focusedSeries = remember(state.series, focusedSeriesId) {
         state.series.firstOrNull { it.seriesId == focusedSeriesId } ?: state.series.firstOrNull()
     }
-    val focusedFav = focusedSeries?.let { IptvRepository.favoriteKey(IptvSection.SERIES, it.seriesId) in state.favorites } == true
+    val focusedFav = focusedSeries?.let {
+        IptvRepository.favoriteKey(IptvSection.SERIES, it.seriesId) in state.favorites
+    } == true
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (focusedSeries != null) {
@@ -262,7 +282,7 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
             Spacer(Modifier.height(10.dp))
         }
         PosterGrid(state.itemsKey, modifier = Modifier.weight(1f)) {
-            itemsIndexed(state.series, key = { _, it -> it.seriesId }) { index, series ->
+            itemsIndexed(state.series, key = { _, item -> item.seriesId }) { index, series ->
                 PosterCard(
                     modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier,
                     title = series.name,
@@ -270,7 +290,8 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
                     fallbackImageUrl = fallbackPosters["series:${series.seriesId}"],
                     onNeedFallback = { viewModel.requestFallbackPoster(series) },
                     ratingBadge = series.rating?.let { "★ %.1f".format(it) },
-                    caption = series.releaseDate?.take(4)?.takeIf { it.isNotBlank() } ?: series.genre?.substringBefore(',')?.trim(),
+                    caption = series.releaseDate?.take(4)?.takeIf { it.isNotBlank() }
+                        ?: series.genre?.substringBefore(',')?.trim(),
                     placeholderIcon = Icons.Filled.VideoLibrary,
                     progress = null,
                     isFavorite = IptvRepository.favoriteKey(IptvSection.SERIES, series.seriesId) in state.favorites,
@@ -350,7 +371,12 @@ private fun VodSpotlightHero(
                     .background(TiviPalette.cardSurface)
                     .border(1.dp, TiviPalette.hairlineStrong, RoundedCornerShape(8.dp))
             ) {
-                Icon(placeholderIcon, contentDescription = null, tint = TiviPalette.textMuted, modifier = Modifier.size(26.dp))
+                Icon(
+                    placeholderIcon,
+                    contentDescription = null,
+                    tint = TiviPalette.textMuted,
+                    modifier = Modifier.size(26.dp)
+                )
                 if (posterUrl != null) {
                     AsyncImage(
                         model = posterUrl,
@@ -456,7 +482,10 @@ private fun PosterGrid(
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit
 ) {
     // A new category / search starts at the top; coming back from the player keeps the position.
-    val gridState = androidx.compose.runtime.saveable.rememberSaveable(listKey, saver = androidx.compose.foundation.lazy.grid.LazyGridState.Saver) {
+    val gridState = androidx.compose.runtime.saveable.rememberSaveable(
+        listKey,
+        saver = androidx.compose.foundation.lazy.grid.LazyGridState.Saver
+    ) {
         androidx.compose.foundation.lazy.grid.LazyGridState()
     }
     LazyVerticalGrid(
@@ -533,7 +562,12 @@ private fun PosterCard(
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier.fillMaxSize().padding(10.dp)
             ) {
-                Icon(placeholderIcon, contentDescription = null, tint = TiviPalette.textMuted.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
+                Icon(
+                    placeholderIcon,
+                    contentDescription = null,
+                    tint = TiviPalette.textMuted.copy(alpha = 0.6f),
+                    modifier = Modifier.size(28.dp)
+                )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     title,
@@ -596,7 +630,12 @@ private fun PosterCard(
                         )
                         .padding(horizontal = 6.dp, vertical = 6.dp)
                 ) {
-                    ProgressBar(progress, Modifier.fillMaxWidth(), track = Color.White.copy(alpha = 0.22f), height = 3.5.dp)
+                    ProgressBar(
+                        progress,
+                        Modifier.fillMaxWidth(),
+                        track = Color.White.copy(alpha = 0.22f),
+                        height = 3.5.dp
+                    )
                 }
             }
         }

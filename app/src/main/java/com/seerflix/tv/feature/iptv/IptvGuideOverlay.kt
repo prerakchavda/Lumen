@@ -63,6 +63,9 @@ import com.seerflix.tv.core.iptv.IptvPlayable
 import com.seerflix.tv.core.iptv.IptvProgramme
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
@@ -75,7 +78,6 @@ import java.util.Date
  * timeline with live progress bars, catch-up archive support, and a collapsible left Groups pane.
  */
 private const val OVERLAY_DP_PER_MINUTE = 4.0f
-private const val OVERLAY_GUIDE_SPAN_MIN = 12 * 60
 private val OVERLAY_CHANNEL_COLUMN = 216.dp
 private val OVERLAY_ROW_HEIGHT = 54.dp
 
@@ -92,15 +94,15 @@ internal fun TransparentEpgOverlay(
     val colors = SeerflixTokens.colors
     var showGroups by remember { mutableStateOf(false) }
     BackHandler(enabled = showGroups) { showGroups = false }
-    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / MS_PER_SECOND) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(30_000L)
-            nowSec = System.currentTimeMillis() / 1000
+            nowSec = System.currentTimeMillis() / MS_PER_SECOND
         }
     }
-    val windowStart = remember { (System.currentTimeMillis() / 1000 / 1800) * 1800 - 1800 }
-    val windowEnd = windowStart + OVERLAY_GUIDE_SPAN_MIN * 60L
+    val windowStart = remember { guideWindowStart(System.currentTimeMillis()) }
+    val windowEnd = windowStart + GUIDE_SPAN_MIN * SECONDS_PER_MINUTE
     val timeScroll = rememberScrollState()
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (state.index - 2).coerceAtLeast(0))
     val initialFocus = remember { FocusRequester() }
@@ -108,7 +110,11 @@ internal fun TransparentEpgOverlay(
     val density = LocalDensity.current
 
     var focused by remember(state.queue) {
-        mutableStateOf<Pair<IptvPlayable, IptvProgramme?>?>(state.current?.let { it to state.programmes.firstOrNull { p -> p.isOnAir(nowSec) } })
+        mutableStateOf<Pair<IptvPlayable, IptvProgramme?>?>(
+            state.current?.let {
+                it to state.programmes.firstOrNull { p -> p.isOnAir(nowSec) }
+            }
+        )
     }
 
     LaunchedEffect(state.queue, showGroups) {
@@ -118,7 +124,7 @@ internal fun TransparentEpgOverlay(
                 listState.scrollToItem((target - 2).coerceAtLeast(0))
             }
         }
-        delay(60)
+        delay(FOCUS_SETTLE_MS)
         if (showGroups) {
             runCatching { groupsFocus.requestFocus() }
         } else {
@@ -192,7 +198,13 @@ internal fun TransparentEpgOverlay(
                             ) { isFocused ->
                                 Text(
                                     "All Channels",
-                                    color = if (isFocused || selected) TiviPalette.textPrimary else TiviPalette.textSecondary,
+                                    color = if (isFocused ||
+                                        selected
+                                    ) {
+                                        TiviPalette.textPrimary
+                                    } else {
+                                        TiviPalette.textSecondary
+                                    },
                                     fontSize = 13.sp,
                                     fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
@@ -213,7 +225,13 @@ internal fun TransparentEpgOverlay(
                             ) { isFocused ->
                                 Text(
                                     cat.name,
-                                    color = if (isFocused || selected) TiviPalette.textPrimary else TiviPalette.textSecondary,
+                                    color = if (isFocused ||
+                                        selected
+                                    ) {
+                                        TiviPalette.textPrimary
+                                    } else {
+                                        TiviPalette.textSecondary
+                                    },
                                     fontSize = 13.sp,
                                     fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
@@ -305,7 +323,9 @@ internal fun TransparentEpgOverlay(
                                             } else {
                                                 S.iptvLater
                                             },
-                                            textColor = if (activeProgramme.endEpochSec <= nowSec && activeChannel.hasArchive) {
+                                            textColor = if (activeProgramme.endEpochSec <= nowSec &&
+                                                activeChannel.hasArchive
+                                            ) {
                                                 colors.accent
                                             } else {
                                                 TiviPalette.textSecondary
@@ -332,7 +352,11 @@ internal fun TransparentEpgOverlay(
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         LiveClock(fontSize = 17.sp)
                         Text(
-                            if (state.liveGroups.isNotEmpty()) "◀ Groups · OK Watch · Back Close" else "OK Watch · Back Close",
+                            if (state.liveGroups.isNotEmpty()) {
+                                "◀ Groups · OK Watch · Back Close"
+                            } else {
+                                "OK Watch · Back Close"
+                            },
                             color = TiviPalette.textMuted,
                             fontSize = 10.sp
                         )
@@ -377,9 +401,13 @@ internal fun TransparentEpgOverlay(
                             .clipToBounds()
                             .horizontalScroll(timeScroll, enabled = false)
                     ) {
-                        Box(modifier = Modifier.width((OVERLAY_GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp).fillMaxHeight()) {
+                        Box(
+                            modifier = Modifier.width(
+                                (GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp
+                            ).fillMaxHeight()
+                        ) {
                             val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
-                            for (slot in 0 until OVERLAY_GUIDE_SPAN_MIN / 30) {
+                            for (slot in 0 until GUIDE_SPAN_MIN / GUIDE_SLOT_MINUTES) {
                                 val x = (slot * 30 * OVERLAY_DP_PER_MINUTE).dp
                                 Box(
                                     modifier = Modifier
@@ -389,7 +417,7 @@ internal fun TransparentEpgOverlay(
                                         .background(TiviPalette.hairline)
                                 )
                                 Text(
-                                    fmt.format(Date((windowStart + slot * 1800L) * 1000)),
+                                    fmt.format(Date((windowStart + slot * GUIDE_SLOT_SECONDS) * MS_PER_SECOND)),
                                     color = TiviPalette.textSecondary,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -434,7 +462,7 @@ internal fun TransparentEpgOverlay(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                 ) {
                     itemsIndexed(state.queue, key = { _, ch -> ch.id }) { index, channel ->
-                        LaunchedEffect(channel.id, nowSec / 60L) {
+                        LaunchedEffect(channel.id, nowSec / SECONDS_PER_MINUTE) {
                             delay(200)
                             onRequestGuide(channel.id)
                         }
@@ -491,7 +519,13 @@ internal fun TransparentEpgOverlay(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     channel.title,
-                                    color = if (rowFocused || playing) TiviPalette.textPrimary else TiviPalette.textSecondary,
+                                    color = if (rowFocused ||
+                                        playing
+                                    ) {
+                                        TiviPalette.textPrimary
+                                    } else {
+                                        TiviPalette.textSecondary
+                                    },
                                     fontSize = 12.sp,
                                     fontWeight = if (rowFocused || playing) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 2,
@@ -526,13 +560,19 @@ internal fun TransparentEpgOverlay(
                                     .clipToBounds()
                                     .horizontalScroll(timeScroll)
                             ) {
-                                Box(modifier = Modifier.width((OVERLAY_GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp).fillMaxHeight()) {
+                                Box(
+                                    modifier = Modifier.width(
+                                        (GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp
+                                    ).fillMaxHeight()
+                                ) {
                                     val shows = state.guideEpg[channel.id]?.filter {
                                         it.endEpochSec > windowStart && it.startEpochSec < windowEnd
                                     }
                                     if (shows.isNullOrEmpty()) {
                                         val x = with(density) { timeScroll.value.toDp() }
-                                        val visible = with(density) { timeScroll.viewportSize.toDp() }.takeIf { it > 0.dp } ?: 420.dp
+                                        val visible =
+                                            with(density) { timeScroll.viewportSize.toDp() }.takeIf { it > 0.dp }
+                                                ?: 420.dp
                                         OverlayGuideBlock(
                                             title = if (shows == null) S.iptvLoadingGuide else S.iptvGuideNoInfo,
                                             subtitle = null,
@@ -543,7 +583,15 @@ internal fun TransparentEpgOverlay(
                                             modifier = Modifier
                                                 .offset(x = x)
                                                 .width(visible)
-                                                .then(if (index == focusTargetIndex) Modifier.focusRequester(initialFocus) else Modifier),
+                                                .then(
+                                                    if (index == focusTargetIndex) {
+                                                        Modifier.focusRequester(
+                                                            initialFocus
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                ),
                                             onFocus = { focused = channel to null },
                                             onClick = {
                                                 if (playing) onDismiss() else onSelectChannel(index)
@@ -556,7 +604,9 @@ internal fun TransparentEpgOverlay(
                                             val start = maxOf(p.startEpochSec, windowStart)
                                             val end = minOf(p.endEpochSec, windowEnd)
                                             val x = ((start - windowStart) / 60f * OVERLAY_DP_PER_MINUTE).dp
-                                            val w = ((end - start) / 60f * OVERLAY_DP_PER_MINUTE).dp.coerceAtLeast(10.dp)
+                                            val w = ((end - start) / 60f * OVERLAY_DP_PER_MINUTE).dp.coerceAtLeast(
+                                                10.dp
+                                            )
                                             val onAir = p.isOnAir(nowSec)
                                             val isPast = p.endEpochSec <= nowSec
                                             OverlayGuideBlock(
@@ -578,9 +628,12 @@ internal fun TransparentEpgOverlay(
                                                     ),
                                                 onFocus = { focused = channel to p },
                                                 onClick = {
-                                                    val now = System.currentTimeMillis() / 1000
+                                                    val now = System.currentTimeMillis() / MS_PER_SECOND
                                                     when {
-                                                        p.endEpochSec <= now && channel.hasArchive -> onPlayCatchup(channel, p)
+                                                        p.endEpochSec <= now && channel.hasArchive -> onPlayCatchup(
+                                                            channel,
+                                                            p
+                                                        )
                                                         playing && p.isOnAir(now) -> onDismiss()
                                                         else -> onSelectChannel(index)
                                                     }

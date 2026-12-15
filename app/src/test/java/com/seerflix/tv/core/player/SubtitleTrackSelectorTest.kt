@@ -8,11 +8,47 @@ import org.junit.Test
 
 class SubtitleTrackSelectorTest {
 
-    private val enFull = TrackOption(index = 2, label = "English", language = "eng", codec = "srt", isDefault = false, isForced = false)
-    private val enForced = TrackOption(index = 3, label = "English (Forced)", language = "eng", codec = "srt", isDefault = false, isForced = true)
-    private val enSdh = TrackOption(index = 4, label = "English (SDH)", language = "eng", codec = "srt", isDefault = false, isForced = false, isHearingImpaired = true)
-    private val esFull = TrackOption(index = 5, label = "Spanish", language = "spa", codec = "srt", isDefault = true, isForced = false)
-    private val jaForced = TrackOption(index = 6, label = "Japanese (Forced)", language = "jpn", codec = "pgs", isDefault = false, isForced = true)
+    private val enFull = TrackOption(
+        index = 2,
+        label = "English",
+        language = "eng",
+        codec = "srt",
+        isDefault = false,
+        isForced = false
+    )
+    private val enForced = TrackOption(
+        index = 3,
+        label = "English (Forced)",
+        language = "eng",
+        codec = "srt",
+        isDefault = false,
+        isForced = true
+    )
+    private val enSdh = TrackOption(
+        index = 4,
+        label = "English (SDH)",
+        language = "eng",
+        codec = "srt",
+        isDefault = false,
+        isForced = false,
+        isHearingImpaired = true
+    )
+    private val esFull = TrackOption(
+        index = 5,
+        label = "Spanish",
+        language = "spa",
+        codec = "srt",
+        isDefault = true,
+        isForced = false
+    )
+    private val jaForced = TrackOption(
+        index = 6,
+        label = "Japanese (Forced)",
+        language = "jpn",
+        codec = "pgs",
+        isDefault = false,
+        isForced = true
+    )
 
     @Test
     fun `normalizeLanguage maps ISO 639-1 and 639-2B to canonical ISO 639-2T`() {

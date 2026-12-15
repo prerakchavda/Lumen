@@ -14,6 +14,17 @@ import java.time.LocalDate
 class SeasonalCatalogEngineTest {
 
     @Test
+    fun `Canadian Thanksgiving cache identity follows the exact seven day row window`() {
+        val holiday = SeasonalCatalogEngine.caThanksgiving(2026)
+        for (offset in -7L..1L) {
+            val plan = SeasonalCatalogEngine.activePlan(holiday.plusDays(offset), " ca ")
+            val visible = offset in -6L..0L
+            assertEquals(visible, plan.rows.any { it.id == "seasonal_picks_ca_thanksgiving" })
+            assertEquals(if (visible) "halloween_ca_thanksgiving" else "halloween", plan.seasonKey)
+        }
+    }
+
+    @Test
     fun `floating holiday dates are computed accurately`() {
         assertEquals(LocalDate.of(2026, 11, 26), SeasonalCatalogEngine.usThanksgiving(2026))
         assertEquals(LocalDate.of(2025, 11, 27), SeasonalCatalogEngine.usThanksgiving(2025))
@@ -91,11 +102,41 @@ class SeasonalCatalogEngineTest {
     fun `matchLibraryTitles uses word boundaries and honors excluded genres`() {
         val christmasFamilySpec = SeasonalCatalogEngine.activePlan(LocalDate.of(2026, 12, 6)).rows[2]
         val index = listOf(
-            JellyfinItemDto(id = "1", name = "Elf", type = "Movie", genres = listOf("Comedy", "Family"), communityRating = 7.1),
-            JellyfinItemDto(id = "2", name = "Selfless", type = "Movie", genres = listOf("Sci-Fi"), communityRating = 7.5),
-            JellyfinItemDto(id = "3", name = "Black Christmas", type = "Movie", genres = listOf("Horror"), communityRating = 7.0),
-            JellyfinItemDto(id = "4", name = "The Polar Express", type = "Movie", genres = listOf("Animation", "Family"), communityRating = 6.9),
-            JellyfinItemDto(id = "5", name = "A Charlie Brown Christmas", type = "Series", genres = listOf("Animation", "Family"), communityRating = 8.2)
+            JellyfinItemDto(
+                id = "1",
+                name = "Elf",
+                type = "Movie",
+                genres = listOf("Comedy", "Family"),
+                communityRating = 7.1
+            ),
+            JellyfinItemDto(
+                id = "2",
+                name = "Selfless",
+                type = "Movie",
+                genres = listOf("Sci-Fi"),
+                communityRating = 7.5
+            ),
+            JellyfinItemDto(
+                id = "3",
+                name = "Black Christmas",
+                type = "Movie",
+                genres = listOf("Horror"),
+                communityRating = 7.0
+            ),
+            JellyfinItemDto(
+                id = "4",
+                name = "The Polar Express",
+                type = "Movie",
+                genres = listOf("Animation", "Family"),
+                communityRating = 6.9
+            ),
+            JellyfinItemDto(
+                id = "5",
+                name = "A Charlie Brown Christmas",
+                type = "Series",
+                genres = listOf("Animation", "Family"),
+                communityRating = 8.2
+            )
         )
 
         val movieMatches = SeasonalCatalogEngine.matchLibraryTitles(index, christmasFamilySpec, MediaType.MOVIE)
@@ -202,13 +243,42 @@ class SeasonalCatalogEngineTest {
     }
 
     @Test
+    fun minimumRotationSeedKeepsThePinnedPrefixAndEveryItem() {
+        val items = (1..10).map { UnifiedMediaItem(id = "m$it", mediaType = MediaType.MOVIE, title = "Movie $it") }
+        val rowId = "polygenelubricants"
+        assertEquals(Int.MIN_VALUE, rowId.hashCode())
+        val result = SeasonalCatalogEngine.applyDailyFreshness(items, LocalDate.ofEpochDay(0), "", rowId)
+        assertEquals(items.take(3), result.take(3))
+        assertEquals(items.size, result.size)
+        assertEquals(items.toSet(), result.toSet())
+    }
+
+    @Test
     fun `applyDailyFreshness keeps pinned top items stable while rotating the tail`() {
         val items = (1..10).map { i ->
             UnifiedMediaItem(id = "m$i", mediaType = MediaType.MOVIE, title = "Movie $i")
         }
-        val d1 = SeasonalCatalogEngine.applyDailyFreshness(items, LocalDate.of(2026, 12, 6), "p1", "gems_for_you", pinnedPrefix = 3)
-        val d1Repeat = SeasonalCatalogEngine.applyDailyFreshness(items, LocalDate.of(2026, 12, 6), "p1", "gems_for_you", pinnedPrefix = 3)
-        val d2 = SeasonalCatalogEngine.applyDailyFreshness(items, LocalDate.of(2026, 12, 7), "p1", "gems_for_you", pinnedPrefix = 3)
+        val d1 = SeasonalCatalogEngine.applyDailyFreshness(
+            items,
+            LocalDate.of(2026, 12, 6),
+            "p1",
+            "gems_for_you",
+            pinnedPrefix = 3
+        )
+        val d1Repeat = SeasonalCatalogEngine.applyDailyFreshness(
+            items,
+            LocalDate.of(2026, 12, 6),
+            "p1",
+            "gems_for_you",
+            pinnedPrefix = 3
+        )
+        val d2 = SeasonalCatalogEngine.applyDailyFreshness(
+            items,
+            LocalDate.of(2026, 12, 7),
+            "p1",
+            "gems_for_you",
+            pinnedPrefix = 3
+        )
 
         assertEquals(d1.map { it.id }, d1Repeat.map { it.id })
         assertEquals(listOf("m1", "m2", "m3"), d1.take(3).map { it.id })

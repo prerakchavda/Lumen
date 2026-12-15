@@ -2,11 +2,6 @@ package com.seerflix.tv.feature.home
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.compose.foundation.ExperimentalFoundationApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -14,22 +9,22 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
@@ -45,36 +40,35 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.flow.distinctUntilChanged
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,13 +82,13 @@ import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-
-/** Set by the page under the nav: moves focus into it (D-pad Down from a floating nav bar). */
-internal class HomeContentEntry {
-    var focusContent: () -> Boolean = { false }
-}
 
 /** D-pad Down (key down) anywhere in a nav bar runs [onMoveDown]; consumed only if it moved focus. */
 internal fun Modifier.onNavDown(onMoveDown: () -> Boolean): Modifier = onKeyEvent { event ->
@@ -379,7 +373,11 @@ internal fun HomeMainCanvas(
                         val moved = heroFocusRequester.tryFocus() ||
                             filterBarFocusRequester.tryFocus() ||
                             firstCardFocusRequester.tryFocus()
-                        if (!moved && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                        if (!moved && (
+                                listState.firstVisibleItemIndex > 0 ||
+                                    listState.firstVisibleItemScrollOffset > 0
+                                )
+                        ) {
                             // The nav was forced on while scrolled into the rows: the top of the page
                             // isn't composed, so scroll back to it first.
                             scope.launch {
@@ -490,7 +488,6 @@ internal fun HomeMainCanvas(
                     channels = state.liveTvChannels,
                     onTuneChannel = onPlayDirect,
                     onOpenChannelMenu = extraActions.onOpenLiveTvMenu,
-                    onToggleChannelFavorite = extraActions.onToggleLiveTvFavorite,
                     recentChannelIds = state.profile?.recentLiveChannelIds.orEmpty(),
                     hiddenChannelIds = state.profile?.hiddenLiveChannelIds.orEmpty(),
                     reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },
@@ -524,7 +521,11 @@ internal fun HomeMainCanvas(
                 val topInset = if (spec.navStyle == NavLayoutStyle.TOP_GLASS_PILL) 70.dp else 0.dp
                 // Netflix's tabs float over the top of the list too, but only while it is scrolled to
                 // the top, so they push the first item down without affecting the compact header.
-                val navOverlayInset = if (spec.navStyle == NavLayoutStyle.TOP_TEXT_TABS) NETFLIX_TOP_TABS_HEIGHT else topInset
+                val navOverlayInset = if (spec.navStyle == NavLayoutStyle.TOP_TEXT_TABS) {
+                    NETFLIX_TOP_TABS_HEIGHT
+                } else {
+                    topInset
+                }
                 val listTopPadding = if (state.featuredItem == null) navOverlayInset + 22.dp else 0.dp
                 // Platform spec (pivot on Android TV) wrapped with our critically-damped spring for
                 // horizontal rows; the vertical list gets the Home-specific spec below.
@@ -551,7 +552,7 @@ internal fun HomeMainCanvas(
                     }
                         .distinctUntilChanged()
                         .collectLatest { lastVisibleRowIdx ->
-                            delay(80L)
+                            delay(ARTWORK_PREFETCH_DELAY_MS)
                             val start = (lastVisibleRowIdx + 1).coerceAtLeast(0)
                             val end = (start + 2).coerceAtMost(rows.size)
                             withContext(Dispatchers.Default) {
@@ -565,157 +566,174 @@ internal fun HomeMainCanvas(
                         }
                 }
                 CompositionLocalProvider(LocalBringIntoViewSpec provides homeBringIntoViewSpec) {
-                LazyColumn(
-                    state = listState,
-                    // Coming back from the nav lands on the row (and card) you left, not on
-                    // whatever happens to be level with the nav item.
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .focusRestorer(),
-                    contentPadding = PaddingValues(top = listTopPadding, bottom = 48.dp)
-                ) {
-                    if (hasHero) {
-                        item(key = "hero_billboard", contentType = "hero") {
-                            HomeHeroSlot(
-                                featuredStateFlow = featuredStateFlow,
-                                fallbackItem = state.featuredItem,
-                                fallbackPreviewStream = state.previewStream,
-                                fallbackIsMuted = state.isPreviewMuted,
-                                top10RankById = top10RankById,
-                                primaryFocusRequester = heroFocusRequester,
-                                previewHttpClient = previewHttpClient,
-                                onToggleMute = onTogglePreviewMute,
-                                onOpenCollection = onOpenCollection,
-                                onPlayDirect = onPlayDirect,
-                                onOpenDetails = onOpenDetails,
-                                onToggleMyList = onToggleFeaturedMyList,
-                                onCardFocused = onCardFocused
-                            )
-                        }
-                    }
-
-                    if (state.readyAlerts.isNotEmpty() && state.profile?.isRestricted != true) {
-                        item(key = "ready_alerts_banner", contentType = "alerts") {
-                            ReadyRequestAlertsBanner(
-                                alerts = state.readyAlerts,
-                                onPlayAlert = onPlayReadyAlert,
-                                onDismissAlert = onDismissReadyAlert
-                            )
-                        }
-                    }
-
-                    if (state.activeTab == HomeTab.MY_LIST && state.playlists.isNotEmpty()) {
-                        item(key = "playlists_row", contentType = "playlists") {
-                            PlaylistsRowSection(
-                                playlists = state.playlists,
-                                rowBringIntoViewSpec = rowBringIntoViewSpec,
-                                onOpenPlaylist = extraActions.onOpenPlaylist
-                            )
-                        }
-                    }
-
-                    if (isMoviesOrShows) {
-                        // Clean Netflix-style control row: Categories picker pill + browse-all, Libraries, Collections, availability filter.
-                        item(key = "genre_filter_bar", contentType = "genre_bar") {
-                            val tabMediaType = if (state.activeTab == HomeTab.MOVIES) MediaType.MOVIE else MediaType.SERIES
-                            Box(Modifier.focusRequester(filterBarFocusRequester)) {
-                                GenreFilterBar(
-                                    mediaType = tabMediaType,
-                                    selectedGenre = state.selectedGenre,
-                                    onSelectGenre = onSelectGenre,
-                                    bringIntoViewSpec = rowBringIntoViewSpec,
-                                    browseAllLabel = if (state.activeTab == HomeTab.MOVIES) {
-                                        strings.libraryAllMovies
-                                    } else {
-                                        strings.libraryAllShows
-                                    },
-                                    onBrowseAll = { extraActions.onBrowseAll(tabMediaType) },
-                                    onOpenLibraries = if (state.libraryViews.isNotEmpty()) extraActions.onOpenLibraries else null,
-                                    onOpenCollections = if (state.activeTab == HomeTab.MOVIES && state.profile?.isRestricted != true) {
-                                        { onSelectTab(HomeTab.COLLECTIONS) }
-                                    } else null,
-                                    selectedFilter = state.availabilityFilter,
-                                    isSeerrConfigured = state.isSeerrConfigured,
-                                    onSelectFilter = onSelectAvailabilityFilter
+                    LazyColumn(
+                        state = listState,
+                        // Coming back from the nav lands on the row (and card) you left, not on
+                        // whatever happens to be level with the nav item.
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .focusRestorer(),
+                        contentPadding = PaddingValues(top = listTopPadding, bottom = 48.dp)
+                    ) {
+                        if (hasHero) {
+                            item(key = "hero_billboard", contentType = "hero") {
+                                HomeHeroSlot(
+                                    featuredStateFlow = featuredStateFlow,
+                                    fallbackItem = state.featuredItem,
+                                    fallbackPreviewStream = state.previewStream,
+                                    fallbackIsMuted = state.isPreviewMuted,
+                                    top10RankById = top10RankById,
+                                    primaryFocusRequester = heroFocusRequester,
+                                    previewHttpClient = previewHttpClient,
+                                    onToggleMute = onTogglePreviewMute,
+                                    onOpenCollection = onOpenCollection,
+                                    onPlayDirect = onPlayDirect,
+                                    onOpenDetails = onOpenDetails,
+                                    onToggleMyList = onToggleFeaturedMyList,
+                                    onCardFocused = onCardFocused
                                 )
                             }
                         }
-                    } else if (state.activeTab.showsAvailabilityFilter) {
-                        item(key = "availability_filter_bar", contentType = "filter_bar") {
-                            Box(Modifier.focusRequester(filterBarFocusRequester)) {
-                                AvailabilityFilterBar(
-                                    selectedFilter = state.availabilityFilter,
-                                    isSeerrConfigured = state.isSeerrConfigured,
-                                    onSelectFilter = onSelectAvailabilityFilter
+
+                        if (state.readyAlerts.isNotEmpty() && state.profile?.isRestricted != true) {
+                            item(key = "ready_alerts_banner", contentType = "alerts") {
+                                ReadyRequestAlertsBanner(
+                                    alerts = state.readyAlerts,
+                                    onPlayAlert = onPlayReadyAlert,
+                                    onDismissAlert = onDismissReadyAlert
                                 )
                             }
                         }
-                    }
 
-                    if (rows.isEmpty() && !state.isLoading) {
-                        item(key = "empty_filtered_state", contentType = "empty") {
-                            val isFiltered = state.availabilityFilter != AvailabilityFilter.ALL ||
-                                state.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 48.dp, vertical = 48.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = if (isFiltered) {
-                                        strings.homeNoTitlesMatch.format(state.availabilityFilter.localized(strings))
-                                    } else {
-                                        strings.homeNothingYet
-                                    },
-                                    color = colors.white,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = if (isFiltered) {
-                                        strings.homeNoTitlesMatchHint
-                                    } else {
-                                        // Restricted profiles: say why, rather than "your libraries are empty".
-                                        if (state.profile?.isRestricted == true) strings.homeNothingForProfileHint
-                                        else strings.homeNothingYetHint
-                                    },
-                                    color = colors.textSecondary,
-                                    fontSize = 13.sp
+                        if (state.activeTab == HomeTab.MY_LIST && state.playlists.isNotEmpty()) {
+                            item(key = "playlists_row", contentType = "playlists") {
+                                PlaylistsRowSection(
+                                    playlists = state.playlists,
+                                    rowBringIntoViewSpec = rowBringIntoViewSpec,
+                                    onOpenPlaylist = extraActions.onOpenPlaylist
                                 )
                             }
                         }
-                    }
 
-                    itemsIndexed(
-                        items = rows,
-                        key = { _, row -> row.id },
-                        contentType = { _, row -> row.style }
-                    ) { index, row ->
-                        CatalogRowSection(
-                            row = row,
-                            rowBringIntoViewSpec = rowBringIntoViewSpec,
-                            restoreFocusKey = restoreFocusKey,
-                            restoreFocusRequester = restoreFocusRequester,
-                            firstCardFocusRequester = if (index == 0) firstCardFocusRequester else null,
-                            onCardFocused = onCardFocused,
-                            onItemFocus = onItemFocused,
-                            onItemClick = { item ->
-                                extraActions.onRowItemOpened(row.id)
-                                if (item.boxSetId != null) {
-                                    onOpenCollection(item.boxSetId, item.title, item.collectionId)
-                                } else if (row.style == RowStyle.CONTINUE_WATCHING && item.jellyfinId != null) {
-                                    onPlayDirect(item.jellyfinId)
+                        if (isMoviesOrShows) {
+                            // Category, library, collection and availability controls.
+                            item(key = "genre_filter_bar", contentType = "genre_bar") {
+                                val tabMediaType = if (state.activeTab == HomeTab.MOVIES) {
+                                    MediaType.MOVIE
                                 } else {
-                                    onOpenDetails(item)
+                                    MediaType.SERIES
                                 }
-                            },
-                            onContinueWatchingOptions = onOpenContinueWatchingOptions,
-                            onPosterOptions = onOpenPosterOptions
-                        )
+                                Box(Modifier.focusRequester(filterBarFocusRequester)) {
+                                    GenreFilterBar(
+                                        mediaType = tabMediaType,
+                                        selectedGenre = state.selectedGenre,
+                                        onSelectGenre = onSelectGenre,
+                                        bringIntoViewSpec = rowBringIntoViewSpec,
+                                        browseAllLabel = if (state.activeTab == HomeTab.MOVIES) {
+                                            strings.libraryAllMovies
+                                        } else {
+                                            strings.libraryAllShows
+                                        },
+                                        onBrowseAll = { extraActions.onBrowseAll(tabMediaType) },
+                                        onOpenLibraries = if (state.libraryViews.isNotEmpty()) {
+                                            extraActions.onOpenLibraries
+                                        } else {
+                                            null
+                                        },
+                                        onOpenCollections = if (state.activeTab == HomeTab.MOVIES &&
+                                            state.profile?.isRestricted != true
+                                        ) {
+                                            { onSelectTab(HomeTab.COLLECTIONS) }
+                                        } else {
+                                            null
+                                        },
+                                        selectedFilter = state.availabilityFilter,
+                                        isSeerrConfigured = state.isSeerrConfigured,
+                                        onSelectFilter = onSelectAvailabilityFilter
+                                    )
+                                }
+                            }
+                        } else if (state.activeTab.showsAvailabilityFilter) {
+                            item(key = "availability_filter_bar", contentType = "filter_bar") {
+                                Box(Modifier.focusRequester(filterBarFocusRequester)) {
+                                    AvailabilityFilterBar(
+                                        selectedFilter = state.availabilityFilter,
+                                        isSeerrConfigured = state.isSeerrConfigured,
+                                        onSelectFilter = onSelectAvailabilityFilter
+                                    )
+                                }
+                            }
+                        }
+
+                        if (rows.isEmpty() && !state.isLoading) {
+                            item(key = "empty_filtered_state", contentType = "empty") {
+                                val isFiltered = state.availabilityFilter != AvailabilityFilter.ALL ||
+                                    state.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 48.dp, vertical = 48.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = if (isFiltered) {
+                                            strings.homeNoTitlesMatch.format(
+                                                state.availabilityFilter.localized(strings)
+                                            )
+                                        } else {
+                                            strings.homeNothingYet
+                                        },
+                                        color = colors.white,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = if (isFiltered) {
+                                            strings.homeNoTitlesMatchHint
+                                        } else {
+                                            // Restricted profiles: say why, rather than "your libraries are empty".
+                                            if (state.profile?.isRestricted == true) {
+                                                strings.homeNothingForProfileHint
+                                            } else {
+                                                strings.homeNothingYetHint
+                                            }
+                                        },
+                                        color = colors.textSecondary,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        itemsIndexed(
+                            items = rows,
+                            key = { _, row -> row.id },
+                            contentType = { _, row -> row.style }
+                        ) { index, row ->
+                            CatalogRowSection(
+                                row = row,
+                                rowBringIntoViewSpec = rowBringIntoViewSpec,
+                                restoreFocusKey = restoreFocusKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                firstCardFocusRequester = if (index == 0) firstCardFocusRequester else null,
+                                onCardFocused = onCardFocused,
+                                onItemFocus = onItemFocused,
+                                onItemClick = { item ->
+                                    extraActions.onRowItemOpened(row.id)
+                                    if (item.boxSetId != null) {
+                                        onOpenCollection(item.boxSetId, item.title, item.collectionId)
+                                    } else if (row.style == RowStyle.CONTINUE_WATCHING && item.jellyfinId != null) {
+                                        onPlayDirect(item.jellyfinId)
+                                    } else {
+                                        onOpenDetails(item)
+                                    }
+                                },
+                                onContinueWatchingOptions = onOpenContinueWatchingOptions,
+                                onPosterOptions = onOpenPosterOptions
+                            )
+                        }
                     }
-                }
                 }
 
                 // Isolated sibling overlay: neither scrolling past the hero nor changing the

@@ -48,6 +48,7 @@ class ServerRoutingTest {
     private val sent = CopyOnWriteArrayList<Request>()
     private val unreachableHosts = CopyOnWriteArrayList<String>()
     private val unauthorizedHosts = CopyOnWriteArrayList<String>()
+
     /** Hosts that accept the request but never answer (read timeout after it was sent). */
     private val readTimeoutHosts = CopyOnWriteArrayList<String>()
 
@@ -89,7 +90,9 @@ class ServerRoutingTest {
             .addInterceptor { chain ->
                 val request = chain.request()
                 sent += request
-                if (request.url.host in unreachableHosts) throw java.net.ConnectException("unreachable: ${request.url.host}")
+                if (request.url.host in unreachableHosts) {
+                    throw java.net.ConnectException("unreachable: ${request.url.host}")
+                }
                 if (request.url.host in readTimeoutHosts) throw java.net.SocketTimeoutException("timeout")
                 val unauthorized = request.url.host in unauthorizedHosts
                 Response.Builder()
@@ -97,7 +100,10 @@ class ServerRoutingTest {
                     .protocol(Protocol.HTTP_1_1)
                     .code(if (unauthorized) 401 else 200)
                     .message(if (unauthorized) "Unauthorized" else "OK")
-                    .body("""{"ServerName":"${request.url.host}","Id":"id-${request.url.host}"}""".toResponseBody("application/json".toMediaType()))
+                    .body(
+                        """{"ServerName":"${request.url.host}","Id":"id-${request.url.host}"}"""
+                            .toResponseBody("application/json".toMediaType())
+                    )
                     .build()
             }
             .build()

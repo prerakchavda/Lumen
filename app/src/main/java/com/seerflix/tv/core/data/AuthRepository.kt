@@ -128,63 +128,68 @@ class AuthRepository @Inject constructor(
             }
     }
 
-    private suspend fun signInWithPasswordInternal(username: String, password: String): Result<UserProfile> = runCatchingCancellable {
-        prefs.setImmediateSeerrCookie(null)
-        prefs.setImmediateSeerrUserId(null)
-        val jfAuth = jellyfinApi.authenticateByName(
-            JellyfinAuthRequest(username = username.trim(), password = password)
-        )
-        val activeJfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
-        var seerrUserId: Int? = null
-        if (prefs.isSeerrConfigured) {
-            // Best-effort Seerr v3+ login using the same Jellyfin credentials
-            val primaryAttempt = runCatchingCancellable {
-                seerrApi.loginWithJellyfin(
-                    SeerrJellyfinLoginRequest(username = username.trim(), password = password)
-                )
-            }
-            seerrUserId = primaryAttempt.getOrNull()?.id
-            if (primaryAttempt.isFailure && activeJfBase.isNotBlank()) {
-                seerrUserId = runCatchingCancellable {
+    private suspend fun signInWithPasswordInternal(username: String, password: String): Result<UserProfile> =
+        runCatchingCancellable {
+            prefs.setImmediateSeerrCookie(null)
+            prefs.setImmediateSeerrUserId(null)
+            val jfAuth = jellyfinApi.authenticateByName(
+                JellyfinAuthRequest(username = username.trim(), password = password)
+            )
+            val activeJfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
+            var seerrUserId: Int? = null
+            if (prefs.isSeerrConfigured) {
+                // Best-effort Seerr v3+ login using the same Jellyfin credentials
+                val primaryAttempt = runCatchingCancellable {
                     seerrApi.loginWithJellyfin(
-                        SeerrJellyfinLoginRequest(
-                            username = username.trim(),
-                            password = password,
-                            hostname = activeJfBase
-                        )
+                        SeerrJellyfinLoginRequest(username = username.trim(), password = password)
                     )
-                }.getOrNull()?.id
+                }
+                seerrUserId = primaryAttempt.getOrNull()?.id
+                if (primaryAttempt.isFailure && activeJfBase.isNotBlank()) {
+                    seerrUserId = runCatchingCancellable {
+                        seerrApi.loginWithJellyfin(
+                            SeerrJellyfinLoginRequest(
+                                username = username.trim(),
+                                password = password,
+                                hostname = activeJfBase
+                            )
+                        )
+                    }.getOrNull()?.id
+                }
             }
+            // AuthenticateByName returns the user's Configuration. If it ever doesn't, the sync that runs
+            // once this profile is active fills the track defaults in (a lookup here would still go out
+            // with the previous profile's token).
+            val serverCfg = jfAuth.user.configuration
+            val profile = UserProfile(
+                id = jfAuth.user.id,
+                name = jfAuth.user.name,
+                jellyfinUserId = jfAuth.user.id,
+                jellyfinToken = jfAuth.accessToken,
+                avatarUrl = jfAuth.user.primaryImageTag?.let {
+                    MediaImageUrls.jellyfinUserAvatar(activeJfBase, jfAuth.user.id)
+                },
+                avatarColorHex = pickNetflixAvatarColor(jfAuth.user.name),
+                seerrCookie = prefs.cachedSeerrCookie,
+                seerrUserId = seerrUserId,
+                isAdmin = jfAuth.user.policy?.isAdministrator == true,
+                preferredAudioLang = serverCfg?.audioLanguagePreference?.takeIf { it.isNotBlank() },
+                preferredSubtitleLang = serverCfg?.subtitleLanguagePreference?.takeIf { it.isNotBlank() },
+                subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(
+                    serverCfg?.subtitleMode
+                ),
+                playDefaultAudioTrack = serverCfg?.playDefaultAudioTrack ?: true
+            )
+            // The stored copy: PIN-locked profiles come back with hasPin and are not active yet.
+            prefs.upsertAndActivateProfile(profile)
         }
-        // AuthenticateByName returns the user's Configuration. If it ever doesn't, the sync that runs
-        // once this profile is active fills the track defaults in (a lookup here would still go out
-        // with the previous profile's token).
-        val serverCfg = jfAuth.user.configuration
-        val profile = UserProfile(
-            id = jfAuth.user.id,
-            name = jfAuth.user.name,
-            jellyfinUserId = jfAuth.user.id,
-            jellyfinToken = jfAuth.accessToken,
-            avatarUrl = jfAuth.user.primaryImageTag?.let {
-                MediaImageUrls.jellyfinUserAvatar(activeJfBase, jfAuth.user.id)
-            },
-            avatarColorHex = pickNetflixAvatarColor(jfAuth.user.name),
-            seerrCookie = prefs.cachedSeerrCookie,
-            seerrUserId = seerrUserId,
-            isAdmin = jfAuth.user.policy?.isAdministrator == true,
-            preferredAudioLang = serverCfg?.audioLanguagePreference?.takeIf { it.isNotBlank() },
-            preferredSubtitleLang = serverCfg?.subtitleLanguagePreference?.takeIf { it.isNotBlank() },
-            subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(serverCfg?.subtitleMode),
-            playDefaultAudioTrack = serverCfg?.playDefaultAudioTrack ?: true
-        )
-        // The stored copy: PIN-locked profiles come back with hasPin and are not active yet.
-        prefs.upsertAndActivateProfile(profile)
-    }
 
     suspend fun initiateQuickConnect(): Result<JellyfinQuickConnectState> = runCatchingCancellable {
         val seerrQc = if (prefs.isSeerrConfigured) {
             runCatchingCancellable { seerrApi.initiateQuickConnect() }.getOrNull()
-        } else null
+        } else {
+            null
+        }
         if (seerrQc != null) {
             JellyfinQuickConnectState(
                 secret = seerrQc.secret,
@@ -214,49 +219,56 @@ class AuthRepository @Inject constructor(
             }
     }
 
-    private suspend fun pollAndCompleteQuickConnectInternal(secret: String): Result<UserProfile?> = runCatchingCancellable {
-        val seerrCheck = if (prefs.isSeerrConfigured) {
-            runCatchingCancellable { seerrApi.checkQuickConnect(secret) }.getOrNull()
-        } else null
-        val isReady = seerrCheck?.authenticated ?: jellyfinApi.checkQuickConnect(secret).authenticated
-        if (!isReady) return@runCatchingCancellable null
+    private suspend fun pollAndCompleteQuickConnectInternal(secret: String): Result<UserProfile?> =
+        runCatchingCancellable {
+            val seerrCheck = if (prefs.isSeerrConfigured) {
+                runCatchingCancellable { seerrApi.checkQuickConnect(secret) }.getOrNull()
+            } else {
+                null
+            }
+            val isReady = seerrCheck?.authenticated ?: jellyfinApi.checkQuickConnect(secret).authenticated
+            if (!isReady) return@runCatchingCancellable null
 
-        prefs.setImmediateSeerrCookie(null)
-        prefs.setImmediateSeerrUserId(null)
-        val jfAuth = jellyfinApi.authenticateWithQuickConnect(
-            JellyfinQuickConnectAuthRequest(secret = secret)
-        )
-        val seerrUserId = if (prefs.isSeerrConfigured) {
-            runCatchingCancellable {
-                seerrApi.authenticateQuickConnect(SeerrQuickConnectAuthRequest(secret = secret))
-            }.getOrNull()?.id
-        } else null
+            prefs.setImmediateSeerrCookie(null)
+            prefs.setImmediateSeerrUserId(null)
+            val jfAuth = jellyfinApi.authenticateWithQuickConnect(
+                JellyfinQuickConnectAuthRequest(secret = secret)
+            )
+            val seerrUserId = if (prefs.isSeerrConfigured) {
+                runCatchingCancellable {
+                    seerrApi.authenticateQuickConnect(SeerrQuickConnectAuthRequest(secret = secret))
+                }.getOrNull()?.id
+            } else {
+                null
+            }
 
-        val activeJfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
-        // AuthenticateByName returns the user's Configuration. If it ever doesn't, the sync that runs
-        // once this profile is active fills the track defaults in (a lookup here would still go out
-        // with the previous profile's token).
-        val serverCfg = jfAuth.user.configuration
-        val profile = UserProfile(
-            id = jfAuth.user.id,
-            name = jfAuth.user.name,
-            jellyfinUserId = jfAuth.user.id,
-            jellyfinToken = jfAuth.accessToken,
-            avatarUrl = jfAuth.user.primaryImageTag?.let {
-                MediaImageUrls.jellyfinUserAvatar(activeJfBase, jfAuth.user.id)
-            },
-            avatarColorHex = pickNetflixAvatarColor(jfAuth.user.name),
-            seerrCookie = prefs.cachedSeerrCookie,
-            seerrUserId = seerrUserId,
-            isAdmin = jfAuth.user.policy?.isAdministrator == true,
-            preferredAudioLang = serverCfg?.audioLanguagePreference?.takeIf { it.isNotBlank() },
-            preferredSubtitleLang = serverCfg?.subtitleLanguagePreference?.takeIf { it.isNotBlank() },
-            subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(serverCfg?.subtitleMode),
-            playDefaultAudioTrack = serverCfg?.playDefaultAudioTrack ?: true
-        )
-        // The stored copy: PIN-locked profiles come back with hasPin and are not active yet.
-        prefs.upsertAndActivateProfile(profile)
-    }
+            val activeJfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
+            // AuthenticateByName returns the user's Configuration. If it ever doesn't, the sync that runs
+            // once this profile is active fills the track defaults in (a lookup here would still go out
+            // with the previous profile's token).
+            val serverCfg = jfAuth.user.configuration
+            val profile = UserProfile(
+                id = jfAuth.user.id,
+                name = jfAuth.user.name,
+                jellyfinUserId = jfAuth.user.id,
+                jellyfinToken = jfAuth.accessToken,
+                avatarUrl = jfAuth.user.primaryImageTag?.let {
+                    MediaImageUrls.jellyfinUserAvatar(activeJfBase, jfAuth.user.id)
+                },
+                avatarColorHex = pickNetflixAvatarColor(jfAuth.user.name),
+                seerrCookie = prefs.cachedSeerrCookie,
+                seerrUserId = seerrUserId,
+                isAdmin = jfAuth.user.policy?.isAdministrator == true,
+                preferredAudioLang = serverCfg?.audioLanguagePreference?.takeIf { it.isNotBlank() },
+                preferredSubtitleLang = serverCfg?.subtitleLanguagePreference?.takeIf { it.isNotBlank() },
+                subtitleSelectionMode = com.seerflix.tv.core.player.SubtitleTrackSelector.fromJellyfinSubtitleMode(
+                    serverCfg?.subtitleMode
+                ),
+                playDefaultAudioTrack = serverCfg?.playDefaultAudioTrack ?: true
+            )
+            // The stored copy: PIN-locked profiles come back with hasPin and are not active yet.
+            prefs.upsertAndActivateProfile(profile)
+        }
 
     /**
      * Pulls Jellyfin's `/Users/{userId}` configuration (AudioLanguagePreference,
@@ -290,12 +302,16 @@ class AuthRepository @Inject constructor(
             runCatchingCancellable { seerrApi.getMeFromSession() }.getOrNull()
                 ?.takeIf { it.jellyfinUsername == null || it.jellyfinUsername.equals(profile.name, ignoreCase = true) }
                 ?.id
-        } else null
+        } else {
+            null
+        }
         val id = fromSession ?: if (prefs.cachedSeerrApiKey.isNotBlank()) {
             runCatchingCancellable { seerrApi.listUsers() }.getOrNull()?.results
                 ?.firstOrNull { sameJellyfinId(it.jellyfinUserId, profile.jellyfinUserId) }
                 ?.id
-        } else null
+        } else {
+            null
+        }
         if (id != null) prefs.updateProfileSeerrUserId(profile.id, id)
     }
 
@@ -386,7 +402,7 @@ class AuthRepository @Inject constructor(
             0xFF0071EBL, // Cobalt Blue
             0xFFE87C03L, // Amber
             0xFF46D369L, // Emerald
-            0xFF9B51E0L  // Violet
+            0xFF9B51E0L // Violet
         )
         // floorMod: Int.MIN_VALUE.absoluteValue is still negative and would index out of bounds.
         val idx = Math.floorMod(name.hashCode(), palette.size)

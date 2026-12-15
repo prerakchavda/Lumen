@@ -193,4 +193,3 @@ private val DRIFT_ALIGNMENTS = listOf(
     Alignment.TopEnd,
     Alignment.TopStart
 )
-

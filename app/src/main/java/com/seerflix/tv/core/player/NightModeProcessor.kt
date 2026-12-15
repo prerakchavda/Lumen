@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -26,7 +27,6 @@ import kotlin.math.tanh
  * dependencies, so it is unit-tested directly; [NightModeProcessor] adapts it to Media3.
  */
 class NightModeCompressor {
-    private var sampleRate = 48_000
     private var channels = 2
 
     /** Channel count the compressor is configured for. */
@@ -41,11 +41,11 @@ class NightModeCompressor {
     var enabled: Boolean = false
 
     fun configure(sampleRate: Int, channels: Int) {
-        this.sampleRate = sampleRate.coerceAtLeast(1)
+        val rate = sampleRate.coerceAtLeast(1)
         this.channels = channels.coerceAtLeast(1)
-        attackCoef = exp(-1f / (this.sampleRate * ATTACK_MS / 1000f))
-        releaseCoef = exp(-1f / (this.sampleRate * RELEASE_MS / 1000f))
-        mixStep = 1f / (this.sampleRate * MIX_RAMP_MS / 1000f)
+        attackCoef = exp(-1f / (rate * ATTACK_MS / MS_PER_SECOND))
+        releaseCoef = exp(-1f / (rate * RELEASE_MS / MS_PER_SECOND))
+        mixStep = 1f / (rate * MIX_RAMP_MS / MS_PER_SECOND)
         reset()
     }
 
@@ -61,8 +61,8 @@ class NightModeCompressor {
     fun process(samples: FloatArray, frames: Int) {
         if (isBypassed) return
         val ch = channels
-        val hasCenter = ch >= 3 && ch != 4
-        val hasLfe = ch >= 6
+        val hasCenter = ch >= THREE_FRONT && ch != QUAD
+        val hasLfe = ch >= SURROUND_51
         val target = if (enabled) 1f else 0f
         for (f in 0 until frames) {
             val base = f * ch
@@ -70,18 +70,7 @@ class NightModeCompressor {
             if (mix != target) {
                 mix = if (mix < target) (mix + mixStep).coerceAtMost(1f) else (mix - mixStep).coerceAtLeast(0f)
             }
-            // Detector: peak across channels after the dialogue / LFE balance.
-            var peak = 0f
-            for (c in 0 until ch) {
-                val weight = channelWeight(c, hasCenter = hasCenter, hasLfe = hasLfe)
-                val v = abs(samples[base + c] * weight)
-                if (v > peak) peak = v
-            }
-            envelope = if (peak > envelope) {
-                attackCoef * envelope + (1f - attackCoef) * peak
-            } else {
-                releaseCoef * envelope + (1f - releaseCoef) * peak
-            }
+            updateEnvelope(samples, base, hasCenter, hasLfe)
             val gain = compressorGain(envelope)
             for (c in 0 until ch) {
                 val dry = samples[base + c]
@@ -92,6 +81,17 @@ class NightModeCompressor {
         }
     }
 
+    /** Detect the peak after dialogue and LFE balancing, then smooth it across frames. */
+    private fun updateEnvelope(samples: FloatArray, base: Int, hasCenter: Boolean, hasLfe: Boolean) {
+        var peak = 0f
+        for (channel in 0 until channels) {
+            val sample = abs(samples[base + channel] * channelWeight(channel, hasCenter, hasLfe))
+            if (sample > peak) peak = sample
+        }
+        val coefficient = if (peak > envelope) attackCoef else releaseCoef
+        envelope = coefficient * envelope + (1f - coefficient) * peak
+    }
+
     companion object {
         const val THRESHOLD_DB = -28f
         const val RATIO = 3.5f
@@ -100,24 +100,26 @@ class NightModeCompressor {
         const val RELEASE_MS = 180f
         const val MIX_RAMP_MS = 60f
         const val CEILING = 0.89f // about -1 dBFS
+        private const val LFE_INDEX = 3
+        private const val DB_BASE = 10f
+        private const val DB_PER_DECADE = 20f
         private const val KNEE = 0.6f
         private val CENTER_GAIN = dbToLinear(4f)
         private val LFE_GAIN = dbToLinear(-6f)
         private val MAKEUP = dbToLinear(MAKEUP_DB)
 
-        fun dbToLinear(db: Float): Float = 10f.pow(db / 20f)
+        fun dbToLinear(db: Float): Float = DB_BASE.pow(db / DB_PER_DECADE)
 
         /** Android / Media3 channel order: FL, FR, FC (3ch/5ch/5.1/7.1), LFE (5.1/7.1), surrounds. */
         internal fun channelWeight(channel: Int, hasCenter: Boolean = true, hasLfe: Boolean = true): Float = when {
             channel == 2 && hasCenter -> CENTER_GAIN
-            channel == 3 && hasLfe -> LFE_GAIN
+            channel == LFE_INDEX && hasLfe -> LFE_GAIN
             else -> 1f
         }
 
         /** Linear gain for a detector level: compress above the threshold, then apply make-up gain. */
         internal fun compressorGain(level: Float): Float {
-            if (level <= 1e-6f) return MAKEUP
-            val levelDb = 20f * log10(level)
+            val levelDb = if (level > 0f) DB_PER_DECADE * log10(level) else THRESHOLD_DB
             if (levelDb <= THRESHOLD_DB) return MAKEUP
             val outDb = THRESHOLD_DB + (levelDb - THRESHOLD_DB) / RATIO
             return dbToLinear(outDb - levelDb) * MAKEUP
@@ -134,7 +136,7 @@ class NightModeCompressor {
     }
 }
 
-/** Media3 adapter for [NightModeCompressor]. Like every AudioProcessor, it does nothing on HDMI bitstream passthrough. */
+/** [NightModeCompressor] adapter. HDMI bitstream passthrough skips audio processing. */
 @OptIn(UnstableApi::class)
 class NightModeProcessor : BaseAudioProcessor() {
     private val compressor = NightModeCompressor()
@@ -168,26 +170,16 @@ class NightModeProcessor : BaseAudioProcessor() {
         // Defensive: never step through a buffer with a channel count the compressor wasn't set up for.
         if (channels != compressor.channelCount) compressor.configure(inputAudioFormat.sampleRate, channels)
         val in16 = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT
-        val bytesPerSample = if (in16) 2 else 4
+        val bytesPerSample = if (in16) Short.SIZE_BYTES else Float.SIZE_BYTES
         val samples = remaining / bytesPerSample
         val frames = samples / channels
         if (scratch.size < samples) scratch = FloatArray(samples)
         val src = inputBuffer.order(ByteOrder.nativeOrder())
-        if (in16) {
-            for (i in 0 until samples) scratch[i] = src.getShort().toFloat() / 32768f
-        } else {
-            for (i in 0 until samples) scratch[i] = src.getFloat()
-        }
+        src.readPcm(scratch, samples, in16)
         // Any trailing partial frame (never expected) is passed through untouched below.
         compressor.process(scratch, frames)
         out.order(ByteOrder.nativeOrder())
-        if (in16) {
-            for (i in 0 until samples) {
-                out.putShort((scratch[i] * 32767f).coerceIn(-32768f, 32767f).toInt().toShort())
-            }
-        } else {
-            for (i in 0 until samples) out.putFloat(scratch[i])
-        }
+        out.writePcm(scratch, samples, in16)
         while (src.hasRemaining()) out.put(src.get())
         out.flip()
     }

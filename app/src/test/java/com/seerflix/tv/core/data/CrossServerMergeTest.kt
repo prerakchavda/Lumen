@@ -171,7 +171,9 @@ class CrossServerMergeTest {
 
     @Test
     fun `a title only the other server has is kept with its scoped id`() {
-        val merged = CrossServerMerge.mergeLibrary(listOf(emptyList(), onFriend(movie("f-only", "Only There", tmdb = "77"))))
+        val merged = CrossServerMerge.mergeLibrary(
+            listOf(emptyList(), onFriend(movie("f-only", "Only There", tmdb = "77")))
+        )
         assertEquals(listOf("s1a2b3~f-only"), merged.items.map { it.id })
         assertEquals(friend, ServerScopedId.serverOf(merged.items.single().id))
     }
@@ -180,8 +182,10 @@ class CrossServerMergeTest {
 
     @Test
     fun `resume position comes from whichever server was played most recently`() {
-        val homeOld = JellyfinUserDataDto(playbackPositionTicks = 1_000L, lastPlayedDate = "2026-11-01T20:00:00.0000000Z")
-        val friendNew = JellyfinUserDataDto(playbackPositionTicks = 9_000L, lastPlayedDate = "2026-11-10T21:30:00.0000000Z")
+        val homeOld =
+            JellyfinUserDataDto(playbackPositionTicks = 1_000L, lastPlayedDate = "2026-11-01T20:00:00.0000000Z")
+        val friendNew =
+            JellyfinUserDataDto(playbackPositionTicks = 9_000L, lastPlayedDate = "2026-11-10T21:30:00.0000000Z")
 
         val merged = CrossServerMerge.mergeLibrary(
             listOf(
@@ -209,7 +213,8 @@ class CrossServerMergeTest {
 
     @Test
     fun `played state follows the most recent play and a copy never played does not count`() {
-        val finishedAtFriends = JellyfinUserDataDto(played = true, playbackPositionTicks = 0L, lastPlayedDate = "2026-11-10T21:30:00Z")
+        val finishedAtFriends =
+            JellyfinUserDataDto(played = true, playbackPositionTicks = 0L, lastPlayedDate = "2026-11-10T21:30:00Z")
         val halfwayAtHome = JellyfinUserDataDto(playbackPositionTicks = 5_000L, lastPlayedDate = "2026-11-02T10:00:00Z")
         val neverPlayed = JellyfinUserDataDto()
 
@@ -249,11 +254,21 @@ class CrossServerMergeTest {
         ).links
 
         val homeResume = listOf(
-            movie("h-matrix", "The Matrix", tmdb = "603", userData = JellyfinUserDataDto(100L, lastPlayedDate = "2026-11-03T10:00:00Z")),
+            movie(
+                "h-matrix",
+                "The Matrix",
+                tmdb = "603",
+                userData = JellyfinUserDataDto(100L, lastPlayedDate = "2026-11-03T10:00:00Z")
+            ),
             episode("h-s1e2", "h-show", 1, 2, JellyfinUserDataDto(200L, lastPlayedDate = "2026-11-09T10:00:00Z"))
         )
         val friendResume = onFriend(
-            movie("f-matrix", "The Matrix", tmdb = "603", userData = JellyfinUserDataDto(900L, lastPlayedDate = "2026-11-11T10:00:00Z")),
+            movie(
+                "f-matrix",
+                "The Matrix",
+                tmdb = "603",
+                userData = JellyfinUserDataDto(900L, lastPlayedDate = "2026-11-11T10:00:00Z")
+            ),
             // Same episode of the same (linked) series, older progress.
             episode("f-s1e2", "f-show", 1, 2, JellyfinUserDataDto(50L, lastPlayedDate = "2026-11-01T10:00:00Z")),
             // An episode only in progress there.
@@ -318,7 +333,10 @@ class CrossServerMergeTest {
     @Test
     fun `a series on both servers is one title and its seasons are the union of both`() {
         val merged = CrossServerMerge.mergeLibrary(
-            listOf(listOf(series("h-show", "Show", tmdb = "100")), onFriend(series("f-show", "Show", tvdb = "9", tmdb = "100")))
+            listOf(
+                listOf(series("h-show", "Show", tmdb = "100")),
+                onFriend(series("f-show", "Show", tvdb = "9", tmdb = "100"))
+            )
         )
         assertEquals(listOf("h-show"), merged.items.map { it.id })
 
@@ -342,12 +360,24 @@ class CrossServerMergeTest {
     @Test
     fun `episodes missing on one server are filled in from the other`() {
         val home = listOf(
-            episode("h-e1", "h-show", 1, 1, JellyfinUserDataDto(played = true, lastPlayedDate = "2026-11-01T10:00:00Z")),
+            episode(
+                "h-e1",
+                "h-show",
+                1,
+                1,
+                JellyfinUserDataDto(played = true, lastPlayedDate = "2026-11-01T10:00:00Z")
+            ),
             episode("h-e2", "h-show", 1, 2),
             episode("h-e4", "h-show", 1, 4)
         )
         val other = onFriend(
-            episode("f-e2", "f-show", 1, 2, JellyfinUserDataDto(playbackPositionTicks = 300L, lastPlayedDate = "2026-11-08T10:00:00Z")),
+            episode(
+                "f-e2",
+                "f-show",
+                1,
+                2,
+                JellyfinUserDataDto(playbackPositionTicks = 300L, lastPlayedDate = "2026-11-08T10:00:00Z")
+            ),
             episode("f-e3", "f-show", 1, 3),
             episode("f-e5", "f-show", 1, 5)
         )

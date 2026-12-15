@@ -12,20 +12,21 @@ import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.ExternalSubtitleFile
 import com.seerflix.tv.core.model.FrameRateMatchMode
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.SeriesTrackChoice
-import com.seerflix.tv.core.model.WatchTimeRules
-import java.time.LocalDateTime
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleSelectionMode
+import com.seerflix.tv.core.model.TICKS_PER_MS
+import com.seerflix.tv.core.model.TICKS_PER_SECOND
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.VideoResizeMode
+import com.seerflix.tv.core.model.WatchTimeRules
+import com.seerflix.tv.core.network.JellyfinSocketClient
+import com.seerflix.tv.core.network.ServerEvent
 import com.seerflix.tv.core.network.SessionPreferences
-import com.seerflix.tv.core.player.AssCue
-import com.seerflix.tv.core.player.AssSubtitleParser
-import com.seerflix.tv.core.player.AudioDelayProcessor
 import com.seerflix.tv.core.player.ExternalPlayerHelper
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.NextEpisodeInfo
@@ -36,29 +37,25 @@ import com.seerflix.tv.core.player.QueueEntry
 import com.seerflix.tv.core.player.SubtitleTrackSelector
 import com.seerflix.tv.core.player.SyncPlayAction
 import com.seerflix.tv.core.player.SyncPlayManager
-import com.seerflix.tv.core.network.JellyfinSocketClient
-import com.seerflix.tv.core.network.ServerEvent
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.filterIsInstance
 import com.seerflix.tv.core.player.YouTubeTrailerResolver
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
+import java.time.LocalDateTime
 import javax.inject.Inject
 
 @HiltViewModel
@@ -83,14 +80,24 @@ class PlayerViewModel @Inject constructor(
         get() = prefs.cachedSoftwareAudioDecoding
 
     private val initialItemId: String = savedStateHandle.get<String>("itemId").orEmpty()
-    private val initialMediaSourceId: String? = savedStateHandle.get<String>("mediaSourceId")?.takeIf { it.isNotBlank() }
-    private val initialAudioStreamIndex: Int? = savedStateHandle.get<String>("audioIndex")?.toIntOrNull()?.takeIf { it >= 0 }
+    private val initialMediaSourceId: String? = savedStateHandle.get<String>(
+        "mediaSourceId"
+    )?.takeIf { it.isNotBlank() }
+    private val initialAudioStreamIndex: Int? = savedStateHandle.get<String>("audioIndex")?.toIntOrNull()?.takeIf {
+        it >= 0
+    }
+
     /** A Jellyfin subtitle index, [PlayerTrackSelection.SUBTITLE_OFF], or null (automatic). */
     private val initialSubtitleSelection: Int? = savedStateHandle.get<String>("subtitleIndex")?.toIntOrNull()
         ?.takeIf { it >= 0 || it == PlayerTrackSelection.SUBTITLE_OFF }
-    private val trailerYoutubeKey: String? = savedStateHandle.get<String>("youtubeKey")?.takeIf { it.isNotBlank() && it != "none" }
-    private val localTrailerId: String? = savedStateHandle.get<String>("localTrailerId")?.takeIf { it.isNotBlank() && it != "none" }
+    private val trailerYoutubeKey: String? = savedStateHandle.get<String>("youtubeKey")?.takeIf {
+        it.isNotBlank() && it != "none"
+    }
+    private val localTrailerId: String? = savedStateHandle.get<String>("localTrailerId")?.takeIf {
+        it.isNotBlank() && it != "none"
+    }
     private val trailerTitle: String? = savedStateHandle.get<String>("title")?.takeIf { it.isNotBlank() }
+
     /** Start position handed over by "Play on" from another app or by a SyncPlay group. */
     private val initialStartMs: Long? = savedStateHandle.get<String>("startMs")?.toLongOrNull()?.takeIf { it >= 0L }
     private val startFromBeginning: Boolean = savedStateHandle.get<String>("fromStart") == "true"
@@ -108,6 +115,8 @@ class PlayerViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         PlayerUiState(audioPassthroughEnabled = prefs.cachedAudioPassthroughEnabled)
     )
+    private val offsets = PlaybackOffsets(_uiState)
+    private val settings = PlaybackSettingsCoordinator(viewModelScope, _uiState, authRepository)
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     /** UI strings for the active profile's language, read when a message is produced. */
@@ -115,7 +124,6 @@ class PlayerViewModel @Inject constructor(
         get() = stringsForLanguage(prefs.cachedUiLanguage)
 
     private var activeUserId: String = ""
-    private var activeSeriesTmdbId: Int? = null
     private var consecutiveAutoplayedEpisodes: Int = 0
 
     /** Watch-time limit / bedtime of the profile playing. */
@@ -123,27 +131,20 @@ class PlayerViewModel @Inject constructor(
 
     /** The in-flight item/trailer load; a newer load cancels it so a stale result can't win. */
     private var loadJob: Job? = null
+
     /** The item the last loadItem() asked for (differs from session.itemId while it loads or after it failed). */
     private var requestedItemId: String? = null
+
     /** True when onPlaybackError pinned a transcode quality; the next item starts at AUTO again. */
     private var qualityPinnedByError = false
+
     /** Item+source key that already fell back from silent/failed DirectPlay audio to server audio transcode. */
     private var audioTranscodeFallbackKey: String? = null
-    private var assLoadJob: Job? = null
 
-    /** Episodes-drawer data is not needed to start playback; it loads a few seconds later or on open. */
-    private var drawerJob: Job? = null
-    private var pendingDrawerRequest: Pair<String, String?>? = null
     private val cinemaIntroQueue = com.seerflix.tv.core.player.CinemaIntroQueue()
-    /** Season loads of the episodes drawer; a newer pick cancels the previous request. */
-    private var drawerSeasonJob: Job? = null
-    /** Remote subtitle search / download for the current item; cancelled when another item loads. */
-    private var remoteSubtitleSearchJob: Job? = null
-    private var remoteSubtitleDownloadJob: Job? = null
+
     /** Timed clear of [PlayerUiState.feedbackMessage]. */
     private var feedbackJob: Job? = null
-    /** Play session already reported as stopped: no further progress / stop reports for it. */
-    private var stoppedPlaySessionId: String? = null
 
     /**
      * Where playback was when the player screen left composition while this ViewModel stayed in
@@ -178,19 +179,54 @@ class PlayerViewModel @Inject constructor(
         )
         return true
     }
-    /** Play session handed to an external player (reporting restarts if playback resumes here). */
-    private var externalHandoffPlaySessionId: String? = null
-    /** Play session stopped when the app moved to the background (restarts only if explicitly unpaused). */
-    private var backgroundStoppedPlaySessionId: String? = null
+
     /** Whether the last loadItem() asked to skip Cinema Intros / was an intro clip (for Retry). */
     private var requestedSkipCinemaIntros = false
     private var requestedIsCinemaIntroClip = false
-    /** Timed hide of the channel info banner. */
-    private var channelBannerJob: Job? = null
+
     /** Whether the current play session's subtitle pick has been applied to its tracks. */
     private var subtitlePickApplied = false
+
     /** The "now playing" entry this ViewModel published (a newer player may have replaced it). */
     private var ownNowPlaying: QueueEntry? = null
+
+    private val drawer = PlayerEpisodeDrawerCoordinator(viewModelScope, _uiState, catalogRepository) { activeUserId }
+    private val reporting = PlayerReportingCoordinator(
+        _uiState,
+        playbackManager,
+        traktAccount,
+        { activeUserId },
+        { drawer.seriesTmdbId },
+        catalogRepository::invalidateDetailsCache
+    )
+    private val remoteSubtitles = PlayerRemoteSubtitleCoordinator(
+        viewModelScope,
+        _uiState,
+        playbackManager,
+        { strings }
+    ) { itemId, position, existingTracks ->
+        reportStopped(position)
+        loadItem(itemId, resumeOverrideMs = position, preselectNewSubtitleExcluding = existingTracks)
+    }
+
+    private val assSubtitles = PlayerAssSubtitleCoordinator(viewModelScope, _uiState, mediaHttpClient)
+    private val liveChannels = PlayerLiveChannelCoordinator(
+        viewModelScope,
+        _uiState,
+        authRepository,
+        { strings },
+        { message -> showFeedback(message) },
+        { position, report -> reportStopped(position, report) }
+    ) { id ->
+        loadItem(
+            itemId = id,
+            mediaSourceIdOverride = null,
+            burnInSubtitleOverride = null,
+            audioStreamIndexOverride = null,
+            resumeOverrideMs = 0L,
+            skipCinemaIntros = true
+        )
+    }
 
     init {
         // Live TV: the score of a game on the channel being watched (banner and controls).
@@ -200,7 +236,9 @@ class PlayerViewModel @Inject constructor(
                     val live = st.session?.takeIf { it.isLiveTv }?.itemId
                     if (live != null && st.showLiveScores && st.liveTvChannels.isNotEmpty()) {
                         listOfNotNull(live, st.previousLiveChannelId)
-                    } else emptyList()
+                    } else {
+                        emptyList()
+                    }
                 }
                 .distinctUntilChanged()
                 .collectLatest { channelIds ->
@@ -227,15 +265,17 @@ class PlayerViewModel @Inject constructor(
         // A trailer player has nothing to do with the app-wide play queue (an earlier Play All /
         // Shuffle may still be in it): no queue Next / Previous on trailers.
         val isTrailerPlayer = !trailerYoutubeKey.isNullOrBlank() || !localTrailerId.isNullOrBlank()
-        if (!isTrailerPlayer) viewModelScope.launch {
-            playbackQueueManager.state.collect { q ->
-                _uiState.update {
-                    it.copy(
-                        hasQueueNext = q.hasNext,
-                        hasQueuePrevious = q.hasPrevious,
-                        queuePositionLabel = q.positionLabel,
-                        queueNextTitle = q.nextEntry?.title
-                    )
+        if (!isTrailerPlayer) {
+            viewModelScope.launch {
+                playbackQueueManager.state.collect { q ->
+                    _uiState.update {
+                        it.copy(
+                            hasQueueNext = q.hasNext,
+                            hasQueuePrevious = q.hasPrevious,
+                            queuePositionLabel = q.positionLabel,
+                            queueNextTitle = q.nextEntry?.title
+                        )
+                    }
                 }
             }
         }
@@ -350,14 +390,20 @@ class PlayerViewModel @Inject constructor(
         val audio = SubtitleTrackSelector.normalizeLanguage(audioLang)
         val subtitle = if (subtitleLang == SeriesTrackChoice.SUBTITLES_OFF) {
             SeriesTrackChoice.SUBTITLES_OFF
-        } else SubtitleTrackSelector.normalizeLanguage(subtitleLang)
+        } else {
+            SubtitleTrackSelector.normalizeLanguage(subtitleLang)
+        }
         if (audio == null && subtitle == null && speed == null) return
         viewModelScope.launch {
             val profileId = authRepository.activeProfileFlow.first()?.id ?: return@launch
             authRepository.updateProfile(profileId) {
                 it.copy(
                     seriesTrackChoices = com.seerflix.tv.core.model.UserProfile.withSeriesTrackChoice(
-                        it.seriesTrackChoices, seriesId, audio, subtitle, speed
+                        it.seriesTrackChoices,
+                        seriesId,
+                        audio,
+                        subtitle,
+                        speed
                     )
                 )
             }
@@ -419,15 +465,15 @@ class PlayerViewModel @Inject constructor(
         requestedSkipCinemaIntros = skipCinemaIntros
         requestedIsCinemaIntroClip = isCinemaIntroClip
         if (!isSameItem) {
-            assLoadJob?.cancel()
+            assSubtitles.cancel()
             // A late search result / download must not act on the next item.
-            remoteSubtitleSearchJob?.cancel()
-            remoteSubtitleDownloadJob?.cancel()
+            remoteSubtitles.cancel()
             if (!isCinemaIntroClip) playbackQueueManager.syncToItem(itemId)
         }
         // Captured now: once the old stream is stopped its (empty) tracks no longer say what was on.
         val stateAtRequest = _uiState.value
-        val keepAssOverlay = isSameItem && subtitleSelection == KEEP_SUBTITLE && preselectNewSubtitleExcluding == null &&
+        val keepAssOverlay = isSameItem && subtitleSelection == KEEP_SUBTITLE &&
+            preselectNewSubtitleExcluding == null &&
             stateAtRequest.activeAssSubtitleIndex != null && stateAtRequest.burnInSubtitleIndex == null
         val subtitleChoice: Int? = when {
             subtitleSelection != KEEP_SUBTITLE -> subtitleSelection
@@ -448,7 +494,9 @@ class PlayerViewModel @Inject constructor(
         val quality = if (!isSameItem && qualityPinnedByError && qualityOverride == _uiState.value.selectedQuality) {
             qualityPinnedByError = false
             QualityPreset.AUTO
-        } else qualityOverride
+        } else {
+            qualityOverride
+        }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update {
@@ -472,7 +520,7 @@ class PlayerViewModel @Inject constructor(
                     cinemaIntroTotal = if (isCinemaIntroClip) it.cinemaIntroTotal else 0
                 )
             }
-            if (!keepAssOverlay) assLoadJob?.cancel()
+            if (!keepAssOverlay) assSubtitles.cancel()
             val profile = authRepository.activeProfileFlow.first()
             if (profile == null || profile.jellyfinUserId.isBlank()) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = strings.playerNoProfile) }
@@ -506,7 +554,9 @@ class PlayerViewModel @Inject constructor(
             // Only the picker's choice for the item the player was opened with goes to PlaybackInfo.
             val resolvedInitialSubIndex = if (!isSameItem && itemId == initialItemId) {
                 initialSubtitleSelection?.takeIf { it >= 0 }
-            } else null
+            } else {
+                null
+            }
             _uiState.update {
                 it.copy(
                     autoplayNextEpisode = profile.autoplayNextEpisode,
@@ -519,10 +569,12 @@ class PlayerViewModel @Inject constructor(
                     subtitlePosition = profile.subtitlePosition,
                     autoSkipIntro = profile.autoSkipIntro,
                     autoSkipRecap = profile.autoSkipRecap,
-                    nightModeEnabled = if (isSameItem) it.nightModeEnabled else {
-                        nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
+                    nightModeEnabled = if (isSameItem) {
+                        it.nightModeEnabled
+                    } else {
+                        settings.nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
                             WatchTimeRules.isNightModeHour(LocalDateTime.now())
-                        profile.nightModeEnabled || nightModeOnByClock
+                        profile.nightModeEnabled || settings.nightModeOnByClock
                     },
                     autoSkipCommercials = profile.autoSkipCommercials,
                     preferAudioDescription = profile.preferAudioDescription,
@@ -582,18 +634,19 @@ class PlayerViewModel @Inject constructor(
                 .onSuccess { prepared ->
                     preparedPlaySessionId = prepared.session.playSessionId
                     val previousSession = _uiState.value.session
+                    val rewindTicks = profile.resumeRewindSeconds * TICKS_PER_SECOND
                     var adjustedSession = if (resumeOverrideMs != null) {
-                        prepared.session.copy(resumeTicks = resumeOverrideMs * 10_000L)
+                        prepared.session.copy(resumeTicks = resumeOverrideMs * TICKS_PER_MS)
                     } else if (!isSameItem && profile.resumeRewindSeconds > 0 && !prepared.session.isLiveTv &&
                         !prepared.session.isTrailer &&
                         // Not back to 0: that would count as starting over (cinema intros, etc.).
-                        prepared.session.resumeTicks > profile.resumeRewindSeconds * 10_000_000L
+                        prepared.session.resumeTicks > rewindTicks
                     ) {
                         // Resuming from the saved position: start a few seconds earlier to pick the thread back up.
-                        prepared.session.copy(
-                            resumeTicks = (prepared.session.resumeTicks - profile.resumeRewindSeconds * 10_000_000L).coerceAtLeast(0L)
-                        )
-                    } else prepared.session
+                        prepared.session.copy(resumeTicks = prepared.session.resumeTicks - rewindTicks)
+                    } else {
+                        prepared.session
+                    }
                     if (isCinemaIntroClip) {
                         adjustedSession = adjustedSession.copy(
                             isCinemaIntro = true,
@@ -657,8 +710,11 @@ class PlayerViewModel @Inject constructor(
 
                     // Version switch: stream indexes are per file, so the previous version's audio /
                     // subtitle is looked up again on this one by language, forced flag, codec, title.
-                    val mappedAudio = versionTrackMatch?.audio?.let { matchVersionTrack(it, adjustedSession.audioTracks) }
-                    val mappedSubtitle = versionTrackMatch?.subtitle?.let { matchVersionTrack(it, adjustedSession.subtitleTracks) }
+                    val mappedAudio = versionTrackMatch?.audio?.let {
+                        matchVersionTrack(it, adjustedSession.audioTracks)
+                    }
+                    val mappedSubtitle =
+                        versionTrackMatch?.subtitle?.let { matchVersionTrack(it, adjustedSession.subtitleTracks) }
                     if (versionTrackMatch != null) {
                         val burnIn = mappedSubtitle?.index?.takeIf { versionTrackMatch.burnIn }
                         val serverAudio = mappedAudio?.index?.takeIf {
@@ -676,7 +732,12 @@ class PlayerViewModel @Inject constructor(
                                 audioStreamIndexOverride = mappedAudio?.index,
                                 forceHls = forceHls || serverAudio != null,
                                 skipCinemaIntros = true,
-                                subtitleSelection = if (burnIn != null) null else mappedSubtitle?.index ?: subtitleChoice
+                                subtitleSelection = if (burnIn != null) {
+                                    null
+                                } else {
+                                    mappedSubtitle?.index
+                                        ?: subtitleChoice
+                                }
                             )
                             return@onSuccess
                         }
@@ -689,10 +750,14 @@ class PlayerViewModel @Inject constructor(
                         adjustedSession.seriesId?.takeIf { it.isNotBlank() }?.let { sid ->
                             profile.seriesTrackChoices.firstOrNull { it.seriesId == sid }
                         }
-                    } else null
+                    } else {
+                        null
+                    }
                     val seriesAudioIndex = if (resolvedAudioIndex == null && mappedAudio == null) {
                         seriesChoice?.audioLang?.let { lang -> seriesAudioTrackIndex(adjustedSession, lang) }
-                    } else null
+                    } else {
+                        null
+                    }
                     if (adjustedSession.isHls && seriesAudioIndex != null &&
                         seriesAudioIndex != adjustedSession.activeAudioStreamIndex
                     ) {
@@ -718,7 +783,9 @@ class PlayerViewModel @Inject constructor(
 
                     // Reloading the same item (quality / version / audio switch): keep the markers we
                     // already had until the fresh lookups complete.
-                    if (previousSession != null && !previousSession.isTrailer && previousSession.itemId == adjustedSession.itemId) {
+                    if (previousSession != null && !previousSession.isTrailer &&
+                        previousSession.itemId == adjustedSession.itemId
+                    ) {
                         adjustedSession = PlaybackSegments.of(previousSession).applyTo(adjustedSession).copy(
                             nextEpisodeId = previousSession.nextEpisodeId,
                             nextEpisodeTitle = previousSession.nextEpisodeTitle
@@ -734,10 +801,7 @@ class PlayerViewModel @Inject constructor(
                             ?.let { lang -> seriesSubtitleSelection(adjustedSession, lang) }
                     // The episodes drawer belongs to the previous series: drop it before it can be opened.
                     if (!isSameItem && previousSession?.seriesId != adjustedSession.seriesId) {
-                        drawerJob?.cancel()
-                        drawerSeasonJob?.cancel()
-                        pendingDrawerRequest = null
-                        activeSeriesTmdbId = null
+                        drawer.reset()
                     }
                     _uiState.update {
                         val seriesChanged = !isSameItem && previousSession?.seriesId != adjustedSession.seriesId
@@ -748,7 +812,8 @@ class PlayerViewModel @Inject constructor(
                             selectedMediaSourceId = adjustedSession.mediaSourceId,
                             selectedAudioStreamIndex = effectiveAudioIndex ?: adjustedSession.activeAudioStreamIndex,
                             requestedAudioStreamIndex = effectiveAudioIndex,
-                            selectedSubtitleStreamIndex = resolvedBurnIn ?: effectiveSubtitleChoice?.takeIf { idx -> idx >= 0 },
+                            selectedSubtitleStreamIndex = resolvedBurnIn
+                                ?: effectiveSubtitleChoice?.takeIf { idx -> idx >= 0 },
                             preselectedSubtitleStreamIndex = effectiveSubtitleChoice,
                             burnInSubtitleIndex = resolvedBurnIn,
                             videoFrameRateHint = prepared.videoFrameRate,
@@ -774,7 +839,7 @@ class PlayerViewModel @Inject constructor(
                     if (adjustedSession.isLiveTv && !isSameItem) {
                         // TiviMate-style info banner whenever a channel starts, and remember it.
                         showChannelBanner(adjustedSession.itemId)
-                        rememberRecentChannel(profile.id, adjustedSession.itemId)
+                        liveChannels.rememberRecentChannel(profile.id, adjustedSession.itemId)
                     }
                     if (adjustedSession.isLiveTv && _uiState.value.liveTvChannels.isEmpty()) {
                         launch(Dispatchers.IO) {
@@ -788,7 +853,9 @@ class PlayerViewModel @Inject constructor(
                     syncPlayManager.localPlayingItemId = SyncPlayManager.normalizeId(adjustedSession.itemId)
                     // Watch Together runs on the home server, which only knows its own items.
                     val onHomeServer = com.seerflix.tv.core.model.ServerScopedId.isHome(adjustedSession.itemId)
-                    if (!isSameItem && !fromSyncPlay && !isCinemaIntroClip && syncPlayManager.isActive && onHomeServer) {
+                    if (!isSameItem && !fromSyncPlay && !isCinemaIntroClip && syncPlayManager.isActive &&
+                        onHomeServer
+                    ) {
                         // Watching together: make this the group's item; the server then tells every
                         // member (us included) to load it and starts playback once all are ready.
                         launch {
@@ -808,9 +875,11 @@ class PlayerViewModel @Inject constructor(
                         }
                     }
                     if (!adjustedSession.seriesId.isNullOrBlank()) {
-                        scheduleDrawerLoad(adjustedSession.seriesId, adjustedSession.seasonId)
+                        drawer.scheduleDrawerLoad(adjustedSession.seriesId, adjustedSession.seasonId)
                     }
-                    if (profile.assSubtitleMode == AssSubtitleMode.STYLED && resolvedBurnIn == null && !keepAssOverlay) {
+                    if (profile.assSubtitleMode == AssSubtitleMode.STYLED && resolvedBurnIn == null &&
+                        !keepAssOverlay
+                    ) {
                         val selectedSub = when {
                             effectiveSubtitleChoice == PlayerTrackSelection.SUBTITLE_OFF -> null
                             effectiveSubtitleChoice != null ->
@@ -820,7 +889,8 @@ class PlayerViewModel @Inject constructor(
                             else -> {
                                 val activeAudio = adjustedSession.audioTracks.firstOrNull {
                                     it.index == (effectiveAudioIndex ?: adjustedSession.activeAudioStreamIndex)
-                                } ?: adjustedSession.audioTracks.firstOrNull { it.isDefault } ?: adjustedSession.audioTracks.firstOrNull()
+                                } ?: adjustedSession.audioTracks.firstOrNull { it.isDefault }
+                                    ?: adjustedSession.audioTracks.firstOrNull()
                                 SubtitleTrackSelector.selectSubtitleTrack(
                                     mode = profile.subtitleSelectionMode,
                                     preferredSubtitleLang = _uiState.value.preferredSubtitleLang,
@@ -833,9 +903,10 @@ class PlayerViewModel @Inject constructor(
                         // Only the selected track itself goes to the styled overlay: an ASS overlay
                         // loaded for a different (e.g. SRT) selection would hide that subtitle.
                         if (selectedSub != null && isAssCodec(selectedSub.codec)) {
-                            adjustedSession.externalSubtitleFiles.firstOrNull { it.index == selectedSub.index }?.let { ext ->
-                                loadAssSubtitleFile(ext)
-                            }
+                            adjustedSession.externalSubtitleFiles
+                                .firstOrNull { it.index == selectedSub.index }?.let { ext ->
+                                    assSubtitles.loadAssSubtitleFile(ext)
+                                }
                         }
                     }
                 }
@@ -865,7 +936,9 @@ class PlayerViewModel @Inject constructor(
     private fun matchVersionTrack(wanted: TrackOption, candidates: List<TrackOption>): TrackOption? {
         val wantedLang = SubtitleTrackSelector.normalizeLanguage(wanted.language)
         return candidates
-            .filter { SubtitleTrackSelector.normalizeLanguage(it.language) == wantedLang && it.isForced == wanted.isForced }
+            .filter {
+                SubtitleTrackSelector.normalizeLanguage(it.language) == wantedLang && it.isForced == wanted.isForced
+            }
             .maxByOrNull { c ->
                 var score = 0
                 if (c.codec != null && c.codec.equals(wanted.codec, ignoreCase = true)) score += 4
@@ -946,8 +1019,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     /** A parent's PIN on the time's-up screen: [minutes] more, then playback picks up again. */
-    suspend fun grantMoreWatchTime(pin: String, minutes: Int, positionMs: Long): com.seerflix.tv.core.player.WatchTimeGrantor.Result {
-        val profileId = watchTime.currentProfileId ?: return com.seerflix.tv.core.player.WatchTimeGrantor.Result.WrongPin
+    suspend fun grantMoreWatchTime(
+        pin: String,
+        minutes: Int,
+        positionMs: Long
+    ): com.seerflix.tv.core.player.WatchTimeGrantor.Result {
+        val profileId = watchTime.currentProfileId
+            ?: return com.seerflix.tv.core.player.WatchTimeGrantor.Result.WrongPin
         val result = watchTimeGrantor.grant(profileId, pin, minutes)
         if (result == com.seerflix.tv.core.player.WatchTimeGrantor.Result.Granted) retryPlayback(positionMs)
         return result
@@ -1054,7 +1132,9 @@ class PlayerViewModel @Inject constructor(
             // A pre-roll that fails to play is skipped: on to the next intro or the movie.
             return
         }
-        if (!session.isTrailer && !session.isCinemaIntro && !session.isHls && currentState.selectedQuality == QualityPreset.AUTO) {
+        if (!session.isTrailer && !session.isCinemaIntro && !session.isHls &&
+            currentState.selectedQuality == QualityPreset.AUTO
+        ) {
             val fallbackQuality = if (session.resolutionLabel?.contains("4K", ignoreCase = true) == true) {
                 QualityPreset.UHD_4K
             } else {
@@ -1082,61 +1162,10 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    private fun autoLoadMatchingAssTrack(session: PlaybackSessionData, preferredLang: String?) {
-        val assFiles = session.externalSubtitleFiles.filter {
-            it.codec.equals("ass", ignoreCase = true) || it.codec.equals("ssa", ignoreCase = true)
-        }
-        if (assFiles.isEmpty()) return
-        val lang = preferredLang?.takeIf { it.isNotBlank() }
-        val preferredMatch = if (lang != null) {
-            // A preferred language with no matching track: don't force a foreign-language track on.
-            assFiles.firstOrNull { it.language?.equals(lang, ignoreCase = true) == true } ?: return
-        } else {
-            assFiles.firstOrNull() ?: return
-        }
-        loadAssSubtitleFile(preferredMatch)
-    }
-
-    private fun loadAssSubtitleFile(extFile: ExternalSubtitleFile) {
-        assLoadJob?.cancel()
-        assLoadJob = viewModelScope.launch {
-            val cues = withContext(Dispatchers.IO) {
-                runCatching {
-                    val req = Request.Builder().url(extFile.url).build()
-                    mediaHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use emptyList<AssCue>()
-                        val body = resp.body ?: return@use emptyList<AssCue>()
-                        val contentLen = body.contentLength()
-                        if (contentLen > MAX_ASS_SUBTITLE_BYTES) return@use emptyList<AssCue>()
-                        val buffer = java.io.ByteArrayOutputStream()
-                        val chunk = ByteArray(8192)
-                        var total = 0L
-                        body.byteStream().use { input ->
-                            while (true) {
-                                val read = input.read(chunk)
-                                if (read <= 0) break
-                                total += read
-                                if (total > MAX_ASS_SUBTITLE_BYTES) return@use emptyList<AssCue>()
-                                buffer.write(chunk, 0, read)
-                            }
-                        }
-                        AssSubtitleParser.parse(buffer.toString(Charsets.UTF_8.name()))
-                    }
-                }.getOrDefault(emptyList())
-            }
-            _uiState.update {
-                it.copy(
-                    activeAssCues = cues,
-                    activeAssSubtitleIndex = if (cues.isNotEmpty()) extFile.index else null
-                )
-            }
-        }
-    }
-
     fun selectExternalAssTrack(extFile: ExternalSubtitleFile?, currentPosMs: Long) {
         val session = _uiState.value.session ?: return
         if (extFile == null) {
-            assLoadJob?.cancel()
+            assSubtitles.cancel()
             val wasBurnIn = _uiState.value.burnInSubtitleIndex != null
             _uiState.update {
                 it.copy(activeAssCues = emptyList(), activeAssSubtitleIndex = null, burnInSubtitleIndex = null)
@@ -1156,7 +1185,7 @@ class PlayerViewModel @Inject constructor(
             reportStopped(currentPosMs)
             loadItem(session.itemId, resumeOverrideMs = currentPosMs, burnInSubtitleOverride = extFile.index)
         } else {
-            loadAssSubtitleFile(extFile)
+            assSubtitles.loadAssSubtitleFile(extFile)
         }
     }
 
@@ -1164,7 +1193,7 @@ class PlayerViewModel @Inject constructor(
         val session = _uiState.value.session
         // The styled track in use, so the new mode keeps showing the same subtitle.
         val previousAssIndex = _uiState.value.activeAssSubtitleIndex
-        if (mode != AssSubtitleMode.STYLED) assLoadJob?.cancel()
+        if (mode != AssSubtitleMode.STYLED) assSubtitles.cancel()
         _uiState.update {
             it.copy(
                 assSubtitleMode = mode,
@@ -1206,7 +1235,7 @@ class PlayerViewModel @Inject constructor(
                         subtitleSelection = burnIn
                     )
                 } else {
-                    autoLoadMatchingAssTrack(session, _uiState.value.preferredSubtitleLang)
+                    assSubtitles.autoLoadMatchingAssTrack(session, _uiState.value.preferredSubtitleLang)
                 }
             }
             AssSubtitleMode.PLAIN -> {
@@ -1253,7 +1282,12 @@ class PlayerViewModel @Inject constructor(
         )
         reportStopped(currentPosMs)
         // Same title, so it keeps its place in the queue (loadItem would otherwise clear it).
-        if (otherCopyId != null) playbackQueueManager.replaceCurrentItemId(otherCopyId, expectedCurrentId = session.itemId)
+        if (otherCopyId != null) {
+            playbackQueueManager.replaceCurrentItemId(
+                otherCopyId,
+                expectedCurrentId = session.itemId
+            )
+        }
         loadItem(
             itemId = otherCopyId ?: session.itemId,
             mediaSourceIdOverride = mediaSourceId,
@@ -1330,13 +1364,10 @@ class PlayerViewModel @Inject constructor(
         if (!launched) {
             // Playback goes on here: report this session as playing again (the hand-off already
             // reported it stopped, after which the server-side reporting drops its progress).
-            if (stoppedPlaySessionId == session.playSessionId) {
-                stoppedPlaySessionId = null
-                reportStart(currentPosMs)
-            }
+            reporting.restartAfterFailedHandoff(session.playSessionId, currentPosMs)
             showFeedback(strings.detailsNoExternalPlayer)
         } else {
-            externalHandoffPlaySessionId = session.playSessionId
+            reporting.markExternalHandoff(session.playSessionId)
         }
     }
 
@@ -1348,11 +1379,11 @@ class PlayerViewModel @Inject constructor(
      */
     fun onExternalPlayerResult(data: Intent?): Long? {
         val session = _uiState.value.session ?: return null
-        if (session.isLiveTv || externalHandoffPlaySessionId != session.playSessionId) return null
-        val positionMs = ExternalPlayerHelper.resultPositionMs(data, runtimeMs = session.runtimeTicks / 10_000L)
+        if (session.isLiveTv || !reporting.isExternalHandoff(session.playSessionId)) return null
+        val positionMs = ExternalPlayerHelper.resultPositionMs(data, runtimeMs = session.runtimeTicks / TICKS_PER_MS)
             ?: return null
         if (!session.isTrailer && !session.isCinemaIntro) {
-            playbackManager.reportStoppedDetached(session, positionMs * 10_000L, buildDefaultReportState(null))
+            reporting.reportExternalPosition(session, positionMs)
         }
         return positionMs
     }
@@ -1370,14 +1401,21 @@ class PlayerViewModel @Inject constructor(
 
     fun notifySyncPlaySeek(positionMs: Long) {
         if (!syncPlayManager.isActive) return
-        viewModelScope.launch { syncPlayManager.requestSeek(positionMs.coerceAtLeast(0L) * 10_000L) }
+        viewModelScope.launch { syncPlayManager.requestSeek(positionMs.coerceAtLeast(0L) * TICKS_PER_MS) }
     }
 
     fun reportSyncPlayState(ready: Boolean, positionMs: Long, isPlaying: Boolean) {
         if (!syncPlayManager.isActive) return
-        val ticks = positionMs.coerceAtLeast(0L) * 10_000L
+        val ticks = positionMs.coerceAtLeast(0L) * TICKS_PER_MS
         viewModelScope.launch {
-            if (ready) syncPlayManager.reportReady(ticks, isPlaying) else syncPlayManager.reportBuffering(ticks, isPlaying)
+            if (ready) {
+                syncPlayManager.reportReady(
+                    ticks,
+                    isPlaying
+                )
+            } else {
+                syncPlayManager.reportBuffering(ticks, isPlaying)
+            }
         }
     }
 
@@ -1395,76 +1433,6 @@ class PlayerViewModel @Inject constructor(
         // The next player (remote Play Now) may already have published its own entry.
         if (playbackQueueManager.nowPlaying === ownNowPlaying) playbackQueueManager.nowPlaying = null
         super.onCleared()
-    }
-
-    /**
-     * The drawer pulls full series details (seasons, possibly TMDB metadata); doing that while the
-     * stream starts competes with it for network and CPU on low-end sticks, so it is deferred.
-     */
-    private fun scheduleDrawerLoad(seriesId: String, currentSeasonId: String?) {
-        drawerJob?.cancel()
-        pendingDrawerRequest = seriesId to currentSeasonId
-        drawerJob = viewModelScope.launch {
-            delay(DRAWER_PRELOAD_DELAY_MS)
-            loadPendingDrawer()
-        }
-    }
-
-    /** Loads the episodes drawer right away if it hasn't been loaded yet (called when it opens). */
-    fun ensureDrawerLoaded() {
-        if (pendingDrawerRequest == null) return
-        drawerJob?.cancel()
-        drawerJob = viewModelScope.launch { loadPendingDrawer() }
-    }
-
-    private suspend fun loadPendingDrawer() {
-        val (seriesId, currentSeasonId) = pendingDrawerRequest ?: return
-        pendingDrawerRequest = null
-        _uiState.update { it.copy(drawerEpisodesLoading = true) }
-        val details = catalogRepository.loadFullDetails(
-            userId = activeUserId,
-            tmdbId = null,
-            jellyfinId = seriesId,
-            mediaType = MediaType.SERIES
-        ).getOrNull()
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        // The queue / autoplay moved to another series while this loaded.
-        if (_uiState.value.session?.seriesId != seriesId) return
-        if (details == null) {
-            _uiState.update { it.copy(drawerEpisodesLoading = false) }
-            return
-        }
-        activeSeriesTmdbId = details.tmdbId
-        val targetSeason = details.seasons.firstOrNull { it.jellyfinSeasonId == currentSeasonId }?.seasonNumber
-            ?: details.seasons.firstOrNull()?.seasonNumber
-            ?: 1
-        _uiState.update {
-            it.copy(
-                drawerSeasons = details.seasons,
-                drawerSelectedSeason = targetSeason
-            )
-        }
-        selectDrawerSeason(targetSeason)
-    }
-
-    fun selectDrawerSeason(seasonNumber: Int) {
-        val seriesId = _uiState.value.session?.seriesId ?: return
-        val season = _uiState.value.drawerSeasons.firstOrNull { it.seasonNumber == seasonNumber }
-        drawerSeasonJob?.cancel()
-        drawerSeasonJob = viewModelScope.launch {
-            _uiState.update { it.copy(drawerSelectedSeason = seasonNumber, drawerEpisodesLoading = true) }
-            val eps = catalogRepository.loadSeasonEpisodes(
-                userId = activeUserId,
-                tmdbId = activeSeriesTmdbId,
-                jellyfinSeriesId = seriesId,
-                jellyfinSeasonId = season?.jellyfinSeasonId,
-                seasonNumber = seasonNumber
-            )
-            ensureActive()
-            // Another series started meanwhile: these episodes belong to the previous one.
-            if (_uiState.value.session?.seriesId != seriesId) return@launch
-            _uiState.update { it.copy(drawerEpisodes = eps, drawerEpisodesLoading = false) }
-        }
     }
 
     fun selectQuality(preset: QualityPreset, currentPosMs: Long) {
@@ -1504,7 +1472,7 @@ class PlayerViewModel @Inject constructor(
     ) {
         val session = _uiState.value.session ?: return
         if (session.isTrailer) return
-        assLoadJob?.cancel()
+        assSubtitles.cancel()
         _uiState.update { it.copy(activeAssCues = emptyList(), activeAssSubtitleIndex = null) }
         if (subtitleIndex == _uiState.value.burnInSubtitleIndex) return
         reportStopped(currentPosMs)
@@ -1528,17 +1496,8 @@ class PlayerViewModel @Inject constructor(
     fun setVideoResizeMode(mode: VideoResizeMode) {
         _uiState.update { it.copy(videoResizeMode = mode) }
     }
-
-    fun adjustAudioOffset(deltaMs: Long) {
-        _uiState.update {
-            val next = (it.audioOffsetMs + deltaMs).coerceIn(-AudioDelayProcessor.MAX_OFFSET_MS, AudioDelayProcessor.MAX_OFFSET_MS)
-            it.copy(audioOffsetMs = next)
-        }
-    }
-
-    fun resetAudioOffset() {
-        _uiState.update { it.copy(audioOffsetMs = 0L) }
-    }
+    fun adjustAudioOffset(deltaMs: Long) = offsets.adjustAudioOffset(deltaMs)
+    fun resetAudioOffset() = offsets.resetAudioOffset()
 
     fun setSleepTimer(option: SleepTimerOption) {
         val nowMs = System.currentTimeMillis()
@@ -1549,7 +1508,7 @@ class PlayerViewModel @Inject constructor(
                 ?.let { com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(it, nowMs).first }
                 ?.endMs?.takeIf { it > nowMs }
         } else {
-            option.minutes?.takeIf { it > 0 }?.let { mins -> nowMs + mins * 60_000L }
+            option.minutes?.takeIf { it > 0 }?.let { mins -> nowMs + mins * MS_PER_MINUTE }
         }
         _uiState.update { it.copy(sleepTimerOption = option, sleepTimerEndMs = endMs) }
     }
@@ -1598,24 +1557,9 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun adjustSubtitleOffset(deltaMs: Long) {
-        _uiState.update {
-            val next = (it.subtitleOffsetMs + deltaMs).coerceIn(-60_000L, 60_000L)
-            it.copy(subtitleOffsetMs = next)
-        }
-    }
-
-    fun resetSubtitleOffset() {
-        _uiState.update { it.copy(subtitleOffsetMs = 0L) }
-    }
-
-    fun toggleAutoSkipIntro() {
-        val next = !_uiState.value.autoSkipIntro
-        _uiState.update { it.copy(autoSkipIntro = next) }
-        viewModelScope.launch {
-            authRepository.updatePlaybackPreferences(autoSkipIntro = next)
-        }
-    }
+    fun adjustSubtitleOffset(deltaMs: Long) = offsets.adjustSubtitleOffset(deltaMs)
+    fun resetSubtitleOffset() = offsets.resetSubtitleOffset()
+    fun toggleAutoSkipIntro() = settings.toggleAutoSkipIntro()
 
     private var postPlayJob: Job? = null
 
@@ -1639,7 +1583,10 @@ class PlayerViewModel @Inject constructor(
                 )
             }.getOrDefault(emptyList())
             val playable = recommendations
-                .filter { it.jellyfinId != null && it.jellyfinId != itemId && it.mediaType == MediaType.MOVIE && it.userLikes != false }
+                .filter {
+                    it.jellyfinId != null && it.jellyfinId != itemId && it.mediaType == MediaType.MOVIE &&
+                        it.userLikes != false
+                }
                 .distinctBy { it.jellyfinId }
                 .sortedBy { it.isWatched }
                 .take(POST_PLAY_MAX_ITEMS)
@@ -1660,145 +1607,16 @@ class PlayerViewModel @Inject constructor(
         loadItem(id)
     }
 
-    fun toggleAutoSkipCommercials() {
-        val next = !_uiState.value.autoSkipCommercials
-        _uiState.update { it.copy(autoSkipCommercials = next) }
-        viewModelScope.launch {
-            val profile = authRepository.activeProfileFlow.first() ?: return@launch
-            authRepository.updateProfile(profile.id) { it.copy(autoSkipCommercials = next) }
-        }
-    }
-
-    /** Night mode is on only because of the automatic night-time setting (not saved as on). */
-    private var nightModeOnByClock = false
-
-    fun toggleNightMode() {
-        val next = !_uiState.value.nightModeEnabled
-        _uiState.update { it.copy(nightModeEnabled = next) }
-        if (nightModeOnByClock) {
-            // Switched off over the automatic setting: for this session only.
-            nightModeOnByClock = false
-            return
-        }
-        viewModelScope.launch {
-            authRepository.updatePlaybackPreferences(nightModeEnabled = next)
-        }
-    }
-
-    fun toggleAutoSkipRecap() {
-        val next = !_uiState.value.autoSkipRecap
-        _uiState.update { it.copy(autoSkipRecap = next) }
-        viewModelScope.launch {
-            authRepository.updatePlaybackPreferences(autoSkipRecap = next)
-        }
-    }
-
-    fun setFrameRateMatchMode(mode: FrameRateMatchMode) {
-        _uiState.update { it.copy(frameRateMatchMode = mode) }
-        viewModelScope.launch {
-            authRepository.updatePlaybackPreferences(frameRateMatchMode = mode)
-        }
-    }
-
-    fun searchRemoteSubtitles(language: String = _uiState.value.remoteSubtitleLanguage) {
-        val session = _uiState.value.session ?: return
-        if (session.isTrailer) return
-        remoteSubtitleSearchJob?.cancel()
-        remoteSubtitleSearchJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    remoteSubtitleLanguage = language,
-                    remoteSubtitlesLoading = true,
-                    subtitleSearchMessage = null
-                )
-            }
-            val result = playbackManager.searchRemoteSubtitles(session.itemId, language)
-            ensureActive()
-            // The player moved on to another item meanwhile: these results are for the old one.
-            if (_uiState.value.session?.itemId != session.itemId) return@launch
-            result
-                .onSuccess { results ->
-                    _uiState.update {
-                        it.copy(
-                            remoteSubtitles = results,
-                            remoteSubtitlesLoading = false,
-                            subtitleSearchMessage = if (results.isEmpty()) strings.playerNoRemoteSubtitles.format(language) else null
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            remoteSubtitlesLoading = false,
-                            subtitleSearchMessage = strings.playerSubtitleSearchFailed.format(err.message ?: strings.commonUnknownError)
-                        )
-                    }
-                }
-        }
-    }
-
-    fun downloadRemoteSubtitle(subtitleId: String, currentPosMs: Long) {
-        val session = _uiState.value.session ?: return
-        if (session.isTrailer) return
-        val searchLang = _uiState.value.remoteSubtitleLanguage
-        remoteSubtitleDownloadJob?.cancel()
-        remoteSubtitleDownloadJob = viewModelScope.launch {
-            _uiState.update { it.copy(downloadingSubtitleId = subtitleId, subtitleSearchMessage = null) }
-            val result = playbackManager.downloadRemoteSubtitle(session.itemId, subtitleId)
-            ensureActive()
-            // Autoplay / the drawer moved on meanwhile: don't reload the old episode.
-            val current = _uiState.value.session
-            if (current == null || current.itemId != session.itemId) return@launch
-            result
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(
-                            downloadingSubtitleId = null,
-                            preferredSubtitleLang = searchLang,
-                            subtitleSearchMessage = strings.playerSubtitleDownloaded
-                        )
-                    }
-                    reportStopped(currentPosMs)
-                    loadItem(
-                        session.itemId,
-                        resumeOverrideMs = currentPosMs,
-                        preselectNewSubtitleExcluding = current.subtitleTracks.mapTo(HashSet()) { it.index }
-                    )
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            downloadingSubtitleId = null,
-                            subtitleSearchMessage = strings.playerSubtitleDownloadFailed.format(err.message ?: strings.commonUnknownError)
-                        )
-                    }
-                }
-        }
-    }
-
-    fun setSubtitleAppearance(fontScale: Float, bgAlpha: Float) {
-        _uiState.update { it.copy(subtitleFontScale = fontScale, subtitleBackgroundAlpha = bgAlpha) }
-        viewModelScope.launch {
-            authRepository.updateSubtitleAppearance(fontScale, bgAlpha)
-        }
-    }
-
+    fun toggleAutoSkipCommercials() = settings.toggleAutoSkipCommercials()
+    fun toggleNightMode() = settings.toggleNightMode()
+    fun toggleAutoSkipRecap() = settings.toggleAutoSkipRecap()
+    fun setFrameRateMatchMode(mode: FrameRateMatchMode) = settings.setFrameRateMatchMode(mode)
+    fun setSubtitleAppearance(fontScale: Float, bgAlpha: Float) = settings.setSubtitleAppearance(fontScale, bgAlpha)
     fun setSubtitleStyle(
         textColor: com.seerflix.tv.core.model.SubtitleTextColor? = null,
         edgeStyle: com.seerflix.tv.core.model.SubtitleEdgeStyle? = null,
         position: com.seerflix.tv.core.model.SubtitlePosition? = null
-    ) {
-        _uiState.update {
-            it.copy(
-                subtitleTextColor = textColor ?: it.subtitleTextColor,
-                subtitleEdgeStyle = edgeStyle ?: it.subtitleEdgeStyle,
-                subtitlePosition = position ?: it.subtitlePosition
-            )
-        }
-        viewModelScope.launch {
-            authRepository.updateSubtitleStyle(textColor, edgeStyle, position)
-        }
-    }
+    ) = settings.setSubtitleStyle(textColor, edgeStyle, position)
 
     fun toggleStreamInfo() {
         _uiState.update { it.copy(showStreamInfo = !it.showStreamInfo) }
@@ -1931,240 +1749,50 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    /** Surfs to the next (+1) or previous (-1) Live TV channel in-place. */
-    fun surfChannel(delta: Int, currentPosMs: Long, reportState: PlaybackReportState? = null): Boolean {
-        val state = _uiState.value
-        val session = state.session ?: return false
-        if (!session.isLiveTv) return false
-        val next = com.seerflix.tv.core.data.LiveTvEpgHelper.nextChannelId(
-            channels = com.seerflix.tv.core.data.LiveTvEpgHelper.visibleChannels(
-                state.liveTvChannels, state.hiddenLiveChannelIds, keepId = session.itemId
-            ),
-            currentChannelId = session.itemId,
-            delta = delta
-        ) ?: return false
-        tuneChannel(next, currentPosMs, reportState)
-        return true
-    }
-
+    fun surfChannel(delta: Int, currentPosMs: Long, reportState: PlaybackReportState? = null): Boolean =
+        liveChannels.surfChannel(delta, currentPosMs, reportState)
     fun tuneChannel(
         channel: com.seerflix.tv.core.model.LiveTvChannel,
         currentPosMs: Long,
         reportState: PlaybackReportState? = null
-    ) {
-        val current = _uiState.value.session
-        if (current?.isLiveTv == true && current.itemId == channel.id) {
-            // Already on it: just show what's on.
-            showChannelBanner(channel.id)
-            return
-        }
-        if (current?.isLiveTv == true) {
-            _uiState.update { it.copy(previousLiveChannelId = current.itemId) }
-        }
-        // Ends the old channel's session so the server frees its tuner / live transcode.
-        reportStopped(currentPosMs, reportState)
-        loadItem(
-            itemId = channel.id,
-            mediaSourceIdOverride = null,
-            burnInSubtitleOverride = null,
-            audioStreamIndexOverride = null,
-            resumeOverrideMs = 0L,
-            skipCinemaIntros = true
-        )
-    }
+    ) =
+        liveChannels.tuneChannel(channel, currentPosMs, reportState)
+    fun tuneChannelByNumber(number: String, currentPosMs: Long, reportState: PlaybackReportState? = null): Boolean =
+        liveChannels.tuneChannelByNumber(number, currentPosMs, reportState)
+    fun tunePreviousChannel(currentPosMs: Long, reportState: PlaybackReportState? = null): Boolean =
+        liveChannels.tunePreviousChannel(currentPosMs, reportState)
+    fun showChannelBanner(channelId: String? = _uiState.value.session?.takeIf { it.isLiveTv }?.itemId) =
+        liveChannels.showChannelBanner(channelId)
+    fun hideChannelBanner() = liveChannels.hideChannelBanner()
 
-    fun tuneChannelByNumber(
-        number: String,
-        currentPosMs: Long,
-        reportState: PlaybackReportState? = null
-    ): Boolean {
-        val cleaned = number.trim()
-        if (cleaned.isEmpty()) return false
-        val match = com.seerflix.tv.core.data.LiveTvEpgHelper.channelForNumber(_uiState.value.liveTvChannels, cleaned)
-        if (match == null) {
-            showFeedback(strings.liveNoChannelNumber.format(cleaned))
-            return false
-        }
-        tuneChannel(match, currentPosMs, reportState)
-        return true
-    }
+    fun ensureDrawerLoaded() = drawer.ensureDrawerLoaded()
+    fun selectDrawerSeason(seasonNumber: Int) = drawer.selectDrawerSeason(seasonNumber)
 
-    /** Back to the channel watched before this one (the remote's Last / "Previous Channel"). */
-    fun tunePreviousChannel(currentPosMs: Long, reportState: PlaybackReportState? = null): Boolean {
-        val state = _uiState.value
-        if (state.session?.isLiveTv != true) return false
-        val previousId = state.previousLiveChannelId ?: return false
-        val channel = state.liveTvChannels.firstOrNull { it.id == previousId }
-            ?: com.seerflix.tv.core.model.LiveTvChannel(id = previousId, number = null, name = "", logoUrl = null)
-        tuneChannel(channel, currentPosMs, reportState)
-        return true
-    }
+    fun searchRemoteSubtitles(language: String = _uiState.value.remoteSubtitleLanguage) =
+        remoteSubtitles.searchRemoteSubtitles(language)
+    fun downloadRemoteSubtitle(subtitleId: String, currentPosMs: Long) =
+        remoteSubtitles.downloadRemoteSubtitle(subtitleId, currentPosMs)
 
-    /** Shows the channel info banner for [channelId] for a few seconds. */
-    fun showChannelBanner(channelId: String? = _uiState.value.session?.takeIf { it.isLiveTv }?.itemId) {
-        if (channelId == null) return
-        channelBannerJob?.cancel()
-        _uiState.update { it.copy(channelBannerChannelId = channelId) }
-        channelBannerJob = viewModelScope.launch {
-            delay(CHANNEL_BANNER_MS)
-            _uiState.update { if (it.channelBannerChannelId == channelId) it.copy(channelBannerChannelId = null) else it }
-        }
-    }
-
-    fun hideChannelBanner() {
-        channelBannerJob?.cancel()
-        if (_uiState.value.channelBannerChannelId != null) _uiState.update { it.copy(channelBannerChannelId = null) }
-    }
-
-    private fun rememberRecentChannel(profileId: String, channelId: String) {
-        _uiState.update {
-            it.copy(recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(it.recentLiveChannelIds, channelId))
-        }
-        viewModelScope.launch {
-            com.seerflix.tv.core.player.runCatchingCancellable {
-                authRepository.updateProfile(profileId) { p ->
-                    p.copy(recentLiveChannelIds = com.seerflix.tv.core.model.UserProfile.withRecentChannel(p.recentLiveChannelIds, channelId))
-                }
-            }
-        }
-    }
-
-    private var lastTraktSessionId: String? = null
-    private var lastTraktPaused: Boolean? = null
-
-    private fun dispatchTraktScrobble(
-        session: PlaybackSessionData,
-        action: com.seerflix.tv.core.data.TraktAccount.ScrobbleAction,
-        positionMs: Long
-    ) {
-        if (session.isTrailer || session.isCinemaIntro || session.isLiveTv) return
-        if (!traktAccount.isAvailable) return
-        val userId = activeUserId.takeIf { it.isNotBlank() } ?: return
-        val tmdbId = (if (session.isEpisode) activeSeriesTmdbId else session.tmdbId)
-            ?: session.tmdbId
-            ?: return
-        val runtimeMs = (session.runtimeTicks / 10_000L).coerceAtLeast(0L)
-        if (runtimeMs <= 0L) return
-        val progress = ((positionMs.coerceAtLeast(0L).toDouble() / runtimeMs.toDouble()) * 100.0)
-            .toFloat()
-            .coerceIn(0f, 100f)
-        traktScrobbleScope.launch {
-            traktAccount.scrobble(
-                userId = userId,
-                action = action,
-                tmdbId = tmdbId,
-                isEpisode = session.isEpisode,
-                seasonNumber = session.seasonNumber,
-                episodeNumber = session.episodeNumber,
-                progressPercent = progress
-            )
-        }
-    }
-
-    private fun buildDefaultReportState(override: PlaybackReportState?): PlaybackReportState {
-        val state = _uiState.value
-        val session = state.session
-        return PlaybackReportState(
-            playMethod = override?.playMethod ?: session?.playMethod?.jellyfinValue,
-            audioStreamIndex = override?.audioStreamIndex ?: state.selectedAudioStreamIndex ?: session?.activeAudioStreamIndex,
-            subtitleStreamIndex = override?.subtitleStreamIndex ?: state.burnInSubtitleIndex ?: state.activeAssSubtitleIndex ?: state.selectedSubtitleStreamIndex,
-            isMuted = override?.isMuted,
-            volumeLevel = override?.volumeLevel,
-            playbackRate = override?.playbackRate ?: state.selectedSpeed
-        )
-    }
-
-    fun reportStart(positionMs: Long, reportState: PlaybackReportState? = null) {
-        val session = _uiState.value.session ?: return
-        if (session.isTrailer || session.isCinemaIntro) return
-        // Already reported stopped (e.g. the next channel was tuned before this one's stream was
-        // set up): a start now would bring it back on the server with nothing left to stop it.
-        // An external-player hand-off resumed here clears this first (reportProgress).
-        if (session.playSessionId == stoppedPlaySessionId) return
-        val full = buildDefaultReportState(reportState)
-        playbackManager.enqueueStart(session, positionMs * 10_000L, full)
-        lastTraktSessionId = session.playSessionId
-        lastTraktPaused = false
-        dispatchTraktScrobble(session, com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.START, positionMs)
-    }
-
-    fun reportProgress(positionMs: Long, isPaused: Boolean, reportState: PlaybackReportState? = null) {
-        val state = _uiState.value
-        val session = state.session ?: return
-        // While a new item/version is loading the old session has already been reported as stopped;
-        // a late progress report would resurrect it on the server. (The "Still watching?" prompt
-        // doesn't stop the session: it keeps reporting, paused, while the prompt is up.)
-        if (session.isTrailer || session.isCinemaIntro || state.isLoading || state.errorMessage != null) return
-        if (session.playSessionId == stoppedPlaySessionId) {
-            // Handed to an external player or stopped on backgrounding, then explicitly unpaused
-            // here: start reporting this session again. Never resurrect a stopped session on pause.
-            val canResume = externalHandoffPlaySessionId == session.playSessionId ||
-                backgroundStoppedPlaySessionId == session.playSessionId
-            if (!canResume || isPaused) return
-            externalHandoffPlaySessionId = null
-            backgroundStoppedPlaySessionId = null
-            stoppedPlaySessionId = null
-            reportStart(positionMs, reportState)
-            return
-        }
-        val full = buildDefaultReportState(reportState)
-        playbackManager.enqueueProgress(session, positionMs * 10_000L, isPaused, full)
-        if (lastTraktSessionId == session.playSessionId && lastTraktPaused != isPaused) {
-            lastTraktPaused = isPaused
-            val action = if (isPaused) {
-                com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.PAUSE
-            } else {
-                com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.START
-            }
-            dispatchTraktScrobble(session, action, positionMs)
-        }
-    }
-
-    /**
-     * Called when the player moves to the background (TV turned off, Home pressed, input switch):
-     * flushes the current position with a stop report so other devices immediately see the latest
-     * watch point and closes the active server session (including Live TV tuners/transcodes),
-     * while allowing reporting to restart if the user later returns to this screen and explicitly
-     * unpauses.
-     */
-    fun reportBackgroundStopped(positionMs: Long, reportState: PlaybackReportState? = null) {
-        val session = _uiState.value.session ?: return
-        if (session.isTrailer || session.isCinemaIntro) return
-        if (session.playSessionId == stoppedPlaySessionId) return
-        backgroundStoppedPlaySessionId = session.playSessionId
-        reportStopped(positionMs, reportState)
-    }
-
-    fun reportStopped(positionMs: Long, reportState: PlaybackReportState? = null) {
-        val session = _uiState.value.session ?: return
-        if (session.isTrailer || session.isCinemaIntro) return
-        // Once per play session (e.g. a channel change while the previous one is still loading).
-        if (session.playSessionId == stoppedPlaySessionId) return
-        stoppedPlaySessionId = session.playSessionId
-        val full = buildDefaultReportState(reportState)
-        // Not viewModelScope: this is called from the screen's onDispose right before the
-        // ViewModel is cleared, which would cancel the request before it is sent.
-        playbackManager.reportStoppedDetached(session, positionMs.coerceAtLeast(0L) * 10_000L, full)
-        dispatchTraktScrobble(session, com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.STOP, positionMs)
-        lastTraktPaused = null
-        catalogRepository.invalidateDetailsCache()
-    }
+    fun reportStart(positionMs: Long, reportState: PlaybackReportState? = null) =
+        reporting.reportStart(positionMs, reportState)
+    fun reportProgress(positionMs: Long, isPaused: Boolean, reportState: PlaybackReportState? = null) =
+        reporting.reportProgress(positionMs, isPaused, reportState)
+    fun reportBackgroundStopped(positionMs: Long, reportState: PlaybackReportState? = null) =
+        reporting.reportBackgroundStopped(positionMs, reportState)
+    fun reportStopped(positionMs: Long, reportState: PlaybackReportState? = null) =
+        reporting.reportStopped(positionMs, reportState)
 
     private companion object {
-        val traktScrobbleScope = kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
-        )
-        const val MAX_ASS_SUBTITLE_BYTES = 8L * 1024L * 1024L
         const val TRAILER_RESOLVE_TIMEOUT_MS = 15_000L
-        const val DRAWER_PRELOAD_DELAY_MS = 6_000L
+
         /** Sentinel: keep the current version (same item only). Compared by identity. */
         val KEEP_SOURCE: String = String(charArrayOf('\u0000'))
         const val KEEP_BURN_IN = Int.MIN_VALUE
         const val KEEP_AUDIO_INDEX = Int.MIN_VALUE
+
         /** Sentinel: carry the current subtitle selection over (same item) / initial pick. */
         const val KEEP_SUBTITLE = Int.MIN_VALUE
         const val FEEDBACK_MS = 4_000L
-        const val CHANNEL_BANNER_MS = 5_000L
     }
 }
 

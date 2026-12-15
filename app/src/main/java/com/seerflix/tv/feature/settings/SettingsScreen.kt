@@ -63,6 +63,7 @@ import com.seerflix.tv.core.model.SubtitleEdgeStyle
 import com.seerflix.tv.core.model.SubtitlePosition
 import com.seerflix.tv.core.model.SubtitleTextColor
 import com.seerflix.tv.core.network.SocketState
+import com.seerflix.tv.ui.components.EXTENDED_FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
@@ -107,7 +108,7 @@ fun SettingsScreen(
         )
     }
     LaunchedEffect(Unit) {
-        delay(80L)
+        delay(EXTENDED_FOCUS_SETTLE_MS)
         runCatching { firstFocus.requestFocus() }
     }
 
@@ -130,7 +131,17 @@ fun SettingsScreen(
                         .size(44.dp)
                         .clip(CircleShape)
                         .background(if (backFocused) colors.surfaceElevated else colors.surface)
-                        .then(if (backFocused) Modifier.border(focusRing(2.dp), colors.focusBorder, CircleShape) else Modifier)
+                        .then(
+                            if (backFocused) {
+                                Modifier.border(
+                                    focusRing(2.dp),
+                                    colors.focusBorder,
+                                    CircleShape
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .onFocusChanged { backFocused = it.isFocused }
                         .clickable(onClick = onBack),
                     contentAlignment = Alignment.Center
@@ -156,7 +167,13 @@ fun SettingsScreen(
             ToggleRow(
                 title = strings.settingsMatchCapsTitle,
                 description = strings.settingsMatchCapsDesc +
-                    (if (state.capabilitySummary.isNotBlank()) "\n${strings.settingsDetected}: ${state.capabilitySummary}" else ""),
+                    (
+                        if (state.capabilitySummary.isNotBlank()) {
+                            "\n${strings.settingsDetected}: ${state.capabilitySummary}"
+                        } else {
+                            ""
+                        }
+                        ),
                 checked = state.matchDeviceCapabilities,
                 onToggle = { viewModel.setMatchDeviceCapabilities(!state.matchDeviceCapabilities) },
                 strings = strings,
@@ -175,14 +192,20 @@ fun SettingsScreen(
         if (profile != null) {
             item {
                 ToggleRow(
-                    strings.settingsPassthroughTitle, strings.settingsPassthroughDesc,
-                    profile.audioPassthroughEnabled, { viewModel.setAudioPassthrough(!profile.audioPassthroughEnabled) }, strings
+                    strings.settingsPassthroughTitle,
+                    strings.settingsPassthroughDesc,
+                    profile.audioPassthroughEnabled,
+                    { viewModel.setAudioPassthrough(!profile.audioPassthroughEnabled) },
+                    strings
                 )
             }
             item {
                 ToggleRow(
-                    strings.settingsDownmixTitle, strings.settingsDownmixDesc,
-                    profile.stereoDownmixEnabled, { viewModel.setStereoDownmix(!profile.stereoDownmixEnabled) }, strings
+                    strings.settingsDownmixTitle,
+                    strings.settingsDownmixDesc,
+                    profile.stereoDownmixEnabled,
+                    { viewModel.setStereoDownmix(!profile.stereoDownmixEnabled) },
+                    strings
                 )
             }
             item {
@@ -195,8 +218,11 @@ fun SettingsScreen(
             }
             item {
                 ToggleRow(
-                    strings.settingsAutoplayNextTitle, null,
-                    profile.autoplayNextEpisode, { viewModel.setAutoplayNext(!profile.autoplayNextEpisode) }, strings
+                    strings.settingsAutoplayNextTitle,
+                    null,
+                    profile.autoplayNextEpisode,
+                    { viewModel.setAutoplayNext(!profile.autoplayNextEpisode) },
+                    strings
                 )
             }
             item {
@@ -213,10 +239,16 @@ fun SettingsScreen(
                 ToggleRow(
                     strings.settingsNightModeAutoTitle,
                     strings.settingsNightModeAutoDesc.format(
-                        com.seerflix.tv.core.model.WatchTimeRules.formatHour(com.seerflix.tv.core.model.WatchTimeRules.NIGHT_MODE_START_HOUR),
-                        com.seerflix.tv.core.model.WatchTimeRules.formatHour(com.seerflix.tv.core.model.WatchTimeRules.NIGHT_MODE_END_HOUR)
+                        com.seerflix.tv.core.model.WatchTimeRules.formatHour(
+                            com.seerflix.tv.core.model.WatchTimeRules.NIGHT_MODE_START_HOUR
+                        ),
+                        com.seerflix.tv.core.model.WatchTimeRules.formatHour(
+                            com.seerflix.tv.core.model.WatchTimeRules.NIGHT_MODE_END_HOUR
+                        )
                     ),
-                    profile.nightModeAuto, { viewModel.setNightModeAuto(!profile.nightModeAuto) }, strings
+                    profile.nightModeAuto,
+                    { viewModel.setNightModeAuto(!profile.nightModeAuto) },
+                    strings
                 )
             }
             item {
@@ -231,25 +263,35 @@ fun SettingsScreen(
             }
             item {
                 ToggleRow(
-                    strings.settingsAutoSkipIntroTitle, null,
-                    profile.autoSkipIntro, { viewModel.setAutoSkipIntro(!profile.autoSkipIntro) }, strings
+                    strings.settingsAutoSkipIntroTitle,
+                    null,
+                    profile.autoSkipIntro,
+                    { viewModel.setAutoSkipIntro(!profile.autoSkipIntro) },
+                    strings
                 )
             }
             item {
                 ToggleRow(
-                    strings.settingsAutoSkipRecapTitle, null,
-                    profile.autoSkipRecap, { viewModel.setAutoSkipRecap(!profile.autoSkipRecap) }, strings
+                    strings.settingsAutoSkipRecapTitle,
+                    null,
+                    profile.autoSkipRecap,
+                    { viewModel.setAutoSkipRecap(!profile.autoSkipRecap) },
+                    strings
                 )
             }
             item {
                 ToggleRow(
-                    strings.settingsAutoSkipCommercialsTitle, null,
-                    profile.autoSkipCommercials, { viewModel.setAutoSkipCommercials(!profile.autoSkipCommercials) }, strings
+                    strings.settingsAutoSkipCommercialsTitle,
+                    null,
+                    profile.autoSkipCommercials,
+                    { viewModel.setAutoSkipCommercials(!profile.autoSkipCommercials) },
+                    strings
                 )
             }
             item {
                 ToggleRow(
-                    strings.settingsMergeNextUpTitle, strings.settingsMergeNextUpDesc,
+                    strings.settingsMergeNextUpTitle,
+                    strings.settingsMergeNextUpDesc,
                     profile.mergeNextUpIntoContinueWatching,
                     { viewModel.setMergeNextUpIntoContinueWatching(!profile.mergeNextUpIntoContinueWatching) },
                     strings
@@ -260,7 +302,8 @@ fun SettingsScreen(
             item { SectionHeader(strings.settingsRecommendationsSection) }
             item {
                 ToggleRow(
-                    strings.settingsPersonalRowOrderTitle, strings.settingsPersonalRowOrderDesc,
+                    strings.settingsPersonalRowOrderTitle,
+                    strings.settingsPersonalRowOrderDesc,
                     profile.personalizedRowOrder,
                     { viewModel.setPersonalizedRowOrder(!profile.personalizedRowOrder) },
                     strings
@@ -299,7 +342,9 @@ fun SettingsScreen(
                 val options = remember(strings.commonDefault) {
                     AUDIO_LANGUAGE_CHOICES.map { (code, label) -> if (code == null) strings.commonDefault else label }
                 }
-                val idx = AUDIO_LANGUAGE_CHOICES.indexOfFirst { it.first == profile.preferredAudioLang }.coerceAtLeast(0)
+                val idx = AUDIO_LANGUAGE_CHOICES.indexOfFirst { it.first == profile.preferredAudioLang }.coerceAtLeast(
+                    0
+                )
                 ChoiceRow(
                     title = strings.profilePreferredLanguage,
                     options = options,
@@ -317,7 +362,11 @@ fun SettingsScreen(
                         }
                     }
                 }
-                val idx = SUBTITLE_LANGUAGE_CHOICES.indexOfFirst { it.first == profile.preferredSubtitleLang }.coerceAtLeast(0)
+                val idx = SUBTITLE_LANGUAGE_CHOICES.indexOfFirst {
+                    it.first == profile.preferredSubtitleLang
+                }.coerceAtLeast(
+                    0
+                )
                 ChoiceRow(
                     title = "${strings.settingsSubtitlesSection} (${strings.profilePreferredLanguage})",
                     options = options,
@@ -332,8 +381,14 @@ fun SettingsScreen(
                 ChoiceRow(
                     title = strings.settingsSubtitleModeTitle,
                     options = options,
-                    selectedIndex = com.seerflix.tv.core.model.SubtitleSelectionMode.entries.indexOf(profile.subtitleSelectionMode),
-                    onSelect = { viewModel.setSubtitleSelectionMode(com.seerflix.tv.core.model.SubtitleSelectionMode.entries[it]) }
+                    selectedIndex = com.seerflix.tv.core.model.SubtitleSelectionMode.entries.indexOf(
+                        profile.subtitleSelectionMode
+                    ),
+                    onSelect = {
+                        viewModel.setSubtitleSelectionMode(
+                            com.seerflix.tv.core.model.SubtitleSelectionMode.entries[it]
+                        )
+                    }
                 )
             }
             item(key = "ass_subtitle_mode") {
@@ -347,7 +402,17 @@ fun SettingsScreen(
                     onSelect = { viewModel.setAssSubtitleMode(AssSubtitleMode.entries[it]) }
                 )
             }
-            item(key = "subtitle_preview") { SubtitlePreview(profile.subtitleFontScale, profile.subtitleBackgroundAlpha, profile.subtitleTextColor, profile.subtitleEdgeStyle, strings) }
+            item(
+                key = "subtitle_preview"
+            ) {
+                SubtitlePreview(
+                    profile.subtitleFontScale,
+                    profile.subtitleBackgroundAlpha,
+                    profile.subtitleTextColor,
+                    profile.subtitleEdgeStyle,
+                    strings
+                )
+            }
             item(key = "subtitle_size") {
                 val options = remember(strings.languageCode) {
                     listOf(strings.sizeSmall, strings.sizeMedium, strings.sizeLarge, strings.sizeExtraLarge)
@@ -355,7 +420,9 @@ fun SettingsScreen(
                 ChoiceRow(
                     title = strings.settingsSubtitleSize,
                     options = options,
-                    selectedIndex = SUBTITLE_SIZES.indexOfFirst { kotlin.math.abs(it - profile.subtitleFontScale) < 0.05f },
+                    selectedIndex = SUBTITLE_SIZES.indexOfFirst {
+                        kotlin.math.abs(it - profile.subtitleFontScale) < 0.05f
+                    },
                     onSelect = { viewModel.setSubtitleSize(SUBTITLE_SIZES[it]) }
                 )
             }
@@ -372,12 +439,19 @@ fun SettingsScreen(
             }
             item(key = "subtitle_bg") {
                 val options = remember(strings.languageCode) {
-                    listOf(strings.backgroundNone, strings.backgroundLight, strings.backgroundMedium, strings.backgroundSolid)
+                    listOf(
+                        strings.backgroundNone,
+                        strings.backgroundLight,
+                        strings.backgroundMedium,
+                        strings.backgroundSolid
+                    )
                 }
                 ChoiceRow(
                     title = strings.settingsSubtitleBackground,
                     options = options,
-                    selectedIndex = SUBTITLE_BACKGROUNDS.indexOfFirst { kotlin.math.abs(it - profile.subtitleBackgroundAlpha) < 0.05f },
+                    selectedIndex = SUBTITLE_BACKGROUNDS.indexOfFirst {
+                        kotlin.math.abs(it - profile.subtitleBackgroundAlpha) < 0.05f
+                    },
                     onSelect = { viewModel.setSubtitleBackground(SUBTITLE_BACKGROUNDS[it]) }
                 )
             }
@@ -419,7 +493,11 @@ fun SettingsScreen(
                 ChoiceRow(
                     title = strings.settingsTextSizeTitle,
                     options = listOf(strings.sizeMedium, strings.sizeLarge, strings.sizeExtraLarge),
-                    selectedIndex = UI_TEXT_SCALES.indexOfFirst { kotlin.math.abs(it - profile.uiTextScale) < 0.05f }.coerceAtLeast(0),
+                    selectedIndex = UI_TEXT_SCALES.indexOfFirst {
+                        kotlin.math.abs(it - profile.uiTextScale) < 0.05f
+                    }.coerceAtLeast(
+                        0
+                    ),
                     onSelect = { viewModel.setUiTextScale(UI_TEXT_SCALES[it]) }
                 )
             }
@@ -450,7 +528,9 @@ fun SettingsScreen(
                     options = SCREENSAVER_TIMEOUT_CHOICES.map { mins ->
                         if (mins == 0) strings.optionOff else strings.settingsScreensaverMinutes.format(mins)
                     },
-                    selectedIndex = SCREENSAVER_TIMEOUT_CHOICES.indexOf(profile.screensaverTimeoutMinutes).coerceAtLeast(0),
+                    selectedIndex = SCREENSAVER_TIMEOUT_CHOICES.indexOf(
+                        profile.screensaverTimeoutMinutes
+                    ).coerceAtLeast(0),
                     onSelect = { viewModel.setScreensaverTimeoutMinutes(SCREENSAVER_TIMEOUT_CHOICES[it]) }
                 )
             }
@@ -501,8 +581,11 @@ fun SettingsScreen(
                 SocketState.DISCONNECTED -> strings.settingsDisconnected
             }
             ToggleRow(
-                strings.settingsRemoteTitle, "${strings.settingsRemoteDesc}\n$status",
-                state.allowRemoteControl, { viewModel.setAllowRemoteControl(!state.allowRemoteControl) }, strings
+                strings.settingsRemoteTitle,
+                "${strings.settingsRemoteDesc}\n$status",
+                state.allowRemoteControl,
+                { viewModel.setAllowRemoteControl(!state.allowRemoteControl) },
+                strings
             )
         }
 
@@ -547,7 +630,12 @@ fun SettingsScreen(
                         title = strings.settingsHomeBitrateTitle,
                         options = options,
                         selectedIndex = JellyfinServer.BITRATE_CHOICES.indexOf(home.maxStreamingBitrateBps),
-                        onSelect = { viewModel.setServerBitrateCap(com.seerflix.tv.core.model.ServerScopedId.HOME, JellyfinServer.BITRATE_CHOICES[it]) }
+                        onSelect = {
+                            viewModel.setServerBitrateCap(
+                                com.seerflix.tv.core.model.ServerScopedId.HOME,
+                                JellyfinServer.BITRATE_CHOICES[it]
+                            )
+                        }
                     )
                 }
             }
@@ -556,10 +644,13 @@ fun SettingsScreen(
             item(key = "section_other_servers") { SectionHeader(strings.serversSection) }
             state.servers.forEach { status ->
                 val server = status.server
-                val needsSignIn = status.health == ServerHealth.AUTH_REQUIRED || status.health == ServerHealth.NOT_SIGNED_IN
+                val needsSignIn = status.health == ServerHealth.AUTH_REQUIRED ||
+                    status.health == ServerHealth.NOT_SIGNED_IN
                 item(key = "server_${server.id}") {
                     val statusText = when (status.health) {
-                        ServerHealth.ONLINE -> "${strings.serverStatusOnline.format(status.userName)} • ${strings.commonRefresh}"
+                        ServerHealth.ONLINE -> "${strings.serverStatusOnline.format(
+                            status.userName
+                        )} • ${strings.commonRefresh}"
                         ServerHealth.UNREACHABLE -> "${strings.serverStatusOffline} • ${strings.commonRetry}"
                         ServerHealth.AUTH_REQUIRED -> strings.serverStatusAuth
                         ServerHealth.NOT_SIGNED_IN -> strings.serverStatusNotSignedIn
@@ -568,8 +659,11 @@ fun SettingsScreen(
                         title = server.displayName,
                         description = "${server.remoteUrl.ifBlank { server.localUrl }}\n$statusText",
                         onClick = {
-                            if (needsSignIn) onSignInToServer(server.id)
-                            else viewModel.resyncSecondaryServers()
+                            if (needsSignIn) {
+                                onSignInToServer(server.id)
+                            } else {
+                                viewModel.resyncSecondaryServers()
+                            }
                         }
                     )
                 }
@@ -586,15 +680,22 @@ fun SettingsScreen(
                 item(key = "server_remove_${server.id}") {
                     val armed = state.pendingRemoveServerId == server.id
                     ActionRow(
-                        title = if (armed) strings.serverRemoveConfirm.format(server.displayName)
-                        else strings.serverRemove.format(server.displayName),
+                        title = if (armed) {
+                            strings.serverRemoveConfirm.format(server.displayName)
+                        } else {
+                            strings.serverRemove.format(server.displayName)
+                        },
                         description = strings.serverRemoveDesc,
                         onClick = { viewModel.requestServerAccess { viewModel.removeServer(server.id) } }
                     )
                 }
             }
             item {
-                ActionRow(strings.serversAddTitle, strings.serversAddDesc, onClick = { viewModel.requestServerAccess(onAddServer) })
+                ActionRow(
+                    strings.serversAddTitle,
+                    strings.serversAddDesc,
+                    onClick = { viewModel.requestServerAccess(onAddServer) }
+                )
             }
         }
 
@@ -753,7 +854,12 @@ private fun ToggleRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 if (!description.isNullOrBlank()) {
-                    Text(description, color = colors.textSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(
+                        description,
+                        color = colors.textSecondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
                 }
             }
             Spacer(Modifier.width(24.dp))
@@ -781,7 +887,12 @@ private fun ActionRow(title: String, description: String?, onClick: () -> Unit) 
         Column {
             Text(title, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             if (!description.isNullOrBlank()) {
-                Text(description, color = colors.textSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(
+                    description,
+                    color = colors.textSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
         }
     }

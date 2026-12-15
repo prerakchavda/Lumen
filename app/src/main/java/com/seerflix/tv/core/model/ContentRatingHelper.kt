@@ -7,6 +7,7 @@ object ContentRatingHelper {
     private val MATURE = setOf(
         "R", "NC-17", "TV-MA", "18", "18+", "X", "NR", "UNRATED", "NOT RATED", "MA", "AO", "XXX", "R18", "R18+"
     )
+
     // "DE-16", "GB-15" (Jellyfin) and "US:R" (some metadata providers / NFO files).
     private val COUNTRY_PREFIX = Regex("^[A-Z]{2}\\s*[-:]\\s*(.+)$")
     private val RATED_PREFIX = Regex("^RATED\\s+")

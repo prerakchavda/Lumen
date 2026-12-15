@@ -170,6 +170,7 @@ class HomeContentCache internal constructor(
         internal const val MAX_ITEMS_PER_ROW = 40
         private const val MAX_FILES = 40
         private const val MEMORY_ENTRIES = 12
+
         /** Disk/RAM Home cache entries older than 7 days are discarded rather than painting stale state. */
         internal const val DEFAULT_TTL_MS = 7L * 24 * 60 * 60 * 1000L
 
@@ -249,9 +250,15 @@ class HomeContentCache internal constructor(
                 return this
             }
             return rows.map { row ->
-                row.copy(items = row.items.map {
-                    it.copy(posterUrl = it.posterUrl.re(), backdropUrl = it.backdropUrl.re(), clearLogoUrl = it.clearLogoUrl.re())
-                })
+                row.copy(
+                    items = row.items.map {
+                        it.copy(
+                            posterUrl = it.posterUrl.re(),
+                            backdropUrl = it.backdropUrl.re(),
+                            clearLogoUrl = it.clearLogoUrl.re()
+                        )
+                    }
+                )
             }
         }
     }

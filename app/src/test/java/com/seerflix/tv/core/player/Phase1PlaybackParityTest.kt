@@ -153,11 +153,13 @@ class Phase1PlaybackParityTest {
         assertEquals(PlayMethod.DIRECT_STREAM, dsMethod)
         assertEquals(listOf("ContainerNotSupported"), dsReasons)
 
-        val transcodeSource = JellyfinMediaSourceDto(id = "s3", supportsDirectPlay = false, supportsDirectStream = false)
+        val transcodeSource =
+            JellyfinMediaSourceDto(id = "s3", supportsDirectPlay = false, supportsDirectStream = false)
         val (tcMethod, tcReasons) = JellyfinPlaybackManager.resolvePlayMethodAndReasons(
             isHls = true,
             source = transcodeSource,
-            streamUrl = "https://jf.example/Videos/1/master.m3u8?VideoBitrate=8000000&TranscodeReasons=VideoCodecNotSupported%2CAudioCodecNotSupported",
+            streamUrl = "https://jf.example/Videos/1/master.m3u8?VideoBitrate=8000000" +
+                "&TranscodeReasons=VideoCodecNotSupported%2CAudioCodecNotSupported",
             burnInSubtitleIndex = 6
         )
         assertEquals(PlayMethod.TRANSCODE, tcMethod)

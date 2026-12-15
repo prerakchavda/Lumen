@@ -1,139 +1,65 @@
 package com.seerflix.tv.feature.details
 
-import com.seerflix.tv.ui.theme.focusRing
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import com.seerflix.tv.ui.components.tvClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.outlined.ThumbUp as OutlinedThumbUp
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Theaters
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import coil3.compose.AsyncImage
 import com.seerflix.tv.core.i18n.AppStrings
-import com.seerflix.tv.core.i18n.UiStrings
-import com.seerflix.tv.core.model.ArrServerOption
-import com.seerflix.tv.core.model.AvailabilityTier
-import com.seerflix.tv.core.model.CastMember
-import com.seerflix.tv.core.model.DownloadProgressInfo
 import com.seerflix.tv.core.model.EpisodeSummary
-import com.seerflix.tv.core.model.ExtrasItem
-import com.seerflix.tv.core.model.MediaSourceOption
-import com.seerflix.tv.core.model.MediaType
-import com.seerflix.tv.core.model.SeasonSummary
 import com.seerflix.tv.core.model.PlaylistSummary
-import com.seerflix.tv.core.model.RelatedVideoItem
-import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.feature.player.PlayerTrackSelection
-import com.seerflix.tv.core.player.QueueEntry
-import com.seerflix.tv.ui.components.AvailabilityBadge
-import com.seerflix.tv.ui.components.TitleMetaLine
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.seerflix.tv.ui.components.HeroPillButton
-import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.theme.SeerflixTokens
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
-
 
 @Composable
 internal fun AddToPlaylistDialog(
@@ -167,7 +93,13 @@ internal fun AddToPlaylistDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(strings.actionAddToPlaylist, color = colors.white, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(itemTitle, color = colors.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                itemTitle,
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             playlists.forEachIndexed { idx, pl ->
                 var focused by remember { mutableStateOf(false) }
                 Row(
@@ -198,7 +130,12 @@ internal fun AddToPlaylistDialog(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text(strings.playlistCreateNew, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(
+                strings.playlistCreateNew,
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
             // TV-safe field: the D-pad passes over it; OK opens the keyboard.
             com.seerflix.tv.ui.components.TvTextFieldContainer(
                 modifier = Modifier.fillMaxWidth(),
@@ -264,7 +201,13 @@ internal fun MediaInfoDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(strings.mediaInfoDialogTitle, color = colors.white, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(item.title, color = colors.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                item.title,
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(4.dp))
             item.mediaFilePath?.takeIf { it.isNotBlank() }?.let { path ->
                 MediaInfoRow(strings.mediaInfoFile, path)
@@ -274,12 +217,18 @@ internal fun MediaInfoDialog(
             }
             item.mediaFileSizeBytes?.takeIf { it > 0L }?.let { bytes ->
                 val gb = bytes / (1024.0 * 1024.0 * 1024.0)
-                val formatted = if (gb >= 1.0) String.format(java.util.Locale.US, "%.2f GB", gb)
-                else String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+                val formatted = if (gb >= 1.0) {
+                    String.format(java.util.Locale.US, "%.2f GB", gb)
+                } else {
+                    String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+                }
                 MediaInfoRow(strings.mediaInfoSize, formatted)
             }
             item.mediaBitrate?.takeIf { it > 0L }?.let { bps ->
-                MediaInfoRow(strings.mediaInfoBitrate, String.format(java.util.Locale.US, "%.1f Mbps", bps / 1_000_000.0))
+                MediaInfoRow(
+                    strings.mediaInfoBitrate,
+                    String.format(java.util.Locale.US, "%.1f Mbps", bps / 1_000_000.0)
+                )
             }
             if (item.mediaStreamSpecs.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
@@ -289,7 +238,7 @@ internal fun MediaInfoDialog(
                         s.codec,
                         s.resolution,
                         s.hdrFormat,
-                        s.bitDepth?.let { "${it}-bit" },
+                        s.bitDepth?.let { "$it-bit" },
                         s.channels?.let {
                             when (it) {
                                 8 -> "7.1"
@@ -300,8 +249,11 @@ internal fun MediaInfoDialog(
                         },
                         s.language,
                         s.bitrate?.takeIf { it > 0L }?.let {
-                            if (it >= 1_000_000L) String.format(java.util.Locale.US, "%.1f Mbps", it / 1_000_000.0)
-                            else "${it / 1000L} kbps"
+                            if (it >= 1_000_000L) {
+                                String.format(java.util.Locale.US, "%.1f Mbps", it / 1_000_000.0)
+                            } else {
+                                "${it / 1000L} kbps"
+                            }
                         },
                         if (s.isForced) strings.playerForcedBadge else null
                     ).distinct().joinToString(" • ")
@@ -392,7 +344,13 @@ internal fun TrackPickerDialog(
             Text(title, color = colors.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
             if (audioTracks.isNotEmpty()) {
-                Text(strings.playerAudioTracks, color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                Text(
+                    strings.playerAudioTracks,
+                    color = colors.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
                 TrackPickerOptionRow(
                     label = strings.commonDefault,
                     selected = selectedAudio == null,
@@ -412,7 +370,13 @@ internal fun TrackPickerDialog(
             }
 
             if (subtitleTracks.isNotEmpty()) {
-                Text(strings.settingsSubtitlesSection, color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                Text(
+                    strings.settingsSubtitlesSection,
+                    color = colors.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
                 TrackPickerOptionRow(
                     label = strings.commonDefault,
                     selected = selectedSub == null,
@@ -482,7 +446,12 @@ private fun TrackPickerOptionRow(label: String, selected: Boolean, onClick: () -
             modifier = Modifier.weight(1f)
         )
         if (selected) {
-            Icon(Icons.Filled.Check, contentDescription = null, tint = if (focused) colors.deepBlack else colors.accent, modifier = Modifier.size(16.dp))
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = if (focused) colors.deepBlack else colors.accent,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }
@@ -513,7 +482,12 @@ internal fun DeleteConfirmDialog(
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(strings.deleteConfirmTitle.format(title), color = colors.white, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                strings.deleteConfirmTitle.format(title),
+                color = colors.white,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
             Text(strings.deleteConfirmBody, color = colors.textSecondary, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeroPillButton(
@@ -548,7 +522,13 @@ internal fun EpisodeActionDialog(
     DetailsMoreMenu(
         title = strings.episodeCodeTitle.format(episode.seasonNumber, episode.episodeNumber, episode.name),
         actions = buildList {
-            add(MoreAction(Icons.Filled.PlayArrow, if (episode.resumePositionTicks > 0L) strings.actionResume else strings.actionPlay, onPlay))
+            add(
+                MoreAction(
+                    Icons.Filled.PlayArrow,
+                    if (episode.resumePositionTicks > 0L) strings.actionResume else strings.actionPlay,
+                    onPlay
+                )
+            )
             if (episode.resumePositionTicks > 0L) {
                 add(MoreAction(Icons.Filled.Replay, strings.actionPlayFromBeginning, onPlayFromBeginning))
             }
@@ -596,7 +576,9 @@ internal fun ThemeSongPlayerEffect(
             val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> runCatching {
-                        if (player.playbackState != androidx.media3.common.Player.STATE_ENDED) player.playWhenReady = true
+                        if (player.playbackState != androidx.media3.common.Player.STATE_ENDED) {
+                            player.playWhenReady = true
+                        }
                     }
                     Lifecycle.Event.ON_PAUSE -> runCatching { player.playWhenReady = false }
                     // Covered by the player or another screen: free the decoder and audio track.
@@ -626,4 +608,3 @@ internal fun ThemeSongPlayerEffect(
         }
     }
 }
-

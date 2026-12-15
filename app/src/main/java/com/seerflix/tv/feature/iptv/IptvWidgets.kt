@@ -54,6 +54,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.seerflix.tv.core.iptv.IptvProgramme
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.formatPlaybackTime
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.TvTextFieldContainer
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -72,15 +75,25 @@ internal fun FullScreenDialog(onDismiss: () -> Unit, content: @Composable () -> 
 internal fun Backdrop(url: String?) {
     if (url == null) return
     Box(modifier = Modifier.fillMaxSize()) {
-        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), alpha = 0.35f)
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+            alpha = 0.35f
+        )
         Box(
             modifier = Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(listOf(TiviPalette.canvasBottom, TiviPalette.canvasBottom.copy(alpha = 0.78f), Color.Transparent))
+                Brush.horizontalGradient(
+                    listOf(TiviPalette.canvasBottom, TiviPalette.canvasBottom.copy(alpha = 0.78f), Color.Transparent)
+                )
             )
         )
         Box(
             modifier = Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color.Transparent, TiviPalette.canvasBottom.copy(alpha = 0.65f), TiviPalette.canvasBottom))
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, TiviPalette.canvasBottom.copy(alpha = 0.65f), TiviPalette.canvasBottom)
+                )
             )
         )
     }
@@ -97,9 +110,19 @@ internal fun ChannelLogo(url: String?, size: androidx.compose.ui.unit.Dp) {
             .border(1.dp, TiviPalette.hairline, shape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Filled.Tv, contentDescription = null, tint = TiviPalette.textMuted, modifier = Modifier.size(size / 2))
+        Icon(
+            Icons.Filled.Tv,
+            contentDescription = null,
+            tint = TiviPalette.textMuted,
+            modifier = Modifier.size(size / 2)
+        )
         if (url != null) {
-            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(4.dp))
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(4.dp)
+            )
         }
     }
 }
@@ -261,7 +284,13 @@ internal fun ActionButton(
 }
 
 @Composable
-internal fun ToggleRow(title: String, checked: Boolean, modifier: Modifier = Modifier, description: String? = null, onToggle: () -> Unit) {
+internal fun ToggleRow(
+    title: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    onToggle: () -> Unit
+) {
     val colors = SeerflixTokens.colors
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
@@ -338,12 +367,23 @@ internal fun SearchField(
     modifier: Modifier
 ) {
     val colors = SeerflixTokens.colors
-    TvTextFieldContainer(modifier = modifier, focusRingColor = colors.focusBorder, containerFocusRequester = focusRequester) { fieldModifier ->
+    TvTextFieldContainer(
+        modifier = modifier,
+        focusRingColor = colors.focusBorder,
+        containerFocusRequester = focusRequester
+    ) { fieldModifier ->
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             placeholder = { Text(placeholder, fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp)) },
+            leadingIcon = {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            },
             singleLine = true,
             textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
             // Without a handler the keyboard's Search key did nothing and the keyboard stayed up.
@@ -376,22 +416,38 @@ internal fun CenteredSpinner(label: String? = null, delayMs: Long = 0) {
         }
     }
     if (!visible) return
-    Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
         CircularProgressIndicator(color = colors.accent, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
         label?.let {
             Spacer(Modifier.height(12.dp))
-            Text(it, color = colors.textSecondary, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(max = 460.dp))
+            Text(
+                it,
+                color = colors.textSecondary,
+                fontSize = 14.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.widthIn(max = 460.dp)
+            )
         }
     }
 }
 
 @Composable
-internal fun ConfirmDialog(title: String, message: String, confirmLabel: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun ConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
     val colors = SeerflixTokens.colors
     val cancelFocus = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         LaunchedEffect(Unit) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { cancelFocus.requestFocus() }
         }
         Column(
@@ -404,11 +460,24 @@ internal fun ConfirmDialog(title: String, message: String, confirmLabel: String,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(title, color = colors.white, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            if (message.isNotBlank()) Text(message, color = colors.textSecondary, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (message.isNotBlank()) {
+                Text(
+                    message,
+                    color = colors.textSecondary,
+                    fontSize = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Cancel is focused first so a stray OK press doesn't delete anything.
-                ActionButton(S.iptvCancel, primary = false, modifier = Modifier.focusRequester(cancelFocus), onClick = onDismiss)
+                ActionButton(
+                    S.iptvCancel,
+                    primary = false,
+                    modifier = Modifier.focusRequester(cancelFocus),
+                    onClick = onDismiss
+                )
                 ActionButton(confirmLabel, primary = true, onClick = onConfirm)
             }
         }
@@ -426,7 +495,11 @@ internal fun EmptyBox(text: String) {
 @Composable
 internal fun ErrorBox(text: String, onRetry: () -> Unit) {
     val colors = SeerflixTokens.colors
-    Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
         Text(text, color = colors.textPrimary, fontSize = 15.sp, modifier = Modifier.widthIn(max = 480.dp))
         Spacer(Modifier.height(12.dp))
         ActionButton(S.iptvTryAgain, primary = true, onClick = onRetry)
@@ -441,7 +514,7 @@ internal fun Modifier.restoreFocus(key: String?): Modifier {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         if (restore.value == key) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { requester.requestFocus() }
             restore.value = null
         }
@@ -451,13 +524,7 @@ internal fun Modifier.restoreFocus(key: String?): Modifier {
 
 internal fun timeRange(p: IptvProgramme): String {
     val fmt = DateFormat.getTimeInstance(DateFormat.SHORT)
-    return "${fmt.format(Date(p.startEpochSec * 1000))} – ${fmt.format(Date(p.endEpochSec * 1000))}"
+    return "${fmt.format(Date(p.startEpochSec * MS_PER_SECOND))} – ${fmt.format(Date(p.endEpochSec * MS_PER_SECOND))}"
 }
 
-internal fun formatDuration(ms: Long): String {
-    val totalSec = (ms / 1000).coerceAtLeast(0)
-    val h = totalSec / 3600
-    val m = (totalSec % 3600) / 60
-    val s = totalSec % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
+internal fun formatDuration(ms: Long): String = formatPlaybackTime(ms, padMinutes = false)

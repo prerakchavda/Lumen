@@ -7,19 +7,19 @@ import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.i18n.stringsForLanguage
+import com.seerflix.tv.core.iptv.IptvRepository
+import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.iptv.SourceHit
+import com.seerflix.tv.core.iptv.lookup
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.PersonSearchResult
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import com.seerflix.tv.core.iptv.IptvSection
-import com.seerflix.tv.core.iptv.IptvRepository
-import com.seerflix.tv.core.iptv.SourceHit
-import com.seerflix.tv.core.iptv.lookup
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -138,9 +138,14 @@ class SearchViewModel @Inject constructor(
                     currentGuide?.await().orEmpty().asSequence().mapNotNull { channel ->
                         val program = channel.programs.firstOrNull { it.startMs <= time && time < it.endMs }
                             ?: channel.currentProgram?.takeIf { it.endMs == 0L || it.endMs > time }
-                        if (channel.name.contains(query, true) || program?.title?.contains(query, true) == true)
-                            SourceHit(listOfNotNull(channel.name, program?.title).joinToString(" · "), channelId = channel.id)
-                        else null
+                        if (channel.name.contains(query, true) || program?.title?.contains(query, true) == true) {
+                            SourceHit(
+                                listOfNotNull(channel.name, program?.title).joinToString(" · "),
+                                channelId = channel.id
+                            )
+                        } else {
+                            null
+                        }
                     }.take(12).toList()
                 }
             }
@@ -343,5 +348,3 @@ class SearchViewModel @Inject constructor(
         }
     }
 }
-
-

@@ -3,8 +3,8 @@ package com.seerflix.tv.core.data
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.ContentRatingLimit
 import com.seerflix.tv.core.model.MediaType
-import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.SeerrIssueType
+import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.JellyfinApi
 import com.seerflix.tv.core.network.JellyfinAuthRequest
@@ -165,7 +165,12 @@ class UnifiedCatalogRepositoryFeaturesTest {
         assertEquals(listOf("item_b"), jellyfinApi.markedUnplayed)
 
         jellyfinApi.userViews = listOf(
-            JellyfinItemDto(id = "lib_anime", name = "Anime Vault", type = "CollectionFolder", collectionType = "tvshows")
+            JellyfinItemDto(
+                id = "lib_anime",
+                name = "Anime Vault",
+                type = "CollectionFolder",
+                collectionType = "tvshows"
+            )
         )
         jellyfinApi.latestItems = listOf(
             JellyfinItemDto(id = "m1", name = "Kid Movie", type = "Movie", officialRating = "G"),
@@ -222,8 +227,12 @@ class UnifiedCatalogRepositoryFeaturesTest {
         )
         repository.refreshLibraryIndex("u1")
         val kids = UserProfile(
-            id = "u1", name = "Kids", jellyfinUserId = "u1", jellyfinToken = "tok",
-            kidsMode = true, maxContentRating = ContentRatingLimit.PG
+            id = "u1",
+            name = "Kids",
+            jellyfinUserId = "u1",
+            jellyfinToken = "tok",
+            kidsMode = true,
+            maxContentRating = ContentRatingLimit.PG
         )
         val adult = UserProfile(id = "u1", name = "Adult", jellyfinUserId = "u1", jellyfinToken = "tok")
         assertTrue(repository.isLibraryTitleAllowed("m1", kids))
@@ -242,6 +251,7 @@ class UnifiedCatalogRepositoryFeaturesTest {
         var liveTvPrograms: List<JellyfinItemDto> = emptyList()
         val markedPlayed = mutableListOf<String>()
         val markedUnplayed = mutableListOf<String>()
+
         /** itemId to rating; null = rating deleted. */
         val ratings = mutableListOf<Pair<String, Boolean?>>()
 
@@ -342,17 +352,56 @@ class UnifiedCatalogRepositoryFeaturesTest {
             libraryItems.first { it.id == itemId }
         override suspend fun getSpecialFeatures(itemId: String, userId: String): List<JellyfinItemDto> = emptyList()
         override suspend fun getSeasons(seriesId: String, userId: String, fields: String) = JellyfinItemsResponse()
-        override suspend fun getEpisodes(seriesId: String, userId: String, seasonId: String?, fields: String, isMissing: Boolean?) = JellyfinItemsResponse()
-        override suspend fun getSimilarItems(itemId: String, userId: String, limit: Int, fields: String) = JellyfinItemsResponse()
+        override suspend fun getEpisodes(
+            seriesId: String,
+            userId: String,
+            seasonId: String?,
+            fields: String,
+            isMissing: Boolean?
+        ) = JellyfinItemsResponse()
+        override suspend fun getSimilarItems(
+            itemId: String,
+            userId: String,
+            limit: Int,
+            fields: String
+        ) = JellyfinItemsResponse()
         override suspend fun getLocalTrailers(itemId: String, userId: String): List<JellyfinItemDto> = emptyList()
-        override suspend fun getPlaybackInfo(itemId: String, userId: String, body: JellyfinPlaybackInfoRequest) = JellyfinPlaybackInfoResponse()
+        override suspend fun getPlaybackInfo(
+            itemId: String,
+            userId: String,
+            body: JellyfinPlaybackInfoRequest
+        ) = JellyfinPlaybackInfoResponse()
         override suspend fun getMediaSegments(itemId: String) = JellyfinMediaSegmentsResponse()
-        override suspend fun getCollections(userId: String, recursive: Boolean, includeItemTypes: String, fields: String, sortBy: String, sortOrder: String, limit: Int) = JellyfinItemsResponse()
-        override suspend fun getCollectionItems(userId: String, parentId: String, recursive: Boolean, fields: String, sortBy: String, sortOrder: String, limit: Int) = JellyfinItemsResponse()
+        override suspend fun getCollections(
+            userId: String,
+            recursive: Boolean,
+            includeItemTypes: String,
+            fields: String,
+            sortBy: String,
+            sortOrder: String,
+            limit: Int
+        ) = JellyfinItemsResponse()
+        override suspend fun getCollectionItems(
+            userId: String,
+            parentId: String,
+            recursive: Boolean,
+            fields: String,
+            sortBy: String,
+            sortOrder: String,
+            limit: Int
+        ) = JellyfinItemsResponse()
         override suspend fun getUpcomingEpisodes(userId: String, limit: Int, fields: String) = JellyfinItemsResponse()
-        override suspend fun searchRemoteSubtitles(itemId: String, language: String) = emptyList<JellyfinRemoteSubtitleDto>()
+        override suspend fun searchRemoteSubtitles(
+            itemId: String,
+            language: String
+        ) = emptyList<JellyfinRemoteSubtitleDto>()
         override suspend fun downloadRemoteSubtitle(itemId: String, subtitleId: String) = Unit
-        override suspend fun getLiveTvChannels(userId: String, fields: String, addCurrentProgram: Boolean, enableFavoriteSorting: Boolean?) =
+        override suspend fun getLiveTvChannels(
+            userId: String,
+            fields: String,
+            addCurrentProgram: Boolean,
+            enableFavoriteSorting: Boolean?
+        ) =
             JellyfinItemsResponse(liveTvChannels, liveTvChannels.size)
         override suspend fun getLiveTvPrograms(
             userId: String,
@@ -369,20 +418,45 @@ class UnifiedCatalogRepositoryFeaturesTest {
         override suspend fun createSyncPlayGroup(body: JellyfinCreateSyncPlayRequest) = Unit
         override suspend fun joinSyncPlayGroup(body: JellyfinJoinSyncPlayRequest) = Unit
         override suspend fun leaveSyncPlayGroup() = Unit
+
         // 0.7 endpoints (unused by these tests)
-        override suspend fun postSessionCapabilities(body: com.seerflix.tv.core.network.JellyfinSessionCapabilitiesRequest) = Unit
+        override suspend fun postSessionCapabilities(
+            body: com.seerflix.tv.core.network.JellyfinSessionCapabilitiesRequest
+        ) = Unit
         override suspend fun getUtcTime() = com.seerflix.tv.core.network.JellyfinUtcTimeResponse()
-        override suspend fun syncPlaySetNewQueue(body: com.seerflix.tv.core.network.JellyfinSyncPlayNewQueueRequest) = Unit
+        override suspend fun syncPlaySetNewQueue(
+            body: com.seerflix.tv.core.network.JellyfinSyncPlayNewQueueRequest
+        ) = Unit
         override suspend fun syncPlayReady(body: com.seerflix.tv.core.network.JellyfinSyncPlayBufferingRequest) = Unit
-        override suspend fun syncPlayBuffering(body: com.seerflix.tv.core.network.JellyfinSyncPlayBufferingRequest) = Unit
+        override suspend fun syncPlayBuffering(
+            body: com.seerflix.tv.core.network.JellyfinSyncPlayBufferingRequest
+        ) = Unit
         override suspend fun syncPlayPing(body: com.seerflix.tv.core.network.JellyfinSyncPlayPingRequest) = Unit
         override suspend fun syncPlayStop() = Unit
-        override suspend fun uploadClientLog(body: okhttp3.RequestBody) = com.seerflix.tv.core.network.JellyfinClientLogResponse("test.log")
+        override suspend fun uploadClientLog(
+            body: okhttp3.RequestBody
+        ) = com.seerflix.tv.core.network.JellyfinClientLogResponse(
+            "test.log"
+        )
         override suspend fun browseItems(
-            userId: String, parentId: String?, includeItemTypes: String, recursive: Boolean, sortBy: String,
-            sortOrder: String, filters: String?, genres: String?, years: String?, nameStartsWith: String?,
-            nameLessThan: String?, maxOfficialRating: String?, startIndex: Int, limit: Int, fields: String,
-            imageTypeLimit: Int, enableImageTypes: String, enableTotalRecordCount: Boolean
+            userId: String,
+            parentId: String?,
+            includeItemTypes: String,
+            recursive: Boolean,
+            sortBy: String,
+            sortOrder: String,
+            filters: String?,
+            genres: String?,
+            years: String?,
+            nameStartsWith: String?,
+            nameLessThan: String?,
+            maxOfficialRating: String?,
+            startIndex: Int,
+            limit: Int,
+            fields: String,
+            imageTypeLimit: Int,
+            enableImageTypes: String,
+            enableTotalRecordCount: Boolean
         ) = com.seerflix.tv.core.network.JellyfinItemsResponse()
         override suspend fun getGenres(userId: String, parentId: String?, includeItemTypes: String, sortBy: String) =
             com.seerflix.tv.core.network.JellyfinItemsResponse()
@@ -392,21 +466,81 @@ class UnifiedCatalogRepositoryFeaturesTest {
         override suspend fun reportPlaybackStart(body: JellyfinPlaybackProgressRequest) = Unit
         override suspend fun reportPlaybackProgress(body: JellyfinPlaybackProgressRequest) = Unit
         override suspend fun reportPlaybackStopped(body: JellyfinPlaybackProgressRequest) = Unit
-        override suspend fun getEpisodesBySeasonNumber(seriesId: String, userId: String, season: Int?, fields: String?, enableImages: Boolean?, isMissing: Boolean?) = JellyfinItemsResponse()
+        override suspend fun getEpisodesBySeasonNumber(
+            seriesId: String,
+            userId: String,
+            season: Int?,
+            fields: String?,
+            enableImages: Boolean?,
+            isMissing: Boolean?
+        ) = JellyfinItemsResponse()
         override suspend fun logout() = Unit
-        override suspend fun getEpisodesLite(seriesId: String, userId: String, seasonId: String?, startItemId: String?, limit: Int?, fields: String?, enableImages: Boolean, isMissing: Boolean?) = JellyfinItemsResponse()
-        override suspend fun getResumeItemsLite(userId: String, parentId: String?, limit: Int, mediaTypes: String, enableImages: Boolean) = JellyfinItemsResponse()
-        override suspend fun getNextUp(userId: String, limit: Int, fields: String, enableRewatching: Boolean, disableFirstEpisode: Boolean, nextUpDateCutoff: String?, seriesId: String?) = JellyfinItemsResponse()
-        override suspend fun getPlaylists(userId: String, recursive: Boolean, includeItemTypes: String, fields: String, sortBy: String, sortOrder: String, limit: Int) = JellyfinItemsResponse()
-        override suspend fun getPlaylistItems(playlistId: String, userId: String, fields: String, limit: Int) = JellyfinItemsResponse()
-        override suspend fun createPlaylist(body: com.seerflix.tv.core.network.JellyfinCreatePlaylistRequest) = com.seerflix.tv.core.network.JellyfinCreatePlaylistResponse("pl-1")
+        override suspend fun getEpisodesLite(
+            seriesId: String,
+            userId: String,
+            seasonId: String?,
+            startItemId: String?,
+            limit: Int?,
+            fields: String?,
+            enableImages: Boolean,
+            isMissing: Boolean?
+        ) = JellyfinItemsResponse()
+        override suspend fun getResumeItemsLite(
+            userId: String,
+            parentId: String?,
+            limit: Int,
+            mediaTypes: String,
+            enableImages: Boolean
+        ) = JellyfinItemsResponse()
+        override suspend fun getNextUp(
+            userId: String,
+            limit: Int,
+            fields: String,
+            enableRewatching: Boolean,
+            disableFirstEpisode: Boolean,
+            nextUpDateCutoff: String?,
+            seriesId: String?
+        ) = JellyfinItemsResponse()
+        override suspend fun getPlaylists(
+            userId: String,
+            recursive: Boolean,
+            includeItemTypes: String,
+            fields: String,
+            sortBy: String,
+            sortOrder: String,
+            limit: Int
+        ) = JellyfinItemsResponse()
+        override suspend fun getPlaylistItems(
+            playlistId: String,
+            userId: String,
+            fields: String,
+            limit: Int
+        ) = JellyfinItemsResponse()
+        override suspend fun createPlaylist(
+            body: com.seerflix.tv.core.network.JellyfinCreatePlaylistRequest
+        ) = com.seerflix.tv.core.network.JellyfinCreatePlaylistResponse(
+            "pl-1"
+        )
         override suspend fun addItemsToPlaylist(playlistId: String, ids: String, userId: String) = Unit
         override suspend fun removeItemsFromPlaylist(playlistId: String, entryIds: String) = Unit
         override suspend fun getPersons(searchTerm: String, limit: Int, fields: String) = JellyfinItemsResponse()
-        override suspend fun getItemsByPerson(userId: String, personIds: String, recursive: Boolean, includeItemTypes: String, fields: String, sortBy: String, sortOrder: String, limit: Int) = JellyfinItemsResponse()
+        override suspend fun getItemsByPerson(
+            userId: String,
+            personIds: String,
+            recursive: Boolean,
+            includeItemTypes: String,
+            fields: String,
+            sortBy: String,
+            sortOrder: String,
+            limit: Int
+        ) = JellyfinItemsResponse()
         override suspend fun deleteItem(itemId: String) = Unit
         override suspend fun getIntros(userId: String, itemId: String) = JellyfinItemsResponse()
-        override suspend fun getThemeSongs(itemId: String, userId: String, inheritFromParent: Boolean) = JellyfinItemsResponse()
+        override suspend fun getThemeSongs(
+            itemId: String,
+            userId: String,
+            inheritFromParent: Boolean
+        ) = JellyfinItemsResponse()
     }
 
     private class FakeSeerrApi : SeerrApi {
@@ -418,34 +552,92 @@ class UnifiedCatalogRepositoryFeaturesTest {
         val declinedIds = mutableListOf<Int>()
         val createdIssues = mutableListOf<SeerrCreateIssueBody>()
 
-        override suspend fun getStatus(): SeerrStatusDto { seerrCallCount++; return SeerrStatusDto() }
-        override suspend fun getMe(): SeerrUserDto { seerrCallCount++; return SeerrUserDto(1) }
+        override suspend fun getStatus(): SeerrStatusDto {
+            seerrCallCount++
+            return SeerrStatusDto()
+        }
+        override suspend fun getMe(): SeerrUserDto {
+            seerrCallCount++
+            return SeerrUserDto(1)
+        }
         override suspend fun getMeFromSession() = SeerrUserDto(1)
         override suspend fun listUsers(take: Int, skip: Int) = com.seerflix.tv.core.network.SeerrUserListResponseDto()
         override suspend fun loginWithJellyfin(body: SeerrJellyfinLoginRequest) = SeerrUserDto(1)
         override suspend fun initiateQuickConnect() = SeerrQuickConnectInitiateResponse("c", "s")
         override suspend fun checkQuickConnect(secret: String) = SeerrQuickConnectCheckResponse(false)
         override suspend fun authenticateQuickConnect(body: SeerrQuickConnectAuthRequest) = SeerrUserDto(1)
-        override suspend fun getTrending(page: Int, language: String): SeerrDiscoverPageDto { seerrCallCount++; return SeerrDiscoverPageDto() }
-        override suspend fun getDiscoverMovies(page: Int, language: String, sortBy: String?, genre: String?, primaryReleaseDateGte: String?, primaryReleaseDateLte: String?, voteAverageGte: Double?, voteCountGte: Int?, withRuntimeLte: Int?, watchRegion: String?, watchProviders: String?, keywords: String?, excludeKeywords: String?) =
+        override suspend fun getTrending(page: Int, language: String): SeerrDiscoverPageDto {
+            seerrCallCount++
+            return SeerrDiscoverPageDto()
+        }
+        override suspend fun getDiscoverMovies(
+            page: Int,
+            language: String,
+            sortBy: String?,
+            genre: String?,
+            primaryReleaseDateGte: String?,
+            primaryReleaseDateLte: String?,
+            voteAverageGte: Double?,
+            voteCountGte: Int?,
+            withRuntimeLte: Int?,
+            watchRegion: String?,
+            watchProviders: String?,
+            keywords: String?,
+            excludeKeywords: String?
+        ) =
             SeerrDiscoverPageDto().also { seerrCallCount++ }
-        override suspend fun getDiscoverTv(page: Int, language: String, sortBy: String?, genre: String?, firstAirDateGte: String?, firstAirDateLte: String?, voteAverageGte: Double?, voteCountGte: Int?, withRuntimeLte: Int?, status: String?, watchRegion: String?, watchProviders: String?, keywords: String?, excludeKeywords: String?) =
+        override suspend fun getDiscoverTv(
+            page: Int,
+            language: String,
+            sortBy: String?,
+            genre: String?,
+            firstAirDateGte: String?,
+            firstAirDateLte: String?,
+            voteAverageGte: Double?,
+            voteCountGte: Int?,
+            withRuntimeLte: Int?,
+            status: String?,
+            watchRegion: String?,
+            watchProviders: String?,
+            keywords: String?,
+            excludeKeywords: String?
+        ) =
             SeerrDiscoverPageDto().also { seerrCallCount++ }
-        override suspend fun getUpcomingMovies(page: Int, language: String) = SeerrDiscoverPageDto().also { seerrCallCount++ }
-        override suspend fun getUpcomingTv(page: Int, language: String) = SeerrDiscoverPageDto().also { seerrCallCount++ }
-        override suspend fun getMoviesByGenre(genreId: Int, page: Int, language: String) = SeerrDiscoverPageDto().also { seerrCallCount++ }
-        override suspend fun getTvByGenre(genreId: Int, page: Int, language: String) = SeerrDiscoverPageDto().also { seerrCallCount++ }
+        override suspend fun getUpcomingMovies(
+            page: Int,
+            language: String
+        ) = SeerrDiscoverPageDto().also { seerrCallCount++ }
+        override suspend fun getUpcomingTv(
+            page: Int,
+            language: String
+        ) = SeerrDiscoverPageDto().also { seerrCallCount++ }
+        override suspend fun getMoviesByGenre(genreId: Int, page: Int, language: String) = SeerrDiscoverPageDto().also {
+            seerrCallCount++
+        }
+        override suspend fun getTvByGenre(genreId: Int, page: Int, language: String) = SeerrDiscoverPageDto().also {
+            seerrCallCount++
+        }
         override suspend fun getMovieDetails(movieId: Int, language: String) =
             SeerrMovieDetailsDto(id = movieId, title = "M", mediaInfo = SeerrMediaInfoDto(id = 999))
         override suspend fun getTvDetails(tvId: Int, language: String) = SeerrTvDetailsDto(id = tvId, name = "S")
-        override suspend fun getTvSeasonDetails(tvId: Int, seasonNumber: Int, language: String) = SeerrSeasonDetailDto(seasonNumber = seasonNumber)
-        override suspend fun getCollectionDetails(collectionId: Int, language: String) = SeerrCollectionDetailsDto(id = collectionId, name = "C")
+        override suspend fun getTvSeasonDetails(tvId: Int, seasonNumber: Int, language: String) = SeerrSeasonDetailDto(
+            seasonNumber = seasonNumber
+        )
+        override suspend fun getCollectionDetails(collectionId: Int, language: String) = SeerrCollectionDetailsDto(
+            id = collectionId,
+            name = "C"
+        )
         override suspend fun getMovieRecommendations(movieId: Int, page: Int, language: String) = SeerrDiscoverPageDto()
         override suspend fun getTvRecommendations(tvId: Int, page: Int, language: String) = SeerrDiscoverPageDto()
-        override suspend fun search(query: String, page: Int, language: String) = SeerrDiscoverPageDto().also { seerrCallCount++ }
+        override suspend fun search(query: String, page: Int, language: String) = SeerrDiscoverPageDto().also {
+            seerrCallCount++
+        }
         override suspend fun searchKeywords(query: String, page: Int) =
             com.seerflix.tv.core.network.SeerrKeywordSearchResponseDto().also { seerrCallCount++ }
-        override suspend fun getPersonDetails(personId: Int, language: String) = SeerrPersonDetailsDto(id = personId, name = "P")
+        override suspend fun getPersonDetails(personId: Int, language: String) = SeerrPersonDetailsDto(
+            id = personId,
+            name = "P"
+        )
         override suspend fun getPersonCredits(personId: Int, language: String) = SeerrPersonCreditsDto()
         override suspend fun createRequest(body: SeerrCreateRequestBody): SeerrRequestSummaryDto {
             seerrCallCount++

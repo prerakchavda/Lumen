@@ -51,7 +51,11 @@ class OnboardingNetworkingAndUpdatesTest {
 
     @Test
     fun `SetupCompanionServer parseFormBody decodes URLs and self-signed toggle`() {
-        val body = "jellyfinUrl=https%3A%2F%2Fjf.example.com%2F&jellyfinLocalUrl=http%3A%2F%2F192.168.1.10%3A8096&seerrUrl=&seerrLocalUrl=http%3A%2F%2F192.168.1.10%3A5055&trustSelfSigned=on"
+        val body = "jellyfinUrl=https%3A%2F%2Fjf.example.com%2F" +
+            "&jellyfinLocalUrl=http%3A%2F%2F192.168.1.10%3A8096" +
+            "&seerrUrl=" +
+            "&seerrLocalUrl=http%3A%2F%2F192.168.1.10%3A5055" +
+            "&trustSelfSigned=on"
         val parsed = SetupCompanionServer.parseFormBody(body)
 
         assertEquals("https://jf.example.com/", parsed.jellyfinUrl)
@@ -118,10 +122,44 @@ class OnboardingNetworkingAndUpdatesTest {
     }
 
     @Test
+    fun `stable updater pairs the versioned APK with its own checksum regardless of asset order`() {
+        val checker = AppUpdateChecker(OkHttpClient(), json)
+        val release = """
+            {
+              "tag_name": "v0.9.31",
+              "assets": [
+                {"name": "other.apk.sha256", "browser_download_url": "other-checksum"},
+                {"name": "other.apk", "browser_download_url": "other"},
+                {"name": "lumen-tv-v0.9.31.apk", "browser_download_url": "release"},
+                {"name": "lumen-tv-v0.9.31.apk.sha256", "browser_download_url": "release-checksum"}
+              ]
+            }
+        """.trimIndent()
+        val update = requireNotNull(checker.parseRelease(release, "0.9.28"))
+        assertEquals("release", update.downloadUrl)
+        assertEquals("release-checksum", update.sha256Url)
+        assertNull(checker.parseRelease(release, "0.9.31"))
+        val ambiguous = release.replace("lumen-tv-v0.9.31.apk.sha256", "unknown.sha256")
+        assertNull(requireNotNull(checker.parseRelease(ambiguous, "0.9.28")).downloadUrl)
+    }
+
+    @Test
     fun `AppUpdateInstaller validates release URLs, filenames, and APK magic header`() {
-        assertTrue(AppUpdateInstaller.isTrustedReleaseUrl("https://github.com/prerakchavda/Lumen/releases/download/v0.10.0/lumen-tv-v0.10.0.apk"))
-        assertTrue(AppUpdateInstaller.isTrustedReleaseUrl("https://objects.githubusercontent.com/github-production-release-asset-123/lumen.apk"))
-        assertFalse(AppUpdateInstaller.isTrustedReleaseUrl("http://github.com/prerakchavda/Lumen/releases/download/v0.10.0/lumen.apk"))
+        assertTrue(
+            AppUpdateInstaller.isTrustedReleaseUrl(
+                "https://github.com/prerakchavda/Lumen/releases/download/v0.10.0/lumen-tv-v0.10.0.apk"
+            )
+        )
+        assertTrue(
+            AppUpdateInstaller.isTrustedReleaseUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset-123/lumen.apk"
+            )
+        )
+        assertFalse(
+            AppUpdateInstaller.isTrustedReleaseUrl(
+                "http://github.com/prerakchavda/Lumen/releases/download/v0.10.0/lumen.apk"
+            )
+        )
         assertFalse(AppUpdateInstaller.isTrustedReleaseUrl("https://evil-github.com/lumen.apk"))
         assertFalse(AppUpdateInstaller.isTrustedReleaseUrl("https://example.com/lumen.apk"))
 
@@ -256,7 +294,10 @@ class OnboardingNetworkingAndUpdatesTest {
 
         val avail = checker.checkForUpdateResult("1.0.0")
         assertTrue(avail is com.seerflix.tv.core.data.AppUpdateCheckResult.UpdateAvailable)
-        assertEquals("v2.0.0", (avail as com.seerflix.tv.core.data.AppUpdateCheckResult.UpdateAvailable).info.latestVersion)
+        assertEquals(
+            "v2.0.0",
+            (avail as com.seerflix.tv.core.data.AppUpdateCheckResult.UpdateAvailable).info.latestVersion
+        )
 
         val upToDate = checker.checkForUpdateResult("2.0.0")
         assertEquals(com.seerflix.tv.core.data.AppUpdateCheckResult.UpToDate, upToDate)

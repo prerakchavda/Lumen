@@ -6,9 +6,13 @@ internal fun IptvSeriesDetail.orderedEpisodes(): List<IptvEpisode> =
         .distinctBy { it.id }
 
 internal fun IptvEpisode.playable(series: IptvSeries) = IptvPlayable(
-    kind = IptvSection.SERIES, id = id, title = series.name,
-    subtitle = "S$season E$episodeNumber · $title", imageUrl = imageUrl ?: series.coverUrl,
-    containerExtension = containerExtension, seriesId = series.seriesId
+    kind = IptvSection.SERIES,
+    id = id,
+    title = series.name,
+    subtitle = "S$season E$episodeNumber · $title",
+    imageUrl = imageUrl ?: series.coverUrl,
+    containerExtension = containerExtension,
+    seriesId = series.seriesId
 )
 
 internal fun IptvPlayable.bookmark(position: Long, duration: Long, now: Long) = IptvResumeEntry(
@@ -38,9 +42,13 @@ internal data class IptvProgress(
         }
         // A transient failure during startup must not erase a saved position or Next Up.
         if (saved.positionMs < 60_000L) return this
-        return copy(resume = (listOf(saved) + others.filterNot {
-            saved.seriesId != null && it.seriesId == saved.seriesId && it.positionMs == 0L
-        }).take(40))
+        return copy(
+            resume = (
+                listOf(saved) + others.filterNot {
+                    saved.seriesId != null && it.seriesId == saved.seriesId && it.positionMs == 0L
+                }
+                ).take(40)
+        )
     }
 }
 

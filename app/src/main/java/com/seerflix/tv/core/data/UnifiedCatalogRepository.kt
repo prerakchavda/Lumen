@@ -2,11 +2,9 @@ package com.seerflix.tv.core.data
 
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
-import com.seerflix.tv.core.model.ArrQualityProfile
 import com.seerflix.tv.core.model.ArrServerOption
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.AvailabilityTier
-import com.seerflix.tv.core.model.CastMember
 import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.CollectionSummary
 import com.seerflix.tv.core.model.ContentRatingHelper
@@ -15,70 +13,45 @@ import com.seerflix.tv.core.model.EpisodeSummary
 import com.seerflix.tv.core.model.ExtrasItem
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.JellyfinLibraryView
-import com.seerflix.tv.core.model.JellyfinServer
-import com.seerflix.tv.core.model.MediaSourceOption
-import com.seerflix.tv.core.model.ServerScopedId
-import com.seerflix.tv.core.model.LiveTvChannel
-import com.seerflix.tv.core.model.LiveTvProgram
 import com.seerflix.tv.core.model.LibraryPage
-import com.seerflix.tv.core.model.ScreensaverSlide
+import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.MediaRequestSummary
+import com.seerflix.tv.core.model.MediaSourceOption
 import com.seerflix.tv.core.model.MediaStreamSpec
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.PersonSearchResult
 import com.seerflix.tv.core.model.PlaylistSummary
-import com.seerflix.tv.core.model.RelatedVideoItem
 import com.seerflix.tv.core.model.RowStyle
+import com.seerflix.tv.core.model.ScreensaverSlide
 import com.seerflix.tv.core.model.SeasonSummary
 import com.seerflix.tv.core.model.SeerrIssueSummary
 import com.seerflix.tv.core.model.SeerrIssueType
+import com.seerflix.tv.core.model.ServerScopedId
+import com.seerflix.tv.core.model.TICKS_PER_MINUTE
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.CrossServerLinks
 import com.seerflix.tv.core.network.JellyfinApi
-import com.seerflix.tv.core.network.JellyfinCreatePlaylistRequest
 import com.seerflix.tv.core.network.JellyfinItemDto
-import com.seerflix.tv.core.network.JellyfinServers
-import com.seerflix.tv.core.network.ServerSession
-import com.seerflix.tv.core.network.scopedTo
 import com.seerflix.tv.core.network.JellyfinMediaStreamDto
+import com.seerflix.tv.core.network.JellyfinServers
 import com.seerflix.tv.core.network.JellyfinUpdateUserDataRequest
 import com.seerflix.tv.core.network.SeerrApi
-import com.seerflix.tv.core.network.SeerrCreateIssueBody
-import com.seerflix.tv.core.network.SeerrCreateRequestBody
-import com.seerflix.tv.core.network.SeerrMediaInfoDto
 import com.seerflix.tv.core.network.SeerrMediaResultDto
 import com.seerflix.tv.core.network.SeerrMovieDetailsDto
-import com.seerflix.tv.core.network.SeerrRelatedVideoDto
+import com.seerflix.tv.core.network.ServerSession
 import com.seerflix.tv.core.network.SessionPreferences
-import com.seerflix.tv.core.player.JellyfinPlaybackManager
-import com.seerflix.tv.core.player.YouTubeUrlParser
+import com.seerflix.tv.core.network.scopedTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -100,7 +73,9 @@ class UnifiedCatalogRepository @Inject constructor(
     private val servers: JellyfinServers? = null,
     private val copies: CrossServerCopies? = null,
     /** "Connect Trakt" recommendations; null (unit tests) or not connected = no Trakt row. */
-    private val traktAccount: TraktAccount? = null
+    private val traktAccount: TraktAccount? = null,
+    private val charts: SeerrChartProvider = SeerrChartProvider(seerrApi),
+    @CatalogScope indexScope: CoroutineScope = CatalogScopeModule.provideScope()
 ) {
     init {
         // formatHttpError() is static; let it follow the active profile's language.
@@ -110,119 +85,68 @@ class UnifiedCatalogRepository @Inject constructor(
     private val strings: UiStrings
         get() = stringsForLanguage(uiLanguageSource())
 
-    /**
-     * Snapshot of one Jellyfin user's owned Movies/Series plus the lookup maps derived from it.
-     * Swapped atomically so readers never see a half-built index.
-     */
-    private class LibraryIndex(
-        val userId: String,
-        val items: List<JellyfinItemDto>,
-        val fetchedAtMs: Long,
-        /** false = placeholder after a failed first fetch for this user (not a usable copy). */
-        val isUsable: Boolean,
-        /** Which items are the same title on another server ([items] lists each title once). */
-        val links: CrossServerLinks = CrossServerLinks.EMPTY
-    ) {
-        val movies: Map<Int, JellyfinItemDto>
-        val series: Map<Int, JellyfinItemDto>
-        val seriesTmdbByJellyfinId: Map<String, Int>
-        /** Owned series by Jellyfin id, every server's copy included (episode rating/genre fallback). */
-        val seriesById: Map<String, JellyfinItemDto>
-        val byId: Map<String, JellyfinItemDto> by lazy(LazyThreadSafetyMode.PUBLICATION) { items.associateBy { it.id } }
+    private val library = JellyfinLibraryIndexRepository(jellyfinApi, prefs, indexStore, servers, indexScope)
+    private val gateway = JellyfinCatalogGateway(jellyfinApi, servers) { library.links }
+    private val links: CrossServerLinks get() = library.links
+    private val itemMapper = CatalogItemMapper(prefs, servers, library)
+    private val queries = CatalogSearchRepository(jellyfinApi, seerrApi, prefs, servers, gateway, library, itemMapper)
+    private val browser = JellyfinLibraryBrowser(jellyfinApi, servers, gateway, library, itemMapper)
 
-        init {
-            val m = HashMap<Int, JellyfinItemDto>(items.size)
-            val s = HashMap<Int, JellyfinItemDto>(items.size)
-            val byId = HashMap<String, JellyfinItemDto>()
-            items.forEach { dto ->
-                if (dto.type.equals("Series", ignoreCase = true)) {
-                    links.copiesOf(dto.id).forEach { copyId -> byId.putIfAbsent(copyId, dto) }
-                }
-                val tmdb = dto.providerIds["Tmdb"]?.toIntOrNull()
-                    ?: dto.providerIds["tmdb"]?.toIntOrNull()
-                if (tmdb != null) {
-                    when {
-                        dto.type.equals("Movie", ignoreCase = true) -> m[tmdb] = dto
-                        dto.type.equals("Series", ignoreCase = true) -> s[tmdb] = dto
-                    }
-                }
-            }
-            val bySeriesId = HashMap<String, Int>(s.size)
-            s.forEach { (tmdb, dto) ->
-                // Every copy of the series resolves to the same TMDB id.
-                links.copiesOf(dto.id).forEach { copyId -> bySeriesId.putIfAbsent(copyId, tmdb) }
-            }
-            movies = m
-            series = s
-            seriesTmdbByJellyfinId = bySeriesId
-            seriesById = byId
-        }
-    }
+    private fun primaryImage(homeBase: String, scopedId: String, maxWidth: Int = 340): String? =
+        itemMapper.primaryImage(homeBase, scopedId, maxWidth)
 
-    @Volatile
-    private var libraryIndex: LibraryIndex? = null
-
-    /** The Jellyfin user the app most recently asked the index for; fetches for others never install. */
-    @Volatile
-    private var requestedIndexUserId: String? = null
-
-    /**
-     * The index, unless it belongs to another Jellyfin user than the one last asked for (right
-     * after a profile switch, before the new user's copy is in): never match against another
-     * user's library.
-     */
-    private val currentIndex: LibraryIndex?
-        get() = libraryIndex?.takeIf { idx -> requestedIndexUserId.let { it == null || it == idx.userId } }
-
-    private val tmdbToJellyfinMovie: Map<Int, JellyfinItemDto>
-        get() = currentIndex?.movies.orEmpty()
-    private val tmdbToJellyfinSeries: Map<Int, JellyfinItemDto>
-        get() = currentIndex?.series.orEmpty()
-    private val allLibraryItems: List<JellyfinItemDto>
-        get() = currentIndex?.items.orEmpty()
-
-    /** Index fetches outlive the (cancellable) caller that started them: others may be awaiting. */
-    private val indexScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val indexLock = Any()
-    private var indexFetch: Pair<String, Deferred<LibraryIndex?>>? = null
-    private var backgroundIndexRefresh: Job? = null
-    private val indexDiskMutex = Mutex()
-
-    private data class CachedDetailsEntry(
-        val item: UnifiedMediaItem,
-        val timestampMs: Long
+    private fun backdropImage(homeBase: String, scopedId: String): String? = itemMapper.backdropImage(
+        homeBase,
+        scopedId
     )
-    private val detailsCache = object : LinkedHashMap<String, CachedDetailsEntry>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedDetailsEntry>?): Boolean {
-            return size > 64
-        }
-    }
+    private fun logoImage(homeBase: String, scopedId: String): String? = itemMapper.logoImage(homeBase, scopedId)
+    private fun jellyfinPrimaryUrl(base: String, dto: JellyfinItemDto, maxWidth: Int = 340): String? =
+        itemMapper.jellyfinPrimaryUrl(base, dto, maxWidth)
+    private fun jellyfinBackdropUrl(base: String, dto: JellyfinItemDto): String? =
+        itemMapper.jellyfinBackdropUrl(base, dto)
+    private fun jellyfinLogoUrl(base: String, dto: JellyfinItemDto): String? = itemMapper.jellyfinLogoUrl(base, dto)
 
-    private var cachedHas4kMovie: Boolean? = null
-    private var cachedHas4kTv: Boolean? = null
-    private var last4kCheckTimestampMs: Long = 0L
+    private fun mapJellyfinItem(dto: JellyfinItemDto, isNextUp: Boolean = false): UnifiedMediaItem =
+        itemMapper.mapJellyfinItem(dto, isNextUp)
 
-    @Synchronized
-    private fun getCachedDetails(key: String): UnifiedMediaItem? {
-        val entry = detailsCache[key] ?: return null
-        if (System.currentTimeMillis() - entry.timestampMs > 120_000L) {
-            detailsCache.remove(key)
-            return null
-        }
-        return entry.item
-    }
+    private fun mapSeerrResult(
+        res: SeerrMediaResultDto,
+        type: MediaType,
+        today: LocalDate = LocalDate.now()
+    ): UnifiedMediaItem =
+        itemMapper.mapSeerrResult(res, type, today)
 
-    @Synchronized
+    private fun mergeMovieDetails(
+        seerr: SeerrMovieDetailsDto,
+        jf: JellyfinItemDto?,
+        localTrailerId: String?
+    ): UnifiedMediaItem =
+        itemMapper.mergeMovieDetails(seerr, jf, localTrailerId)
+
+    private fun mergeTvDetails(
+        seerr: com.seerflix.tv.core.network.SeerrTvDetailsDto,
+        jf: JellyfinItemDto?,
+        jfSeasons: List<JellyfinItemDto>,
+        localTrailerId: String?
+    ): UnifiedMediaItem =
+        itemMapper.mergeTvDetails(seerr, jf, jfSeasons, localTrailerId)
+
+    private val tmdbToJellyfinMovie get() = library.tmdbToJellyfinMovie
+    private val tmdbToJellyfinSeries get() = library.tmdbToJellyfinSeries
+    private val allLibraryItems get() = library.allLibraryItems
+
+    /** Details cache stays independent of the catalog orchestration and is safe under concurrent reads. */
+    private val detailsCache = CatalogDetailsCache()
+
+    private fun getCachedDetails(key: String): UnifiedMediaItem? = detailsCache[key]
+
     private fun putCachedDetails(key: String, item: UnifiedMediaItem) {
-        detailsCache[key] = CachedDetailsEntry(item, System.currentTimeMillis())
+        detailsCache[key] = item
     }
 
     /**
-     * Drops cached Details pages. Also called when playback stops and when the server reports a
-     * watched-state change, so reopening a title within the cache window shows the new
-     * Resume / watched state instead of the old one.
+     * Drops cached Details pages when playback or server-side watched state changes.
      */
-    @Synchronized
     fun invalidateDetailsCache() {
         detailsCache.clear()
     }
@@ -242,510 +166,54 @@ class UnifiedCatalogRepository @Inject constructor(
     private val jfBaseUrl: String
         get() = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
 
-    fun findJellyfinIdForTmdb(tmdbId: Int, mediaType: MediaType): String? {
-        return when (mediaType) {
-            MediaType.MOVIE -> tmdbToJellyfinMovie[tmdbId]?.id
-            MediaType.SERIES, MediaType.EPISODE -> tmdbToJellyfinSeries[tmdbId]?.id
-        }
-    }
+    fun findJellyfinIdForTmdb(tmdbId: Int, mediaType: MediaType): String? =
+        library.findJellyfinIdForTmdb(tmdbId, mediaType)
 
-    /**
-     * Whether [profile] may see the owned movie / series [jellyfinId], with the same rating check
-     * as every row (e.g. a launcher "Ready" promotion made while another profile was active).
-     * A restricted profile is not allowed a title the current library index doesn't know.
-     */
-    fun isLibraryTitleAllowed(jellyfinId: String, profile: UserProfile?): Boolean {
-        if (profile == null || !profile.isRestricted) return true
-        val dto = currentIndex?.items?.firstOrNull { it.id == jellyfinId } ?: return false
-        return ContentRatingHelper.isAllowed(dto.officialRating, dto.genres, profile)
-    }
+    fun isLibraryTitleAllowed(jellyfinId: String, profile: UserProfile?): Boolean =
+        library.isLibraryTitleAllowed(jellyfinId, profile)
 
-    /**
-     * The indexed parent series of an episode whose own rating or genres are missing: Jellyfin keeps
-     * them on the series, and an unrated episode would be hidden from every restricted profile.
-     */
-    private fun seriesForRatingFallback(dto: JellyfinItemDto): JellyfinItemDto? {
-        if (!dto.officialRating.isNullOrBlank() && dto.genres.isNotEmpty()) return null
-        val seriesId = dto.seriesId?.takeIf { it.isNotBlank() } ?: return null
-        return currentIndex?.seriesById?.get(seriesId)
-    }
+    private fun seriesForRatingFallback(dto: JellyfinItemDto): JellyfinItemDto? =
+        library.seriesForRatingFallback(dto)
 
-    /** TMDB id of an owned series given its Jellyfin item id (episodes only carry their own TMDB id). */
-    private fun seriesTmdbIdFor(seriesId: String?): Int? {
-        if (seriesId.isNullOrBlank()) return null
-        return currentIndex?.seriesTmdbByJellyfinId?.get(seriesId)
-    }
+    private fun seriesTmdbIdFor(seriesId: String?): Int? = library.seriesTmdbIdFor(seriesId)
 
-    /**
-     * Makes sure [userId]'s library index is younger than the TTL, fetching it (and waiting) when it
-     * is stale or missing; [forceRefresh] always refetches. Used by background pollers (request-ready
-     * worker, Details download polling) that need an up-to-date view of what is in the library.
-     * Screen loaders use [ensureLibraryIndex] instead, which serves a stale copy immediately and
-     * revalidates in the background.
-     *
-     * The index is per Jellyfin user and NOT rating filtered, so [activeProfile] does not affect it;
-     * the parameter is kept for source compatibility.
-     */
+    /** The index is not rating-filtered; activeProfile is retained for caller compatibility. */
     @Suppress("UNUSED_PARAMETER")
-    suspend fun refreshLibraryIndex(
-        userId: String,
-        activeProfile: UserProfile? = null,
-        forceRefresh: Boolean = false
-    ) {
-        ensureLibraryIndex(userId, if (forceRefresh) IndexPolicy.FORCE else IndexPolicy.BLOCK_IF_STALE)
-    }
+    suspend fun refreshLibraryIndex(userId: String, activeProfile: UserProfile? = null, forceRefresh: Boolean = false) =
+        library.ensureLibraryIndex(userId, if (forceRefresh) IndexPolicy.FORCE else IndexPolicy.BLOCK_IF_STALE)
 
-    private enum class IndexPolicy {
-        /** Serve any usable copy now and refresh in the background when stale; block only with no copy. */
-        STALE_WHILE_REVALIDATE,
-        /** Block until a copy younger than the TTL exists. */
-        BLOCK_IF_STALE,
-        /** Always refetch (user pressed Refresh). */
-        FORCE
-    }
+    suspend fun warmLibraryIndexFromDisk(userId: String) = library.warmLibraryIndexFromDisk(userId)
 
-    /**
-     * Loads the persisted library index from disk into memory without triggering a network fetch.
-     * Called during the startup splash so the in-memory lookup maps are hot before Home renders.
-     */
-    suspend fun warmLibraryIndexFromDisk(userId: String) {
-        if (userId.isBlank()) return
-        requestedIndexUserId = userId
-        syncIndexWithServers(userId)
-        runCatchingCancellable { currentOrDiskIndex(userId) }
-    }
-
-    // The index is deliberately NOT filtered by MaxOfficialRating: it is used to match Seerr
-    // results to owned items. If restricted titles were dropped here, an R-rated movie that is
-    // in the library would surface in discovery rows as an unrated, "requestable" Seerr item and
-    // slip past the parental filter. Rating filtering is applied client-side to every row
-    // (ContentRatingHelper) using the matched item's OfficialRating instead.
-    private suspend fun ensureLibraryIndex(
-        userId: String,
-        policy: IndexPolicy = IndexPolicy.STALE_WHILE_REVALIDATE
-    ) {
-        requestedIndexUserId = userId
-        val serverWithoutIndex = syncIndexWithServers(userId)
-        if (policy == IndexPolicy.FORCE) {
-            startIndexFetch(userId).await()
-            return
-        }
-        val current = currentOrDiskIndex(userId)
-        if (current == null) {
-            // No copy at all for this user (first run, or a profile switch with no disk copy).
-            startIndexFetch(userId).await()
-            return
-        }
-        if (serverWithoutIndex && syncIndexWithServers(userId)) {
-            // A server was just added (or signed in to) and nothing of it is cached yet: fetch
-            // only the missing shares (not the whole home library again), and at most once per
-            // cooldown per server, so a server whose library query keeps failing can't make every
-            // screen load wait on it.
-            fetchMissingExtraParts(userId)
-        }
-        if (System.currentTimeMillis() - current.fetchedAtMs < LIBRARY_INDEX_TTL_MS) return
-        if (policy == IndexPolicy.BLOCK_IF_STALE) {
-            startIndexFetch(userId).await()
-        } else {
-            scheduleBackgroundIndexRefresh(userId)
-        }
-    }
-
-    /** One server's share of the index; its item ids are already server scoped. */
-    private class IndexPart(val ownerKey: String, val items: List<JellyfinItemDto>, val fetchedAtMs: Long)
-
-    /** The home server's share of the current index, kept so the other shares can be re-merged. */
-    @Volatile
-    private var homeIndexPart: IndexPart? = null
-    private val extraIndexParts = java.util.concurrent.ConcurrentHashMap<String, IndexPart>()
-
-    /** The extra servers the current index was merged for (ids + accounts). */
-    @Volatile
-    private var indexServersSignature: String = ""
-
-    private fun extraPartKey(userId: String, session: ServerSession) = "$userId@${session.id}:${session.userId}"
-    private fun extraStoreUser(userId: String, session: ServerSession) = "$userId@${session.id}"
-    private fun extraStoreServer(session: ServerSession) = "${session.server.cacheKey}|${session.userId}"
-
-    /**
-     * The index for [userId]: the home server's titles plus those of every extra server that is
-     * usable right now, each title once (see [CrossServerMerge]). A server that is offline or needs
-     * a new sign-in is left out, so nothing that can't be played is offered.
-     */
-    private fun buildIndex(userId: String, home: IndexPart): LibraryIndex {
-        val extraParts = servers?.availableExtras().orEmpty().mapNotNull { session ->
-            extraIndexParts[session.id]?.takeIf { it.ownerKey == extraPartKey(userId, session) }?.items
-        }
-        if (extraParts.isEmpty()) return LibraryIndex(userId, home.items, home.fetchedAtMs, isUsable = true)
-        val merged = CrossServerMerge.mergeLibrary(listOf(home.items) + extraParts)
-        return LibraryIndex(userId, merged.items, home.fetchedAtMs, isUsable = true, links = merged.links)
-    }
-
-    /** Call with [indexLock] held. */
-    private fun installIndex(index: LibraryIndex) {
-        libraryIndex = index
-        servers?.links = index.links
-    }
-
-    /**
-     * Keeps the index in step with the extra servers: when one was added, removed, went offline or
-     * came back, the cached shares are re-merged right away. Returns true when a usable server has
-     * no share yet (so a fetch is needed before its titles can show up).
-     */
-    private fun syncIndexWithServers(userId: String): Boolean {
-        val srv = servers ?: return false
-        val sessions = srv.availableExtras()
-        val signature = sessions.joinToString(",") { "${it.id}:${it.userId}" }
-        if (signature != indexServersSignature) {
-            synchronized(indexLock) {
-                indexServersSignature = signature
-                extraIndexParts.keys.retainAll(srv.signedInExtras().map { it.id }.toSet())
-                val home = homeIndexPart
-                val cur = libraryIndex
-                if (home != null && home.ownerKey == userId && cur != null && cur.userId == userId && cur.isUsable) {
-                    installIndex(buildIndex(userId, home))
-                }
-            }
-        }
-        return sessions.any { extraIndexParts[it.id]?.ownerKey != extraPartKey(userId, it) }
-    }
-
-    /** The usable in-memory index for [userId], else its disk copy (installed as current), else null. */
-    private suspend fun currentOrDiskIndex(userId: String): LibraryIndex? {
-        libraryIndex?.takeIf { it.userId == userId && it.isUsable }?.let { return it }
-        val store = indexStore ?: return null
-        return indexDiskMutex.withLock {
-            libraryIndex?.takeIf { it.userId == userId && it.isUsable }?.let { return@withLock it }
-            val snapshot = withContext(Dispatchers.IO) { store.read(userId, indexServerKey) }
-                ?: return@withLock null
-            val home = IndexPart(userId, snapshot.items.map { it.toItemDto() }, snapshot.fetchedAtMs)
-            loadExtraPartsFromDisk(userId, store)
-            synchronized(indexLock) {
-                val loaded = buildIndex(userId, home)
-                val cur = libraryIndex
-                // Never replace a network copy for this user that landed meanwhile.
-                if (requestedIndexUserId == userId && (cur == null || cur.userId != userId || !cur.isUsable)) {
-                    homeIndexPart = home
-                    installIndex(loaded)
-                }
-                loaded
-            }
-        }
-    }
-
-    /** Disk copies of the extra servers' shares, so a cold start shows the merged library at once. */
-    private suspend fun loadExtraPartsFromDisk(userId: String, store: LibraryIndexStore) {
-        val sessions = servers?.signedInExtras().orEmpty()
-        for (session in sessions) {
-            val key = extraPartKey(userId, session)
-            if (extraIndexParts[session.id]?.ownerKey == key) continue
-            val snapshot = withContext(Dispatchers.IO) {
-                store.read(extraStoreUser(userId, session), extraStoreServer(session))
-            } ?: continue
-            extraIndexParts.putIfAbsent(
-                session.id,
-                IndexPart(key, snapshot.items.map { it.toItemDto().scopedTo(session.id) }, snapshot.fetchedAtMs)
-            )
-        }
-    }
-
-    /** Single in-flight fetch per user; concurrent callers share (and await) it. */
-    private fun startIndexFetch(userId: String): Deferred<LibraryIndex?> = synchronized(indexLock) {
-        val existing = indexFetch
-        if (existing != null && existing.first == userId && existing.second.isActive) {
-            return existing.second
-        }
-        val deferred = indexScope.async { fetchAndInstallIndex(userId) }
-        indexFetch = userId to deferred
-        deferred
-    }
-
-    private fun scheduleBackgroundIndexRefresh(userId: String) {
-        synchronized(indexLock) {
-            if (backgroundIndexRefresh?.isActive == true) return
-            val existing = indexFetch
-            if (existing != null && existing.first == userId && existing.second.isActive) return
-            backgroundIndexRefresh = indexScope.launch {
-                // Let the screen's own (small) requests go first on a slow device.
-                delay(BACKGROUND_INDEX_REFRESH_DELAY_MS)
-                if (requestedIndexUserId != userId) return@launch
-                val cur = libraryIndex
-                val refreshedMeanwhile = cur != null && cur.userId == userId && cur.isUsable &&
-                    System.currentTimeMillis() - cur.fetchedAtMs < LIBRARY_INDEX_TTL_MS
-                if (!refreshedMeanwhile) startIndexFetch(userId).await()
-            }
-        }
-    }
-
-    /** Every owned Movie / Series of one server's user, trimmed to what the index keeps. */
-    private suspend fun fetchIndexEntries(api: JellyfinApi, apiUserId: String): List<LibraryIndexEntry> {
-        val collected = ArrayList<LibraryIndexEntry>()
-        var startIndex = 0
-        while (collected.size < MAX_LIBRARY_INDEX_ITEMS) {
-            val page = api.getLibraryItems(
-                userId = apiUserId,
-                fields = LIBRARY_INDEX_FIELDS,
-                limit = LIBRARY_INDEX_PAGE_SIZE,
-                startIndex = startIndex.takeIf { it > 0 },
-                // Only "has a backdrop" is read; skip Primary/Logo/Thumb tags and their blurhashes.
-                enableImages = true,
-                imageTypeLimit = 1,
-                enableImageTypes = "Backdrop",
-                enableUserData = true,
-                enableTotalRecordCount = false
-            )
-            // Trim each page right away so full DTOs never pile up for a big library.
-            page.items.mapTo(collected) { it.toIndexEntry() }
-            startIndex += page.items.size
-            // Only a short page means "done". TotalRecordCount can't be trusted here: with
-            // EnableTotalRecordCount=false Jellyfin reports it as the page size (1000), which
-            // stopped paging after the newest 1000 items and dropped the rest of the library.
-            if (page.items.isEmpty() || page.items.size < LIBRARY_INDEX_PAGE_SIZE) {
-                break
-            }
-        }
-        return collected
-    }
-
-    private suspend fun fetchAndInstallIndex(userId: String): LibraryIndex? {
-        // The extra servers are fetched alongside the home server, each within its own time limit.
-        val extraFetches = servers?.availableExtras().orEmpty().map { session ->
-            indexScope.async { fetchExtraIndexPart(userId, session) }
-        }
-        val entries = runCatchingCancellable { fetchIndexEntries(jellyfinApi, userId) }.getOrNull()
-
-        val now = System.currentTimeMillis()
-        if (entries == null) {
-            // Never keep serving another user's index after a profile switch, even if this fetch failed.
-            synchronized(indexLock) {
-                val cur = libraryIndex
-                if (requestedIndexUserId == userId && (cur == null || cur.userId != userId)) {
-                    homeIndexPart = null
-                    installIndex(LibraryIndex(userId, emptyList(), now, isUsable = false))
-                }
-            }
-            return null
-        }
-        val home = IndexPart(userId, entries.map { it.toItemDto() }, now)
-        // Give the other servers a moment so the first merged view is complete, but never hold the
-        // home library back for a slow one: its share is merged in when it arrives.
-        if (extraFetches.isNotEmpty()) {
-            withTimeoutOrNull(EXTRA_INDEX_WAIT_MS) { extraFetches.awaitAll() }
-        }
-        val fresh = synchronized(indexLock) {
-            val built = buildIndex(userId, home)
-            if (requestedIndexUserId == userId || libraryIndex?.userId == userId) {
-                homeIndexPart = home
-                installIndex(built)
-            }
-            built
-        }
-        indexStore?.write(userId, indexServerKey, now, entries)
-        extraFetches.filterNot { it.isCompleted }.forEach { pending ->
-            indexScope.launch { if (pending.await()) remergeIndex(userId) }
-        }
-        return fresh
-    }
-
-    /** Fetches one extra server's share; false when the server didn't answer in time. */
-    private suspend fun fetchExtraIndexPart(userId: String, session: ServerSession): Boolean {
-        val srv = servers ?: return false
-        val entries = srv.callExtra(session, EXTRA_INDEX_FETCH_TIMEOUT_MS) { s ->
-            fetchIndexEntries(s.api, s.userId)
-        } ?: return false
-        val now = System.currentTimeMillis()
-        extraIndexParts[session.id] = IndexPart(
-            extraPartKey(userId, session),
-            entries.map { it.toItemDto().scopedTo(session.id) },
-            now
-        )
-        indexStore?.write(extraStoreUser(userId, session), extraStoreServer(session), now, entries)
-        return true
-    }
-
-    /** Last attempt to fetch an extra server's missing share, by server id. */
-    private val extraPartAttemptAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
-
-    private suspend fun fetchMissingExtraParts(userId: String) {
-        val now = System.currentTimeMillis()
-        val missing = servers?.availableExtras().orEmpty().filter { session ->
-            extraIndexParts[session.id]?.ownerKey != extraPartKey(userId, session) &&
-                now - (extraPartAttemptAtMs[session.id] ?: 0L) > EXTRA_PART_RETRY_COOLDOWN_MS
-        }
-        if (missing.isEmpty()) return
-        missing.forEach { extraPartAttemptAtMs[it.id] = now }
-        val fetches = missing.map { session -> indexScope.async { fetchExtraIndexPart(userId, session) } }
-        // Same wait as a full fetch; a slower share is merged in when it arrives.
-        val results = withTimeoutOrNull(EXTRA_INDEX_WAIT_MS) { fetches.awaitAll() }
-        if (results?.any { it } == true || (results == null && fetches.any { it.isCompleted })) {
-            remergeIndex(userId)
-        }
-        fetches.filterNot { it.isCompleted }.forEach { pending ->
-            indexScope.launch { if (pending.await()) remergeIndex(userId) }
-        }
-    }
-
-    /** Rebuilds the current index from the cached shares (a late share arrived). */
-    private fun remergeIndex(userId: String) {
-        synchronized(indexLock) {
-            val home = homeIndexPart ?: return
-            val cur = libraryIndex ?: return
-            if (home.ownerKey == userId && cur.userId == userId && cur.isUsable) {
-                installIndex(buildIndex(userId, home))
-            }
-        }
-    }
-
-    /** Ties a disk copy of the index to the configured Jellyfin server. */
-    private val indexServerKey: String
-        get() = prefs.cachedJellyfinUrl.trim().trimEnd('/')
-
-    // ---------------------------------------------------------------------------------------
-    // Several servers. Everything below works on server scoped ids (see ServerScopedId): the
-    // home server's are plain, another server's carry its id, and each call is sent to the
-    // server that owns the id with the raw id.
-    // ---------------------------------------------------------------------------------------
-
-    private fun homeSession(userId: String): ServerSession = ServerSession(HOME_SERVER, jellyfinApi, userId)
-
-    /** The session that owns [scopedId]; null when the profile has no account on that server. */
-    private fun sessionFor(scopedId: String, userId: String): ServerSession? =
-        if (ServerScopedId.isHome(scopedId)) homeSession(userId) else servers?.sessionForItem(scopedId, userId)
-
-    private fun requireSession(scopedId: String, userId: String): ServerSession =
-        sessionFor(scopedId, userId) ?: error("Not signed in to the server this title is on")
-
-    private val links: CrossServerLinks
-        get() = libraryIndex?.links ?: CrossServerLinks.EMPTY
-
-    private val hasExtraServers: Boolean
-        get() = servers?.availableExtras()?.isNotEmpty() == true
-
-    /** Best-effort call on [session]: null when it fails (an extra server is also time-boxed). */
-    private suspend fun <T : Any> onServer(
-        session: ServerSession,
-        timeoutMs: Long = DETAILS_EXTRA_TIMEOUT_MS,
-        block: suspend (ServerSession) -> T
-    ): T? =
-        if (session.isHome) runCatchingCancellable { block(session) }.getOrNull()
-        else servers?.callExtra(session, timeoutMs, block)
-
-    /**
-     * [onServer] for a secondary part of a screen (a row, extra credits): an extra server that is
-     * offline or backing off is skipped right away, any other is time-boxed like the merged rows.
-     */
-    private suspend fun <T : Any> onServerForRow(
-        session: ServerSession,
-        block: suspend (ServerSession) -> T
-    ): T? {
-        if (!session.isHome && servers?.isAvailable(session.id) == false) return null
-        return onServer(session, ROW_EXTRA_TIMEOUT_MS, block)
-    }
-
-    /**
-     * A list every server contributes to. With no extra server this is exactly [home] (result or
-     * failure). Otherwise the extra servers are asked in parallel within [timeoutMs]; whatever came
-     * back in time is merged with the home list (one entry per title, most recent watch state),
-     * and a server that didn't answer is simply left out.
-     */
-    private suspend fun mergedItems(
-        order: CrossServerMerge.Order = CrossServerMerge.Order.SERVER,
-        timeoutMs: Long = ROW_EXTRA_TIMEOUT_MS,
-        extra: suspend (ServerSession) -> List<JellyfinItemDto>,
-        home: suspend () -> List<JellyfinItemDto>
-    ): List<JellyfinItemDto> {
-        val srv = servers
-        if (srv == null || srv.availableExtras().isEmpty()) return home()
-        return coroutineScope {
-            val extrasDeferred = async { srv.fromExtras(timeoutMs) { s -> extra(s).scopedTo(s.id) } }
-            val homeResult = runCatchingCancellable { home() }
-            val extraLists = extrasDeferred.await().map { it.second }
-            if (homeResult.isFailure && extraLists.all { it.isEmpty() }) homeResult.getOrThrow()
-            CrossServerMerge.mergeItems(listOf(homeResult.getOrDefault(emptyList())) + extraLists, links, order)
-        }
-    }
-
-    private suspend fun resumeDtos(userId: String, limit: Int): List<JellyfinItemDto> = mergedItems(
-        order = CrossServerMerge.Order.LAST_PLAYED,
-        extra = { s -> s.api.getResumeItems(userId = s.userId, limit = limit).items },
-        home = { jellyfinApi.getResumeItems(userId = userId, limit = limit).items }
-    ).take(limit)
-
-    private suspend fun nextUpDtos(userId: String, limit: Int): List<JellyfinItemDto> = mergedItems(
-        // Next Up episodes are unplayed (no play date), so LAST_PLAYED kept the home list first and
-        // take(limit) cut every other server's entries.
-        order = CrossServerMerge.Order.INTERLEAVE,
-        extra = { s -> s.api.getNextUp(userId = s.userId, limit = limit).items },
-        home = { jellyfinApi.getNextUp(userId = userId, limit = limit).items }
-    ).take(limit)
-
-    private suspend fun latestDtos(
-        userId: String,
-        limit: Int,
-        includeItemTypes: String = "Movie,Series"
-    ): List<JellyfinItemDto> {
-        // DateCreated is only needed to interleave several servers' lists.
-        if (!hasExtraServers) {
-            return jellyfinApi.getLatestItems(
-                userId = userId,
-                limit = limit,
-                includeItemTypes = includeItemTypes
-            )
-        }
-        return mergedItems(
-            order = CrossServerMerge.Order.DATE_CREATED,
-            extra = { s ->
-                s.api.getLatestItems(
-                    userId = s.userId,
-                    limit = limit,
-                    includeItemTypes = includeItemTypes,
-                    fields = LATEST_FIELDS_MERGED
-                )
-            },
-            home = {
-                jellyfinApi.getLatestItems(
-                    userId = userId,
-                    limit = limit,
-                    includeItemTypes = includeItemTypes,
-                    fields = LATEST_FIELDS_MERGED
-                )
-            }
-        ).take(limit)
-    }
-
-    private suspend fun playedDtos(userId: String, limit: Int): List<JellyfinItemDto> = mergedItems(
-        order = CrossServerMerge.Order.LAST_PLAYED,
-        extra = { s -> s.api.getPlayedItems(userId = s.userId, limit = limit).items },
-        home = { jellyfinApi.getPlayedItems(userId = userId, limit = limit).items }
-    ).take(limit)
-
-    private suspend fun favoriteDtos(userId: String): List<JellyfinItemDto> = mergedItems(
-        extra = { s -> s.api.getFavoriteItems(userId = s.userId).items },
-        home = { jellyfinApi.getFavoriteItems(userId = userId).items }
-    )
-
-    private suspend fun searchDtos(userId: String, query: String): List<JellyfinItemDto> = mergedItems(
-        extra = { s -> s.api.searchItems(s.userId, query).items },
-        home = { jellyfinApi.searchItems(userId, query).items }
-    )
+    private suspend fun ensureLibraryIndex(userId: String, policy: IndexPolicy = IndexPolicy.STALE_WHILE_REVALIDATE) =
+        library.ensureLibraryIndex(userId, policy)
 
     /**
      * Saves a thumbs rating for [item] on its server: true = liked, false = not for me, null = clear.
      * Returns the rating now stored.
      */
-    suspend fun setUserRating(userId: String, item: UnifiedMediaItem, likes: Boolean?): Result<Boolean?> = runCatchingCancellable {
+    suspend fun setUserRating(
+        userId: String,
+        item: UnifiedMediaItem,
+        likes: Boolean?
+    ): Result<Boolean?> = runCatchingCancellable {
         val scopedId = item.jellyfinId ?: error("Not on a Jellyfin server")
         invalidateDetailsCache()
-        val session = requireSession(scopedId, userId)
-        if (likes == null) session.api.deleteUserItemRating(session.userId, session.raw(scopedId))
-        else session.api.updateUserItemRating(session.userId, session.raw(scopedId), likes)
+        val session = gateway.requireSession(scopedId, userId)
+        if (likes == null) {
+            session.api.deleteUserItemRating(session.userId, session.raw(scopedId))
+        } else {
+            session.api.updateUserItemRating(session.userId, session.raw(scopedId), likes)
+        }
         likes
     }
 
     private suspend fun setFavorite(userId: String, scopedId: String, favorite: Boolean) {
-        val session = requireSession(scopedId, userId)
-        if (favorite) session.api.addFavorite(session.userId, session.raw(scopedId))
-        else session.api.removeFavorite(session.userId, session.raw(scopedId))
+        val session = gateway.requireSession(scopedId, userId)
+        if (favorite) {
+            session.api.addFavorite(session.userId, session.raw(scopedId))
+        } else {
+            session.api.removeFavorite(session.userId, session.raw(scopedId))
+        }
     }
 
     /** The same title / episode on the other servers (empty with a single server). */
@@ -761,12 +229,15 @@ class UnifiedCatalogRepository @Inject constructor(
      */
     suspend fun isPlayableForProfile(itemId: String, profile: UserProfile?): Boolean {
         if (profile == null || profile.effectiveRatingLimit == ContentRatingLimit.ALL && !profile.kidsMode) return true
-        val item = runCatchingCancellable { fetchItem(profile.jellyfinUserId, itemId) }.getOrNull() ?: return false
+        val item = runCatchingCancellable { gateway.fetchItem(profile.jellyfinUserId, itemId) }.getOrNull()
+            ?: return false
         if (item.type.equals("TvChannel", ignoreCase = true) || item.type.equals("Program", ignoreCase = true)) {
             return false
         }
-        val series = item.seriesId?.takeIf { item.officialRating.isNullOrBlank() || item.genres.isEmpty() }?.let { sid ->
-            runCatchingCancellable { fetchItem(profile.jellyfinUserId, sid) }.getOrNull()
+        val series = item.seriesId?.takeIf {
+            item.officialRating.isNullOrBlank() || item.genres.isEmpty()
+        }?.let { sid ->
+            runCatchingCancellable { gateway.fetchItem(profile.jellyfinUserId, sid) }.getOrNull()
         }
         val probe = UnifiedMediaItem(
             id = itemId,
@@ -776,63 +247,6 @@ class UnifiedCatalogRepository @Inject constructor(
             genres = item.genres.ifEmpty { series?.genres.orEmpty() }
         )
         return ContentRatingHelper.isAllowed(probe, profile)
-    }
-
-    /** One item from the server that owns it, ids scoped; null when it can't be loaded. */
-    private suspend fun fetchItem(userId: String, scopedId: String): JellyfinItemDto? {
-        val session = sessionFor(scopedId, userId) ?: return null
-        return onServer(session) { s -> s.api.getItemDetails(s.userId, s.raw(scopedId)) }?.scopedTo(session.id)
-    }
-
-    /** Seasons of a series from every server that has it, merged by season number. */
-    private suspend fun seasonsAcrossServers(userId: String, seriesId: String): List<JellyfinItemDto> = coroutineScope {
-        val perServer = links.copiesOf(seriesId).map { copyId ->
-            async {
-                val session = sessionFor(copyId, userId) ?: return@async emptyList()
-                onServer(session) { s -> s.api.getSeasons(s.raw(copyId), s.userId).items }
-                    ?.scopedTo(session.id).orEmpty()
-            }
-        }.awaitAll()
-        if (perServer.size == 1) perServer.first() else CrossServerMerge.mergeSeasons(perServer).map { it.item }
-    }
-
-    /**
-     * Episodes of one season from every server that has the series, merged by episode number: an
-     * episode missing on one server is filled in from another.
-     */
-    private suspend fun episodesAcrossServers(
-        userId: String,
-        seriesId: String,
-        seasonId: String?,
-        seasonNumber: Int
-    ): List<JellyfinItemDto> = coroutineScope {
-        val seriesCopies = links.copiesOf(seriesId)
-        val perServer = seriesCopies.map { copyId ->
-            async {
-                val session = sessionFor(copyId, userId) ?: return@async emptyList()
-                // A season id only means something on the server it came from; the other copies of
-                // the series are asked for the season by its number.
-                val ownSeasonId = seasonId?.takeIf { session.owns(it) }
-                onServer(session) { s ->
-                    // Without a season id, ask by number even on a single server: an unfiltered
-                    // getEpisodes fetched every episode of the series just to keep one season.
-                    if (ownSeasonId != null) {
-                        s.api.getEpisodes(
-                            seriesId = s.raw(copyId),
-                            userId = s.userId,
-                            seasonId = s.raw(ownSeasonId)
-                        ).items
-                    } else {
-                        s.api.getEpisodesBySeasonNumber(
-                            seriesId = s.raw(copyId),
-                            userId = s.userId,
-                            season = seasonNumber
-                        ).items.filter { it.parentIndexNumber == seasonNumber }
-                    }
-                }?.scopedTo(session.id).orEmpty()
-            }
-        }.awaitAll()
-        if (perServer.size == 1) perServer.first() else CrossServerMerge.mergeEpisodes(perServer).map { it.item }
     }
 
     /**
@@ -846,61 +260,10 @@ class UnifiedCatalogRepository @Inject constructor(
         // Name the server whenever it isn't obvious: there is another copy, or this one isn't at home.
         val ownServerName = if (others.isNotEmpty() || ownServerId != ServerScopedId.HOME) {
             servers?.serverName(ownServerId)?.takeIf { it.isNotBlank() }
-        } else null
-        return crossServerVersions(ownServerId, ownServerName, item.mediaSources, others)
-    }
-
-    // Image URLs are built against the server that owns the item ([homeBase] is the home server's
-    // base URL, already resolved by the caller).
-    private fun imageBase(scopedId: String, homeBase: String): String =
-        if (ServerScopedId.isHome(scopedId)) homeBase else servers?.baseUrlForItem(scopedId).orEmpty()
-
-    private fun primaryImage(homeBase: String, scopedId: String, maxWidth: Int = 340): String? =
-        MediaImageUrls.jellyfinPrimary(imageBase(scopedId, homeBase), ServerScopedId.rawOf(scopedId), maxWidth)
-
-    private fun backdropImage(homeBase: String, scopedId: String): String? =
-        MediaImageUrls.jellyfinBackdrop(imageBase(scopedId, homeBase), ServerScopedId.rawOf(scopedId))
-
-    private fun logoImage(homeBase: String, scopedId: String): String? =
-        MediaImageUrls.jellyfinLogo(imageBase(scopedId, homeBase), ServerScopedId.rawOf(scopedId))
-
-    /**
-     * The index carries no Overview (it is most of the payload). Rows built from index items
-     * back-fill it for their first [max] items with one small by-id request.
-     */
-    private suspend fun withOverviews(
-        userId: String,
-        dtos: List<JellyfinItemDto>,
-        max: Int = OVERVIEW_BACKFILL_LIMIT
-    ): List<JellyfinItemDto> {
-        val missingIds = dtos.asSequence()
-            .filter { it.overview == null }
-            .map { it.id }
-            .distinct()
-            .take(max)
-            .toList()
-        if (missingIds.isEmpty()) return dtos
-        // One by-id request per server that owns some of the items.
-        val overviews = coroutineScope {
-            missingIds.groupBy { ServerScopedId.serverOf(it) }.map { (_, ids) ->
-                async {
-                    val session = sessionFor(ids.first(), userId) ?: return@async emptyMap()
-                    onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
-                        s.api.getLibraryItems(
-                            userId = s.userId,
-                            fields = "Overview",
-                            limit = ids.size,
-                            ids = ids.joinToString(",") { s.raw(it) },
-                            enableImages = false,
-                            enableUserData = false,
-                            enableTotalRecordCount = false
-                        ).items.mapNotNull { dto -> dto.overview?.let { s.scope(dto.id) to it } }.toMap()
-                    }.orEmpty()
-                }
-            }.awaitAll().fold(emptyMap<String, String>()) { acc, part -> if (acc.isEmpty()) part else acc + part }
+        } else {
+            null
         }
-        if (overviews.isEmpty()) return dtos
-        return dtos.map { dto -> overviews[dto.id]?.let { dto.copy(overview = it) } ?: dto }
+        return crossServerVersions(ownServerId, ownServerName, item.mediaSources, others)
     }
 
     /**
@@ -924,7 +287,7 @@ class UnifiedCatalogRepository @Inject constructor(
     }
 
     suspend fun markWatched(userId: String, itemId: String, watched: Boolean): Result<Unit> = runCatchingCancellable {
-        val session = requireSession(itemId, userId)
+        val session = gateway.requireSession(itemId, userId)
         if (watched) {
             session.api.markPlayed(session.userId, session.raw(itemId))
         } else {
@@ -932,7 +295,12 @@ class UnifiedCatalogRepository @Inject constructor(
             // The watch state shown is the most recently played copy's, so a copy on another
             // server that is still marked played would bring the tick straight back.
             otherCopies(userId, itemId).forEach { copy ->
-                runCatchingCancellable { copy.session.api.markUnplayed(copy.session.userId, copy.session.raw(copy.item.id)) }
+                runCatchingCancellable {
+                    copy.session.api.markUnplayed(
+                        copy.session.userId,
+                        copy.session.raw(copy.item.id)
+                    )
+                }
             }
         }
         invalidateDetailsCache()
@@ -967,7 +335,7 @@ class UnifiedCatalogRepository @Inject constructor(
     /** Best effort: marks the season numbered like [seasonId] unplayed on every other copy of its series. */
     private suspend fun markSeasonUnplayedOnOtherServers(userId: String, seasonId: String) {
         if (links.isEmpty) return // a single server: nothing to keep in step
-        val season = fetchItem(userId, seasonId) ?: return
+        val season = gateway.fetchItem(userId, seasonId) ?: return
         val seriesId = season.seriesId ?: return
         val number = season.indexNumber ?: return
         val seasonServer = ServerScopedId.serverOf(seasonId)
@@ -976,8 +344,8 @@ class UnifiedCatalogRepository @Inject constructor(
         coroutineScope {
             others.map { copyId ->
                 async {
-                    val session = sessionFor(copyId, userId) ?: return@async
-                    onServerForRow(session) { s ->
+                    val session = gateway.sessionFor(copyId, userId) ?: return@async
+                    gateway.onServerForRow(session) { s ->
                         val match = s.api.getSeasons(s.raw(copyId), s.userId).items
                             .firstOrNull { it.indexNumber == number } ?: return@onServerForRow Unit
                         s.api.markUnplayed(s.userId, match.id)
@@ -990,149 +358,52 @@ class UnifiedCatalogRepository @Inject constructor(
 
     /** Deletes an item from Jellyfin (only surfaced in UI when Jellyfin reports CanDelete == true). */
     suspend fun deleteItem(userId: String, itemId: String): Result<Unit> = runCatchingCancellable {
-        val session = requireSession(itemId, userId)
+        val session = gateway.requireSession(itemId, userId)
         session.api.deleteItem(session.raw(itemId))
         invalidateDetailsCache()
         _deletedItemIds.update { it + itemId }
     }
 
     private val _deletedItemIds = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+
     /** Titles deleted from the server in this session: screens still showing them drop the cards. */
     val deletedItemIds: kotlinx.coroutines.flow.StateFlow<Set<String>> = _deletedItemIds
 
-    /**
-     * Loads all video-capable Jellyfin libraries across the home server and any extra connected
-     * servers. Explicitly excludes non-video libraries (music, photos, books) to keep Lumen video-focused.
-     */
-    suspend fun loadUserLibraryViews(userId: String): List<JellyfinLibraryView> = coroutineScope {
-        val extrasDeferred = async {
-            servers?.fromExtras(ROW_EXTRA_TIMEOUT_MS) { s ->
-                s.api.getUserViews(s.userId).items
-                    .filter { isVideoCapableLibrary(it.collectionType) }
-                    .map { dto ->
-                        JellyfinLibraryView(
-                            id = s.scope(dto.id),
-                            name = dto.name,
-                            collectionType = dto.collectionType,
-                            serverName = s.server.name.takeIf { it.isNotBlank() }
-                        )
-                    }
-            }.orEmpty().flatMap { it.second }
-        }
-        val homeViews = runCatchingCancellable {
-            jellyfinApi.getUserViews(userId).items
-                .filter { isVideoCapableLibrary(it.collectionType) }
-                .map { dto ->
-                    JellyfinLibraryView(
-                        id = dto.id,
-                        name = dto.name,
-                        collectionType = dto.collectionType
-                    )
-                }
-        }.getOrDefault(emptyList())
-        val extraViews = extrasDeferred.await()
-        if (extraViews.isEmpty()) {
-            homeViews
-        } else {
-            val homeName = prefs.cachedServers.firstOrNull { it.isHome }?.name?.takeIf { it.isNotBlank() }
-            homeViews.map { it.copy(serverName = homeName) } + extraViews
-        }
-    }
+    private val lists = JellyfinLibraryLists(jellyfinApi, prefs, servers, gateway, library, itemMapper)
 
-    // ---- Playlists (Phase 2) ----
+    suspend fun loadUserLibraryViews(userId: String): List<JellyfinLibraryView> =
+        lists.loadUserLibraryViews(userId)
 
-    suspend fun loadPlaylists(userId: String): List<PlaylistSummary> = coroutineScope {
-        val dtos = runCatchingCancellable {
-            jellyfinApi.getPlaylists(userId = userId).items
-        }.getOrDefault(emptyList())
-        val base = jfBaseUrl
-        dtos.map { dto ->
-            PlaylistSummary(
-                id = dto.id,
-                name = dto.name,
-                itemCount = dto.childCount ?: 0,
-                posterUrl = jellyfinPrimaryUrl(base, dto),
-                backdropUrl = jellyfinBackdropUrl(base, dto),
-                overview = dto.overview.orEmpty()
-            )
-        }
-    }
+    suspend fun loadPlaylists(userId: String): List<PlaylistSummary> =
+        lists.loadPlaylists(userId)
 
     suspend fun loadPlaylistItems(
         userId: String,
         playlistId: String,
         activeProfile: UserProfile? = null
-    ): List<UnifiedMediaItem> {
-        val session = requireSession(playlistId, userId)
-        // Time-boxed on another server: a slow or offline one mustn't hang the screen.
-        val items = onServer(session) { s ->
-            s.api.getPlaylistItems(
-                playlistId = s.raw(playlistId),
-                userId = s.userId
-            ).items
-        }.orEmpty().scopedTo(session.id).map { mapJellyfinItem(it) }
-        return ContentRatingHelper.filterForProfile(items, activeProfile)
-    }
+    ): List<UnifiedMediaItem> =
+        lists.loadPlaylistItems(userId, playlistId, activeProfile)
 
     suspend fun createPlaylist(
         userId: String,
         name: String,
         initialItemIds: List<String> = emptyList()
-    ): Result<String> = runCatchingCancellable {
-        // Playlists live on the home server: use each title's home copy.
-        val rawIds = initialItemIds
-            .mapNotNull { id -> links.copiesOf(id).firstOrNull { ServerScopedId.isHome(it) } }
-            .map { ServerScopedId.rawOf(it) }
-            .distinct()
-        if (initialItemIds.isNotEmpty() && rawIds.isEmpty()) throw PlaylistServerMismatchException()
-        val resp = jellyfinApi.createPlaylist(
-            JellyfinCreatePlaylistRequest(
-                name = name.trim(),
-                ids = rawIds,
-                userId = userId,
-                mediaType = "Video"
-            )
-        )
-        resp.id
-    }
+    ): Result<String> =
+        lists.createPlaylist(userId, name, initialItemIds)
 
     suspend fun addToPlaylist(
         userId: String,
         playlistId: String,
         itemIds: List<String>
-    ): Result<Unit> = runCatchingCancellable {
-        val session = requireSession(playlistId, userId)
-        // An id from another server means nothing to the playlist's server: use that server's
-        // copy of the title, and fail loudly instead of a silent no-op when it has none.
-        val rawIds = itemIds
-            .mapNotNull { id -> links.copiesOf(id).firstOrNull { session.owns(it) } }
-            .map { session.raw(it) }
-            .filter { it.isNotBlank() }
-            .distinct()
-        if (rawIds.isEmpty()) {
-            if (itemIds.isNotEmpty()) throw PlaylistServerMismatchException()
-            return@runCatchingCancellable
-        }
-        session.api.addItemsToPlaylist(
-            playlistId = session.raw(playlistId),
-            ids = rawIds.joinToString(","),
-            userId = session.userId
-        )
-    }
+    ): Result<Unit> =
+        lists.addToPlaylist(userId, playlistId, itemIds)
 
     suspend fun removeFromPlaylist(
         userId: String,
         playlistId: String,
         entryIds: List<String>
-    ): Result<Unit> = runCatchingCancellable {
-        val session = requireSession(playlistId, userId)
-        val cleanIds = entryIds.filter { it.isNotBlank() }
-        if (cleanIds.isEmpty()) return@runCatchingCancellable
-        session.api.removeItemsFromPlaylist(
-            playlistId = session.raw(playlistId),
-            entryIds = cleanIds.joinToString(",")
-        )
-    }
+    ): Result<Unit> =
+        lists.removeFromPlaylist(userId, playlistId, entryIds)
 
     suspend fun toggleMyList(userId: String, item: UnifiedMediaItem): Result<Boolean> = runCatchingCancellable {
         invalidateDetailsCache()
@@ -1161,7 +432,7 @@ class UnifiedCatalogRepository @Inject constructor(
     }
 
     suspend fun removeFromContinueWatching(userId: String, itemId: String): Result<Unit> = runCatchingCancellable {
-        clearResumePosition(requireSession(itemId, userId), itemId)
+        clearResumePosition(gateway.requireSession(itemId, userId), itemId)
         // In progress on another server too? Clear it there as well, or it comes right back.
         otherCopies(userId, itemId).forEach { copy ->
             runCatchingCancellable { clearResumePosition(copy.session, copy.item.id) }
@@ -1186,7 +457,7 @@ class UnifiedCatalogRepository @Inject constructor(
 
     suspend fun loadMyList(userId: String): List<UnifiedMediaItem> = coroutineScope {
         val jfFavsDeferred = async {
-            runCatchingCancellable { favoriteDtos(userId) }.getOrDefault(emptyList())
+            runCatchingCancellable { gateway.favoriteDtos(userId) }.getOrDefault(emptyList())
         }
         ensureLibraryIndex(userId)
         val localEntries = prefs.getLocalMyList(userId)
@@ -1239,10 +510,10 @@ class UnifiedCatalogRepository @Inject constructor(
         activeProfile: UserProfile?
     ): Pair<List<UnifiedMediaItem>, List<UnifiedMediaItem>> = coroutineScope {
         val resumeDeferred = async {
-            runCatchingCancellable { resumeDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            runCatchingCancellable { gateway.resumeDtos(userId, limit = 15) }.getOrDefault(emptyList())
         }
         val nextUpDeferred = async {
-            runCatchingCancellable { nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            runCatchingCancellable { gateway.nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
         }
         // Episodes are rated through their series in the index (see seriesForRatingFallback).
         ensureLibraryIndex(userId)
@@ -1296,12 +567,18 @@ class UnifiedCatalogRepository @Inject constructor(
         // Raw fetches that don't read the library index start first, so a blocking index fetch
         // (first run / Refresh) overlaps them instead of delaying every request.
         val resumeDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else runCatchingCancellable { resumeDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                emptyList()
+            } else {
+                runCatchingCancellable { gateway.resumeDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            }
         }
         val nextUpDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE || filterType == MediaType.MOVIE) emptyList()
-            else runCatchingCancellable { nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE || filterType == MediaType.MOVIE) {
+                emptyList()
+            } else {
+                runCatchingCancellable { gateway.nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
+            }
         }
         val latestIncludeTypes = when (filterType) {
             MediaType.MOVIE -> "Movie"
@@ -1309,28 +586,43 @@ class UnifiedCatalogRepository @Inject constructor(
             null -> "Movie,Series"
         }
         val latestDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else runCatchingCancellable {
-                latestDtos(userId, limit = 20, includeItemTypes = latestIncludeTypes)
-            }.getOrDefault(emptyList())
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                emptyList()
+            } else {
+                runCatchingCancellable {
+                    gateway.latestDtos(userId, limit = 20, includeItemTypes = latestIncludeTypes)
+                }.getOrDefault(emptyList())
+            }
         }
         val playedDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else runCatchingCancellable { playedDtos(userId, limit = 20) }.getOrDefault(emptyList())
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                emptyList()
+            } else {
+                runCatchingCancellable { gateway.playedDtos(userId, limit = 20) }.getOrDefault(emptyList())
+            }
         }
         val trendingDeferred = async {
-            if (!seerrActive) emptyList()
-            else runCatchingCancellable { seerrApi.getTrending(language = metaLang).results }.getOrDefault(emptyList())
+            if (!seerrActive) {
+                emptyList()
+            } else {
+                runCatchingCancellable { seerrApi.getTrending(language = metaLang).results }.getOrDefault(emptyList())
+            }
         }
         val collectionsDeferred = async {
-            if ((filterType == null || filterType == MediaType.MOVIE) && availabilityFilter != AvailabilityFilter.REQUESTABLE) {
+            if ((filterType == null || filterType == MediaType.MOVIE) &&
+                availabilityFilter != AvailabilityFilter.REQUESTABLE
+            ) {
                 loadBoxSetCollections(userId)
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val upcomingTvDeferred = async {
             if (seerrActive && filterType != MediaType.MOVIE) {
                 runCatchingCancellable { seerrApi.getUpcomingTv(language = metaLang).results }.getOrDefault(emptyList())
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val pinnedLibraryRowsDeferred = async {
             val pinnedIds = activeProfile?.pinnedLibraryIds.orEmpty()
@@ -1342,10 +634,10 @@ class UnifiedCatalogRepository @Inject constructor(
                 pinnedIds.map { libId ->
                     async {
                         val view = views[libId]
-                        val session = sessionFor(libId, userId) ?: return@async null
+                        val session = gateway.sessionFor(libId, userId) ?: return@async null
                         val includeTypes = includeTypesForCollectionType(view?.collectionType, folderMode = false)
                         // A library on another server must not hold up Home (or wait on a dead server).
-                        val libItems = onServerForRow(session) { s ->
+                        val libItems = gateway.onServerForRow(session) { s ->
                             s.api.getLibraryItems(
                                 userId = s.userId,
                                 parentId = s.raw(libId),
@@ -1354,14 +646,19 @@ class UnifiedCatalogRepository @Inject constructor(
                                 maxOfficialRating = maxRating
                             ).items
                         }.orEmpty().scopedTo(session.id).map { mapJellyfinItem(it) }
-                            .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
-                        if (libItems.isEmpty()) null
-                        else CatalogRow(
-                            id = "lib_$libId",
-                            title = view?.displayName ?: "Library",
-                            style = RowStyle.POSTER,
-                            items = libItems
-                        )
+                            .filter {
+                                (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it)
+                            }
+                        if (libItems.isEmpty()) {
+                            null
+                        } else {
+                            CatalogRow(
+                                id = "lib_$libId",
+                                title = view?.displayName ?: "Library",
+                                style = RowStyle.POSTER,
+                                items = libItems
+                            )
+                        }
                     }
                 }.mapNotNull { it.await() }
             }
@@ -1384,9 +681,11 @@ class UnifiedCatalogRepository @Inject constructor(
             val mappedResume = rawResume
                 .map { mapJellyfinItem(it) }
                 .filter {
-                    (filterType == null ||
-                        (filterType == MediaType.MOVIE && it.mediaType == MediaType.MOVIE) ||
-                        (filterType == MediaType.SERIES && it.mediaType != MediaType.MOVIE)) &&
+                    (
+                        filterType == null ||
+                            (filterType == MediaType.MOVIE && it.mediaType == MediaType.MOVIE) ||
+                            (filterType == MediaType.SERIES && it.mediaType != MediaType.MOVIE)
+                        ) &&
                         availabilityFilter.matches(it)
                 }
             mappedResume
@@ -1418,7 +717,9 @@ class UnifiedCatalogRepository @Inject constructor(
             becauseYouWatchedRows(discovery, taste, filterType, availabilityFilter)
         }
         val libraryDiscoveryDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async emptyMap<String, List<UnifiedMediaItem>>()
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                return@async emptyMap<String, List<UnifiedMediaItem>>()
+            }
             val affinity = discoveryDeferred.await()?.affinity.orEmpty()
             runCatchingCancellable { libraryDiscoveryRows(userId, filterType, affinity, today, taste) }
                 .getOrDefault(emptyMap())
@@ -1441,42 +742,56 @@ class UnifiedCatalogRepository @Inject constructor(
         val topMoviesNowDeferred = async {
             if (seerrActive && (filterType == null || filterType == MediaType.MOVIE)) {
                 fetchTop10MoviesOutNow(today, availabilityFilter)
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val topTvAiringNowDeferred = async {
             if (seerrActive && (filterType == null || filterType == MediaType.SERIES)) {
                 fetchTop10TvAiringNow(today, availabilityFilter)
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val homeReleaseMoviesDeferred = async {
             if (seerrActive && (filterType == null || filterType == MediaType.MOVIE)) {
                 loadHomeReleaseMovieRows(today, availabilityFilter)
-            } else HomeReleaseMovieRows.EMPTY
+            } else {
+                HomeReleaseMovieRows.EMPTY
+            }
         }
 
         // Home curated editorial rows
         val gemsForYouDeferred = async {
-            if (filterType != null) emptyList()
-            else if (seerrActive) fetchGemsForYou(today, availabilityFilter)
-            else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
+            if (filterType != null) {
+                emptyList()
+            } else if (seerrActive) {
+                fetchGemsForYou(today, availabilityFilter)
+            } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
                 val topRated = allLibraryItems
                     .filter { (it.communityRating ?: 0.0) >= 7.4 && it.allowedFor(activeProfile) }
                     .sortedByDescending { it.communityRating ?: 0.0 }
                     .take(20)
-                withOverviews(userId, topRated).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
-            } else emptyList()
+                gateway.withOverviews(userId, topRated).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+            } else {
+                emptyList()
+            }
         }
         val awardWinningTvDeferred = async {
             if (seerrActive && filterType == null) {
-                fetchCuratedTv(
-                    cacheTag = "award_tv",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 250,
-                    voteAverageGte = 7.6
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        sortBy = "vote_average.desc",
+                        voteCountGte = 250,
+                        voteAverageGte = 7.6
+                    )
                 )
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val seasonalPlan = SeasonalCatalogEngine.activePlan(today, watchRegion)
         val seasonalRowsDeferred = async {
@@ -1496,147 +811,250 @@ class UnifiedCatalogRepository @Inject constructor(
         // Movies curated editorial & genre poster rows
         val needAGoodLaughDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies(
-                    cacheTag = "good_laugh",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    genre = "35",
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 300,
-                    voteAverageGte = 6.8
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        genre = "35",
+                        sortBy = "vote_average.desc",
+                        voteCountGte = 300,
+                        voteAverageGte = 6.8
+                    )
                 )
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val animationCriticsDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies(
-                    cacheTag = "anim_critics",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    genre = "16",
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 250,
-                    voteAverageGte = 7.4
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        genre = "16",
+                        sortBy = "vote_average.desc",
+                        voteCountGte = 250,
+                        voteAverageGte = 7.4
+                    )
                 )
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val blockbusterMoviesDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies(
-                    cacheTag = "blockbusters",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    sortBy = "popularity.desc",
-                    voteCountGte = 1500
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        sortBy = "popularity.desc",
+                        voteCountGte = 1500
+                    )
                 )
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val movieComediesDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_comedy", today, availabilityFilter, genre = "35")
-            } else emptyList()
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "35")
+                )
+            } else {
+                emptyList()
+            }
         }
         val movieActionDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_action", today, availabilityFilter, genre = "28")
-            } else emptyList()
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "28")
+                )
+            } else {
+                emptyList()
+            }
         }
         val movieHorrorDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_horror", today, availabilityFilter, genre = "27")
-            } else emptyList()
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "27")
+                )
+            } else {
+                emptyList()
+            }
         }
         val movieDramaDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_drama", today, availabilityFilter, genre = "18")
-            } else emptyList()
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "18")
+                )
+            } else {
+                emptyList()
+            }
         }
         val movieFamilyAnimationDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_family_anim", today, availabilityFilter, genre = "16,10751")
-            } else emptyList()
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "16,10751")
+                )
+            } else {
+                emptyList()
+            }
         }
         val movieSciFiDeferred = async {
             if (seerrActive && filterType == MediaType.MOVIE) {
-                fetchCuratedMovies("m_scifi", today, availabilityFilter, genre = "878")
-            } else emptyList()
+                curatedTitles(
+                    MediaType.MOVIE,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "878")
+                )
+            } else {
+                emptyList()
+            }
         }
 
         // TV Shows curated editorial & genre poster rows
         val awardWinningTvDramasDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv(
-                    cacheTag = "award_tv_dramas",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    genre = "18",
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 200,
-                    voteAverageGte = 7.6
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        genre = "18",
+                        sortBy = "vote_average.desc",
+                        voteCountGte = 200,
+                        voteAverageGte = 7.6
+                    )
                 )
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val thirtyMinuteHitsDeferred = async {
-            if (filterType != MediaType.SERIES) emptyList()
-            else if (seerrActive) {
-                fetchCuratedTv(
-                    cacheTag = "tv_30min",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    genre = "35",
-                    sortBy = "popularity.desc",
-                    voteCountGte = 80,
-                    withRuntimeLte = 35
+            if (filterType != MediaType.SERIES) {
+                emptyList()
+            } else if (seerrActive) {
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        genre = "35",
+                        sortBy = "popularity.desc",
+                        voteCountGte = 80,
+                        withRuntimeLte = 35
+                    )
                 )
             } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
                 val quickShows = allLibraryItems.filter { dto ->
                     dto.type.equals("Series", ignoreCase = true) &&
-                        (dto.runTimeTicks ?: 0L) in 1L..(35L * 600_000_000L) &&
+                        (dto.runTimeTicks ?: 0L) in 1L..(35L * TICKS_PER_MINUTE) &&
                         dto.allowedFor(activeProfile)
                 }.take(20)
-                withOverviews(userId, quickShows).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
-            } else emptyList()
+                gateway.withOverviews(
+                    userId,
+                    quickShows
+                ).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+            } else {
+                emptyList()
+            }
         }
         val imaginativeTvDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv("tv_imaginative", today, availabilityFilter, genre = "10765")
-            } else emptyList()
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "10765")
+                )
+            } else {
+                emptyList()
+            }
         }
         val familiarTvFavoritesDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv(
-                    cacheTag = "tv_familiar",
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    sortBy = "popularity.desc",
-                    voteCountGte = 500
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(
+                        sortBy = "popularity.desc",
+                        voteCountGte = 500
+                    )
                 )
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val tvComediesDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv("tv_comedy", today, availabilityFilter, genre = "35")
-            } else emptyList()
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "35")
+                )
+            } else {
+                emptyList()
+            }
         }
         val tvRealityDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv("tv_reality", today, availabilityFilter, genre = "10764", voteCountGte = 5)
-            } else emptyList()
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "10764", voteCountGte = 5)
+                )
+            } else {
+                emptyList()
+            }
         }
         val tvCrimeDeferred = async {
             if (seerrActive && filterType == MediaType.SERIES) {
-                fetchCuratedTv("tv_crime", today, availabilityFilter, genre = "80")
-            } else emptyList()
+                curatedTitles(
+                    MediaType.SERIES,
+                    today,
+                    availabilityFilter,
+                    DiscoveryFilters(genre = "80")
+                )
+            } else {
+                emptyList()
+            }
         }
 
         val readyToWatchDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else loadReadyToWatchAlerts(userId)
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                emptyList()
+            } else {
+                loadReadyToWatchAlerts(userId)
+            }
         }
         val airingThisWeekDeferred = async {
             if (filterType != MediaType.MOVIE && availabilityFilter != AvailabilityFilter.REQUESTABLE) {
                 loadAiringThisWeek(userId, today)
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         // In Jellyfin-Only Mode, surface Movies, TV Series, and genre rows from the library
         val jellyfinLibraryRowsDeferred = async {
@@ -1647,23 +1065,49 @@ class UnifiedCatalogRepository @Inject constructor(
             val wantSeries = filterType == null || filterType == MediaType.SERIES
             val index = allLibraryItems
             val movieDtos = if (wantMovies) {
-                index.asSequence().filter { it.type.equals("Movie", ignoreCase = true) && it.allowedFor(activeProfile) }.take(25).toList()
-            } else emptyList()
+                index.asSequence().filter {
+                    it.type.equals("Movie", ignoreCase = true) && it.allowedFor(activeProfile)
+                }.take(
+                    25
+                ).toList()
+            } else {
+                emptyList()
+            }
             val seriesDtos = if (wantSeries) {
-                index.asSequence().filter { it.type.equals("Series", ignoreCase = true) && it.allowedFor(activeProfile) }.take(25).toList()
-            } else emptyList()
+                index.asSequence().filter {
+                    it.type.equals("Series", ignoreCase = true) && it.allowedFor(activeProfile)
+                }.take(
+                    25
+                ).toList()
+            } else {
+                emptyList()
+            }
             val genreRows = runCatchingCancellable {
                 libraryGenreRows(userId, filterType, discoveryDeferred.await()?.affinity.orEmpty())
             }.getOrDefault(emptyList())
-            val withText = withOverviews(userId, movieDtos + seriesDtos)
+            val withText = gateway.withOverviews(userId, movieDtos + seriesDtos)
             val movies = withText.take(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
             val series = withText.drop(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
             buildList {
                 if (movies.isNotEmpty()) {
-                    add(CatalogRow(id = "jellyfin_movies", title = "Movies in Your Library", style = RowStyle.POSTER, items = movies))
+                    add(
+                        CatalogRow(
+                            id = "jellyfin_movies",
+                            title = "Movies in Your Library",
+                            style = RowStyle.POSTER,
+                            items = movies
+                        )
+                    )
                 }
                 if (series.isNotEmpty()) {
-                    add(CatalogRow(id = "jellyfin_series", title = "TV Shows in Your Library", style = RowStyle.POSTER, items = series))
+                    add(
+                        CatalogRow(
+                            id = "jellyfin_series",
+                            title = "TV Shows in Your Library",
+                            style = RowStyle.POSTER,
+                            items = series
+                        )
+                    )
                 }
                 addAll(genreRows)
             }
@@ -1736,7 +1180,9 @@ class UnifiedCatalogRepository @Inject constructor(
         val profileFirstName = activeProfile?.name?.trim()?.takeIf { it.isNotEmpty() }
         val topPicksTitle = if (personalPicks.size >= MIN_DISCOVERY_ROW_ITEMS && profileFirstName != null) {
             TOP_PICKS_FOR_PREFIX + profileFirstName
-        } else "Today's Top Picks for You"
+        } else {
+            "Today's Top Picks for You"
+        }
         fun libraryRow(id: String, title: String): CatalogRow? =
             libraryRows[id]?.takeIf { it.isNotEmpty() }?.let { CatalogRow(id, title, RowStyle.POSTER, it) }
 
@@ -1782,7 +1228,12 @@ class UnifiedCatalogRepository @Inject constructor(
                     rows += CatalogRow("top10_tv_now", "Top 10 TV Shows $regionSuffix", RowStyle.TOP_10, top10TvNow)
                 }
                 if (top10MoviesNow.isNotEmpty()) {
-                    rows += CatalogRow("top10_movies_now", "Top 10 Movies $regionSuffix", RowStyle.TOP_10, top10MoviesNow)
+                    rows += CatalogRow(
+                        "top10_movies_now",
+                        "Top 10 Movies $regionSuffix",
+                        RowStyle.TOP_10,
+                        top10MoviesNow
+                    )
                 }
                 if (seasonalPlan.promoteNearTop) {
                     seasonalRows.getOrNull(1)?.let { rows += it }
@@ -1805,7 +1256,12 @@ class UnifiedCatalogRepository @Inject constructor(
                 }
                 libraryRow("hidden_gems", "Hidden Gems on Your Server")?.let { rows += it }
                 if (homeReleaseMovies.newOnDigital.isNotEmpty()) {
-                    rows += CatalogRow("new_on_digital", "New on Digital & Streaming", RowStyle.POSTER, homeReleaseMovies.newOnDigital)
+                    rows += CatalogRow(
+                        "new_on_digital",
+                        "New on Digital & Streaming",
+                        RowStyle.POSTER,
+                        homeReleaseMovies.newOnDigital
+                    )
                 }
                 if (latest.isNotEmpty()) {
                     rows += CatalogRow("recently_added", "Recently Added", RowStyle.POSTER, latest)
@@ -1825,7 +1281,12 @@ class UnifiedCatalogRepository @Inject constructor(
                     seasonalRows.getOrNull(0)?.let { rows += it }
                 }
                 if (top10MoviesNow.isNotEmpty()) {
-                    rows += CatalogRow("top10_movies_now", "Top 10 Movies $regionSuffix", RowStyle.TOP_10, top10MoviesNow)
+                    rows += CatalogRow(
+                        "top10_movies_now",
+                        "Top 10 Movies $regionSuffix",
+                        RowStyle.TOP_10,
+                        top10MoviesNow
+                    )
                 }
                 if (resumeItems.isNotEmpty()) {
                     rows += CatalogRow("continue_watching", cwTitle, RowStyle.CONTINUE_WATCHING, resumeItems)
@@ -1885,7 +1346,12 @@ class UnifiedCatalogRepository @Inject constructor(
                 }
                 rows += pinnedLibraryRowsDeferred.await()
                 if (homeReleaseMovies.newOnDigital.isNotEmpty()) {
-                    rows += CatalogRow("new_on_digital", "New on Digital & Streaming", RowStyle.POSTER, homeReleaseMovies.newOnDigital)
+                    rows += CatalogRow(
+                        "new_on_digital",
+                        "New on Digital & Streaming",
+                        RowStyle.POSTER,
+                        homeReleaseMovies.newOnDigital
+                    )
                 }
                 if (latest.isNotEmpty()) {
                     rows += CatalogRow("recently_added", "Recently Added", RowStyle.POSTER, latest)
@@ -1908,11 +1374,21 @@ class UnifiedCatalogRepository @Inject constructor(
                 }
                 val awardDramas = awardWinningTvDramasDeferred.await()
                 if (awardDramas.isNotEmpty()) {
-                    rows += CatalogRow("award_winning_tv_dramas", "Award-Winning TV Dramas", RowStyle.POSTER, awardDramas)
+                    rows += CatalogRow(
+                        "award_winning_tv_dramas",
+                        "Award-Winning TV Dramas",
+                        RowStyle.POSTER,
+                        awardDramas
+                    )
                 }
                 val quickHits = thirtyMinuteHitsDeferred.await()
                 if (quickHits.isNotEmpty()) {
-                    rows += CatalogRow("thirty_minute_hits", "In a Hurry? Try These 30-Minute Hits", RowStyle.POSTER, quickHits)
+                    rows += CatalogRow(
+                        "thirty_minute_hits",
+                        "In a Hurry? Try These 30-Minute Hits",
+                        RowStyle.POSTER,
+                        quickHits
+                    )
                 }
                 val imaginative = imaginativeTvDeferred.await()
                 if (imaginative.isNotEmpty()) {
@@ -1981,7 +1457,9 @@ class UnifiedCatalogRepository @Inject constructor(
             )
         }
 
-        if ((filterType == null || filterType == MediaType.MOVIE) && homeReleaseMovies.comingToStreamingDvd.isNotEmpty()) {
+        if ((filterType == null || filterType == MediaType.MOVIE) &&
+            homeReleaseMovies.comingToStreamingDvd.isNotEmpty()
+        ) {
             rows += CatalogRow(
                 id = "coming_to_streaming_dvd",
                 title = "Coming Soon to Streaming & DVD",
@@ -2017,13 +1495,12 @@ class UnifiedCatalogRepository @Inject constructor(
             )
         }
 
-        val decorated = decorateNetflixBadges(
-            rows = rows,
+        val decorated = CatalogBadges(
             top10Movies = top10MoviesNow,
             top10Tv = top10TvNow,
             latestItems = latest,
             airingThisWeek = airingThisWeek
-        )
+        ).decorate(rows)
         val polished = DiscoveryEngine.dedupeAcrossRows(DiscoveryEngine.filterDisliked(decorated, taste))
         applyRowCustomizationAndParentalFilters(polished, activeProfile, taste.rowOpens)
     }
@@ -2045,7 +1522,9 @@ class UnifiedCatalogRepository @Inject constructor(
             // No hand-made order: rows this profile actually uses drift up (Netflix-style).
             return if (activeProfile?.personalizedRowOrder != false) {
                 DiscoveryEngine.orderByEngagement(filtered, rowOpens)
-            } else filtered
+            } else {
+                filtered
+            }
         }
         val byId = filtered.associateBy { it.id }
         val ordered = order.mapNotNull { byId[it] }
@@ -2067,14 +1546,18 @@ class UnifiedCatalogRepository @Inject constructor(
                 fetchGenrePool(availabilityFilter) { page ->
                     discoverReleasedByGenre(MediaType.MOVIE, genre.movieGenreId, page, today)
                 }
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val tvGenreDeferred = async {
             if (seerrActive && filterType != MediaType.MOVIE && genre.tvGenreId != null) {
                 fetchGenrePool(availabilityFilter) { page ->
                     discoverReleasedByGenre(MediaType.SERIES, genre.tvGenreId, page, today)
                 }
-            } else emptyList()
+            } else {
+                emptyList()
+            }
         }
         val libraryMatchesDeferred = async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async emptyList()
@@ -2086,7 +1569,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 (filterType == null || jellyfinMediaType(dto) == filterType) && matchesGenreLabel(dto, genre) &&
                     dto.allowedFor(activeProfile)
             }.take(OVERVIEW_BACKFILL_LIMIT).toList()
-            withOverviews(userId, matchingDtos)
+            gateway.withOverviews(userId, matchingDtos)
                 .map { mapJellyfinItem(it) }
                 .filter(availabilityFilter::matches)
         }
@@ -2154,16 +1637,33 @@ class UnifiedCatalogRepository @Inject constructor(
         val seerrActive = isSeerrEnabled
         // Index-independent raw fetches first (they overlap a blocking index fetch, if any).
         val trendingDeferred = async {
-            if (seerrActive) runCatchingCancellable { seerrApi.getTrending(language = metaLang).results }.getOrDefault(emptyList())
-            else emptyList()
+            if (seerrActive) {
+                runCatchingCancellable {
+                    seerrApi.getTrending(
+                        language = metaLang
+                    ).results
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
         }
         val upcomingTvDeferred = async {
-            if (seerrActive) runCatchingCancellable { seerrApi.getUpcomingTv(language = metaLang).results }.getOrDefault(emptyList())
-            else emptyList()
+            if (seerrActive) {
+                runCatchingCancellable {
+                    seerrApi.getUpcomingTv(
+                        language = metaLang
+                    ).results
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
         }
         val latestDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else runCatchingCancellable { latestDtos(userId, limit = 24) }.getOrDefault(emptyList())
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                emptyList()
+            } else {
+                runCatchingCancellable { gateway.latestDtos(userId, limit = 24) }.getOrDefault(emptyList())
+            }
         }
 
         ensureLibraryIndex(userId, if (forceRefresh) IndexPolicy.FORCE else IndexPolicy.STALE_WHILE_REVALIDATE)
@@ -2179,13 +1679,19 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val streamingRowsDeferred = StreamingService.entries.map { service ->
             service to async {
-                if (seerrActive) fetchTop10ForStreamingService(service, null, today, availabilityFilter)
-                else emptyList()
+                if (seerrActive) {
+                    fetchTop10ForStreamingService(service, null, today, availabilityFilter)
+                } else {
+                    emptyList()
+                }
             }
         }
         val airingThisWeekDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) emptyList()
-            else loadAiringThisWeek(userId, today)
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                emptyList()
+            } else {
+                loadAiringThisWeek(userId, today)
+            }
         }
 
         val regionSuffix = regionTodaySuffix(watchRegion)
@@ -2203,12 +1709,21 @@ class UnifiedCatalogRepository @Inject constructor(
                 add(CatalogRow("np_top10_tv_now", "Top 10 TV Shows $regionSuffix", RowStyle.TOP_10, tvNow))
             }
             if (homeReleaseMovies.newOnDigital.isNotEmpty()) {
-                add(CatalogRow("np_new_on_digital", "New on Digital & Streaming", RowStyle.POSTER, homeReleaseMovies.newOnDigital))
+                add(
+                    CatalogRow(
+                        "np_new_on_digital",
+                        "New on Digital & Streaming",
+                        RowStyle.POSTER,
+                        homeReleaseMovies.newOnDigital
+                    )
+                )
             }
             streamingRowsDeferred.forEach { (service, deferred) ->
                 val items = deferred.await()
                 if (items.isNotEmpty()) {
-                    add(CatalogRow(service.newAndPopularRowId, streamingRowTitle(service, null), RowStyle.TOP_10, items))
+                    add(
+                        CatalogRow(service.newAndPopularRowId, streamingRowTitle(service, null), RowStyle.TOP_10, items)
+                    )
                 }
             }
             val trendingRaw = trendingDeferred.await().mapNotNull { res ->
@@ -2230,7 +1745,14 @@ class UnifiedCatalogRepository @Inject constructor(
                 add(CatalogRow("np_airing_this_week", "New Episodes Coming This Week", RowStyle.POSTER, airingThisWeek))
             }
             if (homeReleaseMovies.comingToStreamingDvd.isNotEmpty()) {
-                add(CatalogRow("np_coming_streaming_dvd", "Coming Soon to Streaming & DVD", RowStyle.POSTER, homeReleaseMovies.comingToStreamingDvd))
+                add(
+                    CatalogRow(
+                        "np_coming_streaming_dvd",
+                        "Coming Soon to Streaming & DVD",
+                        RowStyle.POSTER,
+                        homeReleaseMovies.comingToStreamingDvd
+                    )
+                )
             }
             val upcomingTv = upcomingTvDeferred.await()
                 .map { mapSeerrResult(it, MediaType.SERIES, today) }
@@ -2242,13 +1764,12 @@ class UnifiedCatalogRepository @Inject constructor(
                 add(CatalogRow("np_latest", "Just Added to Your Server", RowStyle.POSTER, latest))
             }
         }
-        val decorated = decorateNetflixBadges(
-            rows = rows,
+        val decorated = CatalogBadges(
             top10Movies = moviesNow,
             top10Tv = tvNow,
             latestItems = latest,
             airingThisWeek = airingThisWeek
-        )
+        ).decorate(rows)
         applyRowCustomizationAndParentalFilters(decorated, activeProfile)
     }
 
@@ -2350,50 +1871,7 @@ class UnifiedCatalogRepository @Inject constructor(
         else -> "Top 10 on ${service.displayName}"
     }
 
-    private class StreamingChartCacheEntry(val atMs: Long, val results: List<SeerrMediaResultDto>)
-
-    private val streamingProviderCache = java.util.concurrent.ConcurrentHashMap<String, StreamingChartCacheEntry>()
-
-    private suspend fun fetchStreamingProviderPage(
-        service: StreamingService,
-        type: MediaType,
-        page: Int,
-        today: LocalDate
-    ): List<SeerrMediaResultDto> {
-        val region = watchRegion
-        val cacheKey = "${service.id}_${type.name}_${page}_${region}_$metaLang"
-        val now = System.currentTimeMillis()
-        streamingProviderCache[cacheKey]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.let {
-            return it.results
-        }
-        val fetched = runCatchingCancellable {
-            if (type == MediaType.MOVIE) {
-                seerrApi.getDiscoverMovies(
-                    page = page,
-                    language = metaLang,
-                    sortBy = "popularity.desc",
-                    primaryReleaseDateLte = today.toString(),
-                    voteCountGte = 10,
-                    watchRegion = region,
-                    watchProviders = service.providerIds
-                ).results
-            } else {
-                seerrApi.getDiscoverTv(
-                    page = page,
-                    language = metaLang,
-                    sortBy = "popularity.desc",
-                    firstAirDateLte = today.toString(),
-                    voteCountGte = 10,
-                    watchRegion = region,
-                    watchProviders = service.providerIds
-                ).results
-            }
-        }.getOrDefault(emptyList())
-        if (fetched.isNotEmpty()) {
-            putBounded(streamingProviderCache, cacheKey, StreamingChartCacheEntry(now, fetched)) { it.atMs }
-        }
-        return fetched
-    }
+    private val discoveryApi = SeerrDiscovery(seerrApi)
 
     /**
      * Top 10 titles currently streaming on [service] (via Seerr/TMDB watch providers for the local
@@ -2405,16 +1883,17 @@ class UnifiedCatalogRepository @Inject constructor(
         today: LocalDate,
         availabilityFilter: AvailabilityFilter
     ): List<UnifiedMediaItem> {
+        val locale = DiscoveryLocale(metaLang, watchRegion)
         if (filterType == MediaType.MOVIE) {
             return fetchTop10Matching(availabilityFilter) { page ->
-                fetchStreamingProviderPage(service, MediaType.MOVIE, page, today)
+                discoveryApi.streaming(service, MediaType.MOVIE, page, today, locale)
                     .filter { isReleasedOnOrBefore(it.releaseDate, today) }
                     .map { mapSeerrResult(it, MediaType.MOVIE, today) }
             }
         }
         if (filterType == MediaType.SERIES) {
             return fetchTop10Matching(availabilityFilter) { page ->
-                fetchStreamingProviderPage(service, MediaType.SERIES, page, today)
+                discoveryApi.streaming(service, MediaType.SERIES, page, today, locale)
                     .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
                     .map { mapSeerrResult(it, MediaType.SERIES, today) }
             }
@@ -2425,7 +1904,7 @@ class UnifiedCatalogRepository @Inject constructor(
             val maxPages = if (availabilityFilter == AvailabilityFilter.ALL) 1 else 2
             val moviesDeferred = async {
                 (1..maxPages).flatMap { page ->
-                    fetchStreamingProviderPage(service, MediaType.MOVIE, page, today)
+                    discoveryApi.streaming(service, MediaType.MOVIE, page, today, locale)
                 }
                     .filter { isReleasedOnOrBefore(it.releaseDate, today) }
                     .map { dto -> dto.popularity to mapSeerrResult(dto, MediaType.MOVIE, today) }
@@ -2433,7 +1912,7 @@ class UnifiedCatalogRepository @Inject constructor(
             }
             val tvDeferred = async {
                 (1..maxPages).flatMap { page ->
-                    fetchStreamingProviderPage(service, MediaType.SERIES, page, today)
+                    discoveryApi.streaming(service, MediaType.SERIES, page, today, locale)
                 }
                     .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
                     .map { dto -> dto.popularity to mapSeerrResult(dto, MediaType.SERIES, today) }
@@ -2513,8 +1992,12 @@ class UnifiedCatalogRepository @Inject constructor(
 
         val newOnDigital = resolved
             .filter { (_, _, hr) -> !hr.date.isAfter(today) && !hr.date.isBefore(newCutoff) }
-            .sortedWith(compareByDescending<Triple<SeerrMediaResultDto, SeerrMovieDetailsDto, HomeReleaseDate>> { it.third.date }
-                .thenByDescending { it.first.popularity ?: 0.0 })
+            .sortedWith(
+                compareByDescending<Triple<SeerrMediaResultDto, SeerrMovieDetailsDto, HomeReleaseDate>> {
+                    it.third.date
+                }
+                    .thenByDescending { it.first.popularity ?: 0.0 }
+            )
             .map { (dto, details, hr) ->
                 val base = mapSeerrResult(dto, MediaType.MOVIE, today)
                 base.copy(
@@ -2562,9 +2045,13 @@ class UnifiedCatalogRepository @Inject constructor(
                     if (item.mediaType != MediaType.MOVIE || item.isPlayable) return@async item
                     val tmdbId = item.tmdbId ?: return@async item
                     val details = movieReleaseDetails(tmdbId)
-                    if (details == null || MovieReleaseClassifier.isAvailableAtHome(details, today, region, item.releaseDate)) {
+                    if (details == null ||
+                        MovieReleaseClassifier.isAvailableAtHome(details, today, region, item.releaseDate)
+                    ) {
                         item
-                    } else null
+                    } else {
+                        null
+                    }
                 }
             }.mapNotNull { it.await() }
         }
@@ -2604,211 +2091,42 @@ class UnifiedCatalogRepository @Inject constructor(
         return collected
     }
 
-    private class ChartCardCacheEntry(
-        val atMs: Long,
-        val result: SeerrMediaResultDto,
-        val rating: String?,
-        val movieDetails: SeerrMovieDetailsDto? = null
-    )
-
-    /** Short-lived: charts are re-resolved on every Home load, but availability can change. */
-    private val chartCardCache = java.util.concurrent.ConcurrentHashMap<String, ChartCardCacheEntry>()
-
-    /**
-     * In-flight detail lookups by cache key. On a cold Home load the trending filter, the Top 10
-     * rows and the release-date rows ask for the same popular titles at the same time; they now
-     * share one request instead of each fetching `/movie/{id}`.
-     */
-    private val chartCardInFlight =
-        java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<ChartCardLookup>>()
-
-    /** [abandoned]: the caller that was fetching it was cancelled; a waiter fetches it itself. */
-    private class ChartCardLookup(val entry: ChartCardCacheEntry?, val abandoned: Boolean = false)
-
-    private suspend fun chartCardEntry(tmdbId: Int, type: MediaType): ChartCardCacheEntry? {
-        val key = "${type.name}_${tmdbId}_$metaLang"
-        val now = System.currentTimeMillis()
-        chartCardCache[key]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.let { return it }
-        val mine = kotlinx.coroutines.CompletableDeferred<ChartCardLookup>()
-        val existing = chartCardInFlight.putIfAbsent(key, mine)
-        if (existing != null) {
-            val shared = existing.await()
-            if (!shared.abandoned) return shared.entry
-            return runCatchingCancellable { fetchChartCardEntry(tmdbId, type, metaLang) }.getOrNull()
-                ?.also { putBounded(chartCardCache, key, it) { e -> e.atMs } }
-        }
-        // This caller fetches; concurrent callers for the same title wait for its result.
-        var lookup = ChartCardLookup(null, abandoned = true)
-        try {
-            val entry = runCatchingCancellable { fetchChartCardEntry(tmdbId, type, metaLang) }.getOrNull()
-                ?.also { putBounded(chartCardCache, key, it) { e -> e.atMs } }
-            lookup = ChartCardLookup(entry)
-            return entry
-        } finally {
-            chartCardInFlight.remove(key, mine)
-            mine.complete(lookup)
-        }
-    }
-
-    private suspend fun fetchChartCardEntry(tmdbId: Int, type: MediaType, lang: String): ChartCardCacheEntry {
-        val now = System.currentTimeMillis()
-        return if (type == MediaType.MOVIE) {
-            val d = seerrApi.getMovieDetails(tmdbId, language = lang)
-            ChartCardCacheEntry(
-                now,
-                SeerrMediaResultDto(
-                    id = d.id, mediaType = "movie", title = d.title, overview = d.overview,
-                    releaseDate = d.releaseDate, posterPath = d.posterPath, backdropPath = d.backdropPath,
-                    voteAverage = d.voteAverage, adult = d.adult, mediaInfo = d.mediaInfo
-                ),
-                d.certification(watchRegion),
-                d
-            )
-        } else {
-            val d = seerrApi.getTvDetails(tmdbId, language = lang)
-            ChartCardCacheEntry(
-                now,
-                SeerrMediaResultDto(
-                    id = d.id, mediaType = "tv", name = d.name, overview = d.overview,
-                    firstAirDate = d.firstAirDate, posterPath = d.posterPath, backdropPath = d.backdropPath,
-                    voteAverage = d.voteAverage, mediaInfo = d.mediaInfo
-                ),
-                d.certification(watchRegion)
-            )
-        }
-    }
-
-    /**
-     * The TTL is only checked on read, so these caches would otherwise grow for the life of the
-     * process (curated keys include the date). Past [SEERR_CACHE_MAX_ENTRIES], expired entries
-     * are dropped, then the oldest ones.
-     */
-    private fun <V> putBounded(
-        cache: java.util.concurrent.ConcurrentHashMap<String, V>,
-        key: String,
-        value: V,
-        atMs: (V) -> Long
-    ) {
-        cache[key] = value
-        if (cache.size <= SEERR_CACHE_MAX_ENTRIES) return
-        val now = System.currentTimeMillis()
-        cache.entries.removeIf { now - atMs(it.value) !in 0 until CHART_CARD_TTL_MS }
-        if (cache.size > SEERR_CACHE_MAX_ENTRIES) {
-            cache.entries.sortedBy { atMs(it.value) }
-                .take(cache.size - SEERR_CACHE_MAX_ENTRIES)
-                .forEach { cache.remove(it.key, it.value) }
-        }
-    }
-
     private suspend fun movieReleaseDetails(tmdbId: Int): SeerrMovieDetailsDto? =
-        chartCardEntry(tmdbId, MediaType.MOVIE)?.movieDetails
+        charts.card(tmdbId, MediaType.MOVIE, metaLang, watchRegion)?.movieDetails
 
     private suspend fun chartCardWithDetails(
         tmdbId: Int,
         type: MediaType,
         today: LocalDate
     ): Pair<UnifiedMediaItem, SeerrMovieDetailsDto?>? {
-        val entry = chartCardEntry(tmdbId, type) ?: return null
+        val entry = charts.card(tmdbId, type, metaLang, watchRegion) ?: return null
         val card = mapSeerrResult(entry.result, type, today)
         // Certification lets Kids / rating-limited profiles filter chart titles they don't own.
-        val ratedCard = if (card.maturityRating == null && entry.rating != null) card.copy(maturityRating = entry.rating) else card
+        val ratedCard = if (card.maturityRating == null && entry.rating != null) {
+            card.copy(
+                maturityRating = entry.rating
+            )
+        } else {
+            card
+        }
         return ratedCard to entry.movieDetails
     }
 
-    private class CuratedDiscoverCacheEntry(val atMs: Long, val results: List<SeerrMediaResultDto>)
-
-    private val curatedDiscoverCache = java.util.concurrent.ConcurrentHashMap<String, CuratedDiscoverCacheEntry>()
-    private val tmdbKeywordIdCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
-
-    /**
-     * Resolves a TMDB keyword name (e.g. "christmas", "thanksgiving", "halloween", "valentine's day")
-     * through Seerr's `/api/v1/search/keyword` endpoint and caches the numeric ID for the session.
-     * Falls back to [SeasonalCatalogEngine.KNOWN_TMDB_KEYWORD_IDS] if lookup fails or returns empty.
-     */
-    private suspend fun resolveTmdbKeywordId(query: String): Int? {
-        val normalized = query.trim().lowercase()
-        if (normalized.isEmpty()) return null
-        tmdbKeywordIdCache[normalized]?.let { cached -> return cached.takeIf { it > 0 } }
-        val resolved = runCatchingCancellable {
-            val results = seerrApi.searchKeywords(query = normalized, page = 1).results
-            results.firstOrNull { it.name.trim().equals(normalized, ignoreCase = true) }?.id
-                ?: results.firstOrNull()?.id
-        }.getOrNull() ?: SeasonalCatalogEngine.KNOWN_TMDB_KEYWORD_IDS[normalized]
-        if (tmdbKeywordIdCache.size >= 500) {
-            tmdbKeywordIdCache.keys.firstOrNull()?.let { tmdbKeywordIdCache.remove(it) }
+    private suspend fun curatedTitles(
+        type: MediaType,
+        today: LocalDate,
+        availabilityFilter: AvailabilityFilter,
+        filters: DiscoveryFilters
+    ): List<UnifiedMediaItem> {
+        val language = metaLang
+        return fetchCuratedPool(availabilityFilter) { page ->
+            discoveryApi.curated(type, page, today, language, filters)
+                .filter {
+                    val date = if (type == MediaType.MOVIE) it.releaseDate else it.firstAirDate
+                    isReleasedOnOrBefore(date, today)
+                }
+                .map { mapSeerrResult(it, type, today) }
         }
-        tmdbKeywordIdCache[normalized] = resolved ?: -1
-        return resolved
-    }
-
-    private suspend fun fetchCuratedMovies(
-        cacheTag: String,
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter,
-        genre: String? = null,
-        sortBy: String = "popularity.desc",
-        voteCountGte: Int = GENRE_MIN_VOTES_MOVIE,
-        voteAverageGte: Double? = null,
-        withRuntimeLte: Int? = null,
-        keywords: String? = null,
-        excludeKeywords: String? = null
-    ): List<UnifiedMediaItem> = fetchCuratedPool(availabilityFilter) { page ->
-        val key = "m_${cacheTag}_${keywords.orEmpty()}_${page}_${today}_$metaLang"
-        val now = System.currentTimeMillis()
-        val raw = curatedDiscoverCache[key]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.results
-            ?: runCatchingCancellable {
-                seerrApi.getDiscoverMovies(
-                    page = page,
-                    language = metaLang,
-                    sortBy = sortBy,
-                    genre = genre,
-                    primaryReleaseDateLte = today.toString(),
-                    voteAverageGte = voteAverageGte,
-                    voteCountGte = voteCountGte,
-                    withRuntimeLte = withRuntimeLte,
-                    keywords = keywords,
-                    excludeKeywords = excludeKeywords
-                ).results
-            }.getOrDefault(emptyList()).also {
-                if (it.isNotEmpty()) putBounded(curatedDiscoverCache, key, CuratedDiscoverCacheEntry(now, it)) { e -> e.atMs }
-            }
-        raw.filter { isReleasedOnOrBefore(it.releaseDate, today) }
-            .map { mapSeerrResult(it, MediaType.MOVIE, today) }
-    }
-
-    private suspend fun fetchCuratedTv(
-        cacheTag: String,
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter,
-        genre: String? = null,
-        sortBy: String = "popularity.desc",
-        voteCountGte: Int = GENRE_MIN_VOTES_TV,
-        voteAverageGte: Double? = null,
-        withRuntimeLte: Int? = null,
-        keywords: String? = null,
-        excludeKeywords: String? = null
-    ): List<UnifiedMediaItem> = fetchCuratedPool(availabilityFilter) { page ->
-        val key = "tv_${cacheTag}_${keywords.orEmpty()}_${page}_${today}_$metaLang"
-        val now = System.currentTimeMillis()
-        val raw = curatedDiscoverCache[key]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.results
-            ?: runCatchingCancellable {
-                seerrApi.getDiscoverTv(
-                    page = page,
-                    language = metaLang,
-                    sortBy = sortBy,
-                    genre = genre,
-                    firstAirDateLte = today.toString(),
-                    voteAverageGte = voteAverageGte,
-                    voteCountGte = voteCountGte,
-                    withRuntimeLte = withRuntimeLte,
-                    keywords = keywords,
-                    excludeKeywords = excludeKeywords
-                ).results
-            }.getOrDefault(emptyList()).also {
-                if (it.isNotEmpty()) putBounded(curatedDiscoverCache, key, CuratedDiscoverCacheEntry(now, it)) { e -> e.atMs }
-            }
-        raw.filter { isReleasedOnOrBefore(it.firstAirDate, today) }
-            .map { mapSeerrResult(it, MediaType.SERIES, today) }
     }
 
     private suspend fun fetchGemsForYou(
@@ -2816,23 +2134,27 @@ class UnifiedCatalogRepository @Inject constructor(
         availabilityFilter: AvailabilityFilter
     ): List<UnifiedMediaItem> = coroutineScope {
         val moviesDeferred = async {
-            fetchCuratedMovies(
-                cacheTag = "gems_movies",
-                today = today,
-                availabilityFilter = availabilityFilter,
-                sortBy = "vote_average.desc",
-                voteCountGte = 200,
-                voteAverageGte = 7.6
+            curatedTitles(
+                MediaType.MOVIE,
+                today,
+                availabilityFilter,
+                DiscoveryFilters(
+                    sortBy = "vote_average.desc",
+                    voteCountGte = 200,
+                    voteAverageGte = 7.6
+                )
             )
         }
         val tvDeferred = async {
-            fetchCuratedTv(
-                cacheTag = "gems_tv",
-                today = today,
-                availabilityFilter = availabilityFilter,
-                sortBy = "vote_average.desc",
-                voteCountGte = 150,
-                voteAverageGte = 7.7
+            curatedTitles(
+                MediaType.SERIES,
+                today,
+                availabilityFilter,
+                DiscoveryFilters(
+                    sortBy = "vote_average.desc",
+                    voteCountGte = 150,
+                    voteAverageGte = 7.7
+                )
             )
         }
         val movies = moviesDeferred.await()
@@ -2877,7 +2199,6 @@ class UnifiedCatalogRepository @Inject constructor(
             spec to async {
                 fetchSeasonalRowItems(
                     userId = userId,
-                    seasonKey = plan.seasonKey,
                     spec = spec,
                     filterType = filterType,
                     today = today,
@@ -2918,7 +2239,6 @@ class UnifiedCatalogRepository @Inject constructor(
 
     private suspend fun fetchSeasonalRowItems(
         userId: String,
-        seasonKey: String,
         spec: SeasonalRowSpec,
         filterType: MediaType?,
         today: LocalDate,
@@ -2964,20 +2284,25 @@ class UnifiedCatalogRepository @Inject constructor(
                         (wantTv && dto.type.equals("Series", ignoreCase = true))
                     typeOk && dto.allowedFor(activeProfile)
                 }
-            } else emptyList()
+            } else {
+                emptyList()
+            }
 
             val combinedDtos = (tagMatches + titleMatches).distinctBy { it.id }.take(CURATED_ROW_SIZE)
-            if (combinedDtos.isEmpty()) emptyList()
-            else withOverviews(userId, combinedDtos)
-                .map { mapJellyfinItem(it) }
-                .filter(availabilityFilter::matches)
+            if (combinedDtos.isEmpty()) {
+                emptyList()
+            } else {
+                gateway.withOverviews(userId, combinedDtos)
+                    .map { mapJellyfinItem(it) }
+                    .filter(availabilityFilter::matches)
+            }
         }
 
         // 2. Seerr / TMDB keyword-powered discoveries.
         val discoveredDeferred = async {
             if (!seerrActive) return@async emptyList<UnifiedMediaItem>()
             val keywordIds = spec.keywordQueries
-                .map { q -> async { resolveTmdbKeywordId(q) } }
+                .map { q -> async { discoveryApi.keywordId(q) } }
                 .mapNotNull { it.await() }
                 .distinct()
 
@@ -2988,30 +2313,42 @@ class UnifiedCatalogRepository @Inject constructor(
                 val movieGenreParam = if (spec.combineGenreWithKeywords) spec.movieGenre else null
                 val tvGenreParam = if (spec.combineGenreWithKeywords) spec.tvGenre else null
                 val kwJobs = keywordIds.map { kwId ->
-                    val mDef = if (wantMovies) async {
-                        fetchCuratedMovies(
-                            cacheTag = "seasonal_${seasonKey}_${spec.id}_kw$kwId",
-                            today = today,
-                            availabilityFilter = availabilityFilter,
-                            genre = movieGenreParam,
-                            sortBy = spec.sortBy,
-                            voteCountGte = spec.voteCountGte,
-                            voteAverageGte = spec.voteAverageGte,
-                            keywords = kwId.toString()
-                        )
-                    } else null
-                    val tvDef = if (wantTv) async {
-                        fetchCuratedTv(
-                            cacheTag = "seasonal_${seasonKey}_${spec.id}_kw$kwId",
-                            today = today,
-                            availabilityFilter = availabilityFilter,
-                            genre = tvGenreParam,
-                            sortBy = spec.sortBy,
-                            voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(10),
-                            voteAverageGte = spec.voteAverageGte,
-                            keywords = kwId.toString()
-                        )
-                    } else null
+                    val mDef = if (wantMovies) {
+                        async {
+                            curatedTitles(
+                                MediaType.MOVIE,
+                                today,
+                                availabilityFilter,
+                                DiscoveryFilters(
+                                    genre = movieGenreParam,
+                                    sortBy = spec.sortBy,
+                                    voteCountGte = spec.voteCountGte,
+                                    voteAverageGte = spec.voteAverageGte,
+                                    keywords = kwId.toString()
+                                )
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                    val tvDef = if (wantTv) {
+                        async {
+                            curatedTitles(
+                                MediaType.SERIES,
+                                today,
+                                availabilityFilter,
+                                DiscoveryFilters(
+                                    genre = tvGenreParam,
+                                    sortBy = spec.sortBy,
+                                    voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(10),
+                                    voteAverageGte = spec.voteAverageGte,
+                                    keywords = kwId.toString()
+                                )
+                            )
+                        }
+                    } else {
+                        null
+                    }
                     mDef to tvDef
                 }
                 kwJobs.forEach { (mDef, tvDef) ->
@@ -3026,43 +2363,55 @@ class UnifiedCatalogRepository @Inject constructor(
             if (needsFallback && (spec.movieGenre != null || spec.tvGenre != null || spec.voteAverageGte != null)) {
                 val fallbackMovies = if (wantMovies && (spec.movieGenre != null || spec.voteAverageGte != null)) {
                     async {
-                        fetchCuratedMovies(
-                            cacheTag = "seasonal_fb_${seasonKey}_${spec.id}",
-                            today = today,
-                            availabilityFilter = availabilityFilter,
-                            genre = spec.movieGenre,
-                            sortBy = spec.sortBy,
-                            voteCountGte = spec.voteCountGte,
-                            voteAverageGte = spec.voteAverageGte
+                        curatedTitles(
+                            MediaType.MOVIE,
+                            today,
+                            availabilityFilter,
+                            DiscoveryFilters(
+                                genre = spec.movieGenre,
+                                sortBy = spec.sortBy,
+                                voteCountGte = spec.voteCountGte,
+                                voteAverageGte = spec.voteAverageGte
+                            )
                         )
                     }
-                } else null
+                } else {
+                    null
+                }
                 val fallbackTv = if (wantTv && (spec.tvGenre != null || spec.voteAverageGte != null)) {
                     async {
-                        fetchCuratedTv(
-                            cacheTag = "seasonal_fb_${seasonKey}_${spec.id}",
-                            today = today,
-                            availabilityFilter = availabilityFilter,
-                            genre = spec.tvGenre,
-                            sortBy = spec.sortBy,
-                            voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(15),
-                            voteAverageGte = spec.voteAverageGte
+                        curatedTitles(
+                            MediaType.SERIES,
+                            today,
+                            availabilityFilter,
+                            DiscoveryFilters(
+                                genre = spec.tvGenre,
+                                sortBy = spec.sortBy,
+                                voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(15),
+                                voteAverageGte = spec.voteAverageGte
+                            )
                         )
                     }
-                } else null
+                } else {
+                    null
+                }
                 fallbackMovies?.await()?.let { movieResults += it }
                 fallbackTv?.await()?.let { tvResults += it }
             }
 
             val dedupMovies = movieResults.distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
             val dedupTv = tvResults.distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
-            if (dedupTv.isEmpty()) dedupMovies
-            else if (dedupMovies.isEmpty()) dedupTv
-            else buildList {
-                val maxLen = maxOf(dedupMovies.size, dedupTv.size)
-                for (i in 0 until maxLen) {
-                    if (i < dedupMovies.size) add(dedupMovies[i])
-                    if (i < dedupTv.size) add(dedupTv[i])
+            if (dedupTv.isEmpty()) {
+                dedupMovies
+            } else if (dedupMovies.isEmpty()) {
+                dedupTv
+            } else {
+                buildList {
+                    val maxLen = maxOf(dedupMovies.size, dedupTv.size)
+                    for (i in 0 until maxLen) {
+                        if (i < dedupMovies.size) add(dedupMovies[i])
+                        if (i < dedupTv.size) add(dedupTv[i])
+                    }
                 }
             }
         }
@@ -3101,60 +2450,6 @@ class UnifiedCatalogRepository @Inject constructor(
             if (collected.size >= CURATED_ROW_SIZE) break
         }
         return collected.take(CURATED_ROW_SIZE)
-    }
-
-    private fun decorateNetflixBadges(
-        rows: List<CatalogRow>,
-        top10Movies: List<UnifiedMediaItem>,
-        top10Tv: List<UnifiedMediaItem>,
-        latestItems: List<UnifiedMediaItem>,
-        airingThisWeek: List<UnifiedMediaItem>
-    ): List<CatalogRow> {
-        val top10MovieTmdb = top10Movies.mapNotNull { it.tmdbId }.toSet()
-        val top10TvTmdb = top10Tv.mapNotNull { it.tmdbId }.toSet()
-
-        fun UnifiedMediaItem.matchKeys(): List<String> = buildList(2) {
-            tmdbId?.let { add("${mediaType.name}_$it") }
-            jellyfinId?.let { add("jf_$it") }
-        }
-
-        val serverLatest = latestItems.filter { it.isPlayable }
-        val newEpisodeKeys = airingThisWeek
-            .filter { it.isPlayable }
-            .flatMapTo(HashSet()) { it.matchKeys() }
-        val newSeasonKeys = buildSet {
-            serverLatest.filter { it.mediaType == MediaType.SERIES }.forEach { addAll(it.matchKeys()) }
-        }
-        val recentlyAddedKeys = buildSet {
-            serverLatest.filter { it.mediaType == MediaType.MOVIE }.forEach { addAll(it.matchKeys()) }
-        }
-
-        return rows.map { row ->
-            if (row.style == RowStyle.CONTINUE_WATCHING) return@map row
-            row.copy(
-                items = row.items.map { item ->
-                    if (item.boxSetId != null) return@map item
-                    val inTop10 = when (item.mediaType) {
-                        MediaType.MOVIE -> item.tmdbId != null && item.tmdbId in top10MovieTmdb
-                        MediaType.SERIES -> item.tmdbId != null && item.tmdbId in top10TvTmdb
-                        MediaType.EPISODE -> false
-                    }
-                    val badge = if (!item.upcomingBadgeLabel.isNullOrBlank()) {
-                        item.netflixBadgeLabel
-                    } else {
-                        val keys = item.matchKeys()
-                        when {
-                            keys.any { it in newEpisodeKeys } -> "New Episode"
-                            keys.any { it in newSeasonKeys } -> "New Season"
-                            keys.any { it in recentlyAddedKeys } -> "Recently Added"
-                            else -> item.netflixBadgeLabel
-                        }
-                    }
-                    if (inTop10 == item.isTop10 && badge == item.netflixBadgeLabel) item
-                    else item.copy(isTop10 = inTop10, netflixBadgeLabel = badge)
-                }
-            )
-        }
     }
 
     private fun regionTodaySuffix(region: String): String = when (region.uppercase(java.util.Locale.US)) {
@@ -3268,7 +2563,7 @@ class UnifiedCatalogRepository @Inject constructor(
         ensureLibraryIndex(userId)
         if (!isSeerrEnabled) {
             return@coroutineScope ContentRatingHelper.filterForProfile(
-                withOverviews(
+                gateway.withOverviews(
                     userId,
                     allLibraryItems.asSequence().filter { it.allowedFor(activeProfile) }.take(20).toList()
                 ).map { mapJellyfinItem(it) },
@@ -3295,7 +2590,7 @@ class UnifiedCatalogRepository @Inject constructor(
     ): List<UnifiedMediaItem> = coroutineScope {
         ensureLibraryIndex(userId)
         if (!isSeerrEnabled) {
-            val matches = withOverviews(userId, allLibraryItems.filter { matchesGenreLabel(it, genre) })
+            val matches = gateway.withOverviews(userId, allLibraryItems.filter { matchesGenreLabel(it, genre) })
                 .map { mapJellyfinItem(it) }
             return@coroutineScope ContentRatingHelper.filterForProfile(matches, activeProfile)
         }
@@ -3335,20 +2630,24 @@ class UnifiedCatalogRepository @Inject constructor(
             val earlySeerrTmdbId = if (mediaType != MediaType.EPISODE && isSeerrEnabled) tmdbId else null
             val earlySeerrMovie = if (earlySeerrTmdbId != null && resolvedType == MediaType.MOVIE) {
                 async { runCatchingCancellable { seerrApi.getMovieDetails(earlySeerrTmdbId, language = metaLang) } }
-            } else null
+            } else {
+                null
+            }
             val earlySeerrTv = if (earlySeerrTmdbId != null && resolvedType == MediaType.SERIES) {
                 async { runCatchingCancellable { seerrApi.getTvDetails(earlySeerrTmdbId, language = metaLang) } }
-            } else null
+            } else {
+                null
+            }
             // A title that is on several servers is opened as its preferred copy (the home
             // server's when it has one); if that server can't be reached, the copy that was asked for.
             val preferredId = jellyfinId?.let { links.canonical(it) }
-            var jfItem: JellyfinItemDto? = preferredId?.let { id -> fetchItem(userId, id) }
-                ?: jellyfinId?.takeIf { it != preferredId }?.let { id -> fetchItem(userId, id) }
+            var jfItem: JellyfinItemDto? = preferredId?.let { id -> gateway.fetchItem(userId, id) }
+                ?: jellyfinId?.takeIf { it != preferredId }?.let { id -> gateway.fetchItem(userId, id) }
             if (jfItem?.type.equals("Episode", ignoreCase = true) && !jfItem?.seriesId.isNullOrBlank()) {
                 val seriesId = jfItem!!.seriesId!!
                 val preferredSeriesId = links.canonical(seriesId)
-                val parentSeries = fetchItem(userId, preferredSeriesId)
-                    ?: seriesId.takeIf { it != preferredSeriesId }?.let { fetchItem(userId, it) }
+                val parentSeries = gateway.fetchItem(userId, preferredSeriesId)
+                    ?: seriesId.takeIf { it != preferredSeriesId }?.let { gateway.fetchItem(userId, it) }
                 if (parentSeries != null) {
                     jfItem = parentSeries
                 }
@@ -3375,8 +2674,10 @@ class UnifiedCatalogRepository @Inject constructor(
 
             val extrasDeferred = async {
                 jfItem?.id?.let { id ->
-                    sessionFor(id, userId)?.let { session ->
-                        onServer(session) { s -> s.api.getSpecialFeatures(s.raw(id), s.userId) }?.scopedTo(session.id)
+                    gateway.sessionFor(id, userId)?.let { session ->
+                        gateway.onServer(
+                            session
+                        ) { s -> s.api.getSpecialFeatures(s.raw(id), s.userId) }?.scopedTo(session.id)
                     }
                 }.orEmpty().map { extra ->
                     ExtrasItem(
@@ -3384,7 +2685,7 @@ class UnifiedCatalogRepository @Inject constructor(
                         name = extra.name,
                         overview = extra.overview.orEmpty(),
                         extraType = extra.extraType,
-                        runtimeMinutes = extra.runTimeTicks?.let { (it / 600_000_000L).toInt() },
+                        runtimeMinutes = extra.runTimeTicks?.let { (it / TICKS_PER_MINUTE).toInt() },
                         thumbnailUrl = primaryImage(jfBaseUrl, extra.id, 480)
                     )
                 }
@@ -3392,8 +2693,8 @@ class UnifiedCatalogRepository @Inject constructor(
 
             val localTrailerDeferred = async {
                 jfItem?.id?.let { id ->
-                    sessionFor(id, userId)?.let { session ->
-                        onServer(session) { s -> s.api.getLocalTrailers(s.raw(id), s.userId) }
+                    gateway.sessionFor(id, userId)?.let { session ->
+                        gateway.onServer(session) { s -> s.api.getLocalTrailers(s.raw(id), s.userId) }
                             ?.firstOrNull()?.id?.let { session.scope(it) }
                     }
                 }
@@ -3403,8 +2704,10 @@ class UnifiedCatalogRepository @Inject constructor(
             val jfSeasonsDeferred = async {
                 val id = jfItem?.id
                 if (resolvedType == MediaType.SERIES && id != null) {
-                    seasonsAcrossServers(userId, id)
-                } else emptyList()
+                    gateway.seasonsAcrossServers(userId, id)
+                } else {
+                    emptyList()
+                }
             }
 
             // Watch state (resume position, played, favourite) follows the most recently played copy.
@@ -3423,8 +2726,10 @@ class UnifiedCatalogRepository @Inject constructor(
                 if (resolvedType == MediaType.MOVIE) {
                     val seerrMovieResult = if (earlySeerrMovie != null && earlySeerrTmdbId == resolvedTmdbId) {
                         earlySeerrMovie.await()
-                    } else runCatchingCancellable {
-                        seerrApi.getMovieDetails(resolvedTmdbId, language = metaLang)
+                    } else {
+                        runCatchingCancellable {
+                            seerrApi.getMovieDetails(resolvedTmdbId, language = metaLang)
+                        }
                     }
                     val seerrMovie = seerrMovieResult.getOrNull()
                     if (seerrMovie != null) {
@@ -3432,7 +2737,8 @@ class UnifiedCatalogRepository @Inject constructor(
                     } else if (jfItem == null) {
                         throw IllegalStateException(
                             formatHttpError(
-                                seerrMovieResult.exceptionOrNull() ?: IllegalStateException("Failed to load movie details"),
+                                seerrMovieResult.exceptionOrNull()
+                                    ?: IllegalStateException("Failed to load movie details"),
                                 "Failed to load movie details"
                             )
                         )
@@ -3442,8 +2748,10 @@ class UnifiedCatalogRepository @Inject constructor(
                 } else {
                     val seerrTvResult = if (earlySeerrTv != null && earlySeerrTmdbId == resolvedTmdbId) {
                         earlySeerrTv.await()
-                    } else runCatchingCancellable {
-                        seerrApi.getTvDetails(resolvedTmdbId, language = metaLang)
+                    } else {
+                        runCatchingCancellable {
+                            seerrApi.getTvDetails(resolvedTmdbId, language = metaLang)
+                        }
                     }
                     val seerrTv = seerrTvResult.getOrNull()
                     if (seerrTv != null) {
@@ -3452,7 +2760,8 @@ class UnifiedCatalogRepository @Inject constructor(
                     } else if (jfItem == null) {
                         throw IllegalStateException(
                             formatHttpError(
-                                seerrTvResult.exceptionOrNull() ?: IllegalStateException("Failed to load series details"),
+                                seerrTvResult.exceptionOrNull()
+                                    ?: IllegalStateException("Failed to load series details"),
                                 "Failed to load series details"
                             )
                         )
@@ -3460,7 +2769,9 @@ class UnifiedCatalogRepository @Inject constructor(
                         null
                     }
                 }
-            } else null
+            } else {
+                null
+            }
 
             val baseItem = seerrMergedItem ?: if (jfItem != null) {
                 val mapped = mapJellyfinItem(jfItem)
@@ -3503,7 +2814,9 @@ class UnifiedCatalogRepository @Inject constructor(
             val mediaStreamSpecs = streams.map { s ->
                 val res = if (s.type.equals("Video", ignoreCase = true) && s.width != null && s.height != null) {
                     "${s.width}x${s.height}"
-                } else null
+                } else {
+                    null
+                }
                 val hdr = if (s.type.equals("Video", ignoreCase = true)) {
                     when {
                         s.videoRangeType?.contains("DOVI", ignoreCase = true) == true -> "Dolby Vision"
@@ -3512,7 +2825,9 @@ class UnifiedCatalogRepository @Inject constructor(
                         s.videoRange?.equals("HDR", ignoreCase = true) == true -> "HDR10"
                         else -> s.videoRange?.takeIf { !it.equals("SDR", ignoreCase = true) }
                     }
-                } else null
+                } else {
+                    null
+                }
                 MediaStreamSpec(
                     type = s.type,
                     title = s.displayTitle ?: s.title ?: s.codec?.uppercase() ?: s.type,
@@ -3564,8 +2879,11 @@ class UnifiedCatalogRepository @Inject constructor(
                     p.name.trim().lowercase() to scopedPid
                 }.toMap()
             val enrichedCast = baseItem.cast.map { member ->
-                if (member.jellyfinPersonId != null) member
-                else member.copy(jellyfinPersonId = jfPersonByName[member.name.trim().lowercase()])
+                if (member.jellyfinPersonId != null) {
+                    member
+                } else {
+                    member.copy(jellyfinPersonId = jfPersonByName[member.name.trim().lowercase()])
+                }
             }
 
             earlySeerrMovie?.cancel()
@@ -3599,13 +2917,23 @@ class UnifiedCatalogRepository @Inject constructor(
     ): List<EpisodeSummary> = coroutineScope {
         val jfEpisodesDeferred = async {
             if (jellyfinSeriesId != null) {
-                episodesAcrossServers(userId, jellyfinSeriesId, jellyfinSeasonId, seasonNumber)
-            } else emptyList()
+                gateway.episodesAcrossServers(userId, jellyfinSeriesId, jellyfinSeasonId, seasonNumber)
+            } else {
+                emptyList()
+            }
         }
         val seerrSeasonDeferred = async {
             if (isSeerrEnabled && tmdbId != null) {
-                runCatchingCancellable { seerrApi.getTvSeasonDetails(tmdbId, seasonNumber, language = metaLang) }.getOrNull()
-            } else null
+                runCatchingCancellable {
+                    seerrApi.getTvSeasonDetails(
+                        tmdbId,
+                        seasonNumber,
+                        language = metaLang
+                    )
+                }.getOrNull()
+            } else {
+                null
+            }
         }
 
         val jfEpisodes = jfEpisodesDeferred.await()
@@ -3648,8 +2976,11 @@ class UnifiedCatalogRepository @Inject constructor(
             // Episodes TMDB doesn't list (extras, specials numbered differently) are still on the
             // server and playable: keep them instead of hiding them behind Seerr's list.
             val jellyfinOnly = jfEpisodes.filter { it.indexNumber == null || it.indexNumber !in seerrNumbers }
-            if (jellyfinOnly.isEmpty()) fromSeerr
-            else (fromSeerr + jellyfinOnly.map(::fromJellyfin)).sortedBy { it.episodeNumber }
+            if (jellyfinOnly.isEmpty()) {
+                fromSeerr
+            } else {
+                (fromSeerr + jellyfinOnly.map(::fromJellyfin)).sortedBy { it.episodeNumber }
+            }
         } else {
             jfEpisodes.map(::fromJellyfin)
         }
@@ -3681,12 +3012,15 @@ class UnifiedCatalogRepository @Inject constructor(
             }
         }
         if (jellyfinId != null) {
-            val similarDtos = sessionFor(jellyfinId, userId)?.let { session ->
-                onServer(session) { s -> s.api.getSimilarItems(s.raw(jellyfinId), s.userId).items }
+            val similarDtos = gateway.sessionFor(jellyfinId, userId)?.let { session ->
+                gateway.onServer(session) { s -> s.api.getSimilarItems(s.raw(jellyfinId), s.userId).items }
                     ?.scopedTo(session.id)
             }.orEmpty()
             indexReady.await()
-            return@coroutineScope ContentRatingHelper.filterForProfile(similarDtos.map { mapJellyfinItem(it) }, activeProfile)
+            return@coroutineScope ContentRatingHelper.filterForProfile(
+                similarDtos.map { mapJellyfinItem(it) },
+                activeProfile
+            )
         }
         emptyList()
     }
@@ -3696,90 +3030,14 @@ class UnifiedCatalogRepository @Inject constructor(
         query: String,
         activeProfile: UserProfile? = null
     ): List<UnifiedMediaItem> =
-        searchUnifiedWithPeople(userId, query, activeProfile).first
+        queries.searchUnified(userId, query, activeProfile)
 
     suspend fun searchUnifiedWithPeople(
         userId: String,
         query: String,
         activeProfile: UserProfile? = null
-    ): Pair<List<UnifiedMediaItem>, List<PersonSearchResult>> = coroutineScope {
-        if (query.isBlank()) return@coroutineScope emptyList<UnifiedMediaItem>() to emptyList()
-        // Seerr results are matched to owned titles through the index (see loadFullDetails).
-        val indexReady = async { runCatchingCancellable { ensureLibraryIndex(userId) } }
-        val seerrDeferred = async {
-            if (isSeerrEnabled) runCatchingCancellable { seerrApi.search(query, language = metaLang).results }.getOrDefault(emptyList())
-            else emptyList()
-        }
-        val jfDeferred = async {
-            runCatchingCancellable { searchDtos(userId, query) }.getOrDefault(emptyList())
-        }
-        val jfPersonsDeferred = async {
-            if (isSeerrEnabled) emptyList()
-            else runCatchingCancellable {
-                mergedItems(
-                    extra = { s -> s.api.getPersons(searchTerm = query, limit = 15).items },
-                    home = { jellyfinApi.getPersons(searchTerm = query, limit = 15).items }
-                )
-            }.getOrDefault(emptyList())
-        }
-
-        val rawSeerr = seerrDeferred.await()
-        val seerrPeople = rawSeerr
-            .filter { it.mediaType == "person" }
-            .map { person ->
-                PersonSearchResult(
-                    id = person.id,
-                    name = person.name ?: person.title ?: "Person",
-                    department = person.knownForDepartment,
-                    imageUrl = MediaImageUrls.tmdbProfile(person.profilePath)
-                )
-            }
-
-        val people = if (seerrPeople.isNotEmpty()) {
-            seerrPeople
-        } else {
-            val base = jfBaseUrl
-            val jfPersons = if (!isSeerrEnabled) {
-                jfPersonsDeferred.await()
-            } else {
-                // Even if Seerr is enabled, fall back to Jellyfin /Persons when Seerr returned no people.
-                runCatchingCancellable {
-                    mergedItems(
-                        extra = { s -> s.api.getPersons(searchTerm = query, limit = 15).items },
-                        home = { jellyfinApi.getPersons(searchTerm = query, limit = 15).items }
-                    )
-                }.getOrDefault(emptyList())
-            }
-            jfPersons
-                .distinctBy { it.name.trim().lowercase() }
-                .map { dto ->
-                    PersonSearchResult(
-                        id = dto.id.hashCode().let { if (it == 0) 1 else kotlin.math.abs(it) },
-                        name = dto.name.ifBlank { "Person" },
-                        department = dto.type.takeIf { it.isNotBlank() && !it.equals("Person", ignoreCase = true) },
-                        imageUrl = jellyfinPrimaryUrl(base, dto, maxWidth = 240),
-                        jellyfinPersonId = dto.id
-                    )
-                }
-        }
-
-        indexReady.await()
-        val seerrItems = rawSeerr.mapNotNull { res ->
-            val type = when (res.mediaType) {
-                "movie" -> MediaType.MOVIE
-                "tv" -> MediaType.SERIES
-                else -> null
-            } ?: return@mapNotNull null
-            mapSeerrResult(res, type)
-        }
-        // TMDB ids are per media type: a movie and a show (or an episode) can share a number.
-        val seenTmdb = seerrItems.mapNotNull { item -> item.tmdbId?.let { "${item.mediaType}_$it" } }.toSet()
-        val jfExtras = jfDeferred.await()
-            .map { mapJellyfinItem(it) }
-            .filter { it.tmdbId == null || "${it.mediaType}_${it.tmdbId}" !in seenTmdb }
-
-        ContentRatingHelper.filterForProfile(seerrItems + jfExtras, activeProfile) to people
-    }
+    ): Pair<List<UnifiedMediaItem>, List<PersonSearchResult>> =
+        queries.searchUnifiedWithPeople(userId, query, activeProfile)
 
     suspend fun loadPersonCredits(
         userId: String,
@@ -3787,132 +3045,15 @@ class UnifiedCatalogRepository @Inject constructor(
         jellyfinPersonId: String? = null,
         personName: String? = null,
         activeProfile: UserProfile? = null
-    ): List<UnifiedMediaItem> = coroutineScope {
-        // 1. Prefer Seerr / TMDB credits when Seerr is configured and we have a numeric TMDB person ID
-        //    (full filmography, requestable). The Jellyfin person id is only the fallback below.
-        if (isSeerrEnabled && personId != null && personId > 0) {
-            ensureLibraryIndex(userId)
-            val credits = runCatchingCancellable { seerrApi.getPersonCredits(personId, language = metaLang) }.getOrNull()
-            if (credits != null) {
-                val combined = (credits.cast + credits.crew)
-                    .mapNotNull { res ->
-                        val type = when (res.mediaType) {
-                            "movie" -> MediaType.MOVIE
-                            "tv" -> MediaType.SERIES
-                            else -> null
-                        } ?: return@mapNotNull null
-                        mapSeerrResult(res, type)
-                    }
-                    .distinctBy { "${it.mediaType}_${it.tmdbId}" }
-                if (combined.isNotEmpty()) {
-                    return@coroutineScope ContentRatingHelper.filterForProfile(combined, activeProfile)
-                }
-            }
-        }
+    ): List<UnifiedMediaItem> =
+        queries.loadPersonCredits(userId, personId, jellyfinPersonId, personName, activeProfile)
 
-        // 2. Jellyfin-native Person filmography via /Users/{userId}/Items?PersonIds=...
-        val resolvedJfPersonId = jellyfinPersonId?.takeIf { it.isNotBlank() }
-            ?: personName?.takeIf { it.isNotBlank() }?.let { name ->
-                runCatchingCancellable {
-                    jellyfinApi.getPersons(searchTerm = name, limit = 5).items
-                        .firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
-                        ?: jellyfinApi.getPersons(searchTerm = name, limit = 1).items.firstOrNull()?.id
-                }.getOrNull()
-            }
-            ?: return@coroutineScope emptyList()
+    private val requests = SeerrRequestRepository(seerrApi, prefs, ::invalidateDetailsCache)
+    private val liveTv = JellyfinLiveTvRepository(jellyfinApi, prefs, servers)
 
-        val owningSession = sessionFor(resolvedJfPersonId, userId) ?: homeSession(userId)
-        val owningItemsDeferred = async {
-            onServer(owningSession, ROW_EXTRA_TIMEOUT_MS) { s ->
-                s.api.getItemsByPerson(userId = s.userId, personIds = s.raw(resolvedJfPersonId)).items
-            }.orEmpty().scopedTo(owningSession.id)
-        }
-        // If multiple servers are connected and we know the person's name, also pull matching credits from other servers.
-        val otherServerItemsDeferred = async {
-            val name = personName?.takeIf { it.isNotBlank() } ?: return@async emptyList<List<JellyfinItemDto>>()
-            val extras = servers?.availableExtras().orEmpty()
-            if (extras.isEmpty()) return@async emptyList()
-            val otherSessions = buildList {
-                if (!owningSession.isHome) add(homeSession(userId))
-                extras.filter { it.id != owningSession.id }.forEach(::add)
-            }
-            otherSessions.map { session ->
-                async {
-                    // Extra credits only: a slow / offline server is time-boxed or skipped.
-                    onServerForRow(session) { s ->
-                        val pid = s.api.getPersons(searchTerm = name, limit = 5).items
-                            .firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
-                            ?: return@onServerForRow emptyList()
-                        s.api.getItemsByPerson(userId = s.userId, personIds = pid).items
-                    }.orEmpty().scopedTo(session.id)
-                }
-            }.awaitAll()
-        }
-        val mergedDtos = CrossServerMerge.mergeItems(
-            perServer = listOf(owningItemsDeferred.await()) + otherServerItemsDeferred.await(),
-            links = links,
-            order = CrossServerMerge.Order.SERVER
-        )
-        val mapped = mergedDtos.map { mapJellyfinItem(it) }.distinctBy { it.id }
-        ContentRatingHelper.filterForProfile(mapped, activeProfile)
-    }
+    suspend fun has4kServerConfigured(mediaType: MediaType): Boolean = requests.has4kServerConfigured(mediaType)
 
-    suspend fun has4kServerConfigured(mediaType: MediaType): Boolean = runCatchingCancellable {
-        if (!isSeerrEnabled) return@runCatchingCancellable false
-        val now = System.currentTimeMillis()
-        if (now - last4kCheckTimestampMs < 300_000L) {
-            val cached = if (mediaType == MediaType.MOVIE) cachedHas4kMovie else cachedHas4kTv
-            if (cached != null) return@runCatchingCancellable cached
-        }
-        val servers = if (mediaType == MediaType.MOVIE) {
-            seerrApi.getRadarrServers()
-        } else {
-            seerrApi.getSonarrServers()
-        }
-        val has4k = servers.any { it.is4k }
-        if (mediaType == MediaType.MOVIE) {
-            cachedHas4kMovie = has4k
-        } else {
-            cachedHas4kTv = has4k
-        }
-        last4kCheckTimestampMs = now
-        has4k
-    }.getOrDefault(false)
-
-    suspend fun loadArrServers(mediaType: MediaType): List<ArrServerOption> = coroutineScope {
-        if (!isSeerrEnabled) return@coroutineScope emptyList()
-        val servers = runCatchingCancellable {
-            if (mediaType == MediaType.MOVIE) seerrApi.getRadarrServers() else seerrApi.getSonarrServers()
-        }.getOrDefault(emptyList())
-
-        servers.map { srv ->
-            async {
-                val detail = runCatchingCancellable {
-                    if (mediaType == MediaType.MOVIE) {
-                        seerrApi.getRadarrServerDetails(srv.id)
-                    } else {
-                        seerrApi.getSonarrServerDetails(srv.id)
-                    }
-                }.getOrNull()
-                val profiles = (detail?.profiles?.takeIf { it.isNotEmpty() } ?: srv.profiles)
-                    .map { ArrQualityProfile(id = it.id, name = it.name.ifBlank { "Profile ${it.id}" }) }
-                val roots = (detail?.rootFolders?.takeIf { it.isNotEmpty() } ?: srv.rootFolders)
-                    .mapNotNull { it.path.takeIf { p -> p.isNotBlank() } }
-                    .ifEmpty { listOfNotNull(srv.activeDirectory?.takeIf { it.isNotBlank() }) }
-                ArrServerOption(
-                    id = srv.id,
-                    name = srv.name ?: if (srv.is4k) "4K Server" else "HD Server",
-                    is4k = srv.is4k,
-                    isDefault = srv.isDefault,
-                    profiles = profiles,
-                    rootFolders = roots,
-                    defaultProfileId = detail?.server?.activeProfileId ?: srv.activeProfileId,
-                    defaultRootFolder = (detail?.server?.activeDirectory ?: srv.activeDirectory)
-                        ?.takeIf { it.isNotBlank() }
-                )
-            }
-        }.map { it.await() }
-    }
+    suspend fun loadArrServers(mediaType: MediaType): List<ArrServerOption> = requests.loadArrServers(mediaType)
 
     suspend fun submitRequest(
         tmdbId: Int,
@@ -3922,530 +3063,53 @@ class UnifiedCatalogRepository @Inject constructor(
         serverId: Int? = null,
         profileId: Int? = null,
         rootFolder: String? = null
-    ): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured (Jellyfin-Only Mode)" }
-        invalidateDetailsCache()
-        val resolvedSeasons = if (mediaType == MediaType.SERIES) {
-            // A failed lookup fails the request: silently asking for season 1 only looked like success.
-            seasons?.takeIf { it.isNotEmpty() } ?: seerrApi.getTvDetails(tmdbId, language = metaLang).seasons
-                .map { it.seasonNumber }
-                .filter { it > 0 }
-                .ifEmpty { listOf(1) }
-        } else null
+    ): Result<Unit> = requests.submitRequest(tmdbId, mediaType, is4k, seasons, serverId, profileId, rootFolder)
 
-        seerrApi.createRequest(
-            SeerrCreateRequestBody(
-                mediaType = if (mediaType == MediaType.MOVIE) "movie" else "tv",
-                mediaId = tmdbId,
-                is4k = is4k,
-                seasons = resolvedSeasons,
-                serverId = serverId,
-                profileId = profileId,
-                rootFolder = rootFolder
-            )
-        )
-        Unit
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Request failed"), it) }
-
-    suspend fun approveRequest(requestId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.approveRequest(requestId)
-        invalidateDetailsCache()
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Approve failed"), it) }
-
-    suspend fun declineRequest(requestId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.declineRequest(requestId)
-        invalidateDetailsCache()
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Decline failed"), it) }
-
-    suspend fun cancelRequest(requestId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.deleteRequest(requestId)
-        invalidateDetailsCache()
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Cancel failed"), it) }
+    suspend fun approveRequest(requestId: Int): Result<Unit> = requests.approveRequest(requestId)
+    suspend fun declineRequest(requestId: Int): Result<Unit> = requests.declineRequest(requestId)
+    suspend fun cancelRequest(requestId: Int): Result<Unit> = requests.cancelRequest(requestId)
 
     suspend fun reportIssue(
         tmdbId: Int,
         mediaType: MediaType,
         issueType: SeerrIssueType,
         message: String
-    ): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        val seerrMediaId = if (mediaType == MediaType.MOVIE) {
-            seerrApi.getMovieDetails(tmdbId, language = metaLang).mediaInfo?.id
-        } else {
-            seerrApi.getTvDetails(tmdbId, language = metaLang).mediaInfo?.id
-        } ?: error("This item does not have an active Seerr media record yet")
+    ): Result<Unit> =
+        requests.reportIssue(tmdbId, mediaType, issueType, message)
 
-        seerrApi.createIssue(
-            SeerrCreateIssueBody(
-                issueType = issueType.code,
-                message = message.trim().ifBlank { issueType.label },
-                mediaId = seerrMediaId
-            )
-        )
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Failed to report issue"), it) }
+    suspend fun loadActiveDownloadCount(): Int = requests.loadActiveDownloadCount()
 
-    /**
-     * Number of requests that are pending/processing or downloading (Home's nav badge). Same rule as
-     * counting [loadRequestsHub] results, but from the single requests page: the request's `media`
-     * already carries status + downloadStatus, so the per-request title/poster detail lookups
-     * (up to 50 extra Seerr calls) are skipped.
-     */
-    suspend fun loadActiveDownloadCount(): Int {
-        if (!isSeerrEnabled) return 0
-        val page = runCatchingCancellable {
-            seerrApi.getRequests(take = 50, skip = 0, filter = "all", sort = "added")
-        }.getOrNull() ?: return 0
-        return page.results.count { req ->
-            if (req.status == 3) return@count false
-            val downloads = if (req.is4k) req.media?.downloadStatus4k else req.media?.downloadStatus
-            DownloadProgressParser.parse(downloads.orEmpty(), is4k = req.is4k) != null ||
-                AvailabilityTier.fromSeerrCode(
-                    if (req.is4k) req.media?.status4k else req.media?.status
-                ).isRequestedOrDownloading
-        }
-    }
-
-    private data class RequestTitleInfo(
-        val title: String,
-        val posterPath: String?,
-        val backdropPath: String?,
-        val releaseDate: String?,
-        val homeReleaseDate: String?,
-        val isUnreleased: Boolean,
-        val isTheatricalOnly: Boolean,
-        val atMs: Long
-    )
-
-    /**
-     * Title / artwork per requested title. The Requests screen polls every 15 s; without this each
-     * poll made one Seerr details call per request (~50) on top of the list.
-     */
-    private val requestTitleCache = java.util.concurrent.ConcurrentHashMap<String, RequestTitleInfo>()
-
-    private fun putRequestTitleCache(key: String, value: RequestTitleInfo) {
-        if (requestTitleCache.size >= 500) {
-            val now = System.currentTimeMillis()
-            requestTitleCache.entries.removeIf { now - it.value.atMs >= REQUEST_TITLE_TTL_MS }
-            if (requestTitleCache.size >= 500) {
-                val oldestKey = requestTitleCache.entries.minByOrNull { it.value.atMs }?.key
-                if (oldestKey != null) requestTitleCache.remove(oldestKey)
-            }
-        }
-        requestTitleCache[key] = value
-    }
-
-    /** A request's media status only, from the single requests page (no per-title lookups). */
+    /** A request's media status, retaining the existing public catalog API. */
     data class RequestStatus(val requestId: Int, val mediaStatus: AvailabilityTier)
 
-    /**
-     * The status of the latest requests with one Seerr call. The background "request is ready"
-     * check uses this first and only loads titles / posters (and the library index) for the few
-     * requests that actually became available.
-     */
-    suspend fun loadRequestStatuses(): Result<List<RequestStatus>> = runCatchingCancellable {
-        if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
-        seerrApi.getRequests(take = 50, skip = 0, filter = "all", sort = "added").results.map { req ->
-            RequestStatus(
-                requestId = req.id,
-                mediaStatus = AvailabilityTier.fromSeerrCode(if (req.is4k) req.media?.status4k else req.media?.status)
-            )
-        }
-    }
+    suspend fun loadRequestStatuses(): Result<List<RequestStatus>> =
+        requests.loadRequestStatuses().map { statuses -> statuses.map { RequestStatus(it.requestId, it.mediaStatus) } }
 
-    /** [onlyRequestIds]: look up titles / posters for just these requests (null = all). */
     suspend fun loadRequestsHub(
         onlyRequestIds: Set<Int>? = null,
         take: Int = 50,
         skip: Int = 0
-    ): Result<List<MediaRequestSummary>> = runCatchingCancellable {
-        if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
-        val page = seerrApi.getRequests(take = take, skip = skip, filter = "all", sort = "added")
-        val wanted = if (onlyRequestIds == null) page.results else page.results.filter { it.id in onlyRequestIds }
-        val today = LocalDate.now()
-        val detailPermits = kotlinx.coroutines.sync.Semaphore(8)
-        coroutineScope {
-            wanted.map { req ->
-                async {
-                    val tmdbId = req.media?.tmdbId ?: 0
-                    val isMovie = when (req.media?.mediaType?.lowercase()) {
-                        "movie" -> true
-                        "tv" -> false
-                        else -> req.seasons.isEmpty() && (req.media?.tvdbId == null)
-                    }
-                    val type = if (isMovie) MediaType.MOVIE else MediaType.SERIES
-                    var title = "#${req.id}"
-                    var posterPath: String? = null
-                    var backdropPath: String? = null
-                    var releaseDate: String? = null
-                    var homeReleaseDate: String? = null
-                    var isUnreleased = false
-                    var isTheatricalOnly = false
-                    var downloadProgress = if (req.is4k) {
-                        DownloadProgressParser.parse(req.media?.downloadStatus4k.orEmpty(), is4k = true)
-                    } else {
-                        DownloadProgressParser.parse(req.media?.downloadStatus.orEmpty(), is4k = false)
-                    }
+    ): Result<List<MediaRequestSummary>> =
+        requests.loadRequestsHub(onlyRequestIds, take, skip)
 
-                    val processing = AvailabilityTier.fromSeerrCode(
-                        if (req.is4k) req.media?.status4k else req.media?.status
-                    ) == AvailabilityTier.PROCESSING
-                    val cacheKey = "${type.name}_${tmdbId}_$metaLang"
-                    val cached = requestTitleCache[cacheKey]
-                        ?.takeIf { System.currentTimeMillis() - it.atMs < REQUEST_TITLE_TTL_MS }
-                    if (cached != null) {
-                        title = cached.title
-                        posterPath = cached.posterPath
-                        backdropPath = cached.backdropPath
-                        releaseDate = cached.releaseDate
-                        homeReleaseDate = cached.homeReleaseDate
-                        isUnreleased = cached.isUnreleased
-                        isTheatricalOnly = cached.isTheatricalOnly
-                    }
-                    // Details are still fetched for a download in progress whose request carries no
-                    // download status (they hold it in mediaInfo). Bounded to 8 concurrent lookups
-                    // so a 50-item cold page does not flood Seerr.
-                    if (tmdbId > 0 && (cached == null || (processing && downloadProgress == null))) {
-                        detailPermits.withPermit {
-                            if (type == MediaType.MOVIE) {
-                                runCatchingCancellable { seerrApi.getMovieDetails(tmdbId, language = metaLang) }.getOrNull()?.let { m ->
-                                    title = m.title
-                                    posterPath = m.posterPath
-                                    backdropPath = m.backdropPath
-                                    releaseDate = m.releaseDate?.takeIf { it.isNotBlank() }
-                                    val homeRelease = MovieReleaseClassifier.homeReleaseDate(m)
-                                    homeReleaseDate = homeRelease?.date?.toString()
-                                    isUnreleased = UpcomingDateFormatter.isFutureDate(m.releaseDate, today)
-                                    isTheatricalOnly = !isUnreleased && !MovieReleaseClassifier.isAvailableAtHome(m, today)
-                                    if (downloadProgress == null) {
-                                        val list = if (req.is4k) m.mediaInfo?.downloadStatus4k else m.mediaInfo?.downloadStatus
-                                        downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
-                                    }
-                                }
-                            } else {
-                                runCatchingCancellable { seerrApi.getTvDetails(tmdbId, language = metaLang) }.getOrNull()?.let { tv ->
-                                    title = tv.name
-                                    posterPath = tv.posterPath
-                                    backdropPath = tv.backdropPath
-                                    releaseDate = tv.firstAirDate?.takeIf { it.isNotBlank() }
-                                    isUnreleased = UpcomingDateFormatter.isFutureDate(tv.firstAirDate, today)
-                                    isTheatricalOnly = false
-                                    if (downloadProgress == null) {
-                                        val list = if (req.is4k) tv.mediaInfo?.downloadStatus4k else tv.mediaInfo?.downloadStatus
-                                        downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
-                                    }
-                                }
-                            }
-                            if (title != "#${req.id}") {
-                                putRequestTitleCache(
-                                    cacheKey,
-                                    RequestTitleInfo(
-                                        title = title,
-                                        posterPath = posterPath,
-                                        backdropPath = backdropPath,
-                                        releaseDate = releaseDate,
-                                        homeReleaseDate = homeReleaseDate,
-                                        isUnreleased = isUnreleased,
-                                        isTheatricalOnly = isTheatricalOnly,
-                                        atMs = System.currentTimeMillis()
-                                    )
-                                )
-                            }
-                        }
-                    }
+    suspend fun loadSeerrIssues(take: Int = 50, skip: Int = 0): Result<List<SeerrIssueSummary>> =
+        requests.loadSeerrIssues(take, skip)
 
-                    val mediaStatus = AvailabilityTier.fromSeerrCode(
-                        if (req.is4k) req.media?.status4k else req.media?.status
-                    )
+    suspend fun resolveSeerrIssue(issueId: Int): Result<Unit> = requests.resolveSeerrIssue(issueId)
+    suspend fun reopenSeerrIssue(issueId: Int): Result<Unit> = requests.reopenSeerrIssue(issueId)
 
-                    MediaRequestSummary(
-                        requestId = req.id,
-                        tmdbId = tmdbId,
-                        mediaType = type,
-                        title = title,
-                        posterUrl = MediaImageUrls.tmdbPoster(posterPath),
-                        backdropUrl = MediaImageUrls.tmdbBackdrop(backdropPath),
-                        is4k = req.is4k,
-                        requestStatus = req.status,
-                        mediaStatus = mediaStatus,
-                        requestedBy = req.requestedBy?.displayName
-                            ?: req.requestedBy?.jellyfinUsername
-                            ?: req.requestedBy?.username
-                            ?: strings.homeProfileFallback,
-                        createdAt = req.createdAt.orEmpty(),
-                        downloadProgress = downloadProgress,
-                        requestedByJellyfinUsername = req.requestedBy?.jellyfinUsername,
-                        releaseDate = releaseDate,
-                        homeReleaseDate = homeReleaseDate,
-                        isUnreleased = isUnreleased,
-                        isTheatricalOnly = isTheatricalOnly
-                    )
-                }
-            }.map { it.await() }
-        }
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, strings.requestsLoadFailed), it) }
-
-    suspend fun loadSeerrIssues(take: Int = 50, skip: Int = 0): Result<List<SeerrIssueSummary>> = runCatchingCancellable {
-        if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
-        val page = seerrApi.getIssues(take = take, skip = skip, filter = "all", sort = "added")
-        val detailPermits = kotlinx.coroutines.sync.Semaphore(8)
-        coroutineScope {
-            page.results.map { issue ->
-                async {
-                    val tmdbId = issue.media?.tmdbId ?: 0
-                    val isMovie = when (issue.media?.mediaType?.lowercase()) {
-                        "movie" -> true
-                        "tv" -> false
-                        else -> issue.media?.tvdbId == null
-                    }
-                    val type = if (isMovie) MediaType.MOVIE else MediaType.SERIES
-                    var title = "#${issue.id}"
-                    var posterPath: String? = null
-                    var backdropPath: String? = null
-                    val cacheKey = "${type.name}_${tmdbId}_$metaLang"
-                    val cached = requestTitleCache[cacheKey]
-                        ?.takeIf { System.currentTimeMillis() - it.atMs < REQUEST_TITLE_TTL_MS }
-                    if (cached != null) {
-                        title = cached.title
-                        posterPath = cached.posterPath
-                        backdropPath = cached.backdropPath
-                    } else if (tmdbId > 0) {
-                        detailPermits.withPermit {
-                            if (type == MediaType.MOVIE) {
-                                runCatchingCancellable { seerrApi.getMovieDetails(tmdbId, language = metaLang) }.getOrNull()?.let { m ->
-                                    title = m.title
-                                    posterPath = m.posterPath
-                                    backdropPath = m.backdropPath
-                                }
-                            } else {
-                                runCatchingCancellable { seerrApi.getTvDetails(tmdbId, language = metaLang) }.getOrNull()?.let { tv ->
-                                    title = tv.name
-                                    posterPath = tv.posterPath
-                                    backdropPath = tv.backdropPath
-                                }
-                            }
-                        }
-                    }
-                    SeerrIssueSummary(
-                        issueId = issue.id,
-                        tmdbId = tmdbId,
-                        mediaType = type,
-                        title = title,
-                        posterUrl = MediaImageUrls.tmdbPoster(posterPath),
-                        backdropUrl = MediaImageUrls.tmdbBackdrop(backdropPath),
-                        issueType = SeerrIssueType.fromCode(issue.issueType),
-                        isResolved = issue.status == 2,
-                        message = issue.comments.firstOrNull()?.message?.takeIf { it.isNotBlank() }
-                            ?: SeerrIssueType.fromCode(issue.issueType).label,
-                        reportedBy = issue.createdBy?.displayName
-                            ?: issue.createdBy?.jellyfinUsername
-                            ?: issue.createdBy?.username
-                            ?: strings.homeProfileFallback,
-                        reportedByJellyfinUsername = issue.createdBy?.jellyfinUsername,
-                        createdAt = issue.createdAt.orEmpty()
-                    )
-                }
-            }.map { it.await() }
-        }
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, strings.requestsLoadFailed), it) }
-
-    suspend fun resolveSeerrIssue(issueId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.resolveIssue(issueId)
-        Unit
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Resolve issue failed"), it) }
-
-    suspend fun reopenSeerrIssue(issueId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.reopenIssue(issueId)
-        Unit
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Reopen issue failed"), it) }
-
-    suspend fun loadLiveTvChannelsAndPrograms(userId: String): List<LiveTvChannel> = coroutineScope {
-        val nowInstant = Instant.now()
-        val minEndIso = DateTimeFormatter.ISO_INSTANT.format(nowInstant)
-        val maxStartIso = DateTimeFormatter.ISO_INSTANT.format(nowInstant.plusSeconds(36L * 3600L))
-        val channelsDeferred = async {
-            runCatchingCancellable {
-                jellyfinApi.getLiveTvChannels(userId = userId, enableFavoriteSorting = true).items
-            }.getOrDefault(emptyList())
-        }
-        // One request is sorted by start time across *all* channels, so a single page of a
-        // few hundred programmes only covers the first few hours on a large lineup. Page
-        // through the whole 36-hour window. The cap grows with the lineup (a fixed cap left
-        // the later hours empty on every channel of a big guide) but stays bounded, so a huge
-        // IPTV guide can't run forever or exhaust memory.
-        suspend fun page(startIndex: Int, withTotal: Boolean) = runCatchingCancellable {
-            jellyfinApi.getLiveTvPrograms(
-                userId = userId,
-                hasAired = false,
-                limit = LIVE_TV_PROGRAM_PAGE,
-                startIndex = startIndex.takeIf { it > 0 },
-                minEndDate = minEndIso,
-                maxStartDate = maxStartIso,
-                sortBy = "StartDate",
-                enableTotalRecordCount = withTotal
-            )
-        }.getOrNull()
-        // The first page (it brings the total) goes out alongside the channel list.
-        val firstPageDeferred = async { page(0, withTotal = true) }
-        val channels = channelsDeferred.await()
-        val programs = run {
-            val first = firstPageDeferred.await() ?: return@run emptyList<JellyfinItemDto>()
-            val collected = first.items.toMutableList()
-            if (first.items.size >= LIVE_TV_PROGRAM_PAGE) {
-                val cap = liveTvProgramCap(channels.size)
-                val end = minOf(first.totalRecordCount, cap)
-                if (end > first.items.size) {
-                    // The rest in parallel, a few requests at a time.
-                    val gate = Semaphore(LIVE_TV_PROGRAM_PARALLEL_PAGES)
-                    (first.items.size until end step LIVE_TV_PROGRAM_PAGE)
-                        .map { start -> async { gate.withPermit { page(start, withTotal = false)?.items.orEmpty() } } }
-                        .awaitAll()
-                        .forEach { collected += it }
-                } else {
-                    // No usable total: page on one by one, as before.
-                    var startIndex = first.items.size
-                    while (startIndex < cap) {
-                        val items = page(startIndex, withTotal = false)?.items ?: break
-                        collected += items
-                        if (items.size < LIVE_TV_PROGRAM_PAGE) break
-                        startIndex += items.size
-                    }
-                }
-            }
-            collected.distinctBy { it.id }
-        }
-        val programsByChannel = programs.groupBy { it.channelId }
-        val base = jfBaseUrl
-        val nowMs = nowInstant.toEpochMilli()
-        // Fallback label only: the guide formats start/end itself with the TV's 12/24-hour
-        // setting (this layer has no Context). Localized short time, never a fixed "HH:mm".
-        val timeFmt = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-            .withLocale(Locale.forLanguageTag(prefs.cachedUiLanguage.ifBlank { "en" }))
-            .withZone(ZoneId.systemDefault())
-
-        channels.map { ch ->
-            val progList = programsByChannel[ch.id].orEmpty().map { p ->
-                val startMs = parseIsoMillis(p.startDate)
-                val endMs = parseIsoMillis(p.endDate)
-                val range = if (startMs > 0L && endMs > 0L) {
-                    "${timeFmt.format(Instant.ofEpochMilli(startMs))} - ${timeFmt.format(Instant.ofEpochMilli(endMs))}"
-                } else ""
-                val (imageUrl, landscape) = liveTvProgramImage(base, p.id, p.imageTags)
-                LiveTvProgram(
-                    id = p.id,
-                    title = p.name,
-                    overview = p.overview,
-                    startMs = startMs,
-                    endMs = endMs,
-                    timeRangeLabel = range,
-                    isSeries = p.isSeries,
-                    isMovie = p.isMovie,
-                    isSports = p.isSports,
-                    isNews = p.isNews,
-                    isKids = p.isKids,
-                    imageUrl = imageUrl,
-                    imageIsLandscape = landscape,
-                    episodeTitle = p.episodeTitle?.takeIf { it.isNotBlank() && !it.equals(p.name, ignoreCase = true) },
-                    seasonNumber = p.parentIndexNumber,
-                    episodeNumber = p.indexNumber,
-                    genres = p.genres,
-                    officialRating = p.officialRating?.takeIf { it.isNotBlank() },
-                    productionYear = p.productionYear,
-                    isLive = p.isLive,
-                    isPremiere = p.isPremiere,
-                    isRepeat = p.isRepeat
-                )
-            }.sortedBy { it.startMs }
-
-            val embeddedCurrent = ch.currentProgram?.let { cp ->
-                // The paged guide has the same programme with richer data (genres, art).
-                progList.firstOrNull { it.id == cp.id }
-            } ?: ch.currentProgram?.let { cp ->
-                val sMs = parseIsoMillis(cp.startDate)
-                val eMs = parseIsoMillis(cp.endDate)
-                val range = if (sMs > 0L && eMs > 0L) {
-                    "${timeFmt.format(Instant.ofEpochMilli(sMs))} - ${timeFmt.format(Instant.ofEpochMilli(eMs))}"
-                } else ""
-                val (imageUrl, landscape) = liveTvProgramImage(base, cp.id, cp.imageTags)
-                LiveTvProgram(
-                    id = cp.id,
-                    title = cp.name ?: "Live Broadcast",
-                    overview = cp.overview,
-                    startMs = sMs,
-                    endMs = eMs,
-                    timeRangeLabel = range,
-                    isSeries = cp.isSeries,
-                    isMovie = cp.isMovie,
-                    isSports = cp.isSports,
-                    isNews = cp.isNews,
-                    isKids = cp.isKids,
-                    imageUrl = imageUrl,
-                    imageIsLandscape = landscape,
-                    episodeTitle = cp.episodeTitle?.takeIf { it.isNotBlank() && !it.equals(cp.name, ignoreCase = true) },
-                    seasonNumber = cp.parentIndexNumber,
-                    episodeNumber = cp.indexNumber,
-                    genres = cp.genres,
-                    officialRating = cp.officialRating?.takeIf { it.isNotBlank() },
-                    isLive = cp.isLive,
-                    isPremiere = cp.isPremiere,
-                    isRepeat = cp.isRepeat
-                )
-            }
-            val current = embeddedCurrent
-                ?: progList.firstOrNull { nowMs in it.startMs..it.endMs }
-                ?: progList.firstOrNull()
-            val next = progList.firstOrNull { it.startMs > (current?.startMs ?: nowMs) }
-            val mergedPrograms = buildList {
-                if (current != null && progList.none { it.id == current.id }) add(current)
-                addAll(progList)
-            }.sortedBy { it.startMs }
-
-            LiveTvChannel(
-                id = ch.id,
-                number = ch.channelNumber,
-                name = ch.name,
-                logoUrl = primaryImage(base, ch.id, 300),
-                currentProgram = current,
-                nextProgram = next,
-                programs = mergedPrograms,
-                isFavorite = ch.userData?.isFavorite == true,
-                groups = ch.tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            )
-        }
-    }
-
-    /** Guide artwork for a programme: its landscape Thumb when there is one, else its Primary. */
-    private fun liveTvProgramImage(homeBase: String, programId: String, imageTags: Map<String, String>): Pair<String?, Boolean> {
-        if (programId.isBlank()) return null to false
-        val base = imageBase(programId, homeBase).trim().trimEnd('/')
-        if (base.isBlank()) return null to false
-        val raw = ServerScopedId.rawOf(programId)
-        return when {
-            imageTags.containsKey("Thumb") ->
-                "$base/Items/$raw/Images/Thumb?maxWidth=640&quality=80&tag=${imageTags["Thumb"]}" to true
-            imageTags.containsKey("Primary") ->
-                "$base/Items/$raw/Images/Primary?maxWidth=640&quality=80&tag=${imageTags["Primary"]}" to false
-            else -> null to false
-        }
-    }
+    suspend fun loadLiveTvChannelsAndPrograms(userId: String): List<LiveTvChannel> =
+        liveTv.loadLiveTvChannelsAndPrograms(userId)
 
     suspend fun toggleLiveTvChannelFavorite(userId: String, channelId: String, favorite: Boolean): Result<Unit> =
-        runCatchingCancellable {
-            val rawId = ServerScopedId.rawOf(channelId)
-            if (favorite) jellyfinApi.addFavorite(userId, rawId)
-            else jellyfinApi.removeFavorite(userId, rawId)
-        }
+        liveTv.toggleLiveTvChannelFavorite(userId, channelId, favorite)
 
     /**
      * Resolves an ambient theme song audio URL for [itemId] (via Jellyfin's `/Items/{id}/ThemeSongs`),
      * returning `null` if the item has no theme song or the server doesn't expose one.
      */
     suspend fun loadThemeSongUrl(userId: String, itemId: String): String? {
-        val session = sessionFor(itemId, userId) ?: return null
+        val session = gateway.sessionFor(itemId, userId) ?: return null
         val resp = runCatchingCancellable {
             session.api.getThemeSongs(itemId = session.raw(itemId), userId = session.userId)
         }.getOrNull() ?: return null
@@ -4453,7 +3117,8 @@ class UnifiedCatalogRepository @Inject constructor(
         val base = (if (session.isHome) jfBaseUrl else servers?.baseUrlForItem(itemId).orEmpty()).trimEnd('/')
         if (base.isBlank()) return null
         val token = if (session.isHome) prefs.cachedToken.orEmpty() else servers?.token(session.id).orEmpty()
-        return "$base/Audio/${song.id}/universal?UserId=${session.userId}&api_key=$token&Container=mp3,aac,opus,flac&AudioCodec=aac"
+        return "$base/Audio/${song.id}/universal?UserId=${session.userId}&api_key=$token" +
+            "&Container=mp3,aac,opus,flac&AudioCodec=aac"
     }
 
     /**
@@ -4508,310 +3173,13 @@ class UnifiedCatalogRepository @Inject constructor(
         limit: Int,
         recursive: Boolean = true,
         years: String? = null
-    ): LibraryPage {
-        // An individual library (parentId) routes directly to the server that owns it (home or extra);
-        // the global All Movies / All Shows grids interleave every connected server's titles.
-        val extras = if (parentId == null && recursive) servers?.availableExtras().orEmpty() else emptyList()
-        if (extras.isNotEmpty()) {
-            return browseMerged(
-                userId, extras, includeItemTypes, sortBy, sortOrder, filters, genre,
-                nameStartsWith, nameLessThan, maxOfficialRating, startIndex, limit, years
-            )
-        }
-        val session = if (parentId != null) requireSession(parentId, userId) else homeSession(userId)
-        val resp = session.api.browseItems(
-            userId = session.userId,
-            parentId = parentId?.let { session.raw(it) },
-            includeItemTypes = includeItemTypes,
-            recursive = recursive,
-            sortBy = sortBy,
-            sortOrder = sortOrder,
-            filters = filters,
-            genres = genre,
-            years = years,
-            nameStartsWith = nameStartsWith,
-            nameLessThan = nameLessThan,
-            maxOfficialRating = maxOfficialRating,
-            startIndex = startIndex,
-            limit = limit
-        )
-        return LibraryPage(resp.items.scopedTo(session.id).map { mapJellyfinItem(it) }, resp.totalRecordCount)
-    }
+    ): LibraryPage = browser.browseLibrary(
+        userId, parentId, includeItemTypes, sortBy, sortOrder, filters, genre,
+        nameStartsWith, nameLessThan, maxOfficialRating, startIndex, limit, recursive, years
+    )
 
-    suspend fun loadGenres(userId: String, parentId: String?, includeItemTypes: String): List<String> = coroutineScope {
-        if (parentId != null) {
-            val session = sessionFor(parentId, userId) ?: return@coroutineScope emptyList()
-            // Time-boxed on another server, like the merged lookup below.
-            return@coroutineScope onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
-                s.api.getGenres(
-                    userId = s.userId,
-                    parentId = s.raw(parentId),
-                    includeItemTypes = includeItemTypes
-                ).items.map { it.name }.filter { it.isNotBlank() }
-            }.orEmpty()
-        }
-        val extraDeferred = async {
-            servers?.fromExtras(ROW_EXTRA_TIMEOUT_MS) { s ->
-                s.api.getGenres(userId = s.userId, includeItemTypes = includeItemTypes).items.map { it.name }
-            }.orEmpty().flatMap { it.second }
-        }
-        val home = runCatchingCancellable {
-            jellyfinApi.getGenres(userId = userId, parentId = null, includeItemTypes = includeItemTypes)
-                .items.map { it.name }.filter { it.isNotBlank() }
-        }.getOrDefault(emptyList())
-        val extra = extraDeferred.await().filter { it.isNotBlank() }
-        if (extra.isEmpty()) home
-        else (home + extra).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
-    }
-
-    private class BrowseStream(val session: ServerSession) {
-        val buffer = ArrayDeque<JellyfinItemDto>()
-        var nextStart = 0
-        var total = 0
-        var exhausted = false
-    }
-
-    /** Where an interleaved library grid is up to: one paging cursor per server. */
-    private class MergedBrowse(val signature: String, val streams: List<BrowseStream>) {
-        var emitted = 0
-        var duplicates = 0
-        var turn = 0
-        val seen = HashSet<String>()
-    }
-
-    private var mergedBrowse: MergedBrowse? = null
-    private val browseMutex = Mutex()
-
-    /**
-     * One page of a grid that spans several servers. Each server pages through its own sorted
-     * list; the pages are interleaved in the same order, and a title that was already listed from
-     * another server is skipped. A server that stops answering just ends its part of the grid.
-     */
-    private suspend fun browseMerged(
-        userId: String,
-        extras: List<ServerSession>,
-        includeItemTypes: String,
-        sortBy: String,
-        sortOrder: String,
-        filters: String?,
-        genre: String?,
-        nameStartsWith: String?,
-        nameLessThan: String?,
-        maxOfficialRating: String?,
-        startIndex: Int,
-        limit: Int,
-        years: String? = null
-    ): LibraryPage = browseMutex.withLock {
-        val signature = listOf(
-            userId, includeItemTypes, sortBy, sortOrder, filters, genre, years, nameStartsWith, nameLessThan,
-            maxOfficialRating, extras.joinToString(",") { "${it.id}:${it.userId}" }
-        ).joinToString("|")
-        var state = mergedBrowse
-        if (state == null || state.signature != signature || state.emitted != startIndex) {
-            state = MergedBrowse(signature, listOf(BrowseStream(homeSession(userId))) + extras.map { BrowseStream(it) })
-            mergedBrowse = state
-        }
-        val comparator = CrossServerMerge.browseComparator(sortBy, sortOrder.equals("Descending", ignoreCase = true))
-        val pageLinks = links
-
-        suspend fun refill(stream: BrowseStream) {
-            if (stream.exhausted || stream.buffer.isNotEmpty()) return
-            suspend fun page(s: ServerSession) = s.api.browseItems(
-                userId = s.userId,
-                includeItemTypes = includeItemTypes,
-                sortBy = sortBy,
-                sortOrder = sortOrder,
-                filters = filters,
-                genres = genre,
-                years = years,
-                nameStartsWith = nameStartsWith,
-                nameLessThan = nameLessThan,
-                maxOfficialRating = maxOfficialRating,
-                startIndex = stream.nextStart,
-                limit = limit,
-                fields = BROWSE_FIELDS_MERGED
-            )
-            // The home server failing is an error, as before; another server failing ends its part.
-            val resp = if (stream.session.isHome) page(stream.session)
-            else servers?.callExtra(stream.session, ROW_EXTRA_TIMEOUT_MS) { page(it) }
-            if (resp == null) {
-                stream.exhausted = true
-                return
-            }
-            stream.total = resp.totalRecordCount
-            stream.nextStart += resp.items.size
-            stream.buffer.addAll(resp.items.scopedTo(stream.session.id))
-            if (resp.items.size < limit || stream.nextStart >= resp.totalRecordCount) stream.exhausted = true
-        }
-
-        suspend fun next(): JellyfinItemDto? {
-            while (true) {
-                coroutineScope { state.streams.map { async { refill(it) } }.awaitAll() }
-                val ready = state.streams.filter { it.buffer.isNotEmpty() }
-                if (ready.isEmpty()) return null
-                val pick = if (comparator != null) {
-                    ready.minWithOrNull { a, b -> comparator.compare(a.buffer.first(), b.buffer.first()) }!!
-                } else {
-                    // No comparable order (Random): take turns.
-                    ready[state.turn++ % ready.size]
-                }
-                val dto = pick.buffer.removeFirst()
-                val keys = listOf("id:${pageLinks.canonical(dto.id)}") + CrossServerMerge.providerKeys(dto)
-                if (keys.any { it in state.seen }) {
-                    state.duplicates++
-                    continue
-                }
-                state.seen.addAll(keys)
-                return dto
-            }
-        }
-
-        // The grid normally asks for consecutive pages; after anything else, catch up from the top.
-        while (state.emitted < startIndex) {
-            next() ?: break
-            state.emitted++
-        }
-        val items = ArrayList<JellyfinItemDto>(limit)
-        while (items.size < limit) {
-            items += next() ?: break
-            state.emitted++
-        }
-        val finished = state.streams.all { it.exhausted && it.buffer.isEmpty() }
-        val total = if (finished) state.emitted
-        else maxOf(state.emitted + 1, state.streams.sumOf { it.total } - state.duplicates)
-        LibraryPage(items.map { mapJellyfinItem(it) }, total)
-    }
-
-    private fun parseIsoMillis(iso: String?): Long {
-        if (iso.isNullOrBlank()) return 0L
-        return runCatchingCancellable { Instant.parse(iso).toEpochMilli() }
-            .recoverCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
-            .getOrDefault(0L)
-    }
-
-    /** Appends the image tag so Jellyfin serves the image with long-lived cache headers. */
-    private fun withImageTag(url: String?, tag: String?): String? =
-        if (url == null || tag.isNullOrBlank()) url else "$url&tag=$tag"
-
-    private fun jellyfinPrimaryUrl(base: String, dto: JellyfinItemDto, maxWidth: Int = 340): String? =
-        withImageTag(primaryImage(base, dto.id, maxWidth), dto.imageTags["Primary"])
-
-    /** Only when the item actually has a backdrop; null otherwise. */
-    private fun jellyfinBackdropUrl(base: String, dto: JellyfinItemDto): String? {
-        val tag = dto.backdropImageTags.firstOrNull() ?: return null
-        return withImageTag(backdropImage(base, dto.id), tag)
-    }
-
-    /** Only when the item actually has a logo: a guessed URL 404s and hides the hero's title text. */
-    private fun jellyfinLogoUrl(base: String, dto: JellyfinItemDto): String? {
-        val tag = dto.imageTags["Logo"]?.takeIf { it.isNotBlank() } ?: return null
-        return withImageTag(logoImage(base, dto.id), tag)
-    }
-
-    private fun mapJellyfinItem(dto: JellyfinItemDto, isNextUp: Boolean = false): UnifiedMediaItem {
-        val base = jfBaseUrl
-        val isFolder = dto.type.equals("Folder", ignoreCase = true) ||
-            dto.type.equals("CollectionFolder", ignoreCase = true) ||
-            dto.type.equals("UserView", ignoreCase = true)
-        val type = when {
-            dto.type.equals("Movie", ignoreCase = true) ||
-                dto.type.equals("Video", ignoreCase = true) ||
-                dto.type.equals("MusicVideo", ignoreCase = true) ||
-                dto.type.equals("Recording", ignoreCase = true) -> MediaType.MOVIE
-            dto.type.equals("Episode", ignoreCase = true) -> MediaType.EPISODE
-            else -> MediaType.SERIES
-        }
-        val tmdb = dto.providerIds["Tmdb"]?.toIntOrNull() ?: dto.providerIds["tmdb"]?.toIntOrNull()
-        val epLabel = if (type == MediaType.EPISODE && dto.parentIndexNumber != null && dto.indexNumber != null) {
-            "S${dto.parentIndexNumber}:E${dto.indexNumber}"
-        } else null
-
-        // Episodes are presented with their series' artwork. The DTO doesn't carry the parent's image
-        // tags, so the series poster/backdrop URLs are untagged and no logo is guessed (a 404'ing
-        // logo hides the hero title; hero enrichment loads the series and fills in a real one).
-        val usesSeriesArt = type == MediaType.EPISODE && !dto.seriesId.isNullOrBlank()
-        val posterItemId = if (usesSeriesArt) dto.seriesId!! else dto.id
-        val posterUrl = if (usesSeriesArt) {
-            primaryImage(base, posterItemId)
-        } else {
-            jellyfinPrimaryUrl(base, dto)
-        }
-        val backdropUrl = when {
-            usesSeriesArt -> backdropImage(base, posterItemId)
-            dto.backdropImageTags.isNotEmpty() -> jellyfinBackdropUrl(base, dto)
-            type == MediaType.EPISODE -> backdropImage(base, dto.id)
-            else -> jellyfinPrimaryUrl(base, dto, maxWidth = 1280)
-        }
-        val clearLogoUrl = if (usesSeriesArt) null else jellyfinLogoUrl(base, dto)
-        val badges = extractMediaBadges(dto.mediaStreams)
-        val ytKey = extractYouTubeKey(dto.remoteTrailers.firstOrNull()?.url)
-        val related = buildRelatedVideos(
-            seerrVideos = emptyList(),
-            localTrailerId = null,
-            jfRemoteTrailers = dto.remoteTrailers.mapNotNull { t ->
-                val k = extractYouTubeKey(t.url) ?: return@mapNotNull null
-                RelatedVideoItem(
-                    title = t.name ?: "Trailer",
-                    type = "Trailer",
-                    youtubeKey = k,
-                    thumbnailUrl = "https://img.youtube.com/vi/$k/hqdefault.jpg"
-                )
-            },
-            backdropUrl = backdropUrl
-        )
-        val itemServerId = ServerScopedId.serverOf(dto.id)
-        val parentSeries = seriesForRatingFallback(dto)
-
-        return UnifiedMediaItem(
-            id = "jf_${dto.id}",
-            tmdbId = tmdb,
-            jellyfinId = dto.id,
-            imdbId = dto.providerIds["Imdb"],
-            tvdbId = dto.providerIds["Tvdb"]?.toIntOrNull(),
-            mediaType = type,
-            title = if (type == MediaType.EPISODE && !dto.seriesName.isNullOrBlank()) {
-                "${dto.seriesName} • ${dto.name}"
-            } else dto.name,
-            overview = dto.overview.orEmpty(),
-            tagline = dto.taglines.firstOrNull(),
-            releaseYear = dto.productionYear?.toString(),
-            runtimeMinutes = dto.runTimeTicks?.let { (it / 600_000_000L).toInt() },
-            maturityRating = dto.officialRating?.takeIf { it.isNotBlank() } ?: parentSeries?.officialRating,
-            voteAverage = dto.communityRating,
-            genres = dto.genres.ifEmpty { parentSeries?.genres.orEmpty() },
-            posterUrl = posterUrl,
-            backdropUrl = backdropUrl,
-            clearLogoUrl = clearLogoUrl,
-            hdStatus = AvailabilityTier.AVAILABLE,
-            resumePositionTicks = dto.userData?.playbackPositionTicks ?: 0L,
-            runtimeTicks = dto.runTimeTicks ?: 0L,
-            isWatched = dto.userData?.played == true,
-            isInMyList = dto.userData?.isFavorite == true,
-            userLikes = dto.userData?.likes,
-            lastPlayedMs = CrossServerMerge.parseDateMs(dto.userData?.lastPlayedDate),
-            seriesJellyfinId = dto.seriesId,
-            mediaBadges = badges,
-            episodeLabel = epLabel,
-            seriesName = dto.seriesName,
-            seriesId = dto.seriesId,
-            releaseDate = dto.premiereDate,
-            youtubeTrailerKey = ytKey,
-            relatedVideos = related,
-            cast = dto.people.take(12).map { p ->
-                val scopedPid = p.id?.takeIf { it.isNotBlank() }?.let { ServerScopedId.scope(itemServerId, it) }
-                CastMember(
-                    name = p.name,
-                    role = p.role.orEmpty(),
-                    imageUrl = scopedPid?.let { primaryImage(base, it, 200) },
-                    jellyfinPersonId = scopedPid
-                )
-            },
-            isNextUp = isNextUp,
-            isFolder = isFolder,
-            playlistItemId = dto.playlistItemId,
-            canDelete = dto.canDelete == true
-        )
-    }
+    suspend fun loadGenres(userId: String, parentId: String?, includeItemTypes: String): List<String> =
+        browser.loadGenres(userId, parentId, includeItemTypes)
 
     suspend fun loadReadyToWatchAlerts(userId: String): List<UnifiedMediaItem> {
         ensureLibraryIndex(userId)
@@ -4820,7 +3188,8 @@ class UnifiedCatalogRepository @Inject constructor(
         val matchedDtos = reminderKeys.mapNotNull { key ->
             val sep = key.lastIndexOf('_')
             if (sep <= 0) return@mapNotNull null
-            val type = runCatchingCancellable { MediaType.valueOf(key.substring(0, sep)) }.getOrNull() ?: return@mapNotNull null
+            val type = runCatchingCancellable { MediaType.valueOf(key.substring(0, sep)) }.getOrNull()
+                ?: return@mapNotNull null
             val tmdbId = key.substring(sep + 1).toIntOrNull() ?: return@mapNotNull null
             when (type) {
                 MediaType.MOVIE -> tmdbToJellyfinMovie[tmdbId]
@@ -4828,7 +3197,7 @@ class UnifiedCatalogRepository @Inject constructor(
             }
         }
         if (matchedDtos.isEmpty()) return emptyList()
-        return withOverviews(userId, matchedDtos).map { matchedDto ->
+        return gateway.withOverviews(userId, matchedDtos).map { matchedDto ->
             mapJellyfinItem(matchedDto).copy(
                 isReminderSet = true,
                 upcomingBadgeLabel = "Now in Library"
@@ -4847,7 +3216,9 @@ class UnifiedCatalogRepository @Inject constructor(
         return upcomingDtos.map { dto ->
             val epCode = if (dto.parentIndexNumber != null && dto.indexNumber != null) {
                 "S${dto.parentIndexNumber} E${dto.indexNumber}"
-            } else null
+            } else {
+                null
+            }
             val badge = UpcomingDateFormatter.formatComingSoonBadge(
                 releaseDateIso = dto.premiereDate,
                 episodeLabel = epCode,
@@ -4886,124 +3257,23 @@ class UnifiedCatalogRepository @Inject constructor(
         }
     }
 
-    suspend fun loadBoxSetCollections(userId: String): List<CollectionSummary> {
-        val base = jfBaseUrl
-        val merged = hasExtraServers
-        val boxSets = runCatchingCancellable {
-            mergedItems(
-                extra = { s -> s.api.getCollections(userId = s.userId).items },
-                home = { jellyfinApi.getCollections(userId = userId).items }
-            )
-        }.getOrDefault(emptyList())
-        return boxSets.map { dto ->
-            val tmdbColId = dto.providerIds["TmdbCollection"]?.toIntOrNull()
-                ?: dto.providerIds["Tmdb"]?.toIntOrNull()
-                ?: dto.providerIds["tmdb"]?.toIntOrNull()
-            val backdrop = jellyfinBackdropUrl(base, dto) ?: jellyfinPrimaryUrl(base, dto, maxWidth = 1280)
-            CollectionSummary(
-                id = dto.id,
-                tmdbCollectionId = tmdbColId,
-                name = dto.name,
-                overview = dto.overview.orEmpty(),
-                posterUrl = jellyfinPrimaryUrl(base, dto),
-                backdropUrl = backdrop,
-                ownedCount = dto.childCount ?: 0,
-                totalCount = null
-            )
-        }.let { all ->
-            // The same collection on two servers is listed once (the home server's comes first).
-            if (!merged) all
-            else all.distinctBy { c -> c.tmdbCollectionId?.let { "tmdb:$it" } ?: "name:${c.name.trim().lowercase()}" }
-        }
-    }
+    private val boxSets = CatalogCollections(jellyfinApi, seerrApi, prefs, gateway, library, itemMapper)
+
+    suspend fun loadBoxSetCollections(userId: String): List<CollectionSummary> =
+        boxSets.loadBoxSetCollections(userId)
 
     suspend fun loadBoxSetDetails(
         userId: String,
         boxSetId: String,
         fallbackTitle: String = "Collection",
         tmdbCollectionIdHint: Int? = null
-    ): CollectionSummary? {
-        ensureLibraryIndex(userId)
-        val ownedDtos = sessionFor(boxSetId, userId)?.let { session ->
-            onServer(session) { s -> s.api.getCollectionItems(userId = s.userId, parentId = s.raw(boxSetId)).items }
-                ?.scopedTo(session.id)
-        }.orEmpty()
-        val ownedItems = ownedDtos
-            .map { mapJellyfinItem(it) }
-            .sortedBy { it.releaseDate?.takeIf { d -> d.isNotBlank() } ?: it.releaseYear ?: "9999" }
-
-        val resolvedColId = if (isSeerrEnabled) {
-            tmdbCollectionIdHint ?: ownedItems
-                .firstOrNull { it.mediaType == MediaType.MOVIE && it.tmdbId != null }
-                ?.tmdbId
-                ?.let { movieTmdb ->
-                    runCatchingCancellable { seerrApi.getMovieDetails(movieTmdb, language = metaLang).resolvedCollection?.id }.getOrNull()
-                }
-        } else null
-
-        if (resolvedColId != null) {
-            val saga = loadCollectionSaga(userId, resolvedColId)
-            if (saga != null && saga.items.isNotEmpty()) {
-                val ownedByTmdb = ownedItems.filter { it.tmdbId != null }.associateBy { it.tmdbId!! }
-                val sagaTmdbIds = saga.items.mapNotNull { it.tmdbId }.toSet()
-                val mergedSaga = saga.items.map { part ->
-                    val owned = part.tmdbId?.let { ownedByTmdb[it] }
-                    owned ?: part
-                }
-                val extras = ownedItems.filter { it.tmdbId == null || it.tmdbId !in sagaTmdbIds }
-                val combined = (mergedSaga + extras)
-                    .sortedBy { it.releaseDate?.takeIf { d -> d.isNotBlank() } ?: it.releaseYear ?: "9999" }
-                return saga.copy(
-                    id = boxSetId,
-                    name = fallbackTitle.ifBlank { saga.name },
-                    ownedCount = combined.count { it.isPlayable },
-                    totalCount = combined.size,
-                    items = combined
-                )
-            }
-        }
-
-        if (ownedItems.isEmpty()) return null
-        return CollectionSummary(
-            id = boxSetId,
-            tmdbCollectionId = resolvedColId,
-            name = fallbackTitle,
-            overview = ownedItems.firstOrNull()?.overview.orEmpty(),
-            posterUrl = ownedItems.firstOrNull()?.posterUrl,
-            backdropUrl = ownedItems.firstOrNull()?.backdropUrl,
-            ownedCount = ownedItems.size,
-            totalCount = null,
-            items = ownedItems
-        )
-    }
+    ): CollectionSummary? = boxSets.loadBoxSetDetails(userId, boxSetId, fallbackTitle, tmdbCollectionIdHint)
 
     suspend fun loadCollectionSaga(
         userId: String,
         collectionId: Int,
         activeProfile: UserProfile? = null
-    ): CollectionSummary? {
-        if (!isSeerrEnabled) return null
-        ensureLibraryIndex(userId)
-        val dto = runCatchingCancellable { seerrApi.getCollectionDetails(collectionId, language = metaLang) }.getOrNull() ?: return null
-        val items = ContentRatingHelper.filterForProfile(
-            dto.parts
-                .map { mapSeerrResult(it, MediaType.MOVIE) }
-                .sortedBy { it.releaseDate?.takeIf { d -> d.isNotBlank() } ?: it.releaseYear ?: "9999" },
-            activeProfile
-        )
-        val ownedCount = items.count { it.isPlayable }
-        return CollectionSummary(
-            id = "tmdb_col_${dto.id}",
-            tmdbCollectionId = dto.id,
-            name = dto.name,
-            overview = dto.overview.orEmpty(),
-            posterUrl = MediaImageUrls.tmdbPoster(dto.posterPath) ?: items.firstOrNull()?.posterUrl,
-            backdropUrl = MediaImageUrls.tmdbBackdrop(dto.backdropPath) ?: items.firstOrNull()?.backdropUrl,
-            ownedCount = ownedCount,
-            totalCount = items.size,
-            items = items
-        )
-    }
+    ): CollectionSummary? = boxSets.loadCollectionSaga(userId, collectionId, activeProfile)
 
     fun CollectionSummary.toPosterCardItem(): UnifiedMediaItem = UnifiedMediaItem(
         id = "boxset_$id",
@@ -5019,285 +3289,13 @@ class UnifiedCatalogRepository @Inject constructor(
         boxSetId = id
     )
 
-    private fun mapSeerrResult(
-        res: SeerrMediaResultDto,
-        type: MediaType,
-        today: LocalDate = LocalDate.now()
-    ): UnifiedMediaItem {
-        val jfBase = jfBaseUrl
-        val matchedJf = if (type == MediaType.MOVIE) tmdbToJellyfinMovie[res.id] else tmdbToJellyfinSeries[res.id]
-        val mediaInfo = res.mediaInfo
-        val hdStatus = if (matchedJf != null) {
-            AvailabilityTier.AVAILABLE
-        } else {
-            AvailabilityTier.fromSeerrCode(mediaInfo?.status)
-        }
-        val uhdStatus = AvailabilityTier.fromSeerrCode(mediaInfo?.status4k)
-        val rawReleaseDate = (res.releaseDate ?: res.firstAirDate)?.takeIf { it.isNotBlank() }
-        val upcomingBadge = UpcomingDateFormatter.formatComingSoonBadge(rawReleaseDate, today = today)
-
-        return UnifiedMediaItem(
-            id = "tmdb_${type.name}_${res.id}",
-            tmdbId = res.id,
-            jellyfinId = matchedJf?.id ?: mediaInfo?.jellyfinMediaId ?: mediaInfo?.jellyfinMediaId4k,
-            mediaType = type,
-            title = res.title ?: res.name ?: res.originalTitle ?: res.originalName ?: "Untitled",
-            overview = res.overview.orEmpty(),
-            releaseYear = rawReleaseDate?.take(4),
-            releaseDate = rawReleaseDate,
-            upcomingBadgeLabel = upcomingBadge,
-            // Seerr list results carry no certification; use the owned copy's rating when we have
-            // one so parental filtering can see it.
-            maturityRating = matchedJf?.officialRating,
-            voteAverage = res.voteAverage,
-            genres = matchedJf?.genres?.takeIf { it.isNotEmpty() }
-                ?: res.genreIds.mapNotNull { TMDB_GENRE_NAMES[it] },
-            posterUrl = MediaImageUrls.tmdbPoster(res.posterPath)
-                ?: matchedJf?.let { jellyfinPrimaryUrl(jfBase, it) },
-            backdropUrl = MediaImageUrls.tmdbBackdrop(res.backdropPath)
-                ?: matchedJf?.let { jellyfinBackdropUrl(jfBase, it) },
-            clearLogoUrl = matchedJf?.let { jellyfinLogoUrl(jfBase, it) },
-            hdStatus = hdStatus,
-            uhdStatus = uhdStatus,
-            hdDownload = DownloadProgressParser.parse(mediaInfo?.downloadStatus.orEmpty(), is4k = false),
-            uhdDownload = DownloadProgressParser.parse(mediaInfo?.downloadStatus4k.orEmpty(), is4k = true),
-            resumePositionTicks = matchedJf?.userData?.playbackPositionTicks ?: 0L,
-            runtimeTicks = matchedJf?.runTimeTicks ?: 0L,
-            isWatched = matchedJf?.userData?.played == true,
-            isInMyList = matchedJf?.userData?.isFavorite == true,
-            userLikes = matchedJf?.userData?.likes,
-            mediaBadges = matchedJf?.let { extractMediaBadges(it.mediaStreams) }.orEmpty(),
-            isAdult = res.adult
-        )
-    }
-
-    private fun mergeMovieDetails(
-        seerr: com.seerflix.tv.core.network.SeerrMovieDetailsDto,
-        jf: JellyfinItemDto?,
-        localTrailerId: String?
-    ): UnifiedMediaItem {
-        val jfBase = jfBaseUrl
-        val info = seerr.mediaInfo
-        val hdStatus = if (jf != null) AvailabilityTier.AVAILABLE else AvailabilityTier.fromSeerrCode(info?.status)
-        val uhdStatus = AvailabilityTier.fromSeerrCode(info?.status4k)
-        val backdropUrl = MediaImageUrls.tmdbBackdrop(seerr.backdropPath)
-            ?: jf?.let { jellyfinBackdropUrl(jfBase, it) }
-        val collection = seerr.resolvedCollection
-        val today = LocalDate.now()
-        val homeRelease = MovieReleaseClassifier.homeReleaseDate(seerr)
-        val isFutureRelease = UpcomingDateFormatter.isFutureDate(seerr.releaseDate, today)
-        val isTheatricalOnly = !isFutureRelease && !MovieReleaseClassifier.isAvailableAtHome(seerr, today)
-
-        return UnifiedMediaItem(
-            id = "tmdb_MOVIE_${seerr.id}",
-            tmdbId = seerr.id,
-            jellyfinId = jf?.id ?: info?.jellyfinMediaId ?: info?.jellyfinMediaId4k,
-            imdbId = seerr.externalIds?.imdbId,
-            mediaType = MediaType.MOVIE,
-            title = seerr.title,
-            overview = seerr.overview.orEmpty(),
-            tagline = seerr.tagline,
-            releaseYear = seerr.releaseDate?.take(4),
-            releaseDate = seerr.releaseDate,
-            homeReleaseDate = homeRelease?.date?.toString(),
-            isTheatricalOnly = isTheatricalOnly,
-            collectionId = collection?.id,
-            collectionName = collection?.name,
-            runtimeMinutes = seerr.runtime ?: jf?.runTimeTicks?.let { (it / 600_000_000L).toInt() },
-            maturityRating = jf?.officialRating ?: seerr.certification(),
-            voteAverage = seerr.voteAverage,
-            genres = seerr.genres.map { it.name },
-            posterUrl = MediaImageUrls.tmdbPoster(seerr.posterPath)
-                ?: jf?.let { jellyfinPrimaryUrl(jfBase, it) },
-            backdropUrl = backdropUrl,
-            clearLogoUrl = jf?.let { jellyfinLogoUrl(jfBase, it) },
-            hdStatus = hdStatus,
-            uhdStatus = uhdStatus,
-            hdDownload = DownloadProgressParser.parse(info?.downloadStatus.orEmpty(), is4k = false),
-            uhdDownload = DownloadProgressParser.parse(info?.downloadStatus4k.orEmpty(), is4k = true),
-            hdRequestId = info?.requests?.firstOrNull { !it.is4k }?.id,
-            uhdRequestId = info?.requests?.firstOrNull { it.is4k }?.id,
-            resumePositionTicks = jf?.userData?.playbackPositionTicks ?: 0L,
-            runtimeTicks = jf?.runTimeTicks ?: 0L,
-            isWatched = jf?.userData?.played == true,
-            isInMyList = jf?.userData?.isFavorite == true,
-            userLikes = jf?.userData?.likes,
-            mediaBadges = jf?.let { extractMediaBadges(it.mediaStreams) }.orEmpty(),
-            youtubeTrailerKey = pickBestYouTubeTrailer(seerr.relatedVideos)
-                ?: extractYouTubeKey(jf?.remoteTrailers?.firstOrNull()?.url),
-            localTrailerItemId = localTrailerId,
-            relatedVideos = buildRelatedVideos(seerr.relatedVideos, localTrailerId, emptyList(), backdropUrl),
-            cast = seerr.credits?.cast?.take(12)?.map {
-                CastMember(
-                    name = it.name,
-                    role = it.character.orEmpty(),
-                    imageUrl = MediaImageUrls.tmdbProfile(it.profilePath),
-                    personId = it.id
-                )
-            }.orEmpty(),
-            isAdult = seerr.adult
-        )
-    }
-
-    private fun mergeTvDetails(
-        seerr: com.seerflix.tv.core.network.SeerrTvDetailsDto,
-        jf: JellyfinItemDto?,
-        jfSeasons: List<JellyfinItemDto>,
-        localTrailerId: String?
-    ): UnifiedMediaItem {
-        val jfBase = jfBaseUrl
-        val info: SeerrMediaInfoDto? = seerr.mediaInfo
-        val hdStatus = if (jf != null) {
-            val seerrHd = AvailabilityTier.fromSeerrCode(info?.status)
-            if (seerrHd == AvailabilityTier.PARTIALLY_AVAILABLE) seerrHd else AvailabilityTier.AVAILABLE
-        } else {
-            AvailabilityTier.fromSeerrCode(info?.status)
-        }
-        val uhdStatus = AvailabilityTier.fromSeerrCode(info?.status4k)
-
-        val jfSeasonByNum = jfSeasons.associateBy { it.indexNumber ?: -1 }
-        val seerrSeasonStatus = info?.seasons?.associateBy { it.seasonNumber }.orEmpty()
-
-        val seasons = seerr.seasons
-            .filter { it.seasonNumber > 0 }
-            .map { s ->
-                val jfS = jfSeasonByNum[s.seasonNumber]
-                val sStatus = seerrSeasonStatus[s.seasonNumber]
-                SeasonSummary(
-                    seasonNumber = s.seasonNumber,
-                    name = s.name ?: "Season ${s.seasonNumber}",
-                    episodeCount = s.episodeCount ?: s.episodes.size,
-                    overview = s.overview,
-                    posterUrl = MediaImageUrls.tmdbPoster(s.posterPath),
-                    hdStatus = if (jfS != null) AvailabilityTier.AVAILABLE else AvailabilityTier.fromSeerrCode(sStatus?.status),
-                    uhdStatus = AvailabilityTier.fromSeerrCode(sStatus?.status4k),
-                    jellyfinSeasonId = jfS?.id
-                )
-            }
-            .let { fromSeerr ->
-                // Seasons only the server has (Specials, extra seasons TMDB doesn't list) stay visible.
-                val listed = fromSeerr.mapTo(HashSet()) { it.seasonNumber }
-                val jellyfinOnly = jfSeasons.filter { it.indexNumber != null && it.indexNumber !in listed }
-                if (jellyfinOnly.isEmpty()) fromSeerr
-                else (fromSeerr + jellyfinOnly.map { s ->
-                    SeasonSummary(
-                        seasonNumber = s.indexNumber!!,
-                        name = s.name,
-                        episodeCount = s.childCount ?: 0,
-                        overview = s.overview,
-                        posterUrl = primaryImage(jfBase, s.id),
-                        hdStatus = AvailabilityTier.AVAILABLE,
-                        jellyfinSeasonId = s.id
-                    )
-                }).sortedBy { it.seasonNumber }
-            }
-        val backdropUrl = MediaImageUrls.tmdbBackdrop(seerr.backdropPath)
-            ?: jf?.let { jellyfinBackdropUrl(jfBase, it) }
-
-        return UnifiedMediaItem(
-            id = "tmdb_SERIES_${seerr.id}",
-            tmdbId = seerr.id,
-            jellyfinId = jf?.id ?: info?.jellyfinMediaId ?: info?.jellyfinMediaId4k,
-            imdbId = seerr.externalIds?.imdbId,
-            tvdbId = seerr.externalIds?.tvdbId,
-            mediaType = MediaType.SERIES,
-            title = seerr.name,
-            overview = seerr.overview.orEmpty(),
-            tagline = seerr.tagline,
-            releaseYear = seerr.firstAirDate?.take(4),
-            releaseDate = seerr.firstAirDate,
-            runtimeMinutes = seerr.episodeRunTime.firstOrNull(),
-            maturityRating = jf?.officialRating ?: seerr.certification(),
-            voteAverage = seerr.voteAverage,
-            genres = seerr.genres.map { it.name },
-            posterUrl = MediaImageUrls.tmdbPoster(seerr.posterPath)
-                ?: jf?.let { jellyfinPrimaryUrl(jfBase, it) },
-            backdropUrl = backdropUrl,
-            clearLogoUrl = jf?.let { jellyfinLogoUrl(jfBase, it) },
-            hdStatus = hdStatus,
-            uhdStatus = uhdStatus,
-            hdDownload = DownloadProgressParser.parse(info?.downloadStatus.orEmpty(), is4k = false),
-            uhdDownload = DownloadProgressParser.parse(info?.downloadStatus4k.orEmpty(), is4k = true),
-            hdRequestId = info?.requests?.firstOrNull { !it.is4k }?.id,
-            uhdRequestId = info?.requests?.firstOrNull { it.is4k }?.id,
-            isInMyList = jf?.userData?.isFavorite == true,
-            userLikes = jf?.userData?.likes,
-            mediaBadges = jf?.let { extractMediaBadges(it.mediaStreams) }.orEmpty(),
-            youtubeTrailerKey = pickBestYouTubeTrailer(seerr.relatedVideos)
-                ?: extractYouTubeKey(jf?.remoteTrailers?.firstOrNull()?.url),
-            localTrailerItemId = localTrailerId,
-            relatedVideos = buildRelatedVideos(seerr.relatedVideos, localTrailerId, emptyList(), backdropUrl),
-            seasons = seasons,
-            cast = seerr.credits?.cast?.take(12)?.map {
-                CastMember(
-                    name = it.name,
-                    role = it.character.orEmpty(),
-                    imageUrl = MediaImageUrls.tmdbProfile(it.profilePath),
-                    personId = it.id
-                )
-            }.orEmpty()
-        )
-    }
-
-    private fun buildRelatedVideos(
-        seerrVideos: List<SeerrRelatedVideoDto>,
-        localTrailerId: String?,
-        jfRemoteTrailers: List<RelatedVideoItem>,
-        backdropUrl: String?
-    ): List<RelatedVideoItem> = buildList {
-        if (!localTrailerId.isNullOrBlank()) {
-            add(
-                RelatedVideoItem(
-                    title = "Server Trailer",
-                    type = "Trailer",
-                    localTrailerItemId = localTrailerId,
-                    thumbnailUrl = backdropUrl
-                )
-            )
-        }
-        seerrVideos.forEach { v ->
-            val isYt = v.site.equals("YouTube", ignoreCase = true) ||
-                v.url?.contains("youtube.com", ignoreCase = true) == true ||
-                v.url?.contains("youtu.be", ignoreCase = true) == true
-            val key = if (isYt) (v.key ?: extractYouTubeKey(v.url)) else null
-            if (!key.isNullOrBlank()) {
-                add(
-                    RelatedVideoItem(
-                        title = v.name ?: (v.type ?: "Video"),
-                        type = v.type ?: "Trailer",
-                        youtubeKey = key,
-                        thumbnailUrl = "https://img.youtube.com/vi/$key/hqdefault.jpg"
-                    )
-                )
-            }
-        }
-        if (isEmpty()) {
-            addAll(jfRemoteTrailers)
-        }
-    }.distinctBy { it.localTrailerItemId ?: it.youtubeKey ?: it.title }
-
-    private fun pickBestYouTubeTrailer(videos: List<SeerrRelatedVideoDto>): String? {
-        val ytVideos = videos.filter {
-            it.site.equals("YouTube", ignoreCase = true) ||
-                it.url?.contains("youtube.com", ignoreCase = true) == true ||
-                it.url?.contains("youtu.be", ignoreCase = true) == true
-        }
-        val preferred = ytVideos.firstOrNull { it.type.equals("Trailer", ignoreCase = true) }
-            ?: ytVideos.firstOrNull { it.type.equals("Teaser", ignoreCase = true) }
-            ?: ytVideos.firstOrNull()
-        return preferred?.key ?: extractYouTubeKey(preferred?.url)
-    }
-
-    private fun extractYouTubeKey(url: String?): String? =
-        YouTubeUrlParser.extractVideoKey(url)
-
     // ---------------------------------------------------------------------------------------
     // Personalized discovery (0.9.8): ratings, multi-title picks, library rows, people and
     // household rows. Scoring lives in DiscoveryEngine; this is the I/O around it.
     // ---------------------------------------------------------------------------------------
 
     private val indexById: Map<String, JellyfinItemDto>
-        get() = libraryIndex?.byId.orEmpty()
+        get() = library.itemsById
 
     /**
      * The profile's taste: ratings given in Lumen, plus thumbs set on the server (UserData.Likes,
@@ -5343,14 +3341,17 @@ class UnifiedCatalogRepository @Inject constructor(
             val target = withLibraryId(item)
             val updated = prefs.updateTaste(userId) { it.withRating(target, rating, System.currentTimeMillis()) }
             target.jellyfinId?.let { jfId ->
-                sessionFor(jfId, userId)?.let { session ->
+                gateway.sessionFor(jfId, userId)?.let { session ->
                     runCatchingCancellable {
-                        if (rating == null) session.api.deleteUserItemRating(session.userId, session.raw(jfId))
-                        else session.api.updateUserItemRating(
-                            session.userId,
-                            session.raw(jfId),
-                            likes = rating != TasteRating.DISLIKE
-                        )
+                        if (rating == null) {
+                            session.api.deleteUserItemRating(session.userId, session.raw(jfId))
+                        } else {
+                            session.api.updateUserItemRating(
+                                session.userId,
+                                session.raw(jfId),
+                                likes = rating != TasteRating.DISLIKE
+                            )
+                        }
                     }
                 }
             }
@@ -5392,7 +3393,9 @@ class UnifiedCatalogRepository @Inject constructor(
                     )
                 }
                 dto.type.equals("Movie", ignoreCase = true) || dto.type.equals("Series", ignoreCase = true) ->
-                    mapJellyfinItem(byId[dto.id]?.let { idx -> dto.copy(genres = dto.genres.ifEmpty { idx.genres }) } ?: dto)
+                    mapJellyfinItem(
+                        byId[dto.id]?.let { idx -> dto.copy(genres = dto.genres.ifEmpty { idx.genres }) } ?: dto
+                    )
                 else -> null
             }
         }.distinctBy { DiscoveryEngine.identity(it) }
@@ -5443,7 +3446,8 @@ class UnifiedCatalogRepository @Inject constructor(
                 val type = DiscoveryEngine.titleType(seed.item.mediaType)
                 val tmdb = seed.item.tmdbId
                     ?: seed.item.jellyfinId?.let { if (type == MediaType.SERIES) seriesTmdbIdFor(it) else null }
-                val cacheKey = "$userId|$type|${tmdb ?: seed.item.jellyfinId}|$metaLang|${activeProfile?.effectiveRatingLimit}"
+                val cacheKey = "$userId|$type|${tmdb ?: seed.item.jellyfinId}" +
+                    "|$metaLang|${activeProfile?.effectiveRatingLimit}"
                 val now = System.currentTimeMillis()
                 val cached = seedRecsCache[cacheKey]?.takeIf { now - it.first in 0 until SEED_RECS_TTL_MS }?.second
                 val recs = cached ?: runCatchingCancellable {
@@ -5522,7 +3526,7 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val union = raw.values.flatten().distinctBy { it.id }
         if (union.isEmpty()) return emptyMap()
-        val withText = withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
+        val withText = gateway.withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
             .associateBy { it.id }
         return raw.mapValues { (_, dtos) ->
             dtos.map { mapJellyfinItem(withText[it.id] ?: it) }
@@ -5544,17 +3548,20 @@ class UnifiedCatalogRepository @Inject constructor(
         if (genres.isEmpty()) return emptyList()
         val raw = genres.map { g -> g to DiscoveryEngine.libraryGenreRow(index, g, filterType) }
         val union = raw.flatMap { it.second }.distinctBy { it.id }
-        val withText = withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
+        val withText = gateway.withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
             .associateBy { it.id }
         return raw.mapNotNull { (genre, dtos) ->
             val items = dtos.map { mapJellyfinItem(withText[it.id] ?: it) }
-            if (items.size < MIN_DISCOVERY_ROW_ITEMS) null
-            else CatalogRow(
-                id = "library_genre_" + DiscoveryEngine.normalizeGenre(genre).replace(Regex("[^a-z0-9]+"), "_"),
-                title = genre,
-                style = RowStyle.POSTER,
-                items = items
-            )
+            if (items.size < MIN_DISCOVERY_ROW_ITEMS) {
+                null
+            } else {
+                CatalogRow(
+                    id = "library_genre_" + DiscoveryEngine.normalizeGenre(genre).replace(Regex("[^a-z0-9]+"), "_"),
+                    title = genre,
+                    style = RowStyle.POSTER,
+                    items = items
+                )
+            }
         }
     }
 
@@ -5570,8 +3577,8 @@ class UnifiedCatalogRepository @Inject constructor(
         val ids = seeds.mapNotNull { it.item.jellyfinId }
         val peopleById = ids.groupBy { ServerScopedId.serverOf(it) }.map { (_, group) ->
             async {
-                val session = sessionFor(group.first(), userId) ?: return@async emptyMap()
-                onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
+                val session = gateway.sessionFor(group.first(), userId) ?: return@async emptyMap()
+                gateway.onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
                     s.api.getLibraryItems(
                         userId = s.userId,
                         fields = "People",
@@ -5655,7 +3662,9 @@ class UnifiedCatalogRepository @Inject constructor(
                             .getOrDefault(emptyList())
                     }
                 }?.awaitAll()
-        } else null
+        } else {
+            null
+        }
         val perUser = fromServer ?: run {
             val others = runCatchingCancellable { prefs.profilesFlow.first() }.getOrDefault(emptyList())
                 .filter { it.jellyfinUserId.isNotBlank() && it.jellyfinUserId != userId }
@@ -5664,7 +3673,9 @@ class UnifiedCatalogRepository @Inject constructor(
                 .take(MAX_HOUSEHOLD_USERS)
             others.map { p ->
                 async {
-                    runCatchingCancellable { jellyfinApi.getRecentlyPlayedForUser(p.jellyfinToken, p.jellyfinUserId).items }
+                    runCatchingCancellable {
+                        jellyfinApi.getRecentlyPlayedForUser(p.jellyfinToken, p.jellyfinUserId).items
+                    }
                         .getOrDefault(emptyList())
                 }
             }.awaitAll()
@@ -5674,16 +3685,10 @@ class UnifiedCatalogRepository @Inject constructor(
         val dtos = DiscoveryEngine.householdPopular(perUser, nowMs)
             .mapNotNull { byId[it.titleId] }
             .filterNot { it.userData?.played == true }
-        withOverviews(userId, dtos).map { mapJellyfinItem(it) }
+        gateway.withOverviews(userId, dtos).map { mapJellyfinItem(it) }
     }
 
     companion object {
-        private const val REQUEST_TITLE_TTL_MS = 6L * 60 * 60 * 1000
-        private const val LIBRARY_INDEX_PAGE_SIZE = 1000
-        private const val MAX_LIBRARY_INDEX_ITEMS = 20_000
-        private const val LIBRARY_INDEX_TTL_MS = 180_000L
-        private const val BACKGROUND_INDEX_REFRESH_DELAY_MS = 4_000L
-        private const val OVERVIEW_BACKFILL_LIMIT = 60
         private const val LIBRARY_ROWS_OVERVIEW_LIMIT = 90
         private const val SEEDS_TO_EXPAND = 6
         private const val MAX_BECAUSE_ROWS = 3
@@ -5698,51 +3703,17 @@ class UnifiedCatalogRepository @Inject constructor(
         internal const val TOP_PICKS_FOR_PREFIX = "Top Picks for "
         internal const val DIRECTED_BY_PREFIX = "Directed by "
         internal const val STARRING_PREFIX = "Starring "
-        /** Live TV guide: programmes per request, and the most fetched for the 36-hour window. */
-        private const val LIVE_TV_PROGRAM_PAGE = 1000
-        /** At least this many programmes, whatever the lineup (the old fixed cap). */
-        private const val LIVE_TV_PROGRAM_MIN = 12_000
-        /**
-         * Budget per channel for 36 hours: 72 half-hour slots, doubled for lineups with short
-         * programmes (news bulletins, kids' shorts).
-         */
-        private const val LIVE_TV_PROGRAMS_PER_CHANNEL = 150
-        /** Hard ceiling, so a huge IPTV guide stays within memory. */
-        private const val LIVE_TV_PROGRAM_MAX = 50_000
-        /** Guide pages fetched at once. */
-        private const val LIVE_TV_PROGRAM_PARALLEL_PAGES = 4
-
-        /** How many guide programmes to fetch for a lineup of [channelCount] channels. */
-        internal fun liveTvProgramCap(channelCount: Int): Int =
-            (channelCount.coerceAtLeast(0).toLong() * LIVE_TV_PROGRAMS_PER_CHANNEL)
-                .coerceIn(LIVE_TV_PROGRAM_MIN.toLong(), LIVE_TV_PROGRAM_MAX.toLong())
-                .toInt()
-
-        // Several servers
-        private val HOME_SERVER = JellyfinServer(id = ServerScopedId.HOME, isHome = true)
-        /** How long a row / grid / search waits for an extra server before going on without it. */
-        private const val ROW_EXTRA_TIMEOUT_MS = 3_500L
-        private const val EXTRA_PART_RETRY_COOLDOWN_MS = 10 * 60_000L
-        private const val SEERR_CACHE_MAX_ENTRIES = 400
-        private const val DETAILS_EXTRA_TIMEOUT_MS = 5_000L
-        /** How long a blocking index load waits for the extra servers' shares. */
-        private const val EXTRA_INDEX_WAIT_MS = 6_000L
-        /** Whole-library fetch of an extra server (runs in the background past the wait above). */
-        private const val EXTRA_INDEX_FETCH_TIMEOUT_MS = 45_000L
-        private const val LATEST_FIELDS_MERGED =
-            "PrimaryImageAspectRatio,Overview,Genres,ProviderIds,UserData,RunTimeTicks,RemoteTrailers,MediaStreams,DateCreated"
-        private const val BROWSE_FIELDS_MERGED =
-            "ProviderIds,ProductionYear,OfficialRating,CommunityRating,UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks,SortName,DateCreated"
+        internal fun liveTvProgramCap(channelCount: Int): Int = JellyfinLiveTvRepository.liveTvProgramCap(channelCount)
 
         // Top 10 charts & curated rows
         private const val TOP_N = 10
         private const val CURATED_ROW_SIZE = 20
         private const val MIN_SEASONAL_KEYWORD_RESULTS = 6
         private const val MIN_SEASONAL_SECONDARY_ITEMS = 4
+
         /** Chart titles looked up in parallel per round; 12 leaves room for a couple of misses. */
         private const val CHART_BATCH = 12
         private const val CHART_MAX_BATCHES = 3
-        private const val CHART_CARD_TTL_MS = 10L * 60 * 1000
         private const val TMDB_STATUS_RETURNING = "0"
         private const val GENRE_MIN_VOTES_MOVIE = 25
         private const val GENRE_MIN_VOTES_TV = 10
@@ -5750,118 +3721,14 @@ class UnifiedCatalogRepository @Inject constructor(
         private const val NEW_ON_DIGITAL_WINDOW_DAYS = 45L
         private const val COMING_TO_HOME_WINDOW_DAYS = 90L
 
-        private val TMDB_GENRE_NAMES = mapOf(
-            12 to "Adventure",
-            14 to "Fantasy",
-            16 to "Animation",
-            18 to "Drama",
-            27 to "Horror",
-            28 to "Action",
-            35 to "Comedy",
-            36 to "History",
-            37 to "Western",
-            53 to "Thriller",
-            80 to "Crime",
-            99 to "Documentary",
-            878 to "Sci-Fi",
-            9648 to "Mystery",
-            10402 to "Music",
-            10749 to "Romance",
-            10751 to "Family",
-            10752 to "War",
-            10759 to "Action & Adventure",
-            10762 to "Kids",
-            10763 to "News",
-            10764 to "Reality",
-            10765 to "Sci-Fi & Fantasy",
-            10766 to "Soap",
-            10767 to "Talk",
-            10768 to "War & Politics"
-        )
+        fun extractMediaBadges(streams: List<JellyfinMediaStreamDto>): List<String> =
+            JellyfinMediaPolicy.extractMediaBadges(streams)
 
-        /**
-         * Everything index consumers read besides UserData (EnableUserData) and Overview (back-filled
-         * per row by withOverviews): TMDB/IMDB/TVDB ids for matching, genres for genre rows, and
-         * runtime/year/ratings for cards and the parental filter.
-         */
-        private const val LIBRARY_INDEX_FIELDS =
-            "ProviderIds,Genres,RunTimeTicks,ProductionYear,OfficialRating,CommunityRating,DateCreated"
+        fun isVideoCapableLibrary(collectionType: String?): Boolean =
+            JellyfinMediaPolicy.isVideoCapableLibrary(collectionType)
 
-        fun extractMediaBadges(streams: List<JellyfinMediaStreamDto>): List<String> {
-            if (streams.isEmpty()) return emptyList()
-            val badges = linkedSetOf<String>()
-
-            val videoStreams = streams.filter { it.type.equals("Video", ignoreCase = true) }
-            val audioStreams = streams.filter { it.type.equals("Audio", ignoreCase = true) }
-            val subtitleStreams = streams.filter { it.type.equals("Subtitle", ignoreCase = true) }
-
-            val primaryVideo = videoStreams.firstOrNull()
-            if (primaryVideo != null) {
-                if ((primaryVideo.width ?: 0) >= 3800 || (primaryVideo.height ?: 0) >= 2000) {
-                    badges += "4K"
-                } else if ((primaryVideo.width ?: 0) >= 1900 || (primaryVideo.height ?: 0) >= 1000) {
-                    badges += "HD"
-                }
-                val rangeType = primaryVideo.videoRangeType.orEmpty()
-                val range = primaryVideo.videoRange.orEmpty()
-                when {
-                    rangeType.contains("DOVI", ignoreCase = true) ||
-                        rangeType.contains("Dolby", ignoreCase = true) -> badges += "Dolby Vision"
-                    rangeType.contains("HDR10Plus", ignoreCase = true) -> badges += "HDR10+"
-                    rangeType.contains("HDR10", ignoreCase = true) -> badges += "HDR10"
-                    range.equals("HDR", ignoreCase = true) || rangeType.equals("HLG", ignoreCase = true) ->
-                        badges += "HDR"
-                }
-            }
-
-            val hasAtmos = audioStreams.any {
-                it.audioSpatialFormat.orEmpty().contains("Atmos", ignoreCase = true) ||
-                    it.displayTitle.orEmpty().contains("Atmos", ignoreCase = true)
-            }
-            if (hasAtmos) {
-                badges += "Dolby Atmos"
-            } else {
-                val maxChannels = audioStreams.maxOfOrNull { it.channels ?: 0 } ?: 0
-                if (maxChannels >= 8) badges += "7.1"
-                else if (maxChannels >= 6) badges += "5.1"
-            }
-
-            if (subtitleStreams.any { it.isHearingImpaired || it.displayTitle.orEmpty().contains("SDH", ignoreCase = true) }) {
-                badges += "CC"
-            } else if (subtitleStreams.isNotEmpty()) {
-                badges += "Subtitles"
-            }
-
-            val hasAudioDesc = audioStreams.any {
-                val descText = "${it.title.orEmpty()} ${it.displayTitle.orEmpty()}"
-                descText.contains("Audio Description", ignoreCase = true) ||
-                    descText.contains("Descriptive", ignoreCase = true)
-            }
-            if (hasAudioDesc) {
-                badges += "AD"
-            }
-
-            return badges.toList()
-        }
-
-        /** Non-video Jellyfin collectionTypes excluded to keep Lumen strictly video-focused. */
-        private val VIDEO_LIBRARY_EXCLUDED_TYPES = setOf(
-            "music", "photos", "books", "audiobooks", "boxsets", "playlists", "livetv", "trailers"
-        )
-
-        fun isVideoCapableLibrary(collectionType: String?): Boolean {
-            val normalized = collectionType?.trim()?.lowercase() ?: return true
-            return normalized !in VIDEO_LIBRARY_EXCLUDED_TYPES
-        }
-
-        fun includeTypesForCollectionType(collectionType: String?, folderMode: Boolean = false): String {
-            return when (collectionType?.trim()?.lowercase()) {
-                "movies" -> if (folderMode) "Movie,Video,Folder" else "Movie"
-                "tvshows" -> if (folderMode) "Series,Folder" else "Series"
-                "homevideos", "musicvideos" -> if (folderMode) "Video,Movie,MusicVideo,Folder" else "Video,Movie,MusicVideo"
-                else -> if (folderMode) "Video,Movie,Series,MusicVideo,Folder" else "Video,Movie,Series,MusicVideo"
-            }
-        }
+        fun includeTypesForCollectionType(collectionType: String?, folderMode: Boolean = false): String =
+            JellyfinMediaPolicy.includeTypesForCollectionType(collectionType, folderMode)
 
         /**
          * The active profile's UI language for [formatHttpError], which callers use statically.

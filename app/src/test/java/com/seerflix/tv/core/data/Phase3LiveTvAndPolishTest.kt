@@ -130,7 +130,9 @@ class Phase3LiveTvAndPolishTest {
         )
         assertTrue(queue.shouldQueryIntros(true, movieSession, null, false, false, false))
         assertFalse(queue.shouldQueryIntros(false, movieSession, null, false, false, false))
-        assertFalse(queue.shouldQueryIntros(true, movieSession.copy(resumeTicks = 600_000_000L), null, false, false, false))
+        assertFalse(
+            queue.shouldQueryIntros(true, movieSession.copy(resumeTicks = 600_000_000L), null, false, false, false)
+        )
         assertFalse(queue.shouldQueryIntros(true, movieSession.copy(seriesId = "ser-1"), null, false, false, false))
         assertFalse(queue.shouldQueryIntros(true, movieSession.copy(isLiveTv = true), null, false, false, false))
         assertFalse(queue.shouldQueryIntros(true, movieSession, 12_000L, false, false, false))

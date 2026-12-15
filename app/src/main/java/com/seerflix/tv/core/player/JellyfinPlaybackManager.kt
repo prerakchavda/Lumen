@@ -7,55 +7,53 @@ import com.seerflix.tv.core.data.crossServerVersions
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.AssSubtitleMode
-import com.seerflix.tv.core.model.JellyfinServer
-import com.seerflix.tv.core.model.ServerScopedId
-import com.seerflix.tv.core.network.JellyfinServers
-import com.seerflix.tv.core.network.ServerSession
-import com.seerflix.tv.core.network.scopedTo
-import com.seerflix.tv.core.network.unscoped
 import com.seerflix.tv.core.model.ChapterMarker
 import com.seerflix.tv.core.model.ExternalSubtitleFile
+import com.seerflix.tv.core.model.JellyfinServer
 import com.seerflix.tv.core.model.MediaSourceOption
 import com.seerflix.tv.core.model.PlayMethod
 import com.seerflix.tv.core.model.PlaybackSessionData
+import com.seerflix.tv.core.model.ServerScopedId
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.TrickplayInfo
 import com.seerflix.tv.core.network.JellyfinApi
-import com.seerflix.tv.core.network.JellyfinDeviceProfileDto
 import com.seerflix.tv.core.network.JellyfinCodecProfileDto
-import com.seerflix.tv.core.network.JellyfinProfileConditionDto
+import com.seerflix.tv.core.network.JellyfinDeviceProfileDto
 import com.seerflix.tv.core.network.JellyfinDirectPlayProfileDto
 import com.seerflix.tv.core.network.JellyfinItemDto
-import com.seerflix.tv.core.network.JellyfinMediaSegmentDto
 import com.seerflix.tv.core.network.JellyfinMediaSourceDto
 import com.seerflix.tv.core.network.JellyfinPlaybackInfoRequest
 import com.seerflix.tv.core.network.JellyfinPlaybackInfoResponse
 import com.seerflix.tv.core.network.JellyfinPlaybackProgressRequest
+import com.seerflix.tv.core.network.JellyfinProfileConditionDto
+import com.seerflix.tv.core.network.JellyfinServers
 import com.seerflix.tv.core.network.JellyfinSubtitleProfileDto
 import com.seerflix.tv.core.network.JellyfinTranscodingProfileDto
+import com.seerflix.tv.core.network.ServerSession
 import com.seerflix.tv.core.network.SessionPreferences
+import com.seerflix.tv.core.network.scopedTo
+import com.seerflix.tv.core.network.unscoped
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Like [runCatching] but rethrows [CancellationException] so cancelled coroutines stay cancelled
@@ -68,104 +66,6 @@ inline fun <T> runCatchingCancellable(block: () -> T): Result<T> = try {
 } catch (e: Throwable) {
     Result.failure(e)
 }
-
-/** Intro / recap / credits / commercial / preview markers (Jellyfin media segments). Not needed for the first frame. */
-data class PlaybackSegments(
-    val introStartTicks: Long? = null,
-    val introEndTicks: Long? = null,
-    val recapStartTicks: Long? = null,
-    val recapEndTicks: Long? = null,
-    val creditsStartTicks: Long? = null,
-    val creditsEndTicks: Long? = null,
-    val extraSegments: List<SkipSegment> = emptyList()
-) {
-    fun applyTo(session: PlaybackSessionData): PlaybackSessionData = session.copy(
-        introStartTicks = introStartTicks,
-        introEndTicks = introEndTicks,
-        recapStartTicks = recapStartTicks,
-        recapEndTicks = recapEndTicks,
-        creditsStartTicks = creditsStartTicks,
-        creditsEndTicks = creditsEndTicks,
-        extraSkipSegments = extraSegments
-    )
-
-    companion object {
-        fun from(segments: List<JellyfinMediaSegmentDto>): PlaybackSegments {
-            val valid = segments.filter { it.endTicks > it.startTicks }
-            val intro = valid.firstOrNull { it.type.equals("Intro", ignoreCase = true) }
-            val recap = valid.firstOrNull { it.type.equals("Recap", ignoreCase = true) }
-            val credits = valid.firstOrNull {
-                it.type.equals("Outro", ignoreCase = true) || it.type.equals("Credits", ignoreCase = true)
-            }
-            val extras = valid.mapNotNull { dto ->
-                val type = when {
-                    dto.type.equals("Commercial", ignoreCase = true) -> SkipSegmentType.COMMERCIAL
-                    dto.type.equals("Preview", ignoreCase = true) -> SkipSegmentType.PREVIEW
-                    else -> null
-                } ?: return@mapNotNull null
-                SkipSegment(type, dto.startTicks, dto.endTicks)
-            }.sortedBy { it.startTicks }
-            return PlaybackSegments(
-                introStartTicks = intro?.startTicks,
-                introEndTicks = intro?.endTicks,
-                recapStartTicks = recap?.startTicks,
-                recapEndTicks = recap?.endTicks,
-                creditsStartTicks = credits?.startTicks,
-                creditsEndTicks = credits?.endTicks,
-                extraSegments = extras
-            )
-        }
-
-        fun of(session: PlaybackSessionData) = PlaybackSegments(
-            introStartTicks = session.introStartTicks,
-            introEndTicks = session.introEndTicks,
-            recapStartTicks = session.recapStartTicks,
-            recapEndTicks = session.recapEndTicks,
-            creditsStartTicks = session.creditsStartTicks,
-            creditsEndTicks = session.creditsEndTicks,
-            extraSegments = session.extraSkipSegments
-        )
-    }
-}
-
-/** The episode that follows the one being played ("Up Next"). Only needed near the end. */
-data class NextEpisodeInfo(val id: String, val title: String) {
-    companion object {
-        fun of(item: JellyfinItemDto) = NextEpisodeInfo(
-            id = item.id,
-            title = "S${item.parentIndexNumber ?: 1}:E${item.indexNumber ?: 0} • ${item.name}"
-        )
-    }
-}
-
-/**
- * A playback session that is ready to start, plus the data that is fetched in the background so
- * it doesn't delay the first frame. A deferred completes with `null` when its lookup failed
- * (as opposed to "there is none", e.g. [PlaybackSegments] with no markers / a null next episode
- * inside a successful [NextEpisodeLookup]).
- */
-class PreparedPlayback(
-    val session: PlaybackSessionData,
-    /** Frame rate of the primary video stream per Jellyfin's metadata, for early display-mode matching. */
-    val videoFrameRate: Float?,
-    val segments: Deferred<PlaybackSegments?>?,
-    val nextEpisode: Deferred<NextEpisodeLookup?>?,
-    /** Maximum linear PCM channel count supported by the active HDMI / TV audio sink. */
-    val maxPcmChannels: Int = 8
-)
-
-/** Wrapper so a successful "no next episode" (null [next]) differs from a failed lookup. */
-data class NextEpisodeLookup(val next: NextEpisodeInfo?)
-
-/** Live player state included in Jellyfin `/Sessions/Playing*` progress reports. */
-data class PlaybackReportState(
-    val playMethod: String? = null,
-    val audioStreamIndex: Int? = null,
-    val subtitleStreamIndex: Int? = null,
-    val isMuted: Boolean? = null,
-    val volumeLevel: Int? = null,
-    val playbackRate: Float? = null
-)
 
 @Singleton
 class JellyfinPlaybackManager @Inject constructor(
@@ -523,7 +423,13 @@ class JellyfinPlaybackManager @Inject constructor(
                 softwareAudioDecodingEnabled = softwareAudioDecodingEnabled,
                 forceServerAudioTranscode = forceServerAudioTranscode
             )
-            val initialEnableDirectPlay = if (forceHls || forceServerAudioTranscode || burnInSubtitleIndex != null) false else null
+            val initialEnableDirectPlay = if (forceHls || forceServerAudioTranscode ||
+                burnInSubtitleIndex != null
+            ) {
+                false
+            } else {
+                null
+            }
             fun playbackInfoAsync(
                 session: ServerSession,
                 id: String,
@@ -557,19 +463,25 @@ class JellyfinPlaybackManager @Inject constructor(
             val requestedRawId = requestedSession.raw(itemId)
             val speculativePlayback = playbackInfoAsync(requestedSession, requestedRawId, requestedSourceId)
             val requested = requestedSession.api.getItemDetails(
-                requestedSession.userId, requestedRawId, fields = PLAYBACK_ITEM_FIELDS
+                requestedSession.userId,
+                requestedRawId,
+                fields = PLAYBACK_ITEM_FIELDS
             )
             var target: Target
             var sourceId = requestedSourceId
             var playbackDeferred: Deferred<JellyfinPlaybackInfoResponse?>
-            if (requested.type.equals("Series", ignoreCase = true) || requested.type.equals("Season", ignoreCase = true)) {
+            if (requested.type.equals("Series", ignoreCase = true) ||
+                requested.type.equals("Season", ignoreCase = true)
+            ) {
                 speculativePlayback.cancel()
                 val candidate = resolveEpisodeToPlay(userId, requestedSession, requested)
                 // The episode id is known now: fetch its details and PlaybackInfo in parallel.
                 val detailsDeferred = async {
                     runCatchingCancellable {
                         candidate.session.api.getItemDetails(
-                            candidate.session.userId, candidate.item.id, fields = PLAYBACK_ITEM_FIELDS
+                            candidate.session.userId,
+                            candidate.item.id,
+                            fields = PLAYBACK_ITEM_FIELDS
                         )
                     }.getOrDefault(candidate.item)
                 }
@@ -584,7 +496,9 @@ class JellyfinPlaybackManager @Inject constructor(
             // server's copy is played first, the rest become extra versions, and the most recent
             // progress of any copy is where playback resumes.
             var others = copies?.others(
-                target.item.scopedTo(target.session.id), userId, itemFields = PLAYBACK_ITEM_FIELDS
+                target.item.scopedTo(target.session.id),
+                userId,
+                itemFields = PLAYBACK_ITEM_FIELDS
             ).orEmpty()
             // An explicitly chosen version (Versions picker / in-player switch) pins this copy.
             val versionChosen = sourceId != null && target.item.mediaSources.any { it.id == sourceId }
@@ -610,7 +524,9 @@ class JellyfinPlaybackManager @Inject constructor(
                 !directLiveRecentlyFailed(session.scope(item.id))
             ) {
                 playback?.let { pickDirectLiveSource(it, sourceId) }
-            } else null
+            } else {
+                null
+            }
             val openLive = isChannel && directLive == null
             if (openLive) {
                 playback = playbackInfoAsync(session, item.id, sourceId, autoOpenLiveStream = true).await() ?: playback
@@ -623,7 +539,14 @@ class JellyfinPlaybackManager @Inject constructor(
                 directPlaysUnsupportedAudio(playback, sourceId, deviceProfileFor(session), audioStreamIndex)
             ) {
                 val first: JellyfinPlaybackInfoResponse = playback
-                playback = playbackInfoAsync(session, item.id, sourceId, enableDirectPlay = false, autoOpenLiveStream = openLive).await() ?: first
+                playback = playbackInfoAsync(
+                    session,
+                    item.id,
+                    sourceId,
+                    enableDirectPlay = false,
+                    autoOpenLiveStream = openLive
+                ).await()
+                    ?: first
                 // A live stream the server opened for the discarded answer is never played.
                 if (playback !== first) releaseLiveStreamsOf(session, item.id, first)
             }
@@ -631,7 +554,11 @@ class JellyfinPlaybackManager @Inject constructor(
             // Start the non-critical lookups now so they overlap with session building / player
             // preparation. They never fail (a failure completes them with null).
             val segmentsDeferred = extrasScope?.async {
-                runCatchingCancellable { PlaybackSegments.from(session.api.getMediaSegments(item.id).items) }.getOrNull()
+                runCatchingCancellable {
+                    PlaybackSegments.from(
+                        session.api.getMediaSegments(item.id).items
+                    )
+                }.getOrNull()
             }
             val nextEpisodeDeferred = extrasScope?.async {
                 runCatchingCancellable { NextEpisodeLookup(findNextEpisode(userId, session, item)) }.getOrNull()
@@ -666,7 +593,9 @@ class JellyfinPlaybackManager @Inject constructor(
                         playMethod = PlayMethod.DIRECT_PLAY,
                         transcodeReasons = emptyList()
                     )
-                } else prepared
+                } else {
+                    prepared
+                }
                 onSessionBuilt(finalSession.playSessionId)
                 PreparedPlayback(
                     session = finalSession,
@@ -683,7 +612,7 @@ class JellyfinPlaybackManager @Inject constructor(
         }
     }
 
-    /** Picks the episode to play for a Series/Season: most recent in-progress, or Next Up if a later episode was completed. */
+    /** Prefer in-progress episodes, then Next Up after a later completed episode. */
     private suspend fun resolveEpisodeToPlay(
         homeUserId: String,
         session: ServerSession,
@@ -695,7 +624,10 @@ class JellyfinPlaybackManager @Inject constructor(
         // A series that is on several servers: pick from the merged episode list instead.
         mergedSeriesEpisodes(homeUserId, session.scope(targetSeriesId))?.let { merged ->
             val pool = merged
-                .filter { !isSeason || seriesOrSeason.indexNumber == null || it.parentIndexNumber == seriesOrSeason.indexNumber }
+                .filter {
+                    !isSeason || seriesOrSeason.indexNumber == null ||
+                        it.parentIndexNumber == seriesOrSeason.indexNumber
+                }
             val pick = CrossServerMerge.pickEpisodeToPlay(pool)
             val owner = pick?.let { sessionFor(it.id, homeUserId) }
             if (pick != null && owner != null) return Target(owner, pick.unscoped())
@@ -745,8 +677,11 @@ class JellyfinPlaybackManager @Inject constructor(
             val session = sessionFor(scopedSeriesId, homeUserId) ?: return emptyList()
             suspend fun fetch(s: ServerSession) =
                 s.api.getEpisodesLite(seriesId = s.raw(scopedSeriesId), userId = s.userId).items
-            val items = if (session.isHome) runCatchingCancellable { fetch(session) }.getOrNull()
-            else servers?.callExtra(session, CrossServerCopies.LOOKUP_TIMEOUT_MS) { fetch(it) }
+            val items = if (session.isHome) {
+                runCatchingCancellable { fetch(session) }.getOrNull()
+            } else {
+                servers?.callExtra(session, CrossServerCopies.LOOKUP_TIMEOUT_MS) { fetch(it) }
+            }
             items?.scopedTo(session.id).orEmpty()
         }
         // getEpisodesLite asks for IsMissing=false, so these all have files.
@@ -769,8 +704,11 @@ class JellyfinPlaybackManager @Inject constructor(
                     if (!srv.isAvailable(session.id)) return@async emptyList()
                     suspend fun fetch(s: ServerSession) =
                         s.api.getEpisodesLite(seriesId = s.raw(copyId), userId = s.userId).items
-                    val episodes = if (session.isHome) runCatchingCancellable { fetch(session) }.getOrNull()
-                    else srv.callExtra(session, CrossServerCopies.LOOKUP_TIMEOUT_MS) { fetch(it) }
+                    val episodes = if (session.isHome) {
+                        runCatchingCancellable { fetch(session) }.getOrNull()
+                    } else {
+                        srv.callExtra(session, CrossServerCopies.LOOKUP_TIMEOUT_MS) { fetch(it) }
+                    }
                     episodes?.scopedTo(session.id).orEmpty()
                 }
             }.awaitAll()
@@ -784,7 +722,11 @@ class JellyfinPlaybackManager @Inject constructor(
      * first episode of the next (non-special) season. Uses a small `StartItemId` page of the
      * series instead of downloading whole season / series episode lists.
      */
-    private suspend fun findNextEpisode(homeUserId: String, session: ServerSession, item: JellyfinItemDto): NextEpisodeInfo? {
+    private suspend fun findNextEpisode(
+        homeUserId: String,
+        session: ServerSession,
+        item: JellyfinItemDto
+    ): NextEpisodeInfo? {
         val seriesId = item.seriesId
         if (!item.type.equals("Episode", ignoreCase = true) || seriesId.isNullOrBlank()) return null
         // On several servers: the next episode may only exist on another one.
@@ -937,7 +879,8 @@ class JellyfinPlaybackManager @Inject constructor(
                 }
                 ExternalSubtitleFile(
                     index = stream.index,
-                    title = stream.displayTitle ?: stream.title ?: stream.language?.uppercase() ?: labels.playerSubtitleTrackN.format(stream.index),
+                    title = stream.displayTitle ?: stream.title ?: stream.language?.uppercase()
+                        ?: labels.playerSubtitleTrackN.format(stream.index),
                     language = stream.language,
                     codec = stream.codec,
                     url = delivery,
@@ -952,7 +895,8 @@ class JellyfinPlaybackManager @Inject constructor(
                 val matchingExt = externalSubtitles.firstOrNull { it.index == stream.index }
                 TrackOption(
                     index = stream.index,
-                    label = stream.displayTitle ?: stream.language?.uppercase() ?: labels.playerSubtitleTrackN.format(stream.index),
+                    label = stream.displayTitle ?: stream.language?.uppercase()
+                        ?: labels.playerSubtitleTrackN.format(stream.index),
                     language = stream.language,
                     codec = stream.codec,
                     isExternal = stream.isExternal,
@@ -973,7 +917,8 @@ class JellyfinPlaybackManager @Inject constructor(
                     name = ch.name?.takeIf { it.isNotBlank() } ?: labels.playerChapterN.format(idx + 1),
                     startPositionMs = (ch.startPositionTicks / 10_000L).coerceAtLeast(0L),
                     imageUrl = ch.imageTag?.takeIf { it.isNotBlank() && base.isNotBlank() }?.let { tag ->
-                        "$base/Items/${item.id}/Images/Chapter/$serverIdx?tag=$tag&maxWidth=320&quality=85&api_key=$token"
+                        "$base/Items/${item.id}/Images/Chapter/$serverIdx" +
+                            "?tag=$tag&maxWidth=320&quality=85&api_key=$token"
                     }
                 )
             }
@@ -984,7 +929,9 @@ class JellyfinPlaybackManager @Inject constructor(
             ownServerId = server.id,
             ownServerName = if (others.isNotEmpty() || !server.isHome) {
                 server.server.displayName.takeIf { servers != null }
-            } else null,
+            } else {
+                null
+            },
             ownSources = availableSources,
             others = others
         )
@@ -1046,11 +993,15 @@ class JellyfinPlaybackManager @Inject constructor(
 
         val title = if (item.type.equals("Episode", ignoreCase = true) && !item.seriesName.isNullOrBlank()) {
             item.seriesName
-        } else item.name
+        } else {
+            item.name
+        }
 
         val subtitle = if (item.type.equals("Episode", ignoreCase = true)) {
             "S${item.parentIndexNumber ?: 1}:E${item.indexNumber ?: 0} • ${item.name}"
-        } else item.productionYear?.toString()
+        } else {
+            item.productionYear?.toString()
+        }
 
         val directPlayUrl = "$base/Videos/${item.id}/stream?Static=true&MediaSourceId=${source.id}&api_key=$token"
 
@@ -1303,7 +1254,12 @@ class JellyfinPlaybackManager @Inject constructor(
         }
 
         private val IN_BAND_TEXT_SUBTITLE_CODECS_MKV = setOf(
-            "srt", "subrip", "ass", "ssa", "webvtt", "vtt"
+            "srt",
+            "subrip",
+            "ass",
+            "ssa",
+            "webvtt",
+            "vtt"
         )
         private val IN_BAND_TEXT_SUBTITLE_CODECS_MP4 = setOf("mov_text", "tx3g", "webvtt", "wvtt")
 
@@ -1400,6 +1356,7 @@ class JellyfinPlaybackManager @Inject constructor(
             }
             val swAnyActive = softwareAudioDecodingEnabled && !forceServerAudioTranscode &&
                 (caps.softwareAudioDecoderAvailable || FfmpegAudioSupport.isAvailable())
+
             // Passthrough needs both the user's toggle and a sink (TV / AVR) that accepts the format;
             // otherwise the box has to decode it, via platform MediaCodec or bundled FFmpeg PCM.
             fun audioOk(codec: String, passthrough: Boolean, decoder: Boolean) =
@@ -1407,7 +1364,10 @@ class JellyfinPlaybackManager @Inject constructor(
             val surroundAudio = buildList {
                 if (audioOk("ac3", caps.passthroughAc3, caps.ac3Decoder)) add("ac3")
                 if (audioOk("eac3", caps.passthroughEac3, caps.eac3Decoder)) add("eac3")
-                if (audioOk("dts", caps.passthroughDts, caps.dtsDecoder)) { add("dts"); add("dca") }
+                if (audioOk("dts", caps.passthroughDts, caps.dtsDecoder)) {
+                    add("dts")
+                    add("dca")
+                }
                 if (audioOk("truehd", caps.passthroughTrueHd, caps.trueHdDecoder)) add("truehd")
             }
             val directAudioCodecs = if (stereoDownmixEnabled || forceServerAudioTranscode) {
@@ -1447,8 +1407,11 @@ class JellyfinPlaybackManager @Inject constructor(
                     JellyfinProfileConditionDto("LessThanEqual", "Height", h.toString())
                 )
             }.orEmpty()
-            fun bitDepthCondition(tenBit: Boolean) = if (tenBit) emptyList() else
+            fun bitDepthCondition(tenBit: Boolean) = if (tenBit) {
+                emptyList()
+            } else {
                 listOf(JellyfinProfileConditionDto("LessThanEqual", "VideoBitDepth", "8"))
+            }
 
             val codecProfiles = buildList {
                 add(
@@ -1590,7 +1553,9 @@ class JellyfinPlaybackManager @Inject constructor(
         fun pickDirectLiveSource(playback: JellyfinPlaybackInfoResponse, sourceId: String?): DirectLiveSource? {
             val ordered = if (sourceId != null) {
                 playback.mediaSources.sortedByDescending { it.id == sourceId }
-            } else playback.mediaSources
+            } else {
+                playback.mediaSources
+            }
             for (src in ordered) {
                 val raw = src.path?.trim().orEmpty()
                 val url = raw.toHttpUrlOrNull() ?: continue
@@ -1639,7 +1604,10 @@ class JellyfinPlaybackManager @Inject constructor(
             val channels = chosen.channels ?: return false
             val maxChannels = profile.codecProfiles
                 .filter { it.type.equals("Audio", ignoreCase = true) }
-                .filter { it.codec.isNullOrBlank() || it.codec.split(',').any { c -> c.trim().equals(codec, ignoreCase = true) } }
+                .filter {
+                    it.codec.isNullOrBlank() ||
+                        it.codec.split(',').any { c -> c.trim().equals(codec, ignoreCase = true) }
+                }
                 .flatMap { it.conditions }
                 .filter {
                     it.property.equals("AudioChannels", ignoreCase = true) &&
@@ -1700,38 +1668,8 @@ class JellyfinPlaybackManager @Inject constructor(
             return normalized in IMAGE_SUBTITLE_CODECS
         }
 
-        fun resolveRelativeJellyfinUrl(base: String, rawPath: String, token: String): String {
-            val cleanBase = base.trim().trimEnd('/')
-            val fullUrl = if (rawPath.startsWith("http://", ignoreCase = true) || rawPath.startsWith("https://", ignoreCase = true)) {
-                rawPath
-            } else {
-                "$cleanBase/${rawPath.trimStart('/')}"
-            }
-            return if (token.isNotBlank() && !fullUrl.contains("api_key=", ignoreCase = true)) {
-                val sep = if ('?' in fullUrl) "&" else "?"
-                "${fullUrl}${sep}api_key=$token"
-            } else {
-                fullUrl
-            }
-        }
-
-        private fun appendQueryParamIfMissing(url: String, name: String, value: String): String {
-            if (value.isBlank() || url.contains("$name=", ignoreCase = true)) return url
-            val sep = if ('?' in url) "&" else "?"
-            return "$url$sep$name=$value"
-        }
-
-        /** Replaces an existing query parameter value (case-insensitive) or appends it when missing. */
-        private fun upsertQueryParam(url: String, name: String, value: String): String {
-            if (value.isBlank()) return url
-            val regex = Regex("([?&])${Regex.escape(name)}=[^&]*", RegexOption.IGNORE_CASE)
-            return if (regex.containsMatchIn(url)) {
-                regex.replaceFirst(url, "$1$name=$value")
-            } else {
-                val sep = if ('?' in url) "&" else "?"
-                "$url$sep$name=$value"
-            }
-        }
+        fun resolveRelativeJellyfinUrl(base: String, rawPath: String, token: String): String =
+            JellyfinStreamPolicy.resolveRelativeJellyfinUrl(base, rawPath, token)
 
         fun buildStreamUrl(
             base: String,
@@ -1745,115 +1683,13 @@ class JellyfinPlaybackManager @Inject constructor(
             audioStreamIndex: Int? = null,
             forceHls: Boolean = false,
             hlsCodecs: HlsCodecs = HlsCodecs.DEFAULT,
-            /** Live TV channel: the session (and its live stream) must be identifiable from the URL. */
             isLiveTv: Boolean = false,
-            /** Stable client DeviceId required by Jellyfin's HLS master playlist endpoint when no auth header is sent. */
             deviceId: String = ""
-        ): Pair<String, Boolean> {
-            val cleanBase = base.trim().trimEnd('/')
-            val codecParams = hlsCodecs.queryParams
-            val liveStreamId = source.liveStreamId?.takeIf { it.isNotBlank() }
-            val liveStreamParam = liveStreamId?.let { "&LiveStreamId=$it" }.orEmpty()
-            val deviceIdParam = deviceId.takeIf { it.isNotBlank() }?.let { "&DeviceId=$it" }.orEmpty()
-            val resolvedAudioIdx = audioStreamIndex ?: source.defaultAudioStreamIndex
-            val audioIdxParam = resolvedAudioIdx?.let { "&AudioStreamIndex=$it" }.orEmpty()
-            val audioParam = if (stereoDownmix) "&MaxAudioChannels=2&TranscodingMaxAudioChannels=2" else ""
-            val bitrateParam = maxBitrateBps?.let { "&MaxStreamingBitrate=$it" }.orEmpty()
-            val hasTranscodingUrl = !source.transcodingUrl.isNullOrBlank()
+        ): Pair<String, Boolean> = JellyfinStreamPolicy.buildStreamUrl(
+            base, token, itemId, source, playSessionId, maxBitrateBps, stereoDownmix,
+            burnInSubtitleIndex, audioStreamIndex, forceHls, hlsCodecs, isLiveTv, deviceId
+        )
 
-            fun resolveServerTranscodingUrl(): String {
-                var url = resolveRelativeJellyfinUrl(cleanBase, source.transcodingUrl!!, token)
-                url = appendQueryParamIfMissing(url, "DeviceId", deviceId)
-                if (audioStreamIndex != null) {
-                    url = upsertQueryParam(url, "AudioStreamIndex", audioStreamIndex.toString())
-                }
-                if (liveStreamId != null) {
-                    url = appendQueryParamIfMissing(url, "LiveStreamId", liveStreamId)
-                }
-                if (burnInSubtitleIndex != null) {
-                    url = upsertQueryParam(url, "SubtitleStreamIndex", burnInSubtitleIndex.toString())
-                    url = upsertQueryParam(url, "SubtitleMethod", "Encode")
-                }
-                if (maxBitrateBps != null) {
-                    url = upsertQueryParam(url, "MaxStreamingBitrate", maxBitrateBps.toString())
-                }
-                if (stereoDownmix) {
-                    url = upsertQueryParam(url, "MaxAudioChannels", "2")
-                    url = upsertQueryParam(url, "TranscodingMaxAudioChannels", "2")
-                }
-                return url
-            }
-
-            fun buildFallbackHlsUrl(includeBitrateDefault: Boolean, includeCodecs: Boolean): String {
-                val brParam = if (includeBitrateDefault) {
-                    "&MaxStreamingBitrate=${maxBitrateBps ?: 120_000_000L}"
-                } else {
-                    bitrateParam
-                }
-                val subParam = burnInSubtitleIndex?.let { "&SubtitleStreamIndex=$it&SubtitleMethod=Encode" }.orEmpty()
-                val codecs = if (includeCodecs) codecParams else ""
-                return "$cleanBase/Videos/$itemId/master.m3u8?MediaSourceId=${source.id}&PlaySessionId=$playSessionId" +
-                    "$deviceIdParam&SegmentContainer=ts&BreakOnNonKeyFrames=true&MinSegments=2" +
-                    "$audioIdxParam$subParam$brParam$audioParam$liveStreamParam$codecs&api_key=$token"
-            }
-
-            fun buildStaticDirectPlayUrl(): String {
-                // A direct-streamed channel names its play session (and live stream), so the
-                // server can tie the connection to the session that is later reported stopped.
-                val sessionParams = if (isLiveTv || liveStreamParam.isNotEmpty()) {
-                    "&PlaySessionId=$playSessionId$liveStreamParam"
-                } else ""
-                return "$cleanBase/Videos/$itemId/stream?Static=true&MediaSourceId=${source.id}$sessionParams&api_key=$token"
-            }
-
-            // Always prefer Jellyfin's server-generated TranscodingUrl whenever HLS/transcoding is
-            // requested: PlaybackInfo already received our DeviceProfile, MaxAudioChannels,
-            // bitrate cap, and subtitle burn-in settings, and the server URL carries all required
-            // HLS parameters (DeviceId, SegmentContainer, VideoBitrate, AudioBitrate, codec flags)
-            // so Jellyfin DirectStreams 4K HDR video (-c:v copy) + transcodes only audio cleanly.
-            if (burnInSubtitleIndex != null) {
-                return if (hasTranscodingUrl) {
-                    resolveServerTranscodingUrl() to true
-                } else {
-                    buildFallbackHlsUrl(includeBitrateDefault = false, includeCodecs = true) to true
-                }
-            }
-            if (maxBitrateBps != null || forceHls) {
-                return if (hasTranscodingUrl) {
-                    resolveServerTranscodingUrl() to true
-                } else {
-                    buildFallbackHlsUrl(includeBitrateDefault = true, includeCodecs = true) to true
-                }
-            }
-            if (stereoDownmix) {
-                if (hasTranscodingUrl) return resolveServerTranscodingUrl() to true
-                // Native stereo track approved for DirectPlay by PlaybackInfo needs no transcode.
-                val audioStreams = source.mediaStreams.filter { it.type.equals("Audio", ignoreCase = true) }
-                val activeAudio = resolvedAudioIdx?.let { idx -> audioStreams.firstOrNull { it.index == idx } }
-                    ?: audioStreams.firstOrNull { it.isDefault }
-                    ?: audioStreams.firstOrNull()
-                val alreadyStereo = source.supportsDirectPlay && (activeAudio?.channels in 1..2)
-                return if (alreadyStereo) {
-                    buildStaticDirectPlayUrl() to false
-                } else {
-                    buildFallbackHlsUrl(includeBitrateDefault = true, includeCodecs = true) to true
-                }
-            }
-            // DirectStream-only sources need the server's remux/transcode URL: serving the raw file
-            // (Static=true) for a container/codec the device profile rejected fails in ExoPlayer.
-            return if (source.supportsDirectPlay) {
-                buildStaticDirectPlayUrl() to false
-            } else if (hasTranscodingUrl) {
-                resolveServerTranscodingUrl() to true
-            } else {
-                buildFallbackHlsUrl(includeBitrateDefault = false, includeCodecs = true) to true
-            }
-        }
-
-        /**
-         * Determines the actual Jellyfin [PlayMethod] (`DirectPlay`, `DirectStream`, `Transcode`)
-         * and human-readable transcode reasons from the media source and stream URL.
-         */
         fun resolvePlayMethodAndReasons(
             isHls: Boolean,
             source: JellyfinMediaSourceDto,
@@ -1861,64 +1697,21 @@ class JellyfinPlaybackManager @Inject constructor(
             maxBitrateBps: Long? = null,
             stereoDownmix: Boolean = false,
             burnInSubtitleIndex: Int? = null
-        ): Pair<PlayMethod, List<String>> {
-            if (!isHls) return PlayMethod.DIRECT_PLAY to emptyList()
-            val reasons = mutableListOf<String>()
-            val query = streamUrl.substringAfter('?', "")
-            if (query.isNotBlank()) {
-                query.split('&').forEach { part ->
-                    val (k, v) = part.split('=', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-                    if (k.equals("TranscodeReasons", ignoreCase = true) && v.isNotBlank()) {
-                        v.split(',', ';')
-                            .map { it.replace("%2C", ",", ignoreCase = true).trim() }
-                            .flatMap { it.split(',') }
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() }
-                            .forEach { reasons += it }
-                    }
-                }
-            }
-            if (burnInSubtitleIndex != null && reasons.none { it.contains("Subtitle", ignoreCase = true) }) {
-                reasons += "SubtitleCodecNotSupported"
-            }
-            if (maxBitrateBps != null && reasons.none { it.contains("Bitrate", ignoreCase = true) }) {
-                reasons += "ContainerBitrateExceedsLimit"
-            }
-            if (stereoDownmix && reasons.none { it.contains("Audio", ignoreCase = true) }) {
-                reasons += "AudioChannelsNotSupported"
-            }
-            val distinctReasons = reasons.distinct()
-            val isRemuxOnly = burnInSubtitleIndex == null &&
-                maxBitrateBps == null &&
-                !stereoDownmix &&
-                source.supportsDirectStream &&
-                !streamUrl.contains("VideoBitrate=", ignoreCase = true) &&
-                (distinctReasons.isEmpty() || distinctReasons.all { it.contains("Container", ignoreCase = true) })
-            val method = if (isRemuxOnly) PlayMethod.DIRECT_STREAM else PlayMethod.TRANSCODE
-            return method to distinctReasons
-        }
+        ): Pair<PlayMethod, List<String>> = JellyfinStreamPolicy.resolvePlayMethodAndReasons(
+            isHls,
+            source,
+            streamUrl,
+            maxBitrateBps,
+            stereoDownmix,
+            burnInSubtitleIndex
+        )
 
         fun extractTrickplayInfo(
             item: JellyfinItemDto,
             mediaSourceId: String,
             base: String,
             token: String
-        ): TrickplayInfo? {
-            if (item.trickplay.isEmpty() || base.isBlank()) return null
-            val byWidth = item.trickplay[mediaSourceId] ?: item.trickplay.values.firstOrNull() ?: return null
-            val chosen = byWidth["320"] ?: byWidth.values.minByOrNull { kotlin.math.abs(it.width - 320) } ?: return null
-            if (chosen.thumbnailCount <= 0 || chosen.width <= 0 || chosen.height <= 0) return null
-            val template = "$base/Videos/${item.id}/Trickplay/${chosen.width}/{tileIndex}.jpg?mediaSourceId=$mediaSourceId&api_key=$token"
-            return TrickplayInfo(
-                width = chosen.width,
-                height = chosen.height,
-                tileWidth = chosen.tileWidth.coerceAtLeast(1),
-                tileHeight = chosen.tileHeight.coerceAtLeast(1),
-                thumbnailCount = chosen.thumbnailCount,
-                intervalMs = chosen.interval.coerceAtLeast(1000),
-                baseUrlTemplate = template
-            )
-        }
+        ): TrickplayInfo? = JellyfinStreamPolicy.extractTrickplayInfo(item, mediaSourceId, base, token)
     }
 }
 

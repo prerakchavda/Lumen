@@ -63,12 +63,17 @@ class RequestReadyWorker(
         val newlyAvailableIds = statuses
             .filter {
                 (it.mediaStatus.isInLibrary && it.requestId in previouslyTracked) ||
-                    (it.mediaStatus == AvailabilityTier.AVAILABLE && previouslySeen != null && it.requestId !in previouslySeen)
+                    (
+                        it.mediaStatus == AvailabilityTier.AVAILABLE && previouslySeen != null &&
+                            it.requestId !in previouslySeen
+                        )
             }
             .map { it.requestId }
             .toSet()
 
-        val newlyAvailable = if (newlyAvailableIds.isEmpty()) emptyList() else {
+        val newlyAvailable = if (newlyAvailableIds.isEmpty()) {
+            emptyList()
+        } else {
             // With the profile: an index rebuilt without it carries no rating cap.
             repo.refreshLibraryIndex(activeProfile.jellyfinUserId, activeProfile = activeProfile)
             repo.loadRequestsHub(onlyRequestIds = newlyAvailableIds).getOrNull()
@@ -100,7 +105,10 @@ class RequestReadyWorker(
         prefs.saveTrackedPendingRequestIds(currentlyPendingOrProcessing, seenOwner)
         // Remembered across runs (not just this page) so requests sliding into the 50-item window
         // from further back aren't mistaken for new ones.
-        prefs.saveSeenRequestIds(seenOwner, ((previouslySeen ?: emptySet()) + statuses.map { it.requestId }).takeLastIds())
+        prefs.saveSeenRequestIds(
+            seenOwner,
+            ((previouslySeen ?: emptySet()) + statuses.map { it.requestId }).takeLastIds()
+        )
         return Result.success()
     }
 

@@ -14,12 +14,8 @@ import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.feature.home.HomeTab
 import com.seerflix.tv.feature.home.toHomeTab
-import com.seerflix.tv.ui.components.TOP10_POSTER_HEIGHT
-import com.seerflix.tv.ui.components.TOP10_POSTER_WIDTH
-import com.seerflix.tv.ui.components.WIDESCREEN_CARD_WIDTH
 import com.seerflix.tv.ui.components.buildSizedImageRequest
-import com.seerflix.tv.ui.theme.CardPresentationStyle
-import com.seerflix.tv.ui.theme.Top10Style
+import com.seerflix.tv.ui.components.rowArtwork
 import com.seerflix.tv.ui.theme.specForPreset
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -112,7 +108,7 @@ class AppStartupPreloader @Inject constructor(
                 val avatarPx = (132f * density).roundToInt().coerceAtLeast(1)
                 withTimeoutOrNull(PRELOAD_IMAGE_BUDGET_MS) {
                     coroutineScope {
-                        val gate = Semaphore(4)
+                        val gate = Semaphore(MAX_PARALLEL_DECODES)
                         profiles.mapNotNull { it.avatarUrl?.takeIf(String::isNotBlank) }
                             .distinct()
                             .take(8)
@@ -121,7 +117,13 @@ class AppStartupPreloader @Inject constructor(
                                     gate.withPermit {
                                         runCatching {
                                             imageLoader.execute(
-                                                buildSizedImageRequest(context, url, avatarPx, avatarPx, maxRequestWidthPx = 240)
+                                                buildSizedImageRequest(
+                                                    context,
+                                                    url,
+                                                    avatarPx,
+                                                    avatarPx,
+                                                    maxRequestWidthPx = 240
+                                                )
                                             )
                                         }
                                     }
@@ -159,13 +161,19 @@ class AppStartupPreloader @Inject constructor(
         }
 
         val rawStartTab = profile.defaultStartupTab.toHomeTab()
-        val startTab = if (profile.isRestricted && (rawStartTab == HomeTab.LIVE_TV || rawStartTab == HomeTab.COLLECTIONS)) {
+        val startTab = if (profile.isRestricted &&
+            (rawStartTab == HomeTab.LIVE_TV || rawStartTab == HomeTab.COLLECTIONS)
+        ) {
             HomeTab.HOME
         } else {
             rawStartTab
         }
         val cacheKey = prefs.homeCacheKeyFor(
-            profile, startTab, GenreFilterOption.ALL_GENRES.first(), AvailabilityFilter.ALL, config
+            profile,
+            startTab,
+            GenreFilterOption.ALL_GENRES.first(),
+            AvailabilityFilter.ALL,
+            config
         )
         val jfBase = prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
         val extraBases = prefs.extraServers.associate { it.id to prefs.resolvedUrlFor(it.id) }
@@ -189,8 +197,11 @@ class AppStartupPreloader @Inject constructor(
                         )
                         HomeTab.MY_LIST -> {
                             val listItems = catalogRepository.loadMyList(profile.jellyfinUserId)
-                            if (listItems.isEmpty()) emptyList()
-                            else listOf(CatalogRow("my_list_page", "My List", RowStyle.POSTER, listItems))
+                            if (listItems.isEmpty()) {
+                                emptyList()
+                            } else {
+                                listOf(CatalogRow("my_list_page", "My List", RowStyle.POSTER, listItems))
+                            }
                         }
                         else -> catalogRepository.loadHomeRows(
                             userId = profile.jellyfinUserId,
@@ -207,7 +218,16 @@ class AppStartupPreloader @Inject constructor(
                 rows = fetched
                 fromNetwork = true
                 if (cacheKey != null) {
-                    backgroundScope.launch { runCatching { homeContentCache.write(cacheKey, fetched, jfBase, extraBases) } }
+                    backgroundScope.launch {
+                        runCatching {
+                            homeContentCache.write(
+                                cacheKey,
+                                fetched,
+                                jfBase,
+                                extraBases
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -282,47 +302,30 @@ class AppStartupPreloader @Inject constructor(
         }
 
         // First 2 rows: ~7 cards for row 0, ~6 cards for row 1 (exact sizes matching MediaCard.kt).
-        rows.take(2).forEachIndexed { rowIdx, row ->
-            val count = if (rowIdx == 0) 7 else 6
+        rows.take(VISIBLE_ROWS).forEachIndexed { rowIdx, row ->
+            val count = if (rowIdx == 0) FIRST_ROW_CARDS else SECOND_ROW_CARDS
             row.items.take(count).forEach { item ->
-                when (row.style) {
-                    RowStyle.CONTINUE_WATCHING -> {
-                        val w = if (preset == UiPreset.APPLE_TV) 228f else 212f
-                        addRequest(item.backdropUrl ?: item.posterUrl, w, w * 9f / 16f)
-                    }
-                    RowStyle.TOP_10 -> when (spec.top10Style) {
-                        Top10Style.CORNER_PILL_BADGE ->
-                            addRequest(item.backdropUrl ?: item.posterUrl, 232f, 232f * 9f / 16f)
-                        Top10Style.SAPPHIRE_BADGE ->
-                            addRequest(item.posterUrl ?: item.backdropUrl, 146f, 219f)
-                        Top10Style.OUTLINED_NUMERAL ->
-                            addRequest(item.posterUrl ?: item.backdropUrl, TOP10_POSTER_WIDTH.value, TOP10_POSTER_HEIGHT.value)
-                    }
-                    else -> {
-                        if (spec.cardStyle == CardPresentationStyle.WIDESCREEN_16_9) {
-                            val w = WIDESCREEN_CARD_WIDTH.value
-                            addRequest(item.backdropUrl ?: item.posterUrl, w, w * 9f / 16f)
-                        } else {
-                            val w = if (preset == UiPreset.DISNEY_PLUS) 142f else 136f
-                            addRequest(item.posterUrl ?: item.backdropUrl, w, w * 1.5f)
-                        }
-                    }
-                }
+                val art = rowArtwork(spec, row.style, item)
+                addRequest(art.url, art.widthDp, art.heightDp)
             }
         }
 
         // Decode with bounded concurrency so we fill memory cache quickly without saturating CPU.
-        val gate = Semaphore(4)
+        val gate = Semaphore(MAX_PARALLEL_DECODES)
         requests.map { req ->
             async {
                 gate.withPermit {
-                    runCatching { imageLoader.execute(req) }
+                    runCatchingCancellable { imageLoader.execute(req) }
                 }
             }
         }.awaitAll()
     }
 
     companion object {
+        private const val MAX_PARALLEL_DECODES = 4
+        private const val VISIBLE_ROWS = 2
+        private const val FIRST_ROW_CARDS = 7
+        private const val SECOND_ROW_CARDS = 6
         private const val PRELOAD_IMAGE_BUDGET_MS = 1_500L
         private const val COLD_NETWORK_BUDGET_MS = 2_300L
     }

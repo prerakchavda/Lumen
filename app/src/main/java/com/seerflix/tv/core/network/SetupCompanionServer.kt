@@ -1,5 +1,6 @@
 package com.seerflix.tv.core.network
 
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,11 +36,14 @@ class SetupCompanionServer {
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     private val clientSlots = java.util.concurrent.Semaphore(MAX_CLIENTS)
-    private val openClients = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Socket, Boolean>())
+    private val openClients = java.util.Collections.newSetFromMap(
+        java.util.concurrent.ConcurrentHashMap<Socket, Boolean>()
+    )
     private var idleJob: Job? = null
 
     @Volatile
     private var activeToken: String? = null
+
     @Volatile
     private var expectedHost: String? = null
 
@@ -146,11 +150,19 @@ class SetupCompanionServer {
             client.soTimeout = 3_000
             val input = BufferedInputStream(client.getInputStream())
             val req = readHttpRequest(input) ?: run {
-                writeHttpResponse(client, status = "400 Bad Request", html = "<!doctype html><title>Bad Request</title>")
+                writeHttpResponse(
+                    client,
+                    status = "400 Bad Request",
+                    html = "<!doctype html><title>Bad Request</title>"
+                )
                 return
             }
             if (req.tooLarge) {
-                writeHttpResponse(client, status = "413 Payload Too Large", html = "<!doctype html><title>Too Large</title>")
+                writeHttpResponse(
+                    client,
+                    status = "413 Payload Too Large",
+                    html = "<!doctype html><title>Too Large</title>"
+                )
                 return
             }
             val firstLine = req.headers.lineSequence().firstOrNull().orEmpty()
@@ -175,7 +187,11 @@ class SetupCompanionServer {
             if (method == "POST" && subPath.startsWith("/save")) {
                 val parsed = runCatching { parseFormBody(req.body) }.getOrNull()
                 if (parsed == null) {
-                    writeHttpResponse(client, status = "400 Bad Request", html = "<!doctype html><title>Invalid form</title>")
+                    writeHttpResponse(
+                        client,
+                        status = "400 Bad Request",
+                        html = "<!doctype html><title>Invalid form</title>"
+                    )
                     return
                 }
                 // Invalidate token after successful submission so a stale LAN tab can't replay.
@@ -252,7 +268,9 @@ class SetupCompanionServer {
                 finalBytes.size - (endIdx + 4)
             }
             String(finalBytes, endIdx + 4, len, StandardCharsets.UTF_8)
-        } else ""
+        } else {
+            ""
+        }
         return ParsedHttpRequest(headers = headers, body = body)
     }
 
@@ -301,9 +319,13 @@ class SetupCompanionServer {
 
     private fun seerrFieldsHtml(defaults: CompanionFormResult): String = """
             <label>Seerr / Jellyseerr URL (Optional — leave blank for Jellyfin-Only Mode)</label>
-            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" name="seerrUrl" placeholder="https://seerr.example.com" value="${escapeHtml(defaults.seerrUrl)}"/>
+            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" name="seerrUrl" placeholder="https://seerr.example.com" value="${escapeHtml(
+        defaults.seerrUrl
+    )}"/>
             <label>Seerr Local LAN URL (Optional)</label>
-            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" name="seerrLocalUrl" placeholder="http://192.168.1.50:5055" value="${escapeHtml(defaults.seerrLocalUrl)}"/>
+            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" name="seerrLocalUrl" placeholder="http://192.168.1.50:5055" value="${escapeHtml(
+        defaults.seerrLocalUrl
+    )}"/>
             <label>Seerr API Key (Optional)</label>
             <input type="password" autocomplete="off" name="seerrApiKey" placeholder="Optional · leave blank to keep the current key" value=""/>
     """
@@ -329,9 +351,13 @@ class SetupCompanionServer {
           <p>${if (jellyfinOnly) "Paste the address of the Jellyfin server you want to add to send it straight to your TV." else "Paste your server URLs from your phone to send them straight to your TV."}</p>
           <form method="POST" action="/$token/save">
             <label>Jellyfin URL (Remote or Primary)</label>
-            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" name="jellyfinUrl" placeholder="https://jf.example.com" value="${escapeHtml(defaults.jellyfinUrl)}"/>
+            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" name="jellyfinUrl" placeholder="https://jf.example.com" value="${escapeHtml(
+        defaults.jellyfinUrl
+    )}"/>
             <label>Jellyfin Local LAN URL (Optional)</label>
-            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" name="jellyfinLocalUrl" placeholder="http://192.168.1.50:8096" value="${escapeHtml(defaults.jellyfinLocalUrl)}"/>
+            <input type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" name="jellyfinLocalUrl" placeholder="http://192.168.1.50:8096" value="${escapeHtml(
+        defaults.jellyfinLocalUrl
+    )}"/>
             ${if (jellyfinOnly) "" else seerrFieldsHtml(defaults)}
             <label class="check">
               <input type="checkbox" name="trustSelfSigned" value="true" ${if (defaults.trustSelfSigned) "checked" else ""}/>
@@ -374,7 +400,7 @@ class SetupCompanionServer {
         private val secureRandom = SecureRandom()
 
         /** The form stops listening after this long without a request from the phone. */
-        const val IDLE_TIMEOUT_MS = 10 * 60_000L
+        const val IDLE_TIMEOUT_MS = 10 * MS_PER_MINUTE
 
         internal fun generateAccessToken(): String {
             val bytes = ByteArray(12)

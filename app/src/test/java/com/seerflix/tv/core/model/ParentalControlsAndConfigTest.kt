@@ -58,11 +58,41 @@ class ParentalControlsAndConfigTest {
             maxContentRating = ContentRatingLimit.PG
         )
         val items = listOf(
-            UnifiedMediaItem(id = "1", mediaType = MediaType.MOVIE, title = "Inside Out", maturityRating = "PG", genres = listOf("Animation", "Family")),
-            UnifiedMediaItem(id = "2", mediaType = MediaType.MOVIE, title = "Dune", maturityRating = "PG-13", genres = listOf("Sci-Fi")),
-            UnifiedMediaItem(id = "3", mediaType = MediaType.MOVIE, title = "Late Night Scare", maturityRating = "PG", genres = listOf("Horror")),
-            UnifiedMediaItem(id = "4", mediaType = MediaType.MOVIE, title = "Adult Title", maturityRating = "PG", isAdult = true),
-            UnifiedMediaItem(id = "5", mediaType = MediaType.MOVIE, title = "Frozen", maturityRating = "G", genres = listOf("Family"))
+            UnifiedMediaItem(
+                id = "1",
+                mediaType = MediaType.MOVIE,
+                title = "Inside Out",
+                maturityRating = "PG",
+                genres = listOf("Animation", "Family")
+            ),
+            UnifiedMediaItem(
+                id = "2",
+                mediaType = MediaType.MOVIE,
+                title = "Dune",
+                maturityRating = "PG-13",
+                genres = listOf("Sci-Fi")
+            ),
+            UnifiedMediaItem(
+                id = "3",
+                mediaType = MediaType.MOVIE,
+                title = "Late Night Scare",
+                maturityRating = "PG",
+                genres = listOf("Horror")
+            ),
+            UnifiedMediaItem(
+                id = "4",
+                mediaType = MediaType.MOVIE,
+                title = "Adult Title",
+                maturityRating = "PG",
+                isAdult = true
+            ),
+            UnifiedMediaItem(
+                id = "5",
+                mediaType = MediaType.MOVIE,
+                title = "Frozen",
+                maturityRating = "G",
+                genres = listOf("Family")
+            )
         )
 
         val filtered = ContentRatingHelper.filterForProfile(items, kidProfile)
@@ -71,9 +101,17 @@ class ParentalControlsAndConfigTest {
 
     @Test
     fun `unrated titles are hidden from restricted profiles but not from unrestricted ones`() {
-        val unrated = UnifiedMediaItem(id = "u", mediaType = MediaType.MOVIE, title = "Trending R Movie", maturityRating = null)
+        val unrated =
+            UnifiedMediaItem(id = "u", mediaType = MediaType.MOVIE, title = "Trending R Movie", maturityRating = null)
         val kid = UserProfile(id = "k", name = "Kids", jellyfinUserId = "j", jellyfinToken = "t", kidsMode = true)
-        val teen = UserProfile(id = "t", name = "Teen", jellyfinUserId = "j", jellyfinToken = "t", maxContentRating = ContentRatingLimit.PG_13)
+        val teen =
+            UserProfile(
+                id = "t",
+                name = "Teen",
+                jellyfinUserId = "j",
+                jellyfinToken = "t",
+                maxContentRating = ContentRatingLimit.PG_13
+            )
         val adult = UserProfile(id = "a", name = "Adult", jellyfinUserId = "j", jellyfinToken = "t")
         assertEquals(ContentRatingHelper.UNRATED_RANK, ContentRatingHelper.ratingRank(null))
         assertEquals(false, ContentRatingHelper.isAllowed(unrated, kid))
@@ -107,7 +145,8 @@ class ParentalControlsAndConfigTest {
             jellyfinToken = "tok",
             maxContentRating = ContentRatingLimit.PG
         )
-        val germanMature = UnifiedMediaItem(id = "x", mediaType = MediaType.MOVIE, title = "X", maturityRating = "DE-16")
+        val germanMature =
+            UnifiedMediaItem(id = "x", mediaType = MediaType.MOVIE, title = "X", maturityRating = "DE-16")
         assertFalse(ContentRatingHelper.isAllowed(germanMature, pgProfile))
     }
 

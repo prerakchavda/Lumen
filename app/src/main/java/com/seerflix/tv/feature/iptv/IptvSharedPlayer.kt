@@ -42,6 +42,7 @@ class IptvSharedPlayer @Inject constructor(
     private var exoPlayer: ExoPlayer? = null
 
     private val _activeLiveStreamId = MutableStateFlow<Long?>(null)
+
     /** Stream id of the live channel currently loaded on [exoPlayer], or null for VOD/catch-up/idle. */
     val activeLiveStreamId: StateFlow<Long?> = _activeLiveStreamId.asStateFlow()
 
@@ -55,7 +56,8 @@ class IptvSharedPlayer @Inject constructor(
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                     .build(),
-                /* handleAudioFocus = */ true
+                /* handleAudioFocus = */
+                true
             )
             .build()
             .apply { playWhenReady = true }
@@ -102,7 +104,7 @@ class IptvSharedPlayer @Inject constructor(
         val http = OkHttpDataSource.Factory(httpClient).setUserAgent(userAgent)
         val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).createMediaSource(item)
         _activeLiveStreamId.value = liveStreamId
-        player.setMediaSource(source, /* resetPosition = */ true)
+        player.setMediaSource(source, true)
         if (startPositionMs > 0) player.seekTo(startPositionMs)
         player.prepare()
         player.playWhenReady = true

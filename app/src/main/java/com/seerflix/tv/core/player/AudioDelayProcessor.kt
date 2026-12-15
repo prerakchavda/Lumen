@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 
@@ -48,7 +49,7 @@ class AudioDelayProcessor : BaseAudioProcessor() {
         }
 
         val remainingBytes = inputBuffer.remaining()
-        val targetFrames = (targetOffsetMs.get() * sampleRate) / 1000L
+        val targetFrames = (targetOffsetMs.get() * sampleRate) / MS_PER_SECOND
         val deltaFrames = targetFrames - appliedOffsetFrames
 
         if (deltaFrames == 0L) {

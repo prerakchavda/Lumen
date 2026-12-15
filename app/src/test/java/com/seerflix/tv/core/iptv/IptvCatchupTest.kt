@@ -33,7 +33,10 @@ class IptvCatchupTest {
     @Test
     fun `stream url for a catch-up playable is the timeshift link, live otherwise`() {
         val live = IptvPlayable(kind = IptvSection.LIVE, id = 42, title = "News")
-        assertEquals("http://line.example.com:8080/live/user/p%40ss%20word/42.ts", XtreamClient.streamUrl(account, live, "ts"))
+        assertEquals(
+            "http://line.example.com:8080/live/user/p%40ss%20word/42.ts",
+            XtreamClient.streamUrl(account, live, "ts")
+        )
         val catchup = live.copy(catchupStart = "2024-05-01 20:30:00", catchupDurationMin = 30)
         assertTrue(catchup.isCatchup)
         assertTrue(XtreamClient.streamUrl(account, catchup, "ts").contains("/timeshift/"))

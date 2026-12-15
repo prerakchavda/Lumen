@@ -46,12 +46,20 @@ class ViewModelsAndUiStateTest {
         val reqPending = MediaRequestSummary(
             requestId = 1, tmdbId = 10, mediaType = MediaType.MOVIE, title = "Dune 3",
             posterUrl = null, backdropUrl = null, is4k = false,
-            requestStatus = 1, mediaStatus = AvailabilityTier.PENDING, requestedBy = "Alex", createdAt = "", downloadProgress = null
+            requestStatus = 1,
+            mediaStatus = AvailabilityTier.PENDING,
+            requestedBy = "Alex",
+            createdAt = "",
+            downloadProgress = null
         )
         val reqReady = MediaRequestSummary(
             requestId = 2, tmdbId = 20, mediaType = MediaType.SERIES, title = "Severance",
             posterUrl = null, backdropUrl = null, is4k = true,
-            requestStatus = 2, mediaStatus = AvailabilityTier.AVAILABLE, requestedBy = "Alex", createdAt = "", downloadProgress = null
+            requestStatus = 2,
+            mediaStatus = AvailabilityTier.AVAILABLE,
+            requestedBy = "Alex",
+            createdAt = "",
+            downloadProgress = null
         )
         val openIssue = SeerrIssueSummary(
             issueId = 100, tmdbId = 20, mediaType = MediaType.SERIES, title = "Severance",
@@ -88,9 +96,19 @@ class ViewModelsAndUiStateTest {
 
     @Test
     fun `SearchUiState filteredResults combines media type and availability filters`() {
-        val inLibMovie = UnifiedMediaItem(id = "1", title = "Matrix", mediaType = MediaType.MOVIE, hdStatus = AvailabilityTier.AVAILABLE)
+        val inLibMovie = UnifiedMediaItem(
+            id = "1",
+            title = "Matrix",
+            mediaType = MediaType.MOVIE,
+            hdStatus = AvailabilityTier.AVAILABLE
+        )
         val reqMovie = UnifiedMediaItem(id = "2", title = "Upcoming Film", mediaType = MediaType.MOVIE)
-        val inLibShow = UnifiedMediaItem(id = "3", title = "The Bear", mediaType = MediaType.SERIES, uhdStatus = AvailabilityTier.AVAILABLE)
+        val inLibShow = UnifiedMediaItem(
+            id = "3",
+            title = "The Bear",
+            mediaType = MediaType.SERIES,
+            uhdStatus = AvailabilityTier.AVAILABLE
+        )
         val reqShow = UnifiedMediaItem(id = "4", title = "New Show", mediaType = MediaType.SERIES)
 
         val all = listOf(inLibMovie, reqMovie, inLibShow, reqShow)

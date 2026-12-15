@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -47,6 +45,8 @@ import com.seerflix.tv.core.iptv.IptvChannel
 import com.seerflix.tv.core.iptv.IptvProgramme
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -90,19 +90,17 @@ fun IptvScreen(
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalFocusRestore provides restoreState) {
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(TiviPalette.canvasBrush)
-    ) {
-        when {
-            !state.accountChecked -> CenteredSpinner()
-            !state.signedIn -> SignInForm(state, viewModel, fullScreen = true)
-            else -> Browser(state, viewModel, onPlay)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(TiviPalette.canvasBrush)
+        ) {
+            when {
+                !state.accountChecked -> CenteredSpinner()
+                !state.signedIn -> SignInForm(state, viewModel, fullScreen = true)
+                else -> Browser(state, viewModel, onPlay)
+            }
         }
-    }
-
     }
 
     if (state.signedIn && state.showAccount) {
@@ -170,7 +168,12 @@ private fun LinkedSeriesScreen(state: IptvUiState, viewModel: IptvViewModel, onB
         val detail = state.seriesDetail
         when {
             detail != null -> Unit
-            state.error != null -> Text(state.error, color = colors.textSecondary, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
+            state.error != null -> Text(
+                state.error,
+                color = colors.textSecondary,
+                fontSize = 16.sp,
+                modifier = Modifier.align(Alignment.Center)
+            )
             else -> CenteredSpinner()
         }
     }
@@ -211,7 +214,7 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
         if (!focusResultsPending || !showingCurrent) return@LaunchedEffect
         focusResultsPending = false
         if (!isEmpty(state)) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { firstResult.requestFocus() }
         }
     }
@@ -226,11 +229,14 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
     }
     var programmeDialog by remember { mutableStateOf<Pair<IptvChannel, IptvProgramme>?>(null) }
     programmeDialog?.let { (channel, programme) ->
-        val past = programme.endEpochSec <= System.currentTimeMillis() / 1000
+        val past = programme.endEpochSec <= System.currentTimeMillis() / MS_PER_SECOND
         ProgrammeDialog(
             channel = channel,
             programme = programme,
-            onWatchChannel = { programmeDialog = null; watchChannel(channel) },
+            onWatchChannel = {
+                programmeDialog = null
+                watchChannel(channel)
+            },
             onWatchCatchup = if (past && channel.hasArchive) {
                 {
                     programmeDialog = null
@@ -238,7 +244,9 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
                     viewModel.playCatchup(channel, programme)
                     onPlay()
                 }
-            } else null,
+            } else {
+                null
+            },
             onDismiss = { programmeDialog = null }
         )
     }
@@ -252,7 +260,7 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
     }
     LaunchedEffect(searchOpen) {
         if (searchOpen) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { searchFocus.requestFocus() }
         }
     }
@@ -300,7 +308,11 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
         modifier = Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || state.section != IptvSection.LIVE || searchEditing) return@onPreviewKeyEvent false
+                if (event.type != KeyEventType.KeyDown || state.section != IptvSection.LIVE ||
+                    searchEditing
+                ) {
+                    return@onPreviewKeyEvent false
+                }
                 val digit = digitOf(event.key) ?: return@onPreviewKeyEvent false
                 if (typedNumber.length < 5) typedNumber += digit
                 true
@@ -390,7 +402,7 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
                                     onRequestGroups = {
                                         groupsCollapsedInGuide = false
                                         scope.launch {
-                                            delay(60)
+                                            delay(FOCUS_SETTLE_MS)
                                             runCatching { groupsFocus.requestFocus() }
                                         }
                                     },

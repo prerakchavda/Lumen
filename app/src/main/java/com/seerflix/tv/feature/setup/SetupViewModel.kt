@@ -102,7 +102,9 @@ class SetupViewModel @Inject constructor(
             val onlyJf = submitted.seerrUrl.isBlank() && submitted.seerrLocalUrl.isBlank()
             _uiState.update {
                 it.copy(
-                    jellyfinUrl = submitted.jellyfinUrl.ifBlank { submitted.jellyfinLocalUrl.ifBlank { it.jellyfinUrl } },
+                    jellyfinUrl = submitted.jellyfinUrl.ifBlank {
+                        submitted.jellyfinLocalUrl.ifBlank { it.jellyfinUrl }
+                    },
                     jellyfinLocalUrl = submitted.jellyfinLocalUrl,
                     seerrUrl = submitted.seerrUrl,
                     seerrLocalUrl = submitted.seerrLocalUrl,
@@ -273,4 +275,3 @@ class SetupViewModel @Inject constructor(
         }
     }
 }
-

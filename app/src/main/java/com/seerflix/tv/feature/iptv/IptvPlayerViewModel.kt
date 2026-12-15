@@ -3,37 +3,37 @@ package com.seerflix.tv.feature.iptv
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.seerflix.tv.core.data.AuthRepository
+import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.iptv.IptvCategory
 import com.seerflix.tv.core.iptv.IptvPlayable
 import com.seerflix.tv.core.iptv.IptvProgramme
 import com.seerflix.tv.core.iptv.IptvRepository
-import com.seerflix.tv.core.iptv.withIptvRow
-import com.seerflix.tv.core.iptv.IptvResumeEntry
 import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.XtreamClient
-import com.seerflix.tv.core.i18n.UiStrings
-import com.seerflix.tv.core.i18n.stringsForLanguage
-import com.seerflix.tv.core.data.AuthRepository
-import com.seerflix.tv.core.model.WatchTimeRules
-import com.seerflix.tv.core.network.PlayerClient
-import com.seerflix.tv.core.player.WatchTimeGrantor
-import com.seerflix.tv.core.player.WatchTimeTracker
-import kotlinx.coroutines.flow.first
-import com.seerflix.tv.core.network.SessionPreferences
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import com.seerflix.tv.core.iptv.bookmark
 import com.seerflix.tv.core.iptv.recoveryDelayMs
+import com.seerflix.tv.core.iptv.withIptvRow
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.WatchTimeRules
+import com.seerflix.tv.core.network.PlayerClient
+import com.seerflix.tv.core.network.SessionPreferences
+import com.seerflix.tv.core.player.WatchTimeGrantor
+import com.seerflix.tv.core.player.WatchTimeTracker
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 
@@ -82,6 +82,7 @@ data class IptvPlayerState(
     }
 
     val current: IptvPlayable? get() = queue.getOrNull(index)
+
     /** A live channel as it airs (zapping, no seeking). Catch-up of a past show plays like a recording. */
     val isLive: Boolean get() = current?.let { it.kind == IptvSection.LIVE && !it.isCatchup } == true
 }
@@ -96,7 +97,6 @@ class IptvPlayerViewModel @Inject constructor(
     val sharedPlayer: IptvSharedPlayer
 ) : ViewModel() {
     private val personal = repository.personal(sessionPreferences.cachedActiveProfileId, viewModelScope)
-
 
     private val watchTime = WatchTimeTracker(authRepository)
     private val profileFlow = authRepository.activeProfileFlow
@@ -114,9 +114,11 @@ class IptvPlayerViewModel @Inject constructor(
         private set
     private var failures = 0
     private var token = 0
+
     /** Live: which output format we're on; flips ts <-> m3u8 once when a channel won't play. */
     private var liveFormat: String? = null
     private var triedAlternateFormat = false
+
     /** Catch-up: switched to the panel's older timeshift link after the usual one failed. */
     private var triedCatchupFallback = false
     private suspend fun channelVisibility(): ChannelVisibility {
@@ -219,7 +221,8 @@ class IptvPlayerViewModel @Inject constructor(
         preparation = viewModelScope.launch {
             runCatching {
                 val account = repository.currentAccount() ?: error(strings.iptvErrNotSignedIn)
-                val format = liveFormat ?: XtreamClient.preferredLiveFormat(repository.accountInfo.value).also { liveFormat = it }
+                val format = liveFormat
+                    ?: XtreamClient.preferredLiveFormat(repository.accountInfo.value).also { liveFormat = it }
                 val url = overrideUrl ?: repository.streamUrl(playable, format)
                 IptvStream(
                     playable = playable,
@@ -253,7 +256,7 @@ class IptvPlayerViewModel @Inject constructor(
     fun refreshEpgIfStale() {
         val current = _state.value.current ?: return
         if (current.kind != IptvSection.LIVE) return
-        val nowSec = System.currentTimeMillis() / 1000
+        val nowSec = System.currentTimeMillis() / MS_PER_SECOND
         val now = _state.value.programmes.firstOrNull()
         if (now == null || now.endEpochSec <= nowSec) refreshEpg(current)
     }
@@ -278,7 +281,9 @@ class IptvPlayerViewModel @Inject constructor(
         if (_state.value.current != s.current) return false
         groupJob?.cancel()
         repository.setQueue(queue, index)
-        _state.update { it.copy(queue = queue, index = index, browsedChannels = null, activeGroupId = null, activeGroupName = null) }
+        _state.update {
+            it.copy(queue = queue, index = index, browsedChannels = null, activeGroupId = null, activeGroupName = null)
+        }
         load(index, 0L)
         return true
     }
@@ -325,9 +330,8 @@ class IptvPlayerViewModel @Inject constructor(
 
     /** Plays a past archived programme straight from the translucent in-player EPG overlay. */
     fun playCatchupFromOverlay(channel: IptvPlayable, programme: IptvProgramme) {
-        val start = programme.serverStart ?: java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
-            .format(java.util.Date(programme.startEpochSec * 1000))
-        val minutes = ((programme.endEpochSec - programme.startEpochSec + 59) / 60).toInt().coerceAtLeast(1)
+        val start = programme.archiveStart()
+        val minutes = programme.archiveMinutes().coerceAtLeast(1)
         val catchupItem = IptvPlayable(
             kind = IptvSection.LIVE,
             id = channel.id,
@@ -443,8 +447,11 @@ class IptvPlayerViewModel @Inject constructor(
             recovery = viewModelScope.launch {
                 val fallback = runCatching { repository.catchupFallbackUrl(current) }.getOrNull()
                 ensureActive()
-                if (fallback != null) prepare(current, start, overrideUrl = fallback, forceReload = true)
-                else _state.update { it.copy(error = strings.iptvErrCatchup) }
+                if (fallback != null) {
+                    prepare(current, start, overrideUrl = fallback, forceReload = true)
+                } else {
+                    _state.update { it.copy(error = strings.iptvErrCatchup) }
+                }
             }
             return
         }

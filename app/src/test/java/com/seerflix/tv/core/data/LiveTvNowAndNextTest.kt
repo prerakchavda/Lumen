@@ -16,8 +16,13 @@ class LiveTvNowAndNextTest {
     private val b = LiveTvProgram(id = "b", title = "B", startMs = hour, endMs = 2 * hour)
     private val c = LiveTvProgram(id = "c", title = "C", startMs = 2 * hour, endMs = 3 * hour)
     private val channel = LiveTvChannel(
-        id = "ch", number = "1", name = "One", logoUrl = null,
-        currentProgram = a, nextProgram = b, programs = listOf(a, b, c)
+        id = "ch",
+        number = "1",
+        name = "One",
+        logoUrl = null,
+        currentProgram = a,
+        nextProgram = b,
+        programs = listOf(a, b, c)
     )
 
     @Test

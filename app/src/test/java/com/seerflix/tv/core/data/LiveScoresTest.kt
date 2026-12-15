@@ -10,7 +10,10 @@ import org.junit.Test
 /** ESPN scoreboard parsing and matching games to guide programmes. */
 class LiveScoresTest {
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
     private val start = java.time.Instant.parse("2026-12-13T00:30:00Z").toEpochMilli()
 
     // Trimmed copy of the scoreboard answer's shape (site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard).
@@ -43,8 +46,20 @@ class LiveScoresTest {
           ]}]}]}
     """.trimIndent()
 
-    private fun program(title: String, startMs: Long = start - 15 * 60_000L, genres: List<String> = emptyList(), sports: Boolean = true) =
-        LiveTvProgram(id = title, title = title, startMs = startMs, endMs = startMs + 3 * 3_600_000L, genres = genres, isSports = sports)
+    private fun program(
+        title: String,
+        startMs: Long = start - 15 * 60_000L,
+        genres: List<String> = emptyList(),
+        sports: Boolean = true
+    ) =
+        LiveTvProgram(
+            id = title,
+            title = title,
+            startMs = startMs,
+            endMs = startMs + 3 * 3_600_000L,
+            genres = genres,
+            isSports = sports
+        )
 
     @Test
     fun `parses games, skipping events it cannot read`() {
@@ -62,20 +77,31 @@ class LiveScoresTest {
     fun `matches guide titles by nickname, full name or capital abbreviations`() {
         val games = LiveScoreMatcher.parseScoreboard(nbaBody, ScoreLeague.NBA, json)
         assertEquals("401", LiveScoreMatcher.matchGame(program("NBA Basketball: Celtics at Lakers"), games)?.id)
-        assertEquals("401", LiveScoreMatcher.matchGame(program("Boston Celtics vs. Los Angeles Lakers", genres = listOf("Basketball")), games)?.id)
+        assertEquals(
+            "401",
+            LiveScoreMatcher.matchGame(
+                program("Boston Celtics vs. Los Angeles Lakers", genres = listOf("Basketball")),
+                games
+            )?.id
+        )
         assertEquals("401", LiveScoreMatcher.matchGame(program("NBA: BOS @ LAL"), games)?.id)
         // City alone is ambiguous in the NBA (two Los Angeles teams): no match.
         assertNull(LiveScoreMatcher.matchGame(program("NBA: Boston at Los Angeles"), games))
         // Only one team named.
         assertNull(LiveScoreMatcher.matchGame(program("NBA: Lakers Pregame"), games))
         // A replay a day later is outside the time window.
-        assertNull(LiveScoreMatcher.matchGame(program("NBA: Celtics at Lakers", startMs = start + 24 * 3_600_000L), games))
+        assertNull(
+            LiveScoreMatcher.matchGame(program("NBA: Celtics at Lakers", startMs = start + 24 * 3_600_000L), games)
+        )
     }
 
     @Test
     fun `college games match by school name and use the league from the title`() {
         val games = LiveScoreMatcher.parseScoreboard(cfbBody, ScoreLeague.NCAAF, json)
-        val p = program("College Football: Michigan at Ohio State", startMs = java.time.Instant.parse("2026-12-13T16:45:00Z").toEpochMilli())
+        val p = program(
+            "College Football: Michigan at Ohio State",
+            startMs = java.time.Instant.parse("2026-12-13T16:45:00Z").toEpochMilli()
+        )
         assertEquals(setOf(ScoreLeague.NCAAF), LiveScoreMatcher.leaguesFor(p))
         val g = LiveScoreMatcher.matchGame(p, games)
         assertEquals("501", g?.id)
@@ -98,12 +124,17 @@ class LiveScoresTest {
         val body = """{"events":[{"id":"9","date":"2026-12-13T15:00Z","status":{"type":{"state":"in","shortDetail":"67'"}},
             "competitions":[{"competitors":[
               {"homeAway":"home","score":"2","team":{"location":"Arsenal","name":"Arsenal","abbreviation":"ARS","displayName":"Arsenal","shortDisplayName":"Arsenal"}},
-              {"homeAway":"away","score":"1","team":{"location":"Chelsea","name":"Chelsea","abbreviation":"CHE","displayName":"Chelsea","shortDisplayName":"Chelsea"}}]}]}]}"""
+              {"homeAway":"away","score":"1","team":{"location":"Chelsea","name":"Chelsea","abbreviation":"CHE",
+                  "displayName":"Chelsea","shortDisplayName":"Chelsea"}}]}]}]}"""
         val g = LiveScoreMatcher.parseScoreboard(body, ScoreLeague.EPL, json).single()
         assertEquals("ARS 2 – CHE 1", g.scoreLine)
-        val p = program("Premier League: Arsenal v Chelsea", startMs = java.time.Instant.parse("2026-12-13T14:55:00Z").toEpochMilli())
+        val p = program(
+            "Premier League: Arsenal v Chelsea",
+            startMs = java.time.Instant.parse("2026-12-13T14:55:00Z").toEpochMilli()
+        )
         assertEquals("9", LiveScoreMatcher.matchGame(p, listOf(g))?.id)
     }
+
     // Shape of api-web.nhle.com/v1/score/now (NHL.com's own feed).
     private val nhlBody = """
         {"currentDate":"2026-12-12","games":[
@@ -151,7 +182,10 @@ class LiveScoresTest {
         assertEquals("New Jersey Devils", games[1].home.displayName)
         assertEquals(GameState.PRE, games[2].state)
 
-        val match = LiveScoreMatcher.matchGame(program("NHL Hockey: Bruins at Maple Leafs", startMs = start - 30 * 60_000L), games)
+        val match = LiveScoreMatcher.matchGame(
+            program("NHL Hockey: Bruins at Maple Leafs", startMs = start - 30 * 60_000L),
+            games
+        )
         assertEquals("2026020401", match?.id)
         assertTrue(LiveScoreMatcher.parseNhlScore("{}", json).isEmpty())
     }
@@ -167,7 +201,10 @@ class LiveScoresTest {
         assertEquals("Final", games[1].detail)
 
         val gameStart = java.time.Instant.parse("2026-07-04T23:05:00Z").toEpochMilli()
-        val match = LiveScoreMatcher.matchGame(program("MLB Baseball: New York Yankees at Boston Red Sox", startMs = gameStart - 5 * 60_000L), games)
+        val match = LiveScoreMatcher.matchGame(
+            program("MLB Baseball: New York Yankees at Boston Red Sox", startMs = gameStart - 5 * 60_000L),
+            games
+        )
         assertEquals("746001", match?.id)
         assertTrue(LiveScoreMatcher.parseMlbSchedule("nope", json).isEmpty())
     }

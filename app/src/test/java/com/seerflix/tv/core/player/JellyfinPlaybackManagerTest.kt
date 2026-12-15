@@ -100,7 +100,7 @@ class JellyfinPlaybackManagerTest {
     }
 
     @Test
-    fun `buildStreamUrl falls back to HLS master playlist when supportsDirectPlay is false and transcodingUrl is null`() {
+    fun `non-direct stream falls back to HLS when transcode URL is absent`() {
         val source = JellyfinMediaSourceDto(
             id = "src1",
             supportsDirectPlay = false,
@@ -201,7 +201,14 @@ class JellyfinPlaybackManagerTest {
             trickplay = mapOf(
                 "src1" to mapOf(
                     "160" to JellyfinTrickplayInfoDto(width = 160, height = 90, thumbnailCount = 20, interval = 10000),
-                    "320" to JellyfinTrickplayInfoDto(width = 320, height = 180, tileWidth = 10, tileHeight = 10, thumbnailCount = 120, interval = 10000)
+                    "320" to JellyfinTrickplayInfoDto(
+                        width = 320,
+                        height = 180,
+                        tileWidth = 10,
+                        tileHeight = 10,
+                        thumbnailCount = 120,
+                        interval = 10000
+                    )
                 )
             )
         )

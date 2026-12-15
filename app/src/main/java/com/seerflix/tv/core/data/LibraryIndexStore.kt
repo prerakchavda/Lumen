@@ -122,8 +122,11 @@ class LibraryIndexStore internal constructor(
         if (!file.isFile) return null
         return try {
             val parsed = file.inputStream().buffered().use { json.decodeFromStream<LibraryIndexFile>(it) }
-            if (parsed.version != VERSION || parsed.userId != userId || parsed.server != server) null
-            else Snapshot(parsed.fetchedAtMs, parsed.items)
+            if (parsed.version != VERSION || parsed.userId != userId || parsed.server != server) {
+                null
+            } else {
+                Snapshot(parsed.fetchedAtMs, parsed.items)
+            }
         } catch (e: Exception) {
             // Corrupt / schema-changed file: drop it and fall back to a network fetch.
             runCatching { file.delete() }

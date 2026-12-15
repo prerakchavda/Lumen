@@ -7,7 +7,9 @@ import androidx.tvprovider.media.tv.Channel
 import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.MediaType
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -77,38 +79,40 @@ class TvChannelSyncManager @Inject constructor(
         withContext(Dispatchers.IO) {
             val jfId = alert.jellyfinId ?: return@withContext
             val readyDesc = com.seerflix.tv.core.i18n.stringsForLanguage(uiLanguage).homeJustArrivedBody
-            syncMutex.withLock { runCatching {
-                val type = when (alert.mediaType) {
-                    MediaType.MOVIE -> TvContractCompat.WatchNextPrograms.TYPE_MOVIE
-                    MediaType.EPISODE -> TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE
-                    MediaType.SERIES -> TvContractCompat.WatchNextPrograms.TYPE_TV_SERIES
-                }
-                val builder = WatchNextProgram.Builder()
-                    .setType(type)
-                    .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEW)
-                    .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
-                    .setTitle(alert.title)
-                    .setDescription(readyDesc)
-                    .setIntentUri(buildPlayerDeepLink(jfId))
-                    .setInternalProviderId("$READY_PREFIX$jfId")
+            syncMutex.withLock {
+                runCatching {
+                    val type = when (alert.mediaType) {
+                        MediaType.MOVIE -> TvContractCompat.WatchNextPrograms.TYPE_MOVIE
+                        MediaType.EPISODE -> TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE
+                        MediaType.SERIES -> TvContractCompat.WatchNextPrograms.TYPE_TV_SERIES
+                    }
+                    val builder = WatchNextProgram.Builder()
+                        .setType(type)
+                        .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEW)
+                        .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
+                        .setTitle(alert.title)
+                        .setDescription(readyDesc)
+                        .setIntentUri(buildPlayerDeepLink(jfId))
+                        .setInternalProviderId("$READY_PREFIX$jfId")
 
-                alert.posterUrl?.let { art ->
-                    builder.setPosterArtUri(Uri.parse(art))
-                    builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
+                    alert.posterUrl?.let { art ->
+                        builder.setPosterArtUri(Uri.parse(art))
+                        builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
+                    }
+                    val values = builder.build().toContentValues()
+                    val existingRowId = findWatchNextRowId("$READY_PREFIX$jfId")
+                    if (existingRowId != null) {
+                        context.contentResolver.update(
+                            TvContractCompat.buildWatchNextProgramUri(existingRowId),
+                            values,
+                            null,
+                            null
+                        )
+                    } else {
+                        context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)
+                    }
                 }
-                val values = builder.build().toContentValues()
-                val existingRowId = findWatchNextRowId("$READY_PREFIX$jfId")
-                if (existingRowId != null) {
-                    context.contentResolver.update(
-                        TvContractCompat.buildWatchNextProgramUri(existingRowId),
-                        values,
-                        null,
-                        null
-                    )
-                } else {
-                    context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)
-                }
-            } }
+            }
         }
 
     /**
@@ -192,7 +196,9 @@ class TvChannelSyncManager @Inject constructor(
         )?.use { cursor: Cursor ->
             val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
             val provIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
-            val engagedIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS)
+            val engagedIdx = cursor.getColumnIndex(
+                TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS
+            )
             while (cursor.moveToNext()) {
                 if (idIdx >= 0 && provIdx >= 0) {
                     val rowId = cursor.getLong(idIdx)
@@ -216,7 +222,11 @@ class TvChannelSyncManager @Inject constructor(
         val currentSeriesIds = mutableSetOf<String>()
         val now = System.currentTimeMillis()
         // Watch Next mirrors the home server only (titles from the extra servers are left out).
-        items.filter { com.seerflix.tv.core.model.ServerScopedId.isHome(it.jellyfinId) }.take(10).forEachIndexed { index, item ->
+        items.filter {
+            com.seerflix.tv.core.model.ServerScopedId.isHome(
+                it.jellyfinId
+            )
+        }.take(10).forEachIndexed { index, item ->
             val jfId = item.jellyfinId ?: return@forEachIndexed
             currentProviderIds += jfId
             item.seriesJellyfinId?.let { currentSeriesIds += com.seerflix.tv.core.model.ServerScopedId.rawOf(it) }
@@ -225,7 +235,7 @@ class TvChannelSyncManager @Inject constructor(
             // sync pushed weeks-old titles above other apps' fresh ones and lost our own order.
             val engagedAt = item.lastPlayedMs?.takeIf { it > 0L }
                 ?: existingRowId?.let { engagementByRowId[it] }
-                ?: (now - index * 60_000L)
+                ?: (now - index * MS_PER_MINUTE)
             val program = buildWatchNextProgram(item, engagedAt) ?: return@forEachIndexed
             if (existingRowId != null) {
                 resolver.update(
@@ -382,8 +392,11 @@ class TvChannelSyncManager @Inject constructor(
                 .setType(type)
                 .setWatchNextType(
                     // An unstarted Next Up episode is "next", not something to continue.
-                    if (item.isNextUp && item.resumePositionTicks <= 0L) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
-                    else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE
+                    if (item.isNextUp && item.resumePositionTicks <= 0L) {
+                        TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
+                    } else {
+                        TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE
+                    }
                 )
                 .setLastEngagementTimeUtcMillis(lastEngagementMs)
                 .setTitle(item.title)
@@ -396,8 +409,8 @@ class TvChannelSyncManager @Inject constructor(
                 builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
             }
             if (item.runtimeTicks > 0L) {
-                builder.setDurationMillis((item.runtimeTicks / 10_000L).toInt())
-                builder.setLastPlaybackPositionMillis((item.resumePositionTicks / 10_000L).toInt())
+                builder.setDurationMillis((item.runtimeTicks / TICKS_PER_MS).toInt())
+                builder.setLastPlaybackPositionMillis((item.resumePositionTicks / TICKS_PER_MS).toInt())
             }
             return builder.build()
         }

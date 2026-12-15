@@ -9,8 +9,8 @@ import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.UnifiedMediaItem
-import com.seerflix.tv.core.player.runCatchingCancellable
 import com.seerflix.tv.core.network.SessionPreferences
+import com.seerflix.tv.core.player.runCatchingCancellable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -211,7 +211,10 @@ class LibraryViewModel @Inject constructor(
                 pick(state.filter.jellyfinFilter)
             }
             _uiState.update {
-                it.copy(surprisePicking = false, surpriseMessage = if (choice == null) strings.librarySurpriseNothing else null)
+                it.copy(
+                    surprisePicking = false,
+                    surpriseMessage = if (choice == null) strings.librarySurpriseNothing else null
+                )
             }
             choice?.let(onPick)
         }
@@ -300,7 +303,12 @@ class LibraryViewModel @Inject constructor(
         loadJob?.cancel()
         _uiState.update {
             it.copy(
-                isLoading = true, errorMessage = null, loadMoreFailed = false, items = emptyList(), totalCount = 0, nextServerIndex = 0,
+                isLoading = true,
+                errorMessage = null,
+                loadMoreFailed = false,
+                items = emptyList(),
+                totalCount = 0,
+                nextServerIndex = 0,
                 reloadGeneration = it.reloadGeneration + 1,
                 focusTargetId = focusTargetId,
                 refocusGrid = refocusGrid
@@ -332,7 +340,13 @@ class LibraryViewModel @Inject constructor(
         val state = _uiState.value
         val profile = authRepository.activeProfileFlow.first()
         if (profile == null) {
-            _uiState.update { it.copy(isLoading = false, isLoadingMore = false, errorMessage = strings.commonNoActiveProfile) }
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isLoadingMore = false,
+                    errorMessage = strings.commonNoActiveProfile
+                )
+            }
             return
         }
         val (startsWith, lessThan) = letterQuery(state.letter)

@@ -4,7 +4,8 @@ import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.UnifiedMediaItem
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IptvProgressTest {
@@ -52,7 +53,10 @@ class IptvProgressTest {
         val merged = mergeContinue(listOf(row), listOf(done, next), "Continue").single()
         assertEquals(listOf("5", "xtream:series:6"), merged.items.map { it.id })
         assertTrue(merged.items.last().isNextUp)
-        assertEquals(920000000L, mergeContinue(emptyList(), listOf(done), "Continue").single().items.single().resumePositionTicks)
+        assertEquals(
+            920000000L,
+            mergeContinue(emptyList(), listOf(done), "Continue").single().items.single().resumePositionTicks
+        )
         assertEquals(listOf(row), mergeContinue(listOf(row), emptyList(), "Continue"))
     }
 }

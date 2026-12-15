@@ -6,30 +6,44 @@ import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import kotlinx.coroutines.CancellationException
 
-data class SourceHit(
-    val title: String,
-    val channelId: String? = null,
-    val seriesId: Long? = null,
-    val playable: IptvPlayable? = null
-)
-
 internal suspend fun IptvRepository.lookup(section: IptvSection, query: String): List<SourceHit> {
     if (currentAccount() == null) return emptyList()
     val hidden = hiddenCategories.value
-    val adult = if (hideAdult.value) categories(section).filter { isAdultCategoryName(it.name) }
-        .mapTo(hashSetOf()) { it.id } else emptySet<String>()
+    val adult = if (hideAdult.value) {
+        categories(section).filter { isAdultCategoryName(it.name) }
+            .mapTo(hashSetOf()) { it.id }
+    } else {
+        emptySet<String>()
+    }
     fun matches(name: String, category: String?): Boolean =
         name.contains(query, ignoreCase = true) &&
             (category == null || (category !in adult && IptvRepository.categoryKey(section, category) !in hidden)) &&
             (!hideAdult.value || !isAdultCategoryName(name))
     return when (section) {
         IptvSection.LIVE -> channels(null).asSequence().filter { matches(it.name, it.categoryId) }.take(12).map {
-            SourceHit(it.name, playable = IptvPlayable(section, it.streamId, it.name,
-                imageUrl = it.logoUrl, channelNumber = it.number, hasArchive = it.hasArchive))
+            SourceHit(
+                it.name,
+                playable = IptvPlayable(
+                    section,
+                    it.streamId,
+                    it.name,
+                    imageUrl = it.logoUrl,
+                    channelNumber = it.number,
+                    hasArchive = it.hasArchive
+                )
+            )
         }
         IptvSection.MOVIES -> movies(null).asSequence().filter { matches(it.name, it.categoryId) }.take(12).map {
-            SourceHit(it.name, playable = IptvPlayable(section, it.streamId, it.name,
-                imageUrl = it.posterUrl, containerExtension = it.containerExtension))
+            SourceHit(
+                it.name,
+                playable = IptvPlayable(
+                    section,
+                    it.streamId,
+                    it.name,
+                    imageUrl = it.posterUrl,
+                    containerExtension = it.containerExtension
+                )
+            )
         }
         IptvSection.SERIES -> series(null).asSequence().filter { matches(it.name, it.categoryId) }.take(12).map {
             SourceHit(it.name, seriesId = it.seriesId)
@@ -53,15 +67,21 @@ internal suspend fun IptvRepository.queueFor(entry: IptvResumeEntry): Pair<List<
             // The bookmark has everything needed to play even when the series API is down.
         }
     }
-    return listOf(IptvPlayable(kind, entry.id, entry.title, entry.subtitle, entry.imageUrl,
-        entry.containerExtension, seriesId = entry.seriesId)) to 0
+    return listOf(
+        IptvPlayable(
+            kind, entry.id, entry.title, entry.subtitle, entry.imageUrl,
+            entry.containerExtension, seriesId = entry.seriesId
+        )
+    ) to 0
 }
 
 internal const val IPTV_CARD = "xtream:"
 
 internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry>, label: String): List<CatalogRow> {
     if (entries.isEmpty()) return rows
-    val cards = entries.sortedByDescending { it.updatedAtMs }.distinctBy { it.seriesId?.let { id -> "show:$id" } ?: it.key }
+    val cards = entries.sortedByDescending { it.updatedAtMs }.distinctBy {
+        it.seriesId?.let { id -> "show:$id" } ?: it.key
+    }
         .map { entry ->
             UnifiedMediaItem(
                 id = IPTV_CARD + entry.key, title = "IPTV · " + entry.title,
@@ -74,8 +94,10 @@ internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry
     val index = rows.indexOfFirst { it.id == "continue_watching" }
     return rows.toMutableList().apply {
         if (index < 0) {
-            add(if (firstOrNull()?.id == "ready_to_watch") 1 else 0,
-                CatalogRow("continue_watching", label, RowStyle.CONTINUE_WATCHING, cards))
+            add(
+                if (firstOrNull()?.id == "ready_to_watch") 1 else 0,
+                CatalogRow("continue_watching", label, RowStyle.CONTINUE_WATCHING, cards)
+            )
         } else {
             val original = get(index)
             val combined = (original.items + cards).sortedByDescending { it.lastPlayedMs ?: 0L }

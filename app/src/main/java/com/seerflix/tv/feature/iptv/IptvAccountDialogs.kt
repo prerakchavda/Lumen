@@ -30,6 +30,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -50,16 +52,35 @@ internal fun SignInForm(state: IptvUiState, viewModel: IptvViewModel, fullScreen
             .widthIn(max = 760.dp)
             .verticalScroll(rememberScrollState())
     ) {
-        Text(S.iptvConnectTitle, color = colors.white, fontSize = if (fullScreen) 30.sp else 22.sp, fontWeight = FontWeight.Bold)
+        Text(
+            S.iptvConnectTitle,
+            color = colors.white,
+            fontSize = if (fullScreen) 30.sp else 22.sp,
+            fontWeight = FontWeight.Bold
+        )
         Text(
             S.iptvConnectDesc,
             color = colors.textSecondary,
             fontSize = 15.sp,
             lineHeight = 21.sp
         )
-        FormField(state.formServer, viewModel::updateServer, S.iptvServerAddress, "http://line.example.com:8080", KeyboardType.Uri, focusRequester = first)
+        FormField(
+            state.formServer,
+            viewModel::updateServer,
+            S.iptvServerAddress,
+            "http://line.example.com:8080",
+            KeyboardType.Uri,
+            focusRequester = first
+        )
         FormField(state.formUsername, viewModel::updateUsername, S.iptvUsername, "")
-        FormField(state.formPassword, viewModel::updatePassword, S.iptvPassword, "", KeyboardType.Password, isPassword = true)
+        FormField(
+            state.formPassword,
+            viewModel::updatePassword,
+            S.iptvPassword,
+            "",
+            KeyboardType.Password,
+            isPassword = true
+        )
         FormField(state.formUserAgent, viewModel::updateUserAgent, S.iptvUserAgent, S.iptvUserAgentHint)
         state.formError?.let { Text(it, color = colors.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
         ActionButton(if (state.signingIn) S.iptvChecking else S.iptvSignIn, primary = true, onClick = viewModel::signIn)
@@ -81,7 +102,7 @@ internal fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
     }
     SideDrawerDialog(onDismiss = { viewModel.showAccount(false) }, width = 480.dp) {
         LaunchedEffect(editing) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             if (!editing) runCatching { first.requestFocus() }
         }
         if (editing) {
@@ -101,13 +122,34 @@ internal fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(state.formServer, color = TiviPalette.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(S.iptvUser.format(state.formUsername), color = TiviPalette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                state.formServer,
+                color = TiviPalette.textSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                S.iptvUser.format(state.formUsername),
+                color = TiviPalette.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             state.accountInfo?.let { info ->
-                val expiry = info.expiresAtEpochSec?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000)) } ?: S.iptvNever
-                Text(S.iptvStatusExpires.format(info.status, expiry), color = TiviPalette.textSecondary, fontSize = 13.sp)
+                val expiry = info.expiresAtEpochSec?.let {
+                    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * MS_PER_SECOND))
+                } ?: S.iptvNever
+                Text(
+                    S.iptvStatusExpires.format(info.status, expiry),
+                    color = TiviPalette.textSecondary,
+                    fontSize = 13.sp
+                )
                 if (info.maxConnections != null) {
-                    Text(S.iptvConnections.format(info.activeConnections ?: 0, info.maxConnections), color = TiviPalette.textSecondary, fontSize = 13.sp)
+                    Text(
+                        S.iptvConnections.format(info.activeConnections ?: 0, info.maxConnections),
+                        color = TiviPalette.textSecondary,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }
@@ -127,7 +169,11 @@ internal fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
                 description = S.iptvPreviewSettingDesc,
                 onToggle = { viewModel.setPreviewEnabled(!state.previewEnabled) }
             )
-            ActionButton(S.iptvHiddenCategories.format(state.hiddenCategories.size), primary = false, modifier = Modifier.fillMaxWidth()) {
+            ActionButton(
+                S.iptvHiddenCategories.format(state.hiddenCategories.size),
+                primary = false,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 showHidden = true
             }
             Text(S.iptvCategoryHint, color = TiviPalette.textMuted, fontSize = 12.sp)

@@ -1,6 +1,7 @@
 package com.seerflix.tv.core.iptv
 
 import com.seerflix.tv.core.data.MediaImageUrls
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.core.network.SeerrApi
 import com.seerflix.tv.core.network.SeerrCreditsDto
 import com.seerflix.tv.core.network.SeerrMediaResultDto
@@ -39,13 +40,19 @@ class IptvMetadataRepository @Inject constructor(
     private val movieCache = ConcurrentHashMap<String, SeerrMovieDetailsDto>()
     private val tvCache = ConcurrentHashMap<String, SeerrTvDetailsDto>()
     private val seasonCache = ConcurrentHashMap<String, SeerrSeasonDetailDto>()
+
     /** Poster for a grid card by "movie:streamId" / "series:seriesId"; null = none found. */
     private val posterCache = Collections.synchronizedMap(LruMap<String, String?>(4_000))
+
     /** Seerr is the user's own server: keep the burst from a scrolling grid small. */
     private val limiter = Semaphore(3)
 
     fun clear() {
-        searchCache.clear(); movieCache.clear(); tvCache.clear(); seasonCache.clear(); posterCache.clear()
+        searchCache.clear()
+        movieCache.clear()
+        tvCache.clear()
+        seasonCache.clear()
+        posterCache.clear()
     }
 
     // ---- Ids ---------------------------------------------------------------------------------------
@@ -58,7 +65,9 @@ class IptvMetadataRepository @Inject constructor(
     private suspend fun searchId(name: String, knownYear: Int?, isTv: Boolean): Int? {
         if (!enabled) return null
         val parsed = IptvTitles.parse(name)
-        val key = "${if (isTv) "tv" else "movie"}|${IptvTitles.normalize(parsed.title)}|${parsed.year ?: knownYear}|$lang"
+        val key = "${if (isTv) "tv" else "movie"}|${IptvTitles.normalize(
+            parsed.title
+        )}|${parsed.year ?: knownYear}|$lang"
         if (searchCache.containsKey(key)) return searchCache[key]
         val id = try {
             limiter.withPermit {
@@ -67,8 +76,15 @@ class IptvMetadataRepository @Inject constructor(
                 // "Wonder Woman 1984": the number was part of the title after all.
                 found ?: if (parsed.yearMayBeTitle && parsed.year != null) {
                     val whole = "${parsed.title} ${parsed.year}"
-                    pickMatch(seerrApi.search(query = whole, language = lang).results, IptvTitles.Parsed(whole, null), knownYear, isTv)
-                } else null
+                    pickMatch(
+                        seerrApi.search(query = whole, language = lang).results,
+                        IptvTitles.Parsed(whole, null),
+                        knownYear,
+                        isTv
+                    )
+                } else {
+                    null
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -165,7 +181,12 @@ class IptvMetadataRepository @Inject constructor(
             val sameTitle = results.filter { r ->
                 val type = r.mediaType ?: if (r.firstAirDate != null || r.name != null) "tv" else "movie"
                 type == (if (isTv) "tv" else "movie") &&
-                    listOfNotNull(r.title, r.name, r.originalTitle, r.originalName).any { IptvTitles.normalize(it) == wanted }
+                    listOfNotNull(
+                        r.title,
+                        r.name,
+                        r.originalTitle,
+                        r.originalName
+                    ).any { IptvTitles.normalize(it) == wanted }
             }
             if (year != null) {
                 return sameTitle.firstOrNull { r ->
@@ -188,7 +209,7 @@ class IptvMetadataRepository @Inject constructor(
                 genre = detail.genre.meaningful() ?: dto.genres.joinToString(", ") { it.name }.meaningful(),
                 cast = detail.cast.meaningful() ?: castOf(dto.credits),
                 releaseDate = detail.releaseDate.meaningful() ?: dto.releaseDate.meaningful(),
-                durationSec = detail.durationSec ?: dto.runtime?.takeIf { it > 0 }?.let { it * 60L },
+                durationSec = detail.durationSec ?: dto.runtime?.takeIf { it > 0 }?.let { it * SECONDS_PER_MINUTE },
                 backdropUrl = detail.backdropUrl ?: MediaImageUrls.tmdbBackdrop(dto.backdropPath),
                 youtubeTrailer = detail.youtubeTrailer.meaningful() ?: trailerOf(dto.relatedVideos)
             )
@@ -205,7 +226,15 @@ class IptvMetadataRepository @Inject constructor(
                 list.map { ep ->
                     val t = tmdbEpisodes[ep.episodeNumber] ?: return@map ep
                     ep.copy(
-                        title = if (isPlaceholderEpisodeTitle(ep.title, s.name)) t.name.meaningful() ?: ep.title else ep.title,
+                        title = if (isPlaceholderEpisodeTitle(
+                                ep.title,
+                                s.name
+                            )
+                        ) {
+                            t.name.meaningful() ?: ep.title
+                        } else {
+                            ep.title
+                        },
                         plot = ep.plot.meaningful() ?: t.overview.meaningful(),
                         imageUrl = ep.imageUrl ?: MediaImageUrls.tmdbBackdrop(t.stillPath)
                     )
@@ -244,11 +273,15 @@ class IptvMetadataRepository @Inject constructor(
             credits?.cast.orEmpty().take(8).joinToString(", ") { it.name }.meaningful()
 
         private fun trailerOf(videos: List<SeerrRelatedVideoDto>): String? =
-            videos.firstOrNull { it.site.equals("YouTube", true) && it.type.equals("Trailer", true) && !it.key.isNullOrBlank() }?.key
+            videos.firstOrNull {
+                it.site.equals("YouTube", true) && it.type.equals("Trailer", true) && !it.key.isNullOrBlank()
+            }?.key
 
         private val EMPTY_VALUES = setOf("n/a", "na", "none", "null", "-", "0", "unknown", "no description")
 
-        internal fun String?.meaningful(): String? = this?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() !in EMPTY_VALUES }
+        internal fun String?.meaningful(): String? = this?.trim()?.takeIf {
+            it.isNotEmpty() && it.lowercase() !in EMPTY_VALUES
+        }
     }
 }
 

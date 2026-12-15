@@ -19,8 +19,8 @@ import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -121,6 +121,7 @@ class SessionPreferences private constructor(
         val SOFTWARE_AUDIO_DECODING = stringPreferencesKey("software_audio_decoding")
         val ALLOW_REMOTE_CONTROL = stringPreferencesKey("allow_remote_control")
         val AUTO_UPDATE_ENABLED = stringPreferencesKey("auto_update_enabled")
+
         /** Every Jellyfin server (home first). The home entry's URLs live in the keys above. */
         val JELLYFIN_SERVERS_JSON = stringPreferencesKey("jellyfin_servers_json")
         val SCHEMA_VERSION = stringPreferencesKey("schema_version")
@@ -296,8 +297,11 @@ class SessionPreferences private constructor(
         if (serverId == ServerScopedId.HOME) cachedToken else cachedServerCredentials[serverId]?.accessToken
 
     fun userIdFor(serverId: String): String? =
-        if (serverId == ServerScopedId.HOME) cachedHomeUserId.takeIf { it.isNotBlank() }
-        else cachedServerCredentials[serverId]?.userId
+        if (serverId == ServerScopedId.HOME) {
+            cachedHomeUserId.takeIf { it.isNotBlank() }
+        } else {
+            cachedServerCredentials[serverId]?.userId
+        }
 
     /** Hosts whose certificates are accepted as-is (the per-server "trust self-signed" toggle). */
     @Volatile
@@ -400,7 +404,9 @@ class SessionPreferences private constructor(
             val current = readServers(prefs)
             val updated = if (current.any { it.id == clean.id }) {
                 current.map { if (it.id == clean.id) clean else it }
-            } else current + clean
+            } else {
+                current + clean
+            }
             prefs[Keys.JELLYFIN_SERVERS_JSON] = json.encodeToString(updated)
             installServers(readServers(prefs))
         }
@@ -430,11 +436,17 @@ class SessionPreferences private constructor(
             val profiles = decodeProfiles(prefs[Keys.PROFILES_JSON])
             if (profiles.isEmpty()) return@edit
             val updated = profiles.map { profile ->
-                if (profile.id != profileId) profile
-                else profile.copy(
-                    serverCredentials = if (credentials == null) profile.serverCredentials - serverId
-                    else profile.serverCredentials + (serverId to credentials)
-                )
+                if (profile.id != profileId) {
+                    profile
+                } else {
+                    profile.copy(
+                        serverCredentials = if (credentials == null) {
+                            profile.serverCredentials - serverId
+                        } else {
+                            profile.serverCredentials + (serverId to credentials)
+                        }
+                    )
+                }
             }
             prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
             if (prefs[Keys.ACTIVE_PROFILE_ID] == profileId) {
@@ -696,10 +708,32 @@ class SessionPreferences private constructor(
                     pinHash = existing.pinHash,
                     autoplayNextEpisode = existing.autoplayNextEpisode,
                     autoplayPreviews = existing.autoplayPreviews,
-                    preferredAudioLang = if (keepLocalTracks) existing.preferredAudioLang else (profile.preferredAudioLang ?: existing.preferredAudioLang),
-                    preferredSubtitleLang = if (keepLocalTracks) existing.preferredSubtitleLang else (profile.preferredSubtitleLang ?: existing.preferredSubtitleLang),
-                    subtitleSelectionMode = if (keepLocalTracks) existing.subtitleSelectionMode else profile.subtitleSelectionMode,
-                    playDefaultAudioTrack = if (keepLocalTracks) existing.playDefaultAudioTrack else profile.playDefaultAudioTrack,
+                    preferredAudioLang = if (keepLocalTracks) {
+                        existing.preferredAudioLang
+                    } else {
+                        (
+                            profile.preferredAudioLang
+                                ?: existing.preferredAudioLang
+                            )
+                    },
+                    preferredSubtitleLang = if (keepLocalTracks) {
+                        existing.preferredSubtitleLang
+                    } else {
+                        (
+                            profile.preferredSubtitleLang
+                                ?: existing.preferredSubtitleLang
+                            )
+                    },
+                    subtitleSelectionMode = if (keepLocalTracks) {
+                        existing.subtitleSelectionMode
+                    } else {
+                        profile.subtitleSelectionMode
+                    },
+                    playDefaultAudioTrack = if (keepLocalTracks) {
+                        existing.playDefaultAudioTrack
+                    } else {
+                        profile.playDefaultAudioTrack
+                    },
                     hasLocalTrackPreferenceOverride = existing.hasLocalTrackPreferenceOverride,
                     subtitleFontScale = existing.subtitleFontScale,
                     subtitleBackgroundAlpha = existing.subtitleBackgroundAlpha,
@@ -807,7 +841,9 @@ class SessionPreferences private constructor(
                         watchTimeTodayMs = stored.watchTimeTodayMs,
                         watchTimeBonusUntilMs = stored.watchTimeBonusUntilMs
                     )
-                } else stored
+                } else {
+                    stored
+                }
             }
             prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
             if (prefs[Keys.ACTIVE_PROFILE_ID] == updatedProfile.id) {
@@ -859,7 +895,9 @@ class SessionPreferences private constructor(
                         subtitleFontScale = fontScale,
                         subtitleBackgroundAlpha = backgroundAlpha
                     )
-                } else it
+                } else {
+                    it
+                }
             }
             prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
         }
@@ -880,7 +918,9 @@ class SessionPreferences private constructor(
                         subtitleEdgeStyle = edgeStyle ?: it.subtitleEdgeStyle,
                         subtitlePosition = position ?: it.subtitlePosition
                     )
-                } else it
+                } else {
+                    it
+                }
             }
             prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
         }
@@ -915,16 +955,20 @@ class SessionPreferences private constructor(
                         stereoDownmixEnabled = stereoDownmixEnabled ?: it.stereoDownmixEnabled,
                         assSubtitleMode = assSubtitleMode ?: it.assSubtitleMode,
                         subtitleSelectionMode = subtitleSelectionMode ?: it.subtitleSelectionMode,
-                        hasLocalTrackPreferenceOverride = if (subtitleSelectionMode != null) true else it.hasLocalTrackPreferenceOverride,
+                        hasLocalTrackPreferenceOverride =
+                        if (subtitleSelectionMode != null) true else it.hasLocalTrackPreferenceOverride,
                         bingeLimitEpisodes = bingeLimitEpisodes ?: it.bingeLimitEpisodes,
-                        mergeNextUpIntoContinueWatching = mergeNextUpIntoContinueWatching ?: it.mergeNextUpIntoContinueWatching,
+                        mergeNextUpIntoContinueWatching = mergeNextUpIntoContinueWatching
+                            ?: it.mergeNextUpIntoContinueWatching,
                         screensaverTimeoutMinutes = screensaverTimeoutMinutes ?: it.screensaverTimeoutMinutes,
                         cinemaIntrosEnabled = cinemaIntrosEnabled ?: it.cinemaIntrosEnabled,
                         themeSongsEnabled = themeSongsEnabled ?: it.themeSongsEnabled,
                         nightModeEnabled = nightModeEnabled ?: it.nightModeEnabled,
                         personalizedRowOrder = personalizedRowOrder ?: it.personalizedRowOrder
                     )
-                } else it
+                } else {
+                    it
+                }
             }
             prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
         }
@@ -978,7 +1022,9 @@ class SessionPreferences private constructor(
         if (alerts.isEmpty()) return
         dataStore.edit { prefs ->
             val current = prefs[Keys.READY_ALERTS_JSON]?.let {
-                runCatching { json.decodeFromString<List<com.seerflix.tv.core.model.ReadyRequestAlert>>(it) }.getOrDefault(emptyList())
+                runCatching {
+                    json.decodeFromString<List<com.seerflix.tv.core.model.ReadyRequestAlert>>(it)
+                }.getOrDefault(emptyList())
             } ?: emptyList()
             val merged = (alerts + current).distinctBy { it.requestId }.take(10)
             prefs[Keys.READY_ALERTS_JSON] = json.encodeToString(merged)
@@ -988,7 +1034,9 @@ class SessionPreferences private constructor(
     suspend fun dismissReadyAlert(requestId: Int) {
         dataStore.edit { prefs ->
             val current = prefs[Keys.READY_ALERTS_JSON]?.let {
-                runCatching { json.decodeFromString<List<com.seerflix.tv.core.model.ReadyRequestAlert>>(it) }.getOrDefault(emptyList())
+                runCatching {
+                    json.decodeFromString<List<com.seerflix.tv.core.model.ReadyRequestAlert>>(it)
+                }.getOrDefault(emptyList())
             } ?: emptyList()
             prefs[Keys.READY_ALERTS_JSON] = json.encodeToString(current.filterNot { it.requestId == requestId })
         }
@@ -1054,7 +1102,13 @@ class SessionPreferences private constructor(
             runCatching {
                 File(dir, "home_cache").listFiles()?.forEach { file ->
                     if (file.isFile && file.name.endsWith(".json")) {
-                        val prefix = runCatching { file.bufferedReader().use { r -> r.readText().take(512) } }.getOrDefault("")
+                        val prefix = runCatching {
+                            file.bufferedReader().use { r ->
+                                r.readText().take(
+                                    512
+                                )
+                            }
+                        }.getOrDefault("")
                         if (prefix.contains("p=$profileId|")) file.delete()
                     }
                 }
@@ -1107,14 +1161,21 @@ class SessionPreferences private constructor(
         val raw = dataStore.data.first()[Keys.traktToken(userId)] ?: return null
         val plain = SecretCipher.decrypt(raw)
         if (plain.isBlank()) return null
-        return runCatching { json.decodeFromString<TraktTokenDto>(plain) }.getOrNull()?.takeIf { it.accessToken.isNotBlank() }
+        return runCatching {
+            json.decodeFromString<TraktTokenDto>(
+                plain
+            )
+        }.getOrNull()?.takeIf { it.accessToken.isNotBlank() }
     }
 
     suspend fun saveTraktToken(userId: String, token: TraktTokenDto?) {
         if (userId.isBlank()) return
         dataStore.edit { prefs ->
-            if (token == null) prefs.remove(Keys.traktToken(userId))
-            else prefs[Keys.traktToken(userId)] = SecretCipher.encrypt(json.encodeToString(token))
+            if (token == null) {
+                prefs.remove(Keys.traktToken(userId))
+            } else {
+                prefs[Keys.traktToken(userId)] = SecretCipher.encrypt(json.encodeToString(token))
+            }
         }
     }
 

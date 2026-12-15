@@ -45,8 +45,12 @@ internal fun localizedHomeRowTitle(id: String, title: String, s: UiStrings): Str
     // Personalized rows (0.9.8): several "Because you ..." rows and library genre rows.
     if (id.startsWith("because_you_watched")) {
         return when {
-            title.startsWith(BECAUSE_YOU_LIKED_PREFIX) -> s.rowBecauseYouLiked.format(title.removePrefix(BECAUSE_YOU_LIKED_PREFIX))
-            title.startsWith(BECAUSE_YOU_WATCHED_PREFIX) -> s.rowBecauseYouWatched.format(title.removePrefix(BECAUSE_YOU_WATCHED_PREFIX))
+            title.startsWith(
+                BECAUSE_YOU_LIKED_PREFIX
+            ) -> s.rowBecauseYouLiked.format(title.removePrefix(BECAUSE_YOU_LIKED_PREFIX))
+            title.startsWith(
+                BECAUSE_YOU_WATCHED_PREFIX
+            ) -> s.rowBecauseYouWatched.format(title.removePrefix(BECAUSE_YOU_WATCHED_PREFIX))
             else -> s.rowBecauseYouWatchedGeneric
         }
     }
@@ -65,8 +69,14 @@ internal fun localizedHomeRowTitle(id: String, title: String, s: UiStrings): Str
         "ready_to_watch" -> s.rowReadyToWatch
         "gems_for_you" -> s.rowGemsForYou
         "todays_top_picks" ->
-            if (title.startsWith(TOP_PICKS_FOR_PREFIX)) s.rowTopPicksFor.format(title.removePrefix(TOP_PICKS_FOR_PREFIX))
-            else s.rowTodaysTopPicks
+            if (title.startsWith(
+                    TOP_PICKS_FOR_PREFIX
+                )
+            ) {
+                s.rowTopPicksFor.format(title.removePrefix(TOP_PICKS_FOR_PREFIX))
+            } else {
+                s.rowTodaysTopPicks
+            }
         "unwatched_in_library" -> s.rowUnwatchedInLibrary
         "hidden_gems" -> s.rowHiddenGems
         "forgotten_in_library" -> s.rowForgottenInLibrary

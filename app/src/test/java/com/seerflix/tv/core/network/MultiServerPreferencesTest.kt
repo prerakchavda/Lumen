@@ -76,7 +76,7 @@ class MultiServerPreferencesTest {
     }
 
     @Test
-    fun `first launch after 0_9 turns the configured server into the home server and keeps everything else`() = runBlocking {
+    fun `migration makes existing server home without losing settings`() = runBlocking {
         val prefs = SessionPreferences(writeLegacyFile("legacy.preferences_pb"), json)
 
         prefs.warmup()
@@ -132,7 +132,11 @@ class MultiServerPreferencesTest {
         val first = SessionPreferences(writeLegacyFile("legacy_twice.preferences_pb"), json)
         first.warmup()
         first.upsertServer(friendServer)
-        first.setServerCredentials("jf-user-1", friendServer.id, ServerCredentials("friend-user", "friend-token", "prerak"))
+        first.setServerCredentials(
+            "jf-user-1",
+            friendServer.id,
+            ServerCredentials("friend-user", "friend-token", "prerak")
+        )
         // The next launch warms up again: nothing is migrated a second time.
         first.warmup()
 
@@ -149,7 +153,11 @@ class MultiServerPreferencesTest {
         prefs.warmup()
 
         prefs.upsertServer(friendServer)
-        prefs.setServerCredentials("jf-user-1", friendServer.id, ServerCredentials("friend-user", "friend-token", "prerak"))
+        prefs.setServerCredentials(
+            "jf-user-1",
+            friendServer.id,
+            ServerCredentials("friend-user", "friend-token", "prerak")
+        )
 
         // The active profile (jf-user-1) reaches the friend's server with that server's account...
         assertEquals("friend-token", prefs.tokenFor(friendServer.id))
@@ -173,7 +181,10 @@ class MultiServerPreferencesTest {
         assertTrue(SessionPreferences.verifyPin(owner.pinHash, "4321"))
 
         // Nothing password-like is ever written: the stored profile only carries ids and tokens.
-        val stored = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(UserProfile.serializer()), prefs.profilesFlow.first())
+        val stored = json.encodeToString(
+            kotlinx.serialization.builtins.ListSerializer(UserProfile.serializer()),
+            prefs.profilesFlow.first()
+        )
         assertFalse(stored.contains("password", ignoreCase = true))
         assertFalse(stored.contains("\"Pw\""))
     }
@@ -216,7 +227,9 @@ class MultiServerPreferencesTest {
         assertFalse(prefs.trustsSelfSignedHost("image.tmdb.org"))
 
         // A draft (address being tested, not saved yet) is honoured the same way.
-        prefs.setDraftServer(JellyfinServer(id = "sdraft", remoteUrl = "https://10.0.0.9:8920", trustSelfSignedCerts = true))
+        prefs.setDraftServer(
+            JellyfinServer(id = "sdraft", remoteUrl = "https://10.0.0.9:8920", trustSelfSignedCerts = true)
+        )
         assertTrue(prefs.trustsSelfSignedHost("10.0.0.9"))
         prefs.setDraftServer(null)
         assertFalse(prefs.trustsSelfSignedHost("10.0.0.9"))

@@ -2,6 +2,7 @@ package com.seerflix.tv.core.data
 
 import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.MediaType
+import com.seerflix.tv.core.model.TICKS_PER_MINUTE
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.network.JellyfinItemDto
 import kotlinx.serialization.Serializable
@@ -55,7 +56,9 @@ data class TasteData(
     fun withRating(item: UnifiedMediaItem, rating: TasteRating?, nowMs: Long): TasteData {
         val keys = DiscoveryEngine.keysOf(item).toSet()
         val others = ratings.filterNot { e -> e.keys.any { it in keys } }
-        val updated = if (rating == null) others else {
+        val updated = if (rating == null) {
+            others
+        } else {
             others + TasteEntry(
                 mediaType = DiscoveryEngine.titleType(item.mediaType),
                 tmdbId = item.tmdbId,
@@ -69,14 +72,18 @@ data class TasteData(
         // A thumbs up overrides an earlier "Not interested".
         val ni = if (rating == TasteRating.LIKE || rating == TasteRating.LOVE) {
             notInterested.filterNot { e -> e.keys.any { it in keys } }
-        } else notInterested
+        } else {
+            notInterested
+        }
         return copy(ratings = updated.takeLast(MAX_RATINGS), notInterested = ni)
     }
 
     fun withNotInterested(item: UnifiedMediaItem, notInterested: Boolean, nowMs: Long): TasteData {
         val keys = DiscoveryEngine.keysOf(item).toSet()
         val others = this.notInterested.filterNot { e -> e.keys.any { it in keys } }
-        val updated = if (!notInterested) others else {
+        val updated = if (!notInterested) {
+            others
+        } else {
             others + TasteEntry(
                 mediaType = DiscoveryEngine.titleType(item.mediaType),
                 tmdbId = item.tmdbId,
@@ -171,12 +178,15 @@ object DiscoveryEngine {
             }
             val key = identity(item)
             val prev = byId[key]
-            byId[key] = if (prev == null) Seed(item, boosted, effReason)
-            else prev.copy(weight = prev.weight + boosted * 0.5, reason = minOf(prev.reason, effReason))
+            byId[key] = if (prev == null) {
+                Seed(item, boosted, effReason)
+            } else {
+                prev.copy(weight = prev.weight + boosted * 0.5, reason = minOf(prev.reason, effReason))
+            }
         }
-        resume.forEachIndexed { i, it -> add(it, 1.6 * decay(i), SeedReason.WATCHING) }
-        played.forEachIndexed { i, it -> add(it, 1.3 * decay(i), SeedReason.WATCHED) }
-        favorites.forEachIndexed { i, it -> add(it, 1.2 * decay(i, 0.96), SeedReason.FAVORITE) }
+        resume.forEachIndexed { i, item -> add(item, 1.6 * decay(i), SeedReason.WATCHING) }
+        played.forEachIndexed { i, item -> add(item, 1.3 * decay(i), SeedReason.WATCHED) }
+        favorites.forEachIndexed { i, item -> add(item, 1.2 * decay(i, 0.96), SeedReason.FAVORITE) }
         // Rated titles that aren't in recent history still steer recommendations.
         taste.ratings.asReversed()
             .filter { it.rating == TasteRating.LIKE || it.rating == TasteRating.LOVE }
@@ -299,7 +309,6 @@ object DiscoveryEngine {
     // Rows built from the library index (no network): what's already on the server.
     // ---------------------------------------------------------------------------------------
 
-    private const val TICKS_PER_MINUTE = 600_000_000L
     private const val DAY_MS = 86_400_000L
 
     private fun JellyfinItemDto.isTitle(): Boolean =
@@ -362,7 +371,11 @@ object DiscoveryEngine {
         val cutoff = nowMs - minAgeDays * DAY_MS
         return index.asSequence()
             .filter { it.isTitle() && it.untouched() && it.matches(typeFilter) }
-            .mapNotNull { dto -> CrossServerMerge.parseDateMs(dto.dateCreated)?.takeIf { it <= cutoff }?.let { dto to it } }
+            .mapNotNull { dto ->
+                CrossServerMerge.parseDateMs(
+                    dto.dateCreated
+                )?.takeIf { it <= cutoff }?.let { dto to it }
+            }
             .map { (dto, created) ->
                 // Gentle preference for things added recently-ish (1-6 months) and that fit the taste.
                 val ageDays = (nowMs - created) / DAY_MS
@@ -450,7 +463,9 @@ object DiscoveryEngine {
      * The director or actor who shows up most across a profile's seeds (needs at least two titles,
      * so one film's lead doesn't get a whole row). Directors count a bit more than cast.
      */
-    fun favoritePerson(seedPeople: List<Pair<Double, List<com.seerflix.tv.core.network.JellyfinPersonDto>>>): PersonPick? {
+    fun favoritePerson(
+        seedPeople: List<Pair<Double, List<com.seerflix.tv.core.network.JellyfinPersonDto>>>
+    ): PersonPick? {
         data class Tally(val name: String, var score: Double, var titles: Int, var director: Boolean)
         val tally = HashMap<String, Tally>()
         seedPeople.forEach { (weight, people) ->
@@ -515,7 +530,12 @@ object DiscoveryEngine {
 
     /** Rows whose items are the profile's own state (never filtered or deduped). */
     private val PERSONAL_STATE_ROWS = setOf(
-        "continue_watching", "next_up", "my_list", "ready_to_watch", "watch_it_again", "collections"
+        "continue_watching",
+        "next_up",
+        "my_list",
+        "ready_to_watch",
+        "watch_it_again",
+        "collections"
     )
 
     /** Rows that keep their position at the top of the page. */
