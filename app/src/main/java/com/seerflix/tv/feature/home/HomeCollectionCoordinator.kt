@@ -88,13 +88,15 @@ internal class HomeCollectionCoordinator(
         stateFlow.update { state ->
             val collection = state.activeCollectionDetails
             val updated = collection?.let { current ->
-                current.copy(items = current.items.map { part ->
-                    when {
-                        part.tmdbId !in ids -> part
-                        is4k -> part.copy(uhdStatus = AvailabilityTier.PENDING)
-                        else -> part.copy(hdStatus = AvailabilityTier.PENDING)
+                current.copy(
+                    items = current.items.map { part ->
+                        when {
+                            part.tmdbId !in ids -> part
+                            is4k -> part.copy(uhdStatus = AvailabilityTier.PENDING)
+                            else -> part.copy(hdStatus = AvailabilityTier.PENDING)
+                        }
                     }
-                })
+                )
             }
             state.copy(
                 activeCollectionDetails = updated,

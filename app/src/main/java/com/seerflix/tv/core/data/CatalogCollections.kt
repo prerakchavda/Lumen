@@ -36,7 +36,8 @@ internal class CatalogCollections(
             val tmdbColId = dto.providerIds["TmdbCollection"]?.toIntOrNull()
                 ?: dto.providerIds["Tmdb"]?.toIntOrNull()
                 ?: dto.providerIds["tmdb"]?.toIntOrNull()
-            val backdrop = mapper.jellyfinBackdropUrl(base, dto) ?: mapper.jellyfinPrimaryUrl(base, dto, maxWidth = 1280)
+            val backdrop = mapper.jellyfinBackdropUrl(base, dto)
+                ?: mapper.jellyfinPrimaryUrl(base, dto, maxWidth = 1280)
             CollectionSummary(
                 id = dto.id,
                 tmdbCollectionId = tmdbColId,
@@ -95,14 +96,23 @@ internal class CatalogCollections(
             }
         }
 
-        if (ownedItems.isEmpty()) return null
+        return ownedSummary(ownedItems, boxSetId, resolvedColId, fallbackTitle)
+    }
+
+    private fun ownedSummary(
+        ownedItems: List<UnifiedMediaItem>,
+        boxSetId: String,
+        resolvedColId: Int?,
+        fallbackTitle: String
+    ): CollectionSummary? {
+        val first = ownedItems.firstOrNull() ?: return null
         return CollectionSummary(
             id = boxSetId,
             tmdbCollectionId = resolvedColId,
             name = fallbackTitle,
-            overview = ownedItems.firstOrNull()?.overview.orEmpty(),
-            posterUrl = ownedItems.firstOrNull()?.posterUrl,
-            backdropUrl = ownedItems.firstOrNull()?.backdropUrl,
+            overview = first.overview.orEmpty(),
+            posterUrl = first.posterUrl,
+            backdropUrl = first.backdropUrl,
             ownedCount = ownedItems.size,
             totalCount = null,
             items = ownedItems
@@ -116,27 +126,28 @@ internal class CatalogCollections(
     ): CollectionSummary? {
         if (!prefs.isSeerrConfigured) return null
         library.ensureLibraryIndex(userId)
-        val dto = runCatchingCancellable {
+        return runCatchingCancellable {
             seerrApi.getCollectionDetails(collectionId, language = metaLang)
-        }.getOrNull() ?: return null
-        val items = ContentRatingHelper.filterForProfile(
-            dto.parts
-                .map { mapper.mapSeerrResult(it, MediaType.MOVIE) }
-                .sortedBy(::releaseKey),
-            activeProfile
-        )
-        val ownedCount = items.count { it.isPlayable }
-        return CollectionSummary(
-            id = "tmdb_col_${dto.id}",
-            tmdbCollectionId = dto.id,
-            name = dto.name,
-            overview = dto.overview.orEmpty(),
-            posterUrl = MediaImageUrls.tmdbPoster(dto.posterPath) ?: items.firstOrNull()?.posterUrl,
-            backdropUrl = MediaImageUrls.tmdbBackdrop(dto.backdropPath) ?: items.firstOrNull()?.backdropUrl,
-            ownedCount = ownedCount,
-            totalCount = items.size,
-            items = items
-        )
+        }.getOrNull()?.let { dto ->
+            val items = ContentRatingHelper.filterForProfile(
+                dto.parts
+                    .map { mapper.mapSeerrResult(it, MediaType.MOVIE) }
+                    .sortedBy(::releaseKey),
+                activeProfile
+            )
+            val ownedCount = items.count { it.isPlayable }
+            CollectionSummary(
+                id = "tmdb_col_${dto.id}",
+                tmdbCollectionId = dto.id,
+                name = dto.name,
+                overview = dto.overview.orEmpty(),
+                posterUrl = MediaImageUrls.tmdbPoster(dto.posterPath) ?: items.firstOrNull()?.posterUrl,
+                backdropUrl = MediaImageUrls.tmdbBackdrop(dto.backdropPath) ?: items.firstOrNull()?.backdropUrl,
+                ownedCount = ownedCount,
+                totalCount = items.size,
+                items = items
+            )
+        }
     }
 
     private fun mergeSaga(
