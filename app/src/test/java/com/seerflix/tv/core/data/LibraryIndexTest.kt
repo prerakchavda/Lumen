@@ -58,6 +58,7 @@ class LibraryIndexTest {
         assertEquals("adult-only", repo.findJellyfinIdForTmdb(123, MediaType.MOVIE))
         repo.ensureLibraryIndex("child", IndexPolicy.FORCE)
         assertNull(repo.findJellyfinIdForTmdb(123, MediaType.MOVIE))
+        assertFalse(repo.itemsById.containsKey("adult-only"))
         val child = UserProfile(id = "child", name = "Child", jellyfinUserId = "child", jellyfinToken = "t", kidsMode = true)
         assertFalse(repo.isLibraryTitleAllowed("adult-only", child))
     }

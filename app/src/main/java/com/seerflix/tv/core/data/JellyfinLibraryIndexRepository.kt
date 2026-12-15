@@ -69,8 +69,8 @@ internal class JellyfinLibraryIndexRepository(
     private var backgroundIndexRefresh: Job? = null
     private val indexDiskMutex = Mutex()
 
-    val links: CrossServerLinks get() = libraryIndex?.links ?: CrossServerLinks.EMPTY
-    val itemsById: Map<String, JellyfinItemDto> get() = libraryIndex?.byId.orEmpty()
+    val links: CrossServerLinks get() = currentIndex?.links ?: CrossServerLinks.EMPTY
+    val itemsById: Map<String, JellyfinItemDto> get() = currentIndex?.byId.orEmpty()
 
     fun findJellyfinIdForTmdb(tmdbId: Int, mediaType: MediaType): String? {
         return when (mediaType) {
@@ -112,7 +112,7 @@ internal class JellyfinLibraryIndexRepository(
      */
     suspend fun warmLibraryIndexFromDisk(userId: String) {
         if (userId.isBlank()) return
-        requestedIndexUserId = userId
+        selectIndexUser(userId)
         syncIndexWithServers(userId)
         runCatchingCancellable { currentOrDiskIndex(userId) }
     }
@@ -126,7 +126,7 @@ internal class JellyfinLibraryIndexRepository(
         userId: String,
         policy: IndexPolicy = IndexPolicy.STALE_WHILE_REVALIDATE
     ) {
-        requestedIndexUserId = userId
+        selectIndexUser(userId)
         val serverWithoutIndex = syncIndexWithServers(userId)
         if (policy == IndexPolicy.FORCE) {
             startIndexFetch(userId).await()
@@ -183,6 +183,16 @@ internal class JellyfinLibraryIndexRepository(
         return LibraryIndex(userId, merged.items, home.fetchedAtMs, isUsable = true, links = merged.links)
     }
 
+    /** Publish only the selected user's links, even while an older fetch is still in flight. */
+    private fun selectIndexUser(userId: String) {
+        synchronized(indexLock) {
+            if (requestedIndexUserId != userId) {
+                requestedIndexUserId = userId
+                servers?.links = currentIndex?.links ?: CrossServerLinks.EMPTY
+            }
+        }
+    }
+
     /** Call with [indexLock] held. */
     private fun installIndex(index: LibraryIndex) {
         libraryIndex = index
@@ -204,7 +214,7 @@ internal class JellyfinLibraryIndexRepository(
                 extraIndexParts.keys.retainAll(srv.signedInExtras().map { it.id }.toSet())
                 val home = homeIndexPart
                 val cur = libraryIndex
-                if (home != null && home.ownerKey == userId && cur != null && cur.userId == userId && cur.isUsable) {
+                if (requestedIndexUserId == userId && home != null && home.ownerKey == userId && cur != null && cur.userId == userId && cur.isUsable) {
                     installIndex(buildIndex(userId, home))
                 }
             }
@@ -336,7 +346,7 @@ internal class JellyfinLibraryIndexRepository(
         }
         val fresh = synchronized(indexLock) {
             val built = buildIndex(userId, home)
-            if (requestedIndexUserId == userId || libraryIndex?.userId == userId) {
+            if (requestedIndexUserId == userId) {
                 homeIndexPart = home
                 installIndex(built)
             }
@@ -392,7 +402,7 @@ internal class JellyfinLibraryIndexRepository(
         synchronized(indexLock) {
             val home = homeIndexPart ?: return
             val cur = libraryIndex ?: return
-            if (home.ownerKey == userId && cur.userId == userId && cur.isUsable) {
+            if (requestedIndexUserId == userId && home.ownerKey == userId && cur.userId == userId && cur.isUsable) {
                 installIndex(buildIndex(userId, home))
             }
         }
