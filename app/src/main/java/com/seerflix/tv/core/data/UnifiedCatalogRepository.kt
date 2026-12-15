@@ -2,7 +2,6 @@ package com.seerflix.tv.core.data
 
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
-import com.seerflix.tv.core.model.ArrQualityProfile
 import com.seerflix.tv.core.model.ArrServerOption
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.AvailabilityTier
@@ -19,7 +18,6 @@ import com.seerflix.tv.core.model.JellyfinServer
 import com.seerflix.tv.core.model.MediaSourceOption
 import com.seerflix.tv.core.model.ServerScopedId
 import com.seerflix.tv.core.model.LiveTvChannel
-import com.seerflix.tv.core.model.LiveTvProgram
 import com.seerflix.tv.core.model.LibraryPage
 import com.seerflix.tv.core.model.ScreensaverSlide
 import com.seerflix.tv.core.model.MediaRequestSummary
@@ -45,8 +43,6 @@ import com.seerflix.tv.core.network.scopedTo
 import com.seerflix.tv.core.network.JellyfinMediaStreamDto
 import com.seerflix.tv.core.network.JellyfinUpdateUserDataRequest
 import com.seerflix.tv.core.network.SeerrApi
-import com.seerflix.tv.core.network.SeerrCreateIssueBody
-import com.seerflix.tv.core.network.SeerrCreateRequestBody
 import com.seerflix.tv.core.network.SeerrMediaInfoDto
 import com.seerflix.tv.core.network.SeerrMediaResultDto
 import com.seerflix.tv.core.network.SeerrMovieDetailsDto
@@ -69,10 +65,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -111,10 +105,6 @@ class UnifiedCatalogRepository @Inject constructor(
 
     /** Details cache stays independent of the catalog orchestration and is safe under concurrent reads. */
     private val detailsCache = CatalogDetailsCache()
-
-    private var cachedHas4kMovie: Boolean? = null
-    private var cachedHas4kTv: Boolean? = null
-    private var last4kCheckTimestampMs: Long = 0L
 
     private fun getCachedDetails(key: String): UnifiedMediaItem? = detailsCache[key]
 
@@ -3422,588 +3412,47 @@ class UnifiedCatalogRepository @Inject constructor(
         ContentRatingHelper.filterForProfile(mapped, activeProfile)
     }
 
-    suspend fun has4kServerConfigured(mediaType: MediaType): Boolean = runCatchingCancellable {
-        if (!isSeerrEnabled) return@runCatchingCancellable false
-        val now = System.currentTimeMillis()
-        if (now - last4kCheckTimestampMs < 300_000L) {
-            val cached = if (mediaType == MediaType.MOVIE) cachedHas4kMovie else cachedHas4kTv
-            if (cached != null) return@runCatchingCancellable cached
-        }
-        val servers = if (mediaType == MediaType.MOVIE) {
-            seerrApi.getRadarrServers()
-        } else {
-            seerrApi.getSonarrServers()
-        }
-        val has4k = servers.any { it.is4k }
-        if (mediaType == MediaType.MOVIE) {
-            cachedHas4kMovie = has4k
-        } else {
-            cachedHas4kTv = has4k
-        }
-        last4kCheckTimestampMs = now
-        has4k
-    }.getOrDefault(false)
+    private val requests = SeerrRequestRepository(seerrApi, prefs, ::invalidateDetailsCache)
+    private val liveTv = JellyfinLiveTvRepository(jellyfinApi, prefs, servers)
 
-    suspend fun loadArrServers(mediaType: MediaType): List<ArrServerOption> = coroutineScope {
-        if (!isSeerrEnabled) return@coroutineScope emptyList()
-        val servers = runCatchingCancellable {
-            if (mediaType == MediaType.MOVIE) seerrApi.getRadarrServers() else seerrApi.getSonarrServers()
-        }.getOrDefault(emptyList())
+    suspend fun has4kServerConfigured(mediaType: MediaType): Boolean = requests.has4kServerConfigured(mediaType)
 
-        servers.map { srv ->
-            async {
-                val detail = runCatchingCancellable {
-                    if (mediaType == MediaType.MOVIE) {
-                        seerrApi.getRadarrServerDetails(srv.id)
-                    } else {
-                        seerrApi.getSonarrServerDetails(srv.id)
-                    }
-                }.getOrNull()
-                val profiles = (detail?.profiles?.takeIf { it.isNotEmpty() } ?: srv.profiles)
-                    .map { ArrQualityProfile(id = it.id, name = it.name.ifBlank { "Profile ${it.id}" }) }
-                val roots = (detail?.rootFolders?.takeIf { it.isNotEmpty() } ?: srv.rootFolders)
-                    .mapNotNull { it.path.takeIf { p -> p.isNotBlank() } }
-                    .ifEmpty { listOfNotNull(srv.activeDirectory?.takeIf { it.isNotBlank() }) }
-                ArrServerOption(
-                    id = srv.id,
-                    name = srv.name ?: if (srv.is4k) "4K Server" else "HD Server",
-                    is4k = srv.is4k,
-                    isDefault = srv.isDefault,
-                    profiles = profiles,
-                    rootFolders = roots,
-                    defaultProfileId = detail?.server?.activeProfileId ?: srv.activeProfileId,
-                    defaultRootFolder = (detail?.server?.activeDirectory ?: srv.activeDirectory)
-                        ?.takeIf { it.isNotBlank() }
-                )
-            }
-        }.map { it.await() }
-    }
+    suspend fun loadArrServers(mediaType: MediaType): List<ArrServerOption> = requests.loadArrServers(mediaType)
 
     suspend fun submitRequest(
-        tmdbId: Int,
-        mediaType: MediaType,
-        is4k: Boolean,
-        seasons: List<Int>? = null,
-        serverId: Int? = null,
-        profileId: Int? = null,
-        rootFolder: String? = null
-    ): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured (Jellyfin-Only Mode)" }
-        invalidateDetailsCache()
-        val resolvedSeasons = if (mediaType == MediaType.SERIES) {
-            // A failed lookup fails the request: silently asking for season 1 only looked like success.
-            seasons?.takeIf { it.isNotEmpty() } ?: seerrApi.getTvDetails(tmdbId, language = metaLang).seasons
-                .map { it.seasonNumber }
-                .filter { it > 0 }
-                .ifEmpty { listOf(1) }
-        } else null
+        tmdbId: Int, mediaType: MediaType, is4k: Boolean, seasons: List<Int>? = null,
+        serverId: Int? = null, profileId: Int? = null, rootFolder: String? = null
+    ): Result<Unit> = requests.submitRequest(tmdbId, mediaType, is4k, seasons, serverId, profileId, rootFolder)
 
-        seerrApi.createRequest(
-            SeerrCreateRequestBody(
-                mediaType = if (mediaType == MediaType.MOVIE) "movie" else "tv",
-                mediaId = tmdbId,
-                is4k = is4k,
-                seasons = resolvedSeasons,
-                serverId = serverId,
-                profileId = profileId,
-                rootFolder = rootFolder
-            )
-        )
-        Unit
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Request failed"), it) }
+    suspend fun approveRequest(requestId: Int): Result<Unit> = requests.approveRequest(requestId)
+    suspend fun declineRequest(requestId: Int): Result<Unit> = requests.declineRequest(requestId)
+    suspend fun cancelRequest(requestId: Int): Result<Unit> = requests.cancelRequest(requestId)
 
-    suspend fun approveRequest(requestId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.approveRequest(requestId)
-        invalidateDetailsCache()
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Approve failed"), it) }
+    suspend fun reportIssue(tmdbId: Int, mediaType: MediaType, issueType: SeerrIssueType, message: String): Result<Unit> =
+        requests.reportIssue(tmdbId, mediaType, issueType, message)
 
-    suspend fun declineRequest(requestId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.declineRequest(requestId)
-        invalidateDetailsCache()
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Decline failed"), it) }
+    suspend fun loadActiveDownloadCount(): Int = requests.loadActiveDownloadCount()
 
-    suspend fun cancelRequest(requestId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.deleteRequest(requestId)
-        invalidateDetailsCache()
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Cancel failed"), it) }
-
-    suspend fun reportIssue(
-        tmdbId: Int,
-        mediaType: MediaType,
-        issueType: SeerrIssueType,
-        message: String
-    ): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        val seerrMediaId = if (mediaType == MediaType.MOVIE) {
-            seerrApi.getMovieDetails(tmdbId, language = metaLang).mediaInfo?.id
-        } else {
-            seerrApi.getTvDetails(tmdbId, language = metaLang).mediaInfo?.id
-        } ?: error("This item does not have an active Seerr media record yet")
-
-        seerrApi.createIssue(
-            SeerrCreateIssueBody(
-                issueType = issueType.code,
-                message = message.trim().ifBlank { issueType.label },
-                mediaId = seerrMediaId
-            )
-        )
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Failed to report issue"), it) }
-
-    /**
-     * Number of requests that are pending/processing or downloading (Home's nav badge). Same rule as
-     * counting [loadRequestsHub] results, but from the single requests page: the request's `media`
-     * already carries status + downloadStatus, so the per-request title/poster detail lookups
-     * (up to 50 extra Seerr calls) are skipped.
-     */
-    suspend fun loadActiveDownloadCount(): Int {
-        if (!isSeerrEnabled) return 0
-        val page = runCatchingCancellable {
-            seerrApi.getRequests(take = 50, skip = 0, filter = "all", sort = "added")
-        }.getOrNull() ?: return 0
-        return page.results.count { req ->
-            if (req.status == 3) return@count false
-            val downloads = if (req.is4k) req.media?.downloadStatus4k else req.media?.downloadStatus
-            DownloadProgressParser.parse(downloads.orEmpty(), is4k = req.is4k) != null ||
-                AvailabilityTier.fromSeerrCode(
-                    if (req.is4k) req.media?.status4k else req.media?.status
-                ).isRequestedOrDownloading
-        }
-    }
-
-    private data class RequestTitleInfo(
-        val title: String,
-        val posterPath: String?,
-        val backdropPath: String?,
-        val releaseDate: String?,
-        val homeReleaseDate: String?,
-        val isUnreleased: Boolean,
-        val isTheatricalOnly: Boolean,
-        val atMs: Long
-    )
-
-    /**
-     * Title / artwork per requested title. The Requests screen polls every 15 s; without this each
-     * poll made one Seerr details call per request (~50) on top of the list.
-     */
-    private val requestTitleCache = java.util.concurrent.ConcurrentHashMap<String, RequestTitleInfo>()
-
-    private fun putRequestTitleCache(key: String, value: RequestTitleInfo) {
-        if (requestTitleCache.size >= 500) {
-            val now = System.currentTimeMillis()
-            requestTitleCache.entries.removeIf { now - it.value.atMs >= REQUEST_TITLE_TTL_MS }
-            if (requestTitleCache.size >= 500) {
-                val oldestKey = requestTitleCache.entries.minByOrNull { it.value.atMs }?.key
-                if (oldestKey != null) requestTitleCache.remove(oldestKey)
-            }
-        }
-        requestTitleCache[key] = value
-    }
-
-    /** A request's media status only, from the single requests page (no per-title lookups). */
+    /** A request's media status, retaining the existing public catalog API. */
     data class RequestStatus(val requestId: Int, val mediaStatus: AvailabilityTier)
 
-    /**
-     * The status of the latest requests with one Seerr call. The background "request is ready"
-     * check uses this first and only loads titles / posters (and the library index) for the few
-     * requests that actually became available.
-     */
-    suspend fun loadRequestStatuses(): Result<List<RequestStatus>> = runCatchingCancellable {
-        if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
-        seerrApi.getRequests(take = 50, skip = 0, filter = "all", sort = "added").results.map { req ->
-            RequestStatus(
-                requestId = req.id,
-                mediaStatus = AvailabilityTier.fromSeerrCode(if (req.is4k) req.media?.status4k else req.media?.status)
-            )
-        }
-    }
+    suspend fun loadRequestStatuses(): Result<List<RequestStatus>> =
+        requests.loadRequestStatuses().map { statuses -> statuses.map { RequestStatus(it.requestId, it.mediaStatus) } }
 
-    /** [onlyRequestIds]: look up titles / posters for just these requests (null = all). */
-    suspend fun loadRequestsHub(
-        onlyRequestIds: Set<Int>? = null,
-        take: Int = 50,
-        skip: Int = 0
-    ): Result<List<MediaRequestSummary>> = runCatchingCancellable {
-        if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
-        val page = seerrApi.getRequests(take = take, skip = skip, filter = "all", sort = "added")
-        val wanted = if (onlyRequestIds == null) page.results else page.results.filter { it.id in onlyRequestIds }
-        val today = LocalDate.now()
-        val detailPermits = kotlinx.coroutines.sync.Semaphore(8)
-        coroutineScope {
-            wanted.map { req ->
-                async {
-                    val tmdbId = req.media?.tmdbId ?: 0
-                    val isMovie = when (req.media?.mediaType?.lowercase()) {
-                        "movie" -> true
-                        "tv" -> false
-                        else -> req.seasons.isEmpty() && (req.media?.tvdbId == null)
-                    }
-                    val type = if (isMovie) MediaType.MOVIE else MediaType.SERIES
-                    var title = "#${req.id}"
-                    var posterPath: String? = null
-                    var backdropPath: String? = null
-                    var releaseDate: String? = null
-                    var homeReleaseDate: String? = null
-                    var isUnreleased = false
-                    var isTheatricalOnly = false
-                    var downloadProgress = if (req.is4k) {
-                        DownloadProgressParser.parse(req.media?.downloadStatus4k.orEmpty(), is4k = true)
-                    } else {
-                        DownloadProgressParser.parse(req.media?.downloadStatus.orEmpty(), is4k = false)
-                    }
+    suspend fun loadRequestsHub(onlyRequestIds: Set<Int>? = null, take: Int = 50, skip: Int = 0): Result<List<MediaRequestSummary>> =
+        requests.loadRequestsHub(onlyRequestIds, take, skip)
 
-                    val processing = AvailabilityTier.fromSeerrCode(
-                        if (req.is4k) req.media?.status4k else req.media?.status
-                    ) == AvailabilityTier.PROCESSING
-                    val cacheKey = "${type.name}_${tmdbId}_$metaLang"
-                    val cached = requestTitleCache[cacheKey]
-                        ?.takeIf { System.currentTimeMillis() - it.atMs < REQUEST_TITLE_TTL_MS }
-                    if (cached != null) {
-                        title = cached.title
-                        posterPath = cached.posterPath
-                        backdropPath = cached.backdropPath
-                        releaseDate = cached.releaseDate
-                        homeReleaseDate = cached.homeReleaseDate
-                        isUnreleased = cached.isUnreleased
-                        isTheatricalOnly = cached.isTheatricalOnly
-                    }
-                    // Details are still fetched for a download in progress whose request carries no
-                    // download status (they hold it in mediaInfo). Bounded to 8 concurrent lookups
-                    // so a 50-item cold page does not flood Seerr.
-                    if (tmdbId > 0 && (cached == null || (processing && downloadProgress == null))) {
-                        detailPermits.withPermit {
-                            if (type == MediaType.MOVIE) {
-                                runCatchingCancellable { seerrApi.getMovieDetails(tmdbId, language = metaLang) }.getOrNull()?.let { m ->
-                                    title = m.title
-                                    posterPath = m.posterPath
-                                    backdropPath = m.backdropPath
-                                    releaseDate = m.releaseDate?.takeIf { it.isNotBlank() }
-                                    val homeRelease = MovieReleaseClassifier.homeReleaseDate(m)
-                                    homeReleaseDate = homeRelease?.date?.toString()
-                                    isUnreleased = UpcomingDateFormatter.isFutureDate(m.releaseDate, today)
-                                    isTheatricalOnly = !isUnreleased && !MovieReleaseClassifier.isAvailableAtHome(m, today)
-                                    if (downloadProgress == null) {
-                                        val list = if (req.is4k) m.mediaInfo?.downloadStatus4k else m.mediaInfo?.downloadStatus
-                                        downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
-                                    }
-                                }
-                            } else {
-                                runCatchingCancellable { seerrApi.getTvDetails(tmdbId, language = metaLang) }.getOrNull()?.let { tv ->
-                                    title = tv.name
-                                    posterPath = tv.posterPath
-                                    backdropPath = tv.backdropPath
-                                    releaseDate = tv.firstAirDate?.takeIf { it.isNotBlank() }
-                                    isUnreleased = UpcomingDateFormatter.isFutureDate(tv.firstAirDate, today)
-                                    isTheatricalOnly = false
-                                    if (downloadProgress == null) {
-                                        val list = if (req.is4k) tv.mediaInfo?.downloadStatus4k else tv.mediaInfo?.downloadStatus
-                                        downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
-                                    }
-                                }
-                            }
-                            if (title != "#${req.id}") {
-                                putRequestTitleCache(
-                                    cacheKey,
-                                    RequestTitleInfo(
-                                        title = title,
-                                        posterPath = posterPath,
-                                        backdropPath = backdropPath,
-                                        releaseDate = releaseDate,
-                                        homeReleaseDate = homeReleaseDate,
-                                        isUnreleased = isUnreleased,
-                                        isTheatricalOnly = isTheatricalOnly,
-                                        atMs = System.currentTimeMillis()
-                                    )
-                                )
-                            }
-                        }
-                    }
+    suspend fun loadSeerrIssues(take: Int = 50, skip: Int = 0): Result<List<SeerrIssueSummary>> =
+        requests.loadSeerrIssues(take, skip)
 
-                    val mediaStatus = AvailabilityTier.fromSeerrCode(
-                        if (req.is4k) req.media?.status4k else req.media?.status
-                    )
+    suspend fun resolveSeerrIssue(issueId: Int): Result<Unit> = requests.resolveSeerrIssue(issueId)
+    suspend fun reopenSeerrIssue(issueId: Int): Result<Unit> = requests.reopenSeerrIssue(issueId)
 
-                    MediaRequestSummary(
-                        requestId = req.id,
-                        tmdbId = tmdbId,
-                        mediaType = type,
-                        title = title,
-                        posterUrl = MediaImageUrls.tmdbPoster(posterPath),
-                        backdropUrl = MediaImageUrls.tmdbBackdrop(backdropPath),
-                        is4k = req.is4k,
-                        requestStatus = req.status,
-                        mediaStatus = mediaStatus,
-                        requestedBy = req.requestedBy?.displayName
-                            ?: req.requestedBy?.jellyfinUsername
-                            ?: req.requestedBy?.username
-                            ?: strings.homeProfileFallback,
-                        createdAt = req.createdAt.orEmpty(),
-                        downloadProgress = downloadProgress,
-                        requestedByJellyfinUsername = req.requestedBy?.jellyfinUsername,
-                        releaseDate = releaseDate,
-                        homeReleaseDate = homeReleaseDate,
-                        isUnreleased = isUnreleased,
-                        isTheatricalOnly = isTheatricalOnly
-                    )
-                }
-            }.map { it.await() }
-        }
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, strings.requestsLoadFailed), it) }
-
-    suspend fun loadSeerrIssues(take: Int = 50, skip: Int = 0): Result<List<SeerrIssueSummary>> = runCatchingCancellable {
-        if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
-        val page = seerrApi.getIssues(take = take, skip = skip, filter = "all", sort = "added")
-        val detailPermits = kotlinx.coroutines.sync.Semaphore(8)
-        coroutineScope {
-            page.results.map { issue ->
-                async {
-                    val tmdbId = issue.media?.tmdbId ?: 0
-                    val isMovie = when (issue.media?.mediaType?.lowercase()) {
-                        "movie" -> true
-                        "tv" -> false
-                        else -> issue.media?.tvdbId == null
-                    }
-                    val type = if (isMovie) MediaType.MOVIE else MediaType.SERIES
-                    var title = "#${issue.id}"
-                    var posterPath: String? = null
-                    var backdropPath: String? = null
-                    val cacheKey = "${type.name}_${tmdbId}_$metaLang"
-                    val cached = requestTitleCache[cacheKey]
-                        ?.takeIf { System.currentTimeMillis() - it.atMs < REQUEST_TITLE_TTL_MS }
-                    if (cached != null) {
-                        title = cached.title
-                        posterPath = cached.posterPath
-                        backdropPath = cached.backdropPath
-                    } else if (tmdbId > 0) {
-                        detailPermits.withPermit {
-                            if (type == MediaType.MOVIE) {
-                                runCatchingCancellable { seerrApi.getMovieDetails(tmdbId, language = metaLang) }.getOrNull()?.let { m ->
-                                    title = m.title
-                                    posterPath = m.posterPath
-                                    backdropPath = m.backdropPath
-                                }
-                            } else {
-                                runCatchingCancellable { seerrApi.getTvDetails(tmdbId, language = metaLang) }.getOrNull()?.let { tv ->
-                                    title = tv.name
-                                    posterPath = tv.posterPath
-                                    backdropPath = tv.backdropPath
-                                }
-                            }
-                        }
-                    }
-                    SeerrIssueSummary(
-                        issueId = issue.id,
-                        tmdbId = tmdbId,
-                        mediaType = type,
-                        title = title,
-                        posterUrl = MediaImageUrls.tmdbPoster(posterPath),
-                        backdropUrl = MediaImageUrls.tmdbBackdrop(backdropPath),
-                        issueType = SeerrIssueType.fromCode(issue.issueType),
-                        isResolved = issue.status == 2,
-                        message = issue.comments.firstOrNull()?.message?.takeIf { it.isNotBlank() }
-                            ?: SeerrIssueType.fromCode(issue.issueType).label,
-                        reportedBy = issue.createdBy?.displayName
-                            ?: issue.createdBy?.jellyfinUsername
-                            ?: issue.createdBy?.username
-                            ?: strings.homeProfileFallback,
-                        reportedByJellyfinUsername = issue.createdBy?.jellyfinUsername,
-                        createdAt = issue.createdAt.orEmpty()
-                    )
-                }
-            }.map { it.await() }
-        }
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, strings.requestsLoadFailed), it) }
-
-    suspend fun resolveSeerrIssue(issueId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.resolveIssue(issueId)
-        Unit
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Resolve issue failed"), it) }
-
-    suspend fun reopenSeerrIssue(issueId: Int): Result<Unit> = runCatchingCancellable {
-        check(isSeerrEnabled) { "Seerr is not configured" }
-        seerrApi.reopenIssue(issueId)
-        Unit
-    }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Reopen issue failed"), it) }
-
-    suspend fun loadLiveTvChannelsAndPrograms(userId: String): List<LiveTvChannel> = coroutineScope {
-        val nowInstant = Instant.now()
-        val minEndIso = DateTimeFormatter.ISO_INSTANT.format(nowInstant)
-        val maxStartIso = DateTimeFormatter.ISO_INSTANT.format(nowInstant.plusSeconds(36L * 3600L))
-        val channelsDeferred = async {
-            runCatchingCancellable {
-                jellyfinApi.getLiveTvChannels(userId = userId, enableFavoriteSorting = true).items
-            }.getOrDefault(emptyList())
-        }
-        // One request is sorted by start time across *all* channels, so a single page of a
-        // few hundred programmes only covers the first few hours on a large lineup. Page
-        // through the whole 36-hour window. The cap grows with the lineup (a fixed cap left
-        // the later hours empty on every channel of a big guide) but stays bounded, so a huge
-        // IPTV guide can't run forever or exhaust memory.
-        suspend fun page(startIndex: Int, withTotal: Boolean) = runCatchingCancellable {
-            jellyfinApi.getLiveTvPrograms(
-                userId = userId,
-                hasAired = false,
-                limit = LIVE_TV_PROGRAM_PAGE,
-                startIndex = startIndex.takeIf { it > 0 },
-                minEndDate = minEndIso,
-                maxStartDate = maxStartIso,
-                sortBy = "StartDate",
-                enableTotalRecordCount = withTotal
-            )
-        }.getOrNull()
-        // The first page (it brings the total) goes out alongside the channel list.
-        val firstPageDeferred = async { page(0, withTotal = true) }
-        val channels = channelsDeferred.await()
-        val programs = run {
-            val first = firstPageDeferred.await() ?: return@run emptyList<JellyfinItemDto>()
-            val collected = first.items.toMutableList()
-            if (first.items.size >= LIVE_TV_PROGRAM_PAGE) {
-                val cap = liveTvProgramCap(channels.size)
-                val end = minOf(first.totalRecordCount, cap)
-                if (end > first.items.size) {
-                    // The rest in parallel, a few requests at a time.
-                    val gate = Semaphore(LIVE_TV_PROGRAM_PARALLEL_PAGES)
-                    (first.items.size until end step LIVE_TV_PROGRAM_PAGE)
-                        .map { start -> async { gate.withPermit { page(start, withTotal = false)?.items.orEmpty() } } }
-                        .awaitAll()
-                        .forEach { collected += it }
-                } else {
-                    // No usable total: page on one by one, as before.
-                    var startIndex = first.items.size
-                    while (startIndex < cap) {
-                        val items = page(startIndex, withTotal = false)?.items ?: break
-                        collected += items
-                        if (items.size < LIVE_TV_PROGRAM_PAGE) break
-                        startIndex += items.size
-                    }
-                }
-            }
-            collected.distinctBy { it.id }
-        }
-        val programsByChannel = programs.groupBy { it.channelId }
-        val base = jfBaseUrl
-        val nowMs = nowInstant.toEpochMilli()
-        // Fallback label only: the guide formats start/end itself with the TV's 12/24-hour
-        // setting (this layer has no Context). Localized short time, never a fixed "HH:mm".
-        val timeFmt = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-            .withLocale(Locale.forLanguageTag(prefs.cachedUiLanguage.ifBlank { "en" }))
-            .withZone(ZoneId.systemDefault())
-
-        channels.map { ch ->
-            val progList = programsByChannel[ch.id].orEmpty().map { p ->
-                val startMs = parseIsoMillis(p.startDate)
-                val endMs = parseIsoMillis(p.endDate)
-                val range = if (startMs > 0L && endMs > 0L) {
-                    "${timeFmt.format(Instant.ofEpochMilli(startMs))} - ${timeFmt.format(Instant.ofEpochMilli(endMs))}"
-                } else ""
-                val (imageUrl, landscape) = liveTvProgramImage(base, p.id, p.imageTags)
-                LiveTvProgram(
-                    id = p.id,
-                    title = p.name,
-                    overview = p.overview,
-                    startMs = startMs,
-                    endMs = endMs,
-                    timeRangeLabel = range,
-                    isSeries = p.isSeries,
-                    isMovie = p.isMovie,
-                    isSports = p.isSports,
-                    isNews = p.isNews,
-                    isKids = p.isKids,
-                    imageUrl = imageUrl,
-                    imageIsLandscape = landscape,
-                    episodeTitle = p.episodeTitle?.takeIf { it.isNotBlank() && !it.equals(p.name, ignoreCase = true) },
-                    seasonNumber = p.parentIndexNumber,
-                    episodeNumber = p.indexNumber,
-                    genres = p.genres,
-                    officialRating = p.officialRating?.takeIf { it.isNotBlank() },
-                    productionYear = p.productionYear,
-                    isLive = p.isLive,
-                    isPremiere = p.isPremiere,
-                    isRepeat = p.isRepeat
-                )
-            }.sortedBy { it.startMs }
-
-            val embeddedCurrent = ch.currentProgram?.let { cp ->
-                // The paged guide has the same programme with richer data (genres, art).
-                progList.firstOrNull { it.id == cp.id }
-            } ?: ch.currentProgram?.let { cp ->
-                val sMs = parseIsoMillis(cp.startDate)
-                val eMs = parseIsoMillis(cp.endDate)
-                val range = if (sMs > 0L && eMs > 0L) {
-                    "${timeFmt.format(Instant.ofEpochMilli(sMs))} - ${timeFmt.format(Instant.ofEpochMilli(eMs))}"
-                } else ""
-                val (imageUrl, landscape) = liveTvProgramImage(base, cp.id, cp.imageTags)
-                LiveTvProgram(
-                    id = cp.id,
-                    title = cp.name ?: "Live Broadcast",
-                    overview = cp.overview,
-                    startMs = sMs,
-                    endMs = eMs,
-                    timeRangeLabel = range,
-                    isSeries = cp.isSeries,
-                    isMovie = cp.isMovie,
-                    isSports = cp.isSports,
-                    isNews = cp.isNews,
-                    isKids = cp.isKids,
-                    imageUrl = imageUrl,
-                    imageIsLandscape = landscape,
-                    episodeTitle = cp.episodeTitle?.takeIf { it.isNotBlank() && !it.equals(cp.name, ignoreCase = true) },
-                    seasonNumber = cp.parentIndexNumber,
-                    episodeNumber = cp.indexNumber,
-                    genres = cp.genres,
-                    officialRating = cp.officialRating?.takeIf { it.isNotBlank() },
-                    isLive = cp.isLive,
-                    isPremiere = cp.isPremiere,
-                    isRepeat = cp.isRepeat
-                )
-            }
-            val current = embeddedCurrent
-                ?: progList.firstOrNull { nowMs in it.startMs..it.endMs }
-                ?: progList.firstOrNull()
-            val next = progList.firstOrNull { it.startMs > (current?.startMs ?: nowMs) }
-            val mergedPrograms = buildList {
-                if (current != null && progList.none { it.id == current.id }) add(current)
-                addAll(progList)
-            }.sortedBy { it.startMs }
-
-            LiveTvChannel(
-                id = ch.id,
-                number = ch.channelNumber,
-                name = ch.name,
-                logoUrl = primaryImage(base, ch.id, 300),
-                currentProgram = current,
-                nextProgram = next,
-                programs = mergedPrograms,
-                isFavorite = ch.userData?.isFavorite == true,
-                groups = ch.tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            )
-        }
-    }
-
-    /** Guide artwork for a programme: its landscape Thumb when there is one, else its Primary. */
-    private fun liveTvProgramImage(homeBase: String, programId: String, imageTags: Map<String, String>): Pair<String?, Boolean> {
-        if (programId.isBlank()) return null to false
-        val base = imageBase(programId, homeBase).trim().trimEnd('/')
-        if (base.isBlank()) return null to false
-        val raw = ServerScopedId.rawOf(programId)
-        return when {
-            imageTags.containsKey("Thumb") ->
-                "$base/Items/$raw/Images/Thumb?maxWidth=640&quality=80&tag=${imageTags["Thumb"]}" to true
-            imageTags.containsKey("Primary") ->
-                "$base/Items/$raw/Images/Primary?maxWidth=640&quality=80&tag=${imageTags["Primary"]}" to false
-            else -> null to false
-        }
-    }
+    suspend fun loadLiveTvChannelsAndPrograms(userId: String): List<LiveTvChannel> =
+        liveTv.loadLiveTvChannelsAndPrograms(userId)
 
     suspend fun toggleLiveTvChannelFavorite(userId: String, channelId: String, favorite: Boolean): Result<Unit> =
-        runCatchingCancellable {
-            val rawId = ServerScopedId.rawOf(channelId)
-            if (favorite) jellyfinApi.addFavorite(userId, rawId)
-            else jellyfinApi.removeFavorite(userId, rawId)
-        }
+        liveTv.toggleLiveTvChannelFavorite(userId, channelId, favorite)
 
     /**
      * Resolves an ambient theme song audio URL for [itemId] (via Jellyfin's `/Items/{id}/ThemeSongs`),
@@ -4245,13 +3694,6 @@ class UnifiedCatalogRepository @Inject constructor(
         val total = if (finished) state.emitted
         else maxOf(state.emitted + 1, state.streams.sumOf { it.total } - state.duplicates)
         LibraryPage(items.map { mapJellyfinItem(it) }, total)
-    }
-
-    private fun parseIsoMillis(iso: String?): Long {
-        if (iso.isNullOrBlank()) return 0L
-        return runCatchingCancellable { Instant.parse(iso).toEpochMilli() }
-            .recoverCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
-            .getOrDefault(0L)
     }
 
     /** Appends the image tag so Jellyfin serves the image with long-lived cache headers. */
@@ -5243,7 +4685,6 @@ class UnifiedCatalogRepository @Inject constructor(
     }
 
     companion object {
-        private const val REQUEST_TITLE_TTL_MS = 6L * 60 * 60 * 1000
         private const val OVERVIEW_BACKFILL_LIMIT = 60
         private const val LIBRARY_ROWS_OVERVIEW_LIMIT = 90
         private const val SEEDS_TO_EXPAND = 6
@@ -5259,25 +4700,7 @@ class UnifiedCatalogRepository @Inject constructor(
         internal const val TOP_PICKS_FOR_PREFIX = "Top Picks for "
         internal const val DIRECTED_BY_PREFIX = "Directed by "
         internal const val STARRING_PREFIX = "Starring "
-        /** Live TV guide: programmes per request, and the most fetched for the 36-hour window. */
-        private const val LIVE_TV_PROGRAM_PAGE = 1000
-        /** At least this many programmes, whatever the lineup (the old fixed cap). */
-        private const val LIVE_TV_PROGRAM_MIN = 12_000
-        /**
-         * Budget per channel for 36 hours: 72 half-hour slots, doubled for lineups with short
-         * programmes (news bulletins, kids' shorts).
-         */
-        private const val LIVE_TV_PROGRAMS_PER_CHANNEL = 150
-        /** Hard ceiling, so a huge IPTV guide stays within memory. */
-        private const val LIVE_TV_PROGRAM_MAX = 50_000
-        /** Guide pages fetched at once. */
-        private const val LIVE_TV_PROGRAM_PARALLEL_PAGES = 4
-
-        /** How many guide programmes to fetch for a lineup of [channelCount] channels. */
-        internal fun liveTvProgramCap(channelCount: Int): Int =
-            (channelCount.coerceAtLeast(0).toLong() * LIVE_TV_PROGRAMS_PER_CHANNEL)
-                .coerceIn(LIVE_TV_PROGRAM_MIN.toLong(), LIVE_TV_PROGRAM_MAX.toLong())
-                .toInt()
+        internal fun liveTvProgramCap(channelCount: Int): Int = JellyfinLiveTvRepository.liveTvProgramCap(channelCount)
 
         // Several servers
         private val HOME_SERVER = JellyfinServer(id = ServerScopedId.HOME, isHome = true)
