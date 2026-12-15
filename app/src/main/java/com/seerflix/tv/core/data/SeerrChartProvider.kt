@@ -22,7 +22,7 @@ class SeerrChartProvider @Inject constructor(private val seerrApi: SeerrApi) {
     private class Lookup(val card: Card?)
     private class Cached(val card: Card, val created: Long = System.nanoTime())
 
-    private val cache = LinkedHashMap<Key, Cached>()
+    private val cache = BoundedCache<Key, Cached>(CAPACITY)
     private val pending = ConcurrentHashMap<Key, CompletableDeferred<Lookup?>>()
 
     // A cancelled owner releases its waiters to elect one replacement. Cancelling a waiter
@@ -42,22 +42,14 @@ class SeerrChartProvider @Inject constructor(private val seerrApi: SeerrApi) {
     private suspend fun load(key: Key, mine: CompletableDeferred<Lookup?>): Card? {
         var outcome: Lookup? = null
         try {
-            val cached = synchronized(cache) { cache[key] }
+            val cached = cache[key]
             val card = cached?.takeIf { System.nanoTime() - it.created < TTL_NANOS }?.card
-                ?: runCatchingCancellable { fetch(key) }.getOrNull()?.also { remember(key, it) }
+                ?: runCatchingCancellable { fetch(key) }.getOrNull()?.also { cache[key] = Cached(it) }
             outcome = Lookup(card)
             return card
         } finally {
             pending.remove(key, mine)
             mine.complete(outcome)
-        }
-    }
-
-    private fun remember(key: Key, card: Card) {
-        synchronized(cache) {
-            cache.remove(key)
-            cache[key] = Cached(card)
-            if (cache.size > CAPACITY) cache.remove(cache.keys.first())
         }
     }
 
