@@ -9,7 +9,9 @@ import com.seerflix.tv.core.network.JellyfinMediaSourceDto
 internal object JellyfinStreamPolicy {
     fun resolveRelativeJellyfinUrl(base: String, rawPath: String, token: String): String {
         val cleanBase = base.trim().trimEnd('/')
-        val fullUrl = if (rawPath.startsWith("http://", ignoreCase = true) || rawPath.startsWith("https://", ignoreCase = true)) {
+        val fullUrl = if (rawPath.startsWith("http://", ignoreCase = true) ||
+            rawPath.startsWith("https://", ignoreCase = true)
+        ) {
             rawPath
         } else {
             "$cleanBase/${rawPath.trimStart('/')}"

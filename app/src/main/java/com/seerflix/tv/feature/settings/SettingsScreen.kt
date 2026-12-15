@@ -355,7 +355,9 @@ fun SettingsScreen(
                         }
                     }
                 }
-                val idx = SUBTITLE_LANGUAGE_CHOICES.indexOfFirst { it.first == profile.preferredSubtitleLang }.coerceAtLeast(
+                val idx = SUBTITLE_LANGUAGE_CHOICES.indexOfFirst {
+                    it.first == profile.preferredSubtitleLang
+                }.coerceAtLeast(
                     0
                 )
                 ChoiceRow(
@@ -411,7 +413,9 @@ fun SettingsScreen(
                 ChoiceRow(
                     title = strings.settingsSubtitleSize,
                     options = options,
-                    selectedIndex = SUBTITLE_SIZES.indexOfFirst { kotlin.math.abs(it - profile.subtitleFontScale) < 0.05f },
+                    selectedIndex = SUBTITLE_SIZES.indexOfFirst {
+                        kotlin.math.abs(it - profile.subtitleFontScale) < 0.05f
+                    },
                     onSelect = { viewModel.setSubtitleSize(SUBTITLE_SIZES[it]) }
                 )
             }
@@ -438,7 +442,9 @@ fun SettingsScreen(
                 ChoiceRow(
                     title = strings.settingsSubtitleBackground,
                     options = options,
-                    selectedIndex = SUBTITLE_BACKGROUNDS.indexOfFirst { kotlin.math.abs(it - profile.subtitleBackgroundAlpha) < 0.05f },
+                    selectedIndex = SUBTITLE_BACKGROUNDS.indexOfFirst {
+                        kotlin.math.abs(it - profile.subtitleBackgroundAlpha) < 0.05f
+                    },
                     onSelect = { viewModel.setSubtitleBackground(SUBTITLE_BACKGROUNDS[it]) }
                 )
             }
@@ -480,7 +486,9 @@ fun SettingsScreen(
                 ChoiceRow(
                     title = strings.settingsTextSizeTitle,
                     options = listOf(strings.sizeMedium, strings.sizeLarge, strings.sizeExtraLarge),
-                    selectedIndex = UI_TEXT_SCALES.indexOfFirst { kotlin.math.abs(it - profile.uiTextScale) < 0.05f }.coerceAtLeast(
+                    selectedIndex = UI_TEXT_SCALES.indexOfFirst {
+                        kotlin.math.abs(it - profile.uiTextScale) < 0.05f
+                    }.coerceAtLeast(
                         0
                     ),
                     onSelect = { viewModel.setUiTextScale(UI_TEXT_SCALES[it]) }
@@ -629,7 +637,8 @@ fun SettingsScreen(
             item(key = "section_other_servers") { SectionHeader(strings.serversSection) }
             state.servers.forEach { status ->
                 val server = status.server
-                val needsSignIn = status.health == ServerHealth.AUTH_REQUIRED || status.health == ServerHealth.NOT_SIGNED_IN
+                val needsSignIn = status.health == ServerHealth.AUTH_REQUIRED ||
+                    status.health == ServerHealth.NOT_SIGNED_IN
                 item(key = "server_${server.id}") {
                     val statusText = when (status.health) {
                         ServerHealth.ONLINE -> "${strings.serverStatusOnline.format(

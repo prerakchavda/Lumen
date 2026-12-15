@@ -65,7 +65,10 @@ internal class PlayerLiveChannelCoordinator(
     ): Boolean {
         val cleaned = number.trim()
         if (cleaned.isEmpty()) return false
-        val match = com.seerflix.tv.core.data.LiveTvEpgHelper.channelForNumber(uiStateFlow.value.liveTvChannels, cleaned)
+        val match = com.seerflix.tv.core.data.LiveTvEpgHelper.channelForNumber(
+            uiStateFlow.value.liveTvChannels,
+            cleaned
+        )
         if (match == null) {
             showFeedback(strings.liveNoChannelNumber.format(cleaned))
             return false
@@ -92,13 +95,19 @@ internal class PlayerLiveChannelCoordinator(
         uiStateFlow.update { it.copy(channelBannerChannelId = channelId) }
         channelBannerJob = scope.launch {
             delay(CHANNEL_BANNER_MS)
-            uiStateFlow.update { if (it.channelBannerChannelId == channelId) it.copy(channelBannerChannelId = null) else it }
+            uiStateFlow.update {
+                if (it.channelBannerChannelId == channelId) it.copy(channelBannerChannelId = null) else it
+            }
         }
     }
 
     fun hideChannelBanner() {
         channelBannerJob?.cancel()
-        if (uiStateFlow.value.channelBannerChannelId != null) uiStateFlow.update { it.copy(channelBannerChannelId = null) }
+        if (uiStateFlow.value.channelBannerChannelId != null) {
+            uiStateFlow.update {
+                it.copy(channelBannerChannelId = null)
+            }
+        }
     }
 
     fun rememberRecentChannel(profileId: String, channelId: String) {

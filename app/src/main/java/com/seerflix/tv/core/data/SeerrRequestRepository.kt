@@ -302,7 +302,8 @@ internal class SeerrRequestRepository(
                                     val homeRelease = MovieReleaseClassifier.homeReleaseDate(m)
                                     homeReleaseDate = homeRelease?.date?.toString()
                                     isUnreleased = UpcomingDateFormatter.isFutureDate(m.releaseDate, today)
-                                    isTheatricalOnly = !isUnreleased && !MovieReleaseClassifier.isAvailableAtHome(m, today)
+                                    isTheatricalOnly = !isUnreleased &&
+                                        !MovieReleaseClassifier.isAvailableAtHome(m, today)
                                     if (downloadProgress == null) {
                                         val list = if (req.is4k) m.mediaInfo?.downloadStatus4k else m.mediaInfo?.downloadStatus
                                         downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)

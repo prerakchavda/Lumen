@@ -139,7 +139,10 @@ class SearchViewModel @Inject constructor(
                         val program = channel.programs.firstOrNull { it.startMs <= time && time < it.endMs }
                             ?: channel.currentProgram?.takeIf { it.endMs == 0L || it.endMs > time }
                         if (channel.name.contains(query, true) || program?.title?.contains(query, true) == true) {
-                            SourceHit(listOfNotNull(channel.name, program?.title).joinToString(" · "), channelId = channel.id)
+                            SourceHit(
+                                listOfNotNull(channel.name, program?.title).joinToString(" · "),
+                                channelId = channel.id
+                            )
                         } else {
                             null
                         }

@@ -345,7 +345,8 @@ fun LibraryScreen(
                                 forcePortrait = true,
                                 modifier = when {
                                     index == 0 -> Modifier.focusRequester(firstItemFocus)
-                                    state.focusTargetId != null && item.jellyfinId == state.focusTargetId -> Modifier.focusRequester(
+                                    state.focusTargetId != null &&
+                                        item.jellyfinId == state.focusTargetId -> Modifier.focusRequester(
                                         restoreFocus
                                     )
                                     else -> Modifier

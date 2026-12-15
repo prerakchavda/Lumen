@@ -211,7 +211,10 @@ class LibraryViewModel @Inject constructor(
                 pick(state.filter.jellyfinFilter)
             }
             _uiState.update {
-                it.copy(surprisePicking = false, surpriseMessage = if (choice == null) strings.librarySurpriseNothing else null)
+                it.copy(
+                    surprisePicking = false,
+                    surpriseMessage = if (choice == null) strings.librarySurpriseNothing else null
+                )
             }
             choice?.let(onPick)
         }

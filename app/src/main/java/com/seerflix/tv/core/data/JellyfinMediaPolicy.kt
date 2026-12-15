@@ -44,7 +44,10 @@ internal object JellyfinMediaPolicy {
             } else if (maxChannels >= 6) badges += "5.1"
         }
 
-        if (subtitleStreams.any { it.isHearingImpaired || it.displayTitle.orEmpty().contains("SDH", ignoreCase = true) }) {
+        if (subtitleStreams.any {
+                it.isHearingImpaired || it.displayTitle.orEmpty().contains("SDH", ignoreCase = true)
+            }
+        ) {
             badges += "CC"
         } else if (subtitleStreams.isNotEmpty()) {
             badges += "Subtitles"

@@ -46,7 +46,12 @@ class LiveScoresTest {
           ]}]}]}
     """.trimIndent()
 
-    private fun program(title: String, startMs: Long = start - 15 * 60_000L, genres: List<String> = emptyList(), sports: Boolean = true) =
+    private fun program(
+        title: String,
+        startMs: Long = start - 15 * 60_000L,
+        genres: List<String> = emptyList(),
+        sports: Boolean = true
+    ) =
         LiveTvProgram(
             id = title,
             title = title,

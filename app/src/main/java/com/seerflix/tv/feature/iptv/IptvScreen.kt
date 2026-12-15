@@ -306,7 +306,11 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
         modifier = Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || state.section != IptvSection.LIVE || searchEditing) return@onPreviewKeyEvent false
+                if (event.type != KeyEventType.KeyDown || state.section != IptvSection.LIVE ||
+                    searchEditing
+                ) {
+                    return@onPreviewKeyEvent false
+                }
                 val digit = digitOf(event.key) ?: return@onPreviewKeyEvent false
                 if (typedNumber.length < 5) typedNumber += digit
                 true

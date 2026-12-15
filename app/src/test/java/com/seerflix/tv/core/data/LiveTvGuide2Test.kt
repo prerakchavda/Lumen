@@ -18,7 +18,13 @@ class LiveTvGuide2Test {
 
     private val hour = 3_600_000L
 
-    private fun channel(id: String, number: String?, current: LiveTvProgram? = null, fav: Boolean = false, groups: List<String> = emptyList()) =
+    private fun channel(
+        id: String,
+        number: String?,
+        current: LiveTvProgram? = null,
+        fav: Boolean = false,
+        groups: List<String> = emptyList()
+    ) =
         LiveTvChannel(
             id = id,
             number = number,
@@ -30,7 +36,13 @@ class LiveTvGuide2Test {
             groups = groups
         )
 
-    private fun program(id: String, sports: Boolean = false, movie: Boolean = false, news: Boolean = false, kids: Boolean = false) =
+    private fun program(
+        id: String,
+        sports: Boolean = false,
+        movie: Boolean = false,
+        news: Boolean = false,
+        kids: Boolean = false
+    ) =
         LiveTvProgram(
             id = id,
             title = id,

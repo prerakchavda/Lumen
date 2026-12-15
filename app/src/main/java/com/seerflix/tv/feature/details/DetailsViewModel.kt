@@ -222,7 +222,12 @@ class DetailsViewModel @Inject constructor(
             val profile = authRepository.activeProfileFlow.first()
             if (profile == null) {
                 _uiState.update {
-                    it.copy(item = null, isLoading = false, isRefining = false, errorMessage = strings.commonNoActiveProfile)
+                    it.copy(
+                        item = null,
+                        isLoading = false,
+                        isRefining = false,
+                        errorMessage = strings.commonNoActiveProfile
+                    )
                 }
                 return@launch
             }
@@ -347,7 +352,11 @@ class DetailsViewModel @Inject constructor(
                     launch(Dispatchers.IO) {
                         val saga = catalogRepository.loadCollectionSaga(activeUserId, colId, activeProfile = profile)
                         _uiState.update {
-                            it.copy(collectionSaga = saga?.let { s -> s.copy(items = s.items.distinctBy { p -> p.id }) })
+                            it.copy(
+                                collectionSaga = saga?.let { s ->
+                                    s.copy(items = s.items.distinctBy { p -> p.id })
+                                }
+                            )
                         }
                     }
                 }
@@ -587,14 +596,21 @@ class DetailsViewModel @Inject constructor(
             val episodes = runCatching { playbackManager.allSeriesEpisodes(activeUserId, seriesId) }
                 .getOrDefault(emptyList())
             if (episodes.isEmpty()) {
-                showInfoBanner(strings.playerErrorNoEpisodes.format(_uiState.value.item?.title.orEmpty()), isError = true)
+                showInfoBanner(
+                    strings.playerErrorNoEpisodes.format(_uiState.value.item?.title.orEmpty()),
+                    isError = true
+                )
                 return@launch
             }
             onQueue(
                 episodes.map { ep ->
                     com.seerflix.tv.core.player.QueueEntry(
                         itemId = ep.id,
-                        title = strings.episodeCodeTitle.format(ep.parentIndexNumber ?: 1, ep.indexNumber ?: 0, ep.name.orEmpty())
+                        title = strings.episodeCodeTitle.format(
+                            ep.parentIndexNumber ?: 1,
+                            ep.indexNumber ?: 0,
+                            ep.name.orEmpty()
+                        )
                     )
                 }
             )
@@ -760,19 +776,22 @@ class DetailsViewModel @Inject constructor(
                 when (item.mediaType) {
                     MediaType.MOVIE -> {
                         val copies = iptvRepository.findMovies(item.tmdbId, titles, year)
-                        val pick = copies.firstOrNull { c -> saved.any { it.key == "movies:${c.streamId}" } } ?: copies.firstOrNull()
+                        val pick = copies.firstOrNull { c -> saved.any { it.key == "movies:${c.streamId}" } }
+                            ?: copies.firstOrNull()
                         pick?.let { IptvDetailsLink(movie = it) }
                     }
                     MediaType.SERIES -> {
                         val copies = iptvRepository.findSeries(item.tmdbId, titles, year)
-                        val pick = copies.firstOrNull { c -> saved.any { it.seriesId == c.seriesId } } ?: copies.firstOrNull()
+                        val pick = copies.firstOrNull { c -> saved.any { it.seriesId == c.seriesId } }
+                            ?: copies.firstOrNull()
                         pick?.let { IptvDetailsLink(seriesId = it.seriesId) }
                     }
                     MediaType.EPISODE -> null
                 }
             }.getOrNull() ?: return@launch
             bookmarks.collect { entries ->
-                val pos = link.movie?.let { m -> entries.firstOrNull { it.key == "movies:${m.streamId}" }?.positionMs } ?: 0L
+                val pos = link.movie?.let { m -> entries.firstOrNull { it.key == "movies:${m.streamId}" }?.positionMs }
+                    ?: 0L
                 _uiState.update {
                     if (it.item?.tmdbId != item.tmdbId || it.item?.mediaType != item.mediaType) {
                         it
@@ -1095,7 +1114,12 @@ class DetailsViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     val s = strings
-                    val msg = if (err is PlaylistServerMismatchException) s.playlistWrongServer else err.message ?: s.playlistAddFailed
+                    val msg = if (err is PlaylistServerMismatchException) {
+                        s.playlistWrongServer
+                    } else {
+                        err.message
+                            ?: s.playlistAddFailed
+                    }
                     _uiState.update { it.copy(feedbackBanner = msg) }
                 }
         }
@@ -1113,7 +1137,12 @@ class DetailsViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     val s = strings
-                    val msg = if (err is PlaylistServerMismatchException) s.playlistWrongServer else err.message ?: s.playlistCreateFailed
+                    val msg = if (err is PlaylistServerMismatchException) {
+                        s.playlistWrongServer
+                    } else {
+                        err.message
+                            ?: s.playlistCreateFailed
+                    }
                     _uiState.update { it.copy(feedbackBanner = msg) }
                 }
         }
@@ -1222,7 +1251,11 @@ class DetailsViewModel @Inject constructor(
             ).onSuccess {
                 _uiState.update { cur ->
                     // The user may have switched seasons meanwhile: only touch the episodes marked.
-                    if (cur.selectedSeasonNumber != seasonNumber || cur.selectedSeasonKey != seasonKey) return@update cur
+                    if (cur.selectedSeasonNumber != seasonNumber ||
+                        cur.selectedSeasonKey != seasonKey
+                    ) {
+                        return@update cur
+                    }
                     cur.copy(
                         episodes = cur.episodes.map { ep ->
                             if (ep.id in episodeIdSet) {
@@ -1299,7 +1332,9 @@ class DetailsViewModel @Inject constructor(
                 item = refreshed.sharingWith(it.item),
                 // Keep the user's version choice if it still exists after the refresh.
                 selectedMediaSourceId = it.selectedMediaSourceId
-                    ?.takeIf { id -> refreshed.mediaVersions.isEmpty() || refreshed.mediaVersions.any { v -> v.id == id } }
+                    ?.takeIf { id ->
+                        refreshed.mediaVersions.isEmpty() || refreshed.mediaVersions.any { v -> v.id == id }
+                    }
                     ?: refreshed.mediaVersions.firstOrNull()?.id
             )
         }

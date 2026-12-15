@@ -302,7 +302,8 @@ internal object CrossServerMerge {
             "sortname" -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.sortName ?: it.name }
             "datecreated" -> compareBy { parseDateMs(it.dateCreated) ?: Long.MIN_VALUE }
             "premieredate" -> compareBy {
-                parseDateMs(it.premiereDate) ?: it.productionYear?.let { year -> (year - 1970L) * YEAR_MS } ?: Long.MIN_VALUE
+                parseDateMs(it.premiereDate) ?: it.productionYear?.let { year -> (year - 1970L) * YEAR_MS }
+                    ?: Long.MIN_VALUE
             }
             "communityrating" -> compareBy { it.communityRating ?: Double.NEGATIVE_INFINITY }
             // Random (or anything unknown): no meaningful order, the caller alternates servers.
@@ -412,7 +413,8 @@ internal object CrossServerMerge {
         // First Next Up candidate per canonical series.
         val nextUpBySeries = HashMap<String, JellyfinItemDto>(nextUpItems.size)
         for (candidate in nextUpItems) {
-            val canonicalSeries = candidate.seriesId?.takeIf { it.isNotBlank() }?.let { links.canonical(it) } ?: continue
+            val canonicalSeries = candidate.seriesId?.takeIf { it.isNotBlank() }?.let { links.canonical(it) }
+                ?: continue
             nextUpBySeries.putIfAbsent(canonicalSeries, candidate)
         }
 

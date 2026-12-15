@@ -165,7 +165,12 @@ class UnifiedCatalogRepositoryFeaturesTest {
         assertEquals(listOf("item_b"), jellyfinApi.markedUnplayed)
 
         jellyfinApi.userViews = listOf(
-            JellyfinItemDto(id = "lib_anime", name = "Anime Vault", type = "CollectionFolder", collectionType = "tvshows")
+            JellyfinItemDto(
+                id = "lib_anime",
+                name = "Anime Vault",
+                type = "CollectionFolder",
+                collectionType = "tvshows"
+            )
         )
         jellyfinApi.latestItems = listOf(
             JellyfinItemDto(id = "m1", name = "Kid Movie", type = "Movie", officialRating = "G"),

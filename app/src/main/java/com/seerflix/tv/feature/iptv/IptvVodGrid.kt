@@ -289,7 +289,8 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
                     fallbackImageUrl = fallbackPosters["series:${series.seriesId}"],
                     onNeedFallback = { viewModel.requestFallbackPoster(series) },
                     ratingBadge = series.rating?.let { "★ %.1f".format(it) },
-                    caption = series.releaseDate?.take(4)?.takeIf { it.isNotBlank() } ?: series.genre?.substringBefore(',')?.trim(),
+                    caption = series.releaseDate?.take(4)?.takeIf { it.isNotBlank() }
+                        ?: series.genre?.substringBefore(',')?.trim(),
                     placeholderIcon = Icons.Filled.VideoLibrary,
                     progress = null,
                     isFavorite = IptvRepository.favoriteKey(IptvSection.SERIES, series.seriesId) in state.favorites,

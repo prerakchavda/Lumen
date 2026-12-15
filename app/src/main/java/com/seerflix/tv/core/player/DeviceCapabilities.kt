@@ -295,7 +295,9 @@ class AndroidDeviceCapabilityProvider @Inject constructor(
                     // On API 26-30 AudioDeviceInfo doesn't separate PCM from bitstream profiles;
                     // HDMI ARC / optical links are capped to 2ch LPCM by specification.
                     val deviceMax = dev.channelCounts.maxOrNull() ?: 0
-                    val capped = if (dev.type == AudioDeviceInfo.TYPE_HDMI_ARC || dev.type == AudioDeviceInfo.TYPE_LINE_DIGITAL) {
+                    val capped = if (dev.type == AudioDeviceInfo.TYPE_HDMI_ARC ||
+                        dev.type == AudioDeviceInfo.TYPE_LINE_DIGITAL
+                    ) {
                         minOf(deviceMax, 2)
                     } else {
                         deviceMax

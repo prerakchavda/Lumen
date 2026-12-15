@@ -75,7 +75,12 @@ class IptvMetadataRepository @Inject constructor(
                 // "Wonder Woman 1984": the number was part of the title after all.
                 found ?: if (parsed.yearMayBeTitle && parsed.year != null) {
                     val whole = "${parsed.title} ${parsed.year}"
-                    pickMatch(seerrApi.search(query = whole, language = lang).results, IptvTitles.Parsed(whole, null), knownYear, isTv)
+                    pickMatch(
+                        seerrApi.search(query = whole, language = lang).results,
+                        IptvTitles.Parsed(whole, null),
+                        knownYear,
+                        isTv
+                    )
                 } else {
                     null
                 }
@@ -175,7 +180,12 @@ class IptvMetadataRepository @Inject constructor(
             val sameTitle = results.filter { r ->
                 val type = r.mediaType ?: if (r.firstAirDate != null || r.name != null) "tv" else "movie"
                 type == (if (isTv) "tv" else "movie") &&
-                    listOfNotNull(r.title, r.name, r.originalTitle, r.originalName).any { IptvTitles.normalize(it) == wanted }
+                    listOfNotNull(
+                        r.title,
+                        r.name,
+                        r.originalTitle,
+                        r.originalName
+                    ).any { IptvTitles.normalize(it) == wanted }
             }
             if (year != null) {
                 return sameTitle.firstOrNull { r ->
@@ -268,7 +278,9 @@ class IptvMetadataRepository @Inject constructor(
 
         private val EMPTY_VALUES = setOf("n/a", "na", "none", "null", "-", "0", "unknown", "no description")
 
-        internal fun String?.meaningful(): String? = this?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() !in EMPTY_VALUES }
+        internal fun String?.meaningful(): String? = this?.trim()?.takeIf {
+            it.isNotEmpty() && it.lowercase() !in EMPTY_VALUES
+        }
     }
 }
 

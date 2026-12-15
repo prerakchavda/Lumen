@@ -354,7 +354,8 @@ fun SetupContent(
                         state.discoveredServers.forEach { server ->
                             DiscoveredServerChip(
                                 server = server,
-                                selected = state.jellyfinUrl == server.address || state.jellyfinLocalUrl == server.address,
+                                selected = state.jellyfinUrl == server.address ||
+                                    state.jellyfinLocalUrl == server.address,
                                 onClick = { onSelectDiscovered(server) }
                             )
                         }

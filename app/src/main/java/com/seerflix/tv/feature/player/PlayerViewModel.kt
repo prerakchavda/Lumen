@@ -468,7 +468,8 @@ class PlayerViewModel @Inject constructor(
         }
         // Captured now: once the old stream is stopped its (empty) tracks no longer say what was on.
         val stateAtRequest = _uiState.value
-        val keepAssOverlay = isSameItem && subtitleSelection == KEEP_SUBTITLE && preselectNewSubtitleExcluding == null &&
+        val keepAssOverlay = isSameItem && subtitleSelection == KEEP_SUBTITLE &&
+            preselectNewSubtitleExcluding == null &&
             stateAtRequest.activeAssSubtitleIndex != null && stateAtRequest.burnInSubtitleIndex == null
         val subtitleChoice: Int? = when {
             subtitleSelection != KEEP_SUBTITLE -> subtitleSelection
@@ -706,8 +707,11 @@ class PlayerViewModel @Inject constructor(
 
                     // Version switch: stream indexes are per file, so the previous version's audio /
                     // subtitle is looked up again on this one by language, forced flag, codec, title.
-                    val mappedAudio = versionTrackMatch?.audio?.let { matchVersionTrack(it, adjustedSession.audioTracks) }
-                    val mappedSubtitle = versionTrackMatch?.subtitle?.let { matchVersionTrack(it, adjustedSession.subtitleTracks) }
+                    val mappedAudio = versionTrackMatch?.audio?.let {
+                        matchVersionTrack(it, adjustedSession.audioTracks)
+                    }
+                    val mappedSubtitle =
+                        versionTrackMatch?.subtitle?.let { matchVersionTrack(it, adjustedSession.subtitleTracks) }
                     if (versionTrackMatch != null) {
                         val burnIn = mappedSubtitle?.index?.takeIf { versionTrackMatch.burnIn }
                         val serverAudio = mappedAudio?.index?.takeIf {
@@ -725,7 +729,12 @@ class PlayerViewModel @Inject constructor(
                                 audioStreamIndexOverride = mappedAudio?.index,
                                 forceHls = forceHls || serverAudio != null,
                                 skipCinemaIntros = true,
-                                subtitleSelection = if (burnIn != null) null else mappedSubtitle?.index ?: subtitleChoice
+                                subtitleSelection = if (burnIn != null) {
+                                    null
+                                } else {
+                                    mappedSubtitle?.index
+                                        ?: subtitleChoice
+                                }
                             )
                             return@onSuccess
                         }
@@ -771,7 +780,9 @@ class PlayerViewModel @Inject constructor(
 
                     // Reloading the same item (quality / version / audio switch): keep the markers we
                     // already had until the fresh lookups complete.
-                    if (previousSession != null && !previousSession.isTrailer && previousSession.itemId == adjustedSession.itemId) {
+                    if (previousSession != null && !previousSession.isTrailer &&
+                        previousSession.itemId == adjustedSession.itemId
+                    ) {
                         adjustedSession = PlaybackSegments.of(previousSession).applyTo(adjustedSession).copy(
                             nextEpisodeId = previousSession.nextEpisodeId,
                             nextEpisodeTitle = previousSession.nextEpisodeTitle
@@ -798,7 +809,8 @@ class PlayerViewModel @Inject constructor(
                             selectedMediaSourceId = adjustedSession.mediaSourceId,
                             selectedAudioStreamIndex = effectiveAudioIndex ?: adjustedSession.activeAudioStreamIndex,
                             requestedAudioStreamIndex = effectiveAudioIndex,
-                            selectedSubtitleStreamIndex = resolvedBurnIn ?: effectiveSubtitleChoice?.takeIf { idx -> idx >= 0 },
+                            selectedSubtitleStreamIndex = resolvedBurnIn
+                                ?: effectiveSubtitleChoice?.takeIf { idx -> idx >= 0 },
                             preselectedSubtitleStreamIndex = effectiveSubtitleChoice,
                             burnInSubtitleIndex = resolvedBurnIn,
                             videoFrameRateHint = prepared.videoFrameRate,
@@ -838,7 +850,9 @@ class PlayerViewModel @Inject constructor(
                     syncPlayManager.localPlayingItemId = SyncPlayManager.normalizeId(adjustedSession.itemId)
                     // Watch Together runs on the home server, which only knows its own items.
                     val onHomeServer = com.seerflix.tv.core.model.ServerScopedId.isHome(adjustedSession.itemId)
-                    if (!isSameItem && !fromSyncPlay && !isCinemaIntroClip && syncPlayManager.isActive && onHomeServer) {
+                    if (!isSameItem && !fromSyncPlay && !isCinemaIntroClip && syncPlayManager.isActive &&
+                        onHomeServer
+                    ) {
                         // Watching together: make this the group's item; the server then tells every
                         // member (us included) to load it and starts playback once all are ready.
                         launch {
@@ -860,7 +874,9 @@ class PlayerViewModel @Inject constructor(
                     if (!adjustedSession.seriesId.isNullOrBlank()) {
                         drawer.scheduleDrawerLoad(adjustedSession.seriesId, adjustedSession.seasonId)
                     }
-                    if (profile.assSubtitleMode == AssSubtitleMode.STYLED && resolvedBurnIn == null && !keepAssOverlay) {
+                    if (profile.assSubtitleMode == AssSubtitleMode.STYLED && resolvedBurnIn == null &&
+                        !keepAssOverlay
+                    ) {
                         val selectedSub = when {
                             effectiveSubtitleChoice == PlayerTrackSelection.SUBTITLE_OFF -> null
                             effectiveSubtitleChoice != null ->
@@ -915,7 +931,9 @@ class PlayerViewModel @Inject constructor(
     private fun matchVersionTrack(wanted: TrackOption, candidates: List<TrackOption>): TrackOption? {
         val wantedLang = SubtitleTrackSelector.normalizeLanguage(wanted.language)
         return candidates
-            .filter { SubtitleTrackSelector.normalizeLanguage(it.language) == wantedLang && it.isForced == wanted.isForced }
+            .filter {
+                SubtitleTrackSelector.normalizeLanguage(it.language) == wantedLang && it.isForced == wanted.isForced
+            }
             .maxByOrNull { c ->
                 var score = 0
                 if (c.codec != null && c.codec.equals(wanted.codec, ignoreCase = true)) score += 4
@@ -1001,7 +1019,8 @@ class PlayerViewModel @Inject constructor(
         minutes: Int,
         positionMs: Long
     ): com.seerflix.tv.core.player.WatchTimeGrantor.Result {
-        val profileId = watchTime.currentProfileId ?: return com.seerflix.tv.core.player.WatchTimeGrantor.Result.WrongPin
+        val profileId = watchTime.currentProfileId
+            ?: return com.seerflix.tv.core.player.WatchTimeGrantor.Result.WrongPin
         val result = watchTimeGrantor.grant(profileId, pin, minutes)
         if (result == com.seerflix.tv.core.player.WatchTimeGrantor.Result.Granted) retryPlayback(positionMs)
         return result
@@ -1108,7 +1127,9 @@ class PlayerViewModel @Inject constructor(
             // A pre-roll that fails to play is skipped: on to the next intro or the movie.
             return
         }
-        if (!session.isTrailer && !session.isCinemaIntro && !session.isHls && currentState.selectedQuality == QualityPreset.AUTO) {
+        if (!session.isTrailer && !session.isCinemaIntro && !session.isHls &&
+            currentState.selectedQuality == QualityPreset.AUTO
+        ) {
             val fallbackQuality = if (session.resolutionLabel?.contains("4K", ignoreCase = true) == true) {
                 QualityPreset.UHD_4K
             } else {
@@ -1557,7 +1578,10 @@ class PlayerViewModel @Inject constructor(
                 )
             }.getOrDefault(emptyList())
             val playable = recommendations
-                .filter { it.jellyfinId != null && it.jellyfinId != itemId && it.mediaType == MediaType.MOVIE && it.userLikes != false }
+                .filter {
+                    it.jellyfinId != null && it.jellyfinId != itemId && it.mediaType == MediaType.MOVIE &&
+                        it.userLikes != false
+                }
                 .distinctBy { it.jellyfinId }
                 .sortedBy { it.isWatched }
                 .take(POST_PLAY_MAX_ITEMS)

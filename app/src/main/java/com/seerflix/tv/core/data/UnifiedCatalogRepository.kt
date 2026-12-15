@@ -108,13 +108,26 @@ class UnifiedCatalogRepository @Inject constructor(
     private fun mapJellyfinItem(dto: JellyfinItemDto, isNextUp: Boolean = false): UnifiedMediaItem =
         itemMapper.mapJellyfinItem(dto, isNextUp)
 
-    private fun mapSeerrResult(res: SeerrMediaResultDto, type: MediaType, today: LocalDate = LocalDate.now()): UnifiedMediaItem =
+    private fun mapSeerrResult(
+        res: SeerrMediaResultDto,
+        type: MediaType,
+        today: LocalDate = LocalDate.now()
+    ): UnifiedMediaItem =
         itemMapper.mapSeerrResult(res, type, today)
 
-    private fun mergeMovieDetails(seerr: SeerrMovieDetailsDto, jf: JellyfinItemDto?, localTrailerId: String?): UnifiedMediaItem =
+    private fun mergeMovieDetails(
+        seerr: SeerrMovieDetailsDto,
+        jf: JellyfinItemDto?,
+        localTrailerId: String?
+    ): UnifiedMediaItem =
         itemMapper.mergeMovieDetails(seerr, jf, localTrailerId)
 
-    private fun mergeTvDetails(seerr: com.seerflix.tv.core.network.SeerrTvDetailsDto, jf: JellyfinItemDto?, jfSeasons: List<JellyfinItemDto>, localTrailerId: String?): UnifiedMediaItem =
+    private fun mergeTvDetails(
+        seerr: com.seerflix.tv.core.network.SeerrTvDetailsDto,
+        jf: JellyfinItemDto?,
+        jfSeasons: List<JellyfinItemDto>,
+        localTrailerId: String?
+    ): UnifiedMediaItem =
         itemMapper.mergeTvDetails(seerr, jf, jfSeasons, localTrailerId)
 
     private val tmdbToJellyfinMovie get() = library.tmdbToJellyfinMovie
@@ -215,11 +228,14 @@ class UnifiedCatalogRepository @Inject constructor(
      */
     suspend fun isPlayableForProfile(itemId: String, profile: UserProfile?): Boolean {
         if (profile == null || profile.effectiveRatingLimit == ContentRatingLimit.ALL && !profile.kidsMode) return true
-        val item = runCatchingCancellable { gateway.fetchItem(profile.jellyfinUserId, itemId) }.getOrNull() ?: return false
+        val item = runCatchingCancellable { gateway.fetchItem(profile.jellyfinUserId, itemId) }.getOrNull()
+            ?: return false
         if (item.type.equals("TvChannel", ignoreCase = true) || item.type.equals("Program", ignoreCase = true)) {
             return false
         }
-        val series = item.seriesId?.takeIf { item.officialRating.isNullOrBlank() || item.genres.isEmpty() }?.let { sid ->
+        val series = item.seriesId?.takeIf {
+            item.officialRating.isNullOrBlank() || item.genres.isEmpty()
+        }?.let { sid ->
             runCatchingCancellable { gateway.fetchItem(profile.jellyfinUserId, sid) }.getOrNull()
         }
         val probe = UnifiedMediaItem(
@@ -592,7 +608,9 @@ class UnifiedCatalogRepository @Inject constructor(
             }
         }
         val collectionsDeferred = async {
-            if ((filterType == null || filterType == MediaType.MOVIE) && availabilityFilter != AvailabilityFilter.REQUESTABLE) {
+            if ((filterType == null || filterType == MediaType.MOVIE) &&
+                availabilityFilter != AvailabilityFilter.REQUESTABLE
+            ) {
                 loadBoxSetCollections(userId)
             } else {
                 emptyList()
@@ -627,7 +645,9 @@ class UnifiedCatalogRepository @Inject constructor(
                                 maxOfficialRating = maxRating
                             ).items
                         }.orEmpty().scopedTo(session.id).map { mapJellyfinItem(it) }
-                            .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
+                            .filter {
+                                (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it)
+                            }
                         if (libItems.isEmpty()) {
                             null
                         } else {
@@ -1042,14 +1062,18 @@ class UnifiedCatalogRepository @Inject constructor(
             val wantSeries = filterType == null || filterType == MediaType.SERIES
             val index = allLibraryItems
             val movieDtos = if (wantMovies) {
-                index.asSequence().filter { it.type.equals("Movie", ignoreCase = true) && it.allowedFor(activeProfile) }.take(
+                index.asSequence().filter {
+                    it.type.equals("Movie", ignoreCase = true) && it.allowedFor(activeProfile)
+                }.take(
                     25
                 ).toList()
             } else {
                 emptyList()
             }
             val seriesDtos = if (wantSeries) {
-                index.asSequence().filter { it.type.equals("Series", ignoreCase = true) && it.allowedFor(activeProfile) }.take(
+                index.asSequence().filter {
+                    it.type.equals("Series", ignoreCase = true) && it.allowedFor(activeProfile)
+                }.take(
                     25
                 ).toList()
             } else {
@@ -1201,7 +1225,12 @@ class UnifiedCatalogRepository @Inject constructor(
                     rows += CatalogRow("top10_tv_now", "Top 10 TV Shows $regionSuffix", RowStyle.TOP_10, top10TvNow)
                 }
                 if (top10MoviesNow.isNotEmpty()) {
-                    rows += CatalogRow("top10_movies_now", "Top 10 Movies $regionSuffix", RowStyle.TOP_10, top10MoviesNow)
+                    rows += CatalogRow(
+                        "top10_movies_now",
+                        "Top 10 Movies $regionSuffix",
+                        RowStyle.TOP_10,
+                        top10MoviesNow
+                    )
                 }
                 if (seasonalPlan.promoteNearTop) {
                     seasonalRows.getOrNull(1)?.let { rows += it }
@@ -1224,7 +1253,12 @@ class UnifiedCatalogRepository @Inject constructor(
                 }
                 libraryRow("hidden_gems", "Hidden Gems on Your Server")?.let { rows += it }
                 if (homeReleaseMovies.newOnDigital.isNotEmpty()) {
-                    rows += CatalogRow("new_on_digital", "New on Digital & Streaming", RowStyle.POSTER, homeReleaseMovies.newOnDigital)
+                    rows += CatalogRow(
+                        "new_on_digital",
+                        "New on Digital & Streaming",
+                        RowStyle.POSTER,
+                        homeReleaseMovies.newOnDigital
+                    )
                 }
                 if (latest.isNotEmpty()) {
                     rows += CatalogRow("recently_added", "Recently Added", RowStyle.POSTER, latest)
@@ -1244,7 +1278,12 @@ class UnifiedCatalogRepository @Inject constructor(
                     seasonalRows.getOrNull(0)?.let { rows += it }
                 }
                 if (top10MoviesNow.isNotEmpty()) {
-                    rows += CatalogRow("top10_movies_now", "Top 10 Movies $regionSuffix", RowStyle.TOP_10, top10MoviesNow)
+                    rows += CatalogRow(
+                        "top10_movies_now",
+                        "Top 10 Movies $regionSuffix",
+                        RowStyle.TOP_10,
+                        top10MoviesNow
+                    )
                 }
                 if (resumeItems.isNotEmpty()) {
                     rows += CatalogRow("continue_watching", cwTitle, RowStyle.CONTINUE_WATCHING, resumeItems)
@@ -1304,7 +1343,12 @@ class UnifiedCatalogRepository @Inject constructor(
                 }
                 rows += pinnedLibraryRowsDeferred.await()
                 if (homeReleaseMovies.newOnDigital.isNotEmpty()) {
-                    rows += CatalogRow("new_on_digital", "New on Digital & Streaming", RowStyle.POSTER, homeReleaseMovies.newOnDigital)
+                    rows += CatalogRow(
+                        "new_on_digital",
+                        "New on Digital & Streaming",
+                        RowStyle.POSTER,
+                        homeReleaseMovies.newOnDigital
+                    )
                 }
                 if (latest.isNotEmpty()) {
                     rows += CatalogRow("recently_added", "Recently Added", RowStyle.POSTER, latest)
@@ -1327,11 +1371,21 @@ class UnifiedCatalogRepository @Inject constructor(
                 }
                 val awardDramas = awardWinningTvDramasDeferred.await()
                 if (awardDramas.isNotEmpty()) {
-                    rows += CatalogRow("award_winning_tv_dramas", "Award-Winning TV Dramas", RowStyle.POSTER, awardDramas)
+                    rows += CatalogRow(
+                        "award_winning_tv_dramas",
+                        "Award-Winning TV Dramas",
+                        RowStyle.POSTER,
+                        awardDramas
+                    )
                 }
                 val quickHits = thirtyMinuteHitsDeferred.await()
                 if (quickHits.isNotEmpty()) {
-                    rows += CatalogRow("thirty_minute_hits", "In a Hurry? Try These 30-Minute Hits", RowStyle.POSTER, quickHits)
+                    rows += CatalogRow(
+                        "thirty_minute_hits",
+                        "In a Hurry? Try These 30-Minute Hits",
+                        RowStyle.POSTER,
+                        quickHits
+                    )
                 }
                 val imaginative = imaginativeTvDeferred.await()
                 if (imaginative.isNotEmpty()) {
@@ -1400,7 +1454,9 @@ class UnifiedCatalogRepository @Inject constructor(
             )
         }
 
-        if ((filterType == null || filterType == MediaType.MOVIE) && homeReleaseMovies.comingToStreamingDvd.isNotEmpty()) {
+        if ((filterType == null || filterType == MediaType.MOVIE) &&
+            homeReleaseMovies.comingToStreamingDvd.isNotEmpty()
+        ) {
             rows += CatalogRow(
                 id = "coming_to_streaming_dvd",
                 title = "Coming Soon to Streaming & DVD",
@@ -1986,7 +2042,9 @@ class UnifiedCatalogRepository @Inject constructor(
                     if (item.mediaType != MediaType.MOVIE || item.isPlayable) return@async item
                     val tmdbId = item.tmdbId ?: return@async item
                     val details = movieReleaseDetails(tmdbId)
-                    if (details == null || MovieReleaseClassifier.isAvailableAtHome(details, today, region, item.releaseDate)) {
+                    if (details == null ||
+                        MovieReleaseClassifier.isAvailableAtHome(details, today, region, item.releaseDate)
+                    ) {
                         item
                     } else {
                         null
@@ -2733,7 +2791,8 @@ class UnifiedCatalogRepository @Inject constructor(
                     } else if (jfItem == null) {
                         throw IllegalStateException(
                             formatHttpError(
-                                seerrMovieResult.exceptionOrNull() ?: IllegalStateException("Failed to load movie details"),
+                                seerrMovieResult.exceptionOrNull()
+                                    ?: IllegalStateException("Failed to load movie details"),
                                 "Failed to load movie details"
                             )
                         )
@@ -2755,7 +2814,8 @@ class UnifiedCatalogRepository @Inject constructor(
                     } else if (jfItem == null) {
                         throw IllegalStateException(
                             formatHttpError(
-                                seerrTvResult.exceptionOrNull() ?: IllegalStateException("Failed to load series details"),
+                                seerrTvResult.exceptionOrNull()
+                                    ?: IllegalStateException("Failed to load series details"),
                                 "Failed to load series details"
                             )
                         )
@@ -3019,7 +3079,11 @@ class UnifiedCatalogRepository @Inject constructor(
         emptyList()
     }
 
-    suspend fun searchUnified(userId: String, query: String, activeProfile: UserProfile? = null): List<UnifiedMediaItem> =
+    suspend fun searchUnified(
+        userId: String,
+        query: String,
+        activeProfile: UserProfile? = null
+    ): List<UnifiedMediaItem> =
         queries.searchUnified(userId, query, activeProfile)
 
     suspend fun searchUnifiedWithPeople(
@@ -3059,7 +3123,12 @@ class UnifiedCatalogRepository @Inject constructor(
     suspend fun declineRequest(requestId: Int): Result<Unit> = requests.declineRequest(requestId)
     suspend fun cancelRequest(requestId: Int): Result<Unit> = requests.cancelRequest(requestId)
 
-    suspend fun reportIssue(tmdbId: Int, mediaType: MediaType, issueType: SeerrIssueType, message: String): Result<Unit> =
+    suspend fun reportIssue(
+        tmdbId: Int,
+        mediaType: MediaType,
+        issueType: SeerrIssueType,
+        message: String
+    ): Result<Unit> =
         requests.reportIssue(tmdbId, mediaType, issueType, message)
 
     suspend fun loadActiveDownloadCount(): Int = requests.loadActiveDownloadCount()
@@ -3070,7 +3139,11 @@ class UnifiedCatalogRepository @Inject constructor(
     suspend fun loadRequestStatuses(): Result<List<RequestStatus>> =
         requests.loadRequestStatuses().map { statuses -> statuses.map { RequestStatus(it.requestId, it.mediaStatus) } }
 
-    suspend fun loadRequestsHub(onlyRequestIds: Set<Int>? = null, take: Int = 50, skip: Int = 0): Result<List<MediaRequestSummary>> =
+    suspend fun loadRequestsHub(
+        onlyRequestIds: Set<Int>? = null,
+        take: Int = 50,
+        skip: Int = 0
+    ): Result<List<MediaRequestSummary>> =
         requests.loadRequestsHub(onlyRequestIds, take, skip)
 
     suspend fun loadSeerrIssues(take: Int = 50, skip: Int = 0): Result<List<SeerrIssueSummary>> =
@@ -3168,7 +3241,8 @@ class UnifiedCatalogRepository @Inject constructor(
         val matchedDtos = reminderKeys.mapNotNull { key ->
             val sep = key.lastIndexOf('_')
             if (sep <= 0) return@mapNotNull null
-            val type = runCatchingCancellable { MediaType.valueOf(key.substring(0, sep)) }.getOrNull() ?: return@mapNotNull null
+            val type = runCatchingCancellable { MediaType.valueOf(key.substring(0, sep)) }.getOrNull()
+                ?: return@mapNotNull null
             val tmdbId = key.substring(sep + 1).toIntOrNull() ?: return@mapNotNull null
             when (type) {
                 MediaType.MOVIE -> tmdbToJellyfinMovie[tmdbId]
@@ -3651,7 +3725,9 @@ class UnifiedCatalogRepository @Inject constructor(
                 .take(MAX_HOUSEHOLD_USERS)
             others.map { p ->
                 async {
-                    runCatchingCancellable { jellyfinApi.getRecentlyPlayedForUser(p.jellyfinToken, p.jellyfinUserId).items }
+                    runCatchingCancellable {
+                        jellyfinApi.getRecentlyPlayedForUser(p.jellyfinToken, p.jellyfinUserId).items
+                    }
                         .getOrDefault(emptyList())
                 }
             }.awaitAll()

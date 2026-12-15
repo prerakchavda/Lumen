@@ -708,8 +708,22 @@ class SessionPreferences private constructor(
                     pinHash = existing.pinHash,
                     autoplayNextEpisode = existing.autoplayNextEpisode,
                     autoplayPreviews = existing.autoplayPreviews,
-                    preferredAudioLang = if (keepLocalTracks) existing.preferredAudioLang else (profile.preferredAudioLang ?: existing.preferredAudioLang),
-                    preferredSubtitleLang = if (keepLocalTracks) existing.preferredSubtitleLang else (profile.preferredSubtitleLang ?: existing.preferredSubtitleLang),
+                    preferredAudioLang = if (keepLocalTracks) {
+                        existing.preferredAudioLang
+                    } else {
+                        (
+                            profile.preferredAudioLang
+                                ?: existing.preferredAudioLang
+                            )
+                    },
+                    preferredSubtitleLang = if (keepLocalTracks) {
+                        existing.preferredSubtitleLang
+                    } else {
+                        (
+                            profile.preferredSubtitleLang
+                                ?: existing.preferredSubtitleLang
+                            )
+                    },
                     subtitleSelectionMode = if (keepLocalTracks) existing.subtitleSelectionMode else profile.subtitleSelectionMode,
                     playDefaultAudioTrack = if (keepLocalTracks) existing.playDefaultAudioTrack else profile.playDefaultAudioTrack,
                     hasLocalTrackPreferenceOverride = existing.hasLocalTrackPreferenceOverride,
@@ -935,7 +949,8 @@ class SessionPreferences private constructor(
                         subtitleSelectionMode = subtitleSelectionMode ?: it.subtitleSelectionMode,
                         hasLocalTrackPreferenceOverride = if (subtitleSelectionMode != null) true else it.hasLocalTrackPreferenceOverride,
                         bingeLimitEpisodes = bingeLimitEpisodes ?: it.bingeLimitEpisodes,
-                        mergeNextUpIntoContinueWatching = mergeNextUpIntoContinueWatching ?: it.mergeNextUpIntoContinueWatching,
+                        mergeNextUpIntoContinueWatching = mergeNextUpIntoContinueWatching
+                            ?: it.mergeNextUpIntoContinueWatching,
                         screensaverTimeoutMinutes = screensaverTimeoutMinutes ?: it.screensaverTimeoutMinutes,
                         cinemaIntrosEnabled = cinemaIntrosEnabled ?: it.cinemaIntrosEnabled,
                         themeSongsEnabled = themeSongsEnabled ?: it.themeSongsEnabled,
@@ -998,7 +1013,9 @@ class SessionPreferences private constructor(
         if (alerts.isEmpty()) return
         dataStore.edit { prefs ->
             val current = prefs[Keys.READY_ALERTS_JSON]?.let {
-                runCatching { json.decodeFromString<List<com.seerflix.tv.core.model.ReadyRequestAlert>>(it) }.getOrDefault(emptyList())
+                runCatching {
+                    json.decodeFromString<List<com.seerflix.tv.core.model.ReadyRequestAlert>>(it)
+                }.getOrDefault(emptyList())
             } ?: emptyList()
             val merged = (alerts + current).distinctBy { it.requestId }.take(10)
             prefs[Keys.READY_ALERTS_JSON] = json.encodeToString(merged)
@@ -1008,7 +1025,9 @@ class SessionPreferences private constructor(
     suspend fun dismissReadyAlert(requestId: Int) {
         dataStore.edit { prefs ->
             val current = prefs[Keys.READY_ALERTS_JSON]?.let {
-                runCatching { json.decodeFromString<List<com.seerflix.tv.core.model.ReadyRequestAlert>>(it) }.getOrDefault(emptyList())
+                runCatching {
+                    json.decodeFromString<List<com.seerflix.tv.core.model.ReadyRequestAlert>>(it)
+                }.getOrDefault(emptyList())
             } ?: emptyList()
             prefs[Keys.READY_ALERTS_JSON] = json.encodeToString(current.filterNot { it.requestId == requestId })
         }

@@ -240,7 +240,9 @@ internal fun ChannelListPanel(
                 itemsIndexed(state.queue, key = { _, item -> item.id }) { index, item ->
                     val playing = index == state.index
                     val fav = IptvRepository.favoriteKey(IptvSection.LIVE, item.id) in state.favorites
-                    val now = state.channelEpg[item.id]?.firstOrNull { it.startEpochSec <= nowSec && it.endEpochSec > nowSec }
+                    val now = state.channelEpg[item.id]?.firstOrNull {
+                        it.startEpochSec <= nowSec && it.endEpochSec > nowSec
+                    }
                     LaunchedEffect(item.id, nowSec / 60L) {
                         delay(200)
                         onRequestEpg(item.id)

@@ -368,12 +368,15 @@ internal fun DetailsHeaderSection(
             val showReqButton = actionsReady && isSeerrConfigured && item.tmdbId != null && canRequestAnything
             val showMyList = actionsReady
             val showWatched = actionsReady && item.jellyfinId != null
-            val showRemind = actionsReady && !canPlay && item.overallAvailability == AvailabilityTier.UNKNOWN && item.tmdbId != null
-            val showTrailer = actionsReady && (!item.youtubeTrailerKey.isNullOrBlank() || !item.localTrailerItemId.isNullOrBlank())
+            val showRemind = actionsReady && !canPlay && item.overallAvailability == AvailabilityTier.UNKNOWN &&
+                item.tmdbId != null
+            val showTrailer = actionsReady &&
+                (!item.youtubeTrailerKey.isNullOrBlank() || !item.localTrailerItemId.isNullOrBlank())
             val showIssue = actionsReady && isSeerrConfigured && canPlay && item.tmdbId != null
             val showRmProgress = actionsReady && item.resumePositionTicks > 0L && item.jellyfinId != null
             val pendingReqId = item.uhdRequestId ?: item.hdRequestId
-            val showCancelReq = actionsReady && pendingReqId != null && !canPlay && item.overallAvailability.isRequestedOrDownloading
+            val showCancelReq = actionsReady && pendingReqId != null && !canPlay &&
+                item.overallAvailability.isRequestedOrDownloading
             // Not playable from Jellyfin but on the user's IPTV provider: that's the main action.
             // (When Jellyfin can play it, the IPTV copy is offered under More.)
             val showIptvButton = actionsReady && !canPlay && iptvLink != null
@@ -495,7 +498,8 @@ internal fun DetailsHeaderSection(
                         val reqLabel = when {
                             !canPlay && item.isWaitingForRelease() -> strings.detailsRequestForRelease
                             !canPlay -> strings.detailsRequestHd4k
-                            hasUnownedSeasons && !(has4kServer && item.canRequest4k) -> strings.detailsRequestMoreSeasons
+                            hasUnownedSeasons &&
+                                !(has4kServer && item.canRequest4k) -> strings.detailsRequestMoreSeasons
                             has4kServer && item.canRequest4k && !hasUnownedSeasons -> strings.actionRequest4k
                             else -> strings.detailsRequest4kMore
                         }
@@ -570,8 +574,13 @@ internal fun DetailsHeaderSection(
                         action()
                     }
                 }
-                val showTrackPicker = canPlay && (item.availableAudioTracks.size > 1 || item.availableSubtitleTracks.isNotEmpty())
-                val showMediaInfo = item.jellyfinId != null && (item.mediaStreamSpecs.isNotEmpty() || !item.mediaFilePath.isNullOrBlank() || !item.mediaContainer.isNullOrBlank())
+                val showTrackPicker = canPlay &&
+                    (item.availableAudioTracks.size > 1 || item.availableSubtitleTracks.isNotEmpty())
+                val showMediaInfo = item.jellyfinId != null &&
+                    (
+                        item.mediaStreamSpecs.isNotEmpty() || !item.mediaFilePath.isNullOrBlank() ||
+                            !item.mediaContainer.isNullOrBlank()
+                        )
                 val showAddToPlaylist = item.jellyfinId != null
                 DetailsMoreMenu(
                     title = item.title,

@@ -102,7 +102,8 @@ internal fun CaptionsSideSheet(
     val bitmapSubtitleTracks = remember(session?.subtitleTracks) {
         session?.subtitleTracks.orEmpty().filter { JellyfinPlaybackManager.isImageBasedSubtitle(it.codec) }
     }
-    val hasAnySubtitles = textGroups.isNotEmpty() || assExternalTracks.isNotEmpty() || (!isTrailer && bitmapSubtitleTracks.isNotEmpty())
+    val hasAnySubtitles = textGroups.isNotEmpty() || assExternalTracks.isNotEmpty() ||
+        (!isTrailer && bitmapSubtitleTracks.isNotEmpty())
 
     val activeCaptionLabel =
         remember(tracksRevision, activeAssSubtitleIndex, burnInSubtitleIndex, assExternalTracks, bitmapSubtitleTracks) {
@@ -122,7 +123,10 @@ internal fun CaptionsSideSheet(
                 }
                 else -> textGroups.firstOrNull { it.isSelected }?.let { group ->
                     val fmt = group.getTrackFormat(0)
-                    listOfNotNull(fmt.language?.uppercase(), fmt.label).joinToString(" • ").ifBlank { strings.settingsSubtitlesSection }
+                    listOfNotNull(
+                        fmt.language?.uppercase(),
+                        fmt.label
+                    ).joinToString(" • ").ifBlank { strings.settingsSubtitlesSection }
                 } ?: strings.optionOff
             }
         }
@@ -155,7 +159,8 @@ internal fun CaptionsSideSheet(
         } else {
             TrackChoiceRow(
                 label = strings.optionOff,
-                selected = textGroups.none { it.isSelected } && activeAssSubtitleIndex == null && burnInSubtitleIndex == null,
+                selected = textGroups.none { it.isSelected } && activeAssSubtitleIndex == null &&
+                    burnInSubtitleIndex == null,
                 onClick = {
                     player.trackSelectionParameters = player.trackSelectionParameters
                         .buildUpon()

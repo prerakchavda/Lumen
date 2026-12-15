@@ -199,7 +199,10 @@ object LiveScoreMatcher {
         val competitors = (competition["competitors"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: return null
         val home = competitors.firstOrNull { it.str("homeAway") == "home" } ?: return null
         val away = competitors.firstOrNull { it.str("homeAway") == "away" } ?: return null
-        val statusType = ((ev["status"] as? JsonObject)?.get("type") ?: (competition["status"] as? JsonObject)?.get("type")) as? JsonObject
+        val statusType = (
+            (ev["status"] as? JsonObject)?.get("type")
+                ?: (competition["status"] as? JsonObject)?.get("type")
+            ) as? JsonObject
         val state = when (statusType?.str("state")) {
             "in" -> GameState.IN
             "post" -> GameState.POST
@@ -212,7 +215,8 @@ object LiveScoreMatcher {
             home = team(home),
             away = team(away),
             state = state,
-            detail = statusType?.str("shortDetail") ?: statusType?.str("detail") ?: statusType?.str("description").orEmpty(),
+            detail = statusType?.str("shortDetail") ?: statusType?.str("detail")
+                ?: statusType?.str("description").orEmpty(),
             startMs = start
         )
     }

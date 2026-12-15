@@ -63,7 +63,10 @@ class RequestReadyWorker(
         val newlyAvailableIds = statuses
             .filter {
                 (it.mediaStatus.isInLibrary && it.requestId in previouslyTracked) ||
-                    (it.mediaStatus == AvailabilityTier.AVAILABLE && previouslySeen != null && it.requestId !in previouslySeen)
+                    (
+                        it.mediaStatus == AvailabilityTier.AVAILABLE && previouslySeen != null &&
+                            it.requestId !in previouslySeen
+                        )
             }
             .map { it.requestId }
             .toSet()

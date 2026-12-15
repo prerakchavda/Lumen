@@ -24,7 +24,9 @@ internal class IptvDiskCache(private val root: File?, private val json: Json) {
     @OptIn(ExperimentalSerializationApi::class)
     fun <T> read(account: IptvAccount, name: String, serializer: KSerializer<T>): Pair<Long, T>? {
         val f = file(account, name)?.takeIf { it.isFile } ?: return null
-        return runCatching { f.lastModified() to f.inputStream().buffered().use { json.decodeFromStream(serializer, it) } }
+        return runCatching {
+            f.lastModified() to f.inputStream().buffered().use { json.decodeFromStream(serializer, it) }
+        }
             .onFailure { f.delete() }
             .getOrNull()
     }

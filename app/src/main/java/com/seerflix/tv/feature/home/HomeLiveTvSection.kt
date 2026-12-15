@@ -105,7 +105,10 @@ internal fun liveCategoryColor(category: com.seerflix.tv.core.data.LiveTvEpgHelp
         com.seerflix.tv.core.data.LiveTvEpgHelper.ProgramCategory.OTHER -> null
     }
 
-private fun liveFilterLabel(filter: com.seerflix.tv.core.model.LiveTvFilter, strings: UiStrings): String = when (filter) {
+private fun liveFilterLabel(
+    filter: com.seerflix.tv.core.model.LiveTvFilter,
+    strings: UiStrings
+): String = when (filter) {
     com.seerflix.tv.core.model.LiveTvFilter.ALL -> strings.liveFilterAll
     com.seerflix.tv.core.model.LiveTvFilter.FAVORITES -> strings.liveFilterFavorites
     com.seerflix.tv.core.model.LiveTvFilter.RECENT -> strings.liveFilterRecent
@@ -371,7 +374,8 @@ internal fun LiveTvGuideContent(
                         showHidden -> strings.liveFilterHidden.format(hiddenChannelIds.size)
                         else -> selectedGroup ?: liveFilterLabel(selectedFilter, strings)
                     },
-                    filterActive = showHidden || selectedGroup != null || selectedFilter != com.seerflix.tv.core.model.LiveTvFilter.ALL,
+                    filterActive = showHidden || selectedGroup != null ||
+                        selectedFilter != com.seerflix.tv.core.model.LiveTvFilter.ALL,
                     reminderProgramIds = reminderProgramIds,
                     liveScores = liveScores,
                     onOpenFilters = { showFilterPicker = true },
@@ -946,11 +950,15 @@ private fun LiveTvGuideGrid(
                                         .weight(cell.weightFraction)
                                         .onKeyEvent { ev ->
                                             if (ev.type == KeyEventType.KeyDown) {
-                                                if (ev.key == Key.DirectionRight && cellIdx == cells.lastIndex && windowOffsetSlots < maxOffset) {
+                                                if (ev.key == Key.DirectionRight && cellIdx == cells.lastIndex &&
+                                                    windowOffsetSlots < maxOffset
+                                                ) {
                                                     onShiftWindow(step)
                                                     return@onKeyEvent true
                                                 }
-                                                if (ev.key == Key.DirectionLeft && cellIdx == 0 && windowOffsetSlots > 0) {
+                                                if (ev.key == Key.DirectionLeft && cellIdx == 0 &&
+                                                    windowOffsetSlots > 0
+                                                ) {
                                                     onShiftWindow(-step)
                                                     return@onKeyEvent true
                                                 }

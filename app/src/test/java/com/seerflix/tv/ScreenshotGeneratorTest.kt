@@ -1203,7 +1203,17 @@ class ScreenshotGeneratorTest {
                         image = "art://still/dune/DUNE PART TWO/0xFF4A1E08/0xFFFFA726",
                         rating = "PG-13"
                     ),
-                    prog("h2", "The Last of Us", 76, 60, series = true, season = 2, ep = 1, episode = "Future Days", premiere = true),
+                    prog(
+                        "h2",
+                        "The Last of Us",
+                        76,
+                        60,
+                        series = true,
+                        season = 2,
+                        ep = 1,
+                        episode = "Future Days",
+                        premiere = true
+                    ),
                     prog("h3", "Real Time with Bill Maher", 136, 60)
                 )
             ),

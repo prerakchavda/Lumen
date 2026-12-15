@@ -57,7 +57,10 @@ internal class PlayerRemoteSubtitleCoordinator(
                     uiStateFlow.update {
                         it.copy(
                             remoteSubtitlesLoading = false,
-                            subtitleSearchMessage = strings.playerSubtitleSearchFailed.format(err.message ?: strings.commonUnknownError)
+                            subtitleSearchMessage = strings.playerSubtitleSearchFailed.format(
+                                err.message
+                                    ?: strings.commonUnknownError
+                            )
                         )
                     }
                 }
@@ -85,13 +88,20 @@ internal class PlayerRemoteSubtitleCoordinator(
                             subtitleSearchMessage = strings.playerSubtitleDownloaded
                         )
                     }
-                    reloadWithSubtitle(session.itemId, currentPosMs, current.subtitleTracks.mapTo(HashSet()) { it.index })
+                    reloadWithSubtitle(
+                        session.itemId,
+                        currentPosMs,
+                        current.subtitleTracks.mapTo(HashSet()) { it.index }
+                    )
                 }
                 .onFailure { err ->
                     uiStateFlow.update {
                         it.copy(
                             downloadingSubtitleId = null,
-                            subtitleSearchMessage = strings.playerSubtitleDownloadFailed.format(err.message ?: strings.commonUnknownError)
+                            subtitleSearchMessage = strings.playerSubtitleDownloadFailed.format(
+                                err.message
+                                    ?: strings.commonUnknownError
+                            )
                         )
                     }
                 }

@@ -79,8 +79,11 @@ internal class PlayerReportingCoordinator(
         val session = state.session
         return PlaybackReportState(
             playMethod = override?.playMethod ?: session?.playMethod?.jellyfinValue,
-            audioStreamIndex = override?.audioStreamIndex ?: state.selectedAudioStreamIndex ?: session?.activeAudioStreamIndex,
-            subtitleStreamIndex = override?.subtitleStreamIndex ?: state.burnInSubtitleIndex ?: state.activeAssSubtitleIndex ?: state.selectedSubtitleStreamIndex,
+            audioStreamIndex = override?.audioStreamIndex ?: state.selectedAudioStreamIndex
+                ?: session?.activeAudioStreamIndex,
+            subtitleStreamIndex = override?.subtitleStreamIndex ?: state.burnInSubtitleIndex
+                ?: state.activeAssSubtitleIndex
+                ?: state.selectedSubtitleStreamIndex,
             isMuted = override?.isMuted,
             volumeLevel = override?.volumeLevel,
             playbackRate = override?.playbackRate ?: state.selectedSpeed

@@ -162,7 +162,9 @@ internal class JellyfinLiveTvRepository(
                     isKids = cp.isKids,
                     imageUrl = imageUrl,
                     imageIsLandscape = landscape,
-                    episodeTitle = cp.episodeTitle?.takeIf { it.isNotBlank() && !it.equals(cp.name, ignoreCase = true) },
+                    episodeTitle = cp.episodeTitle?.takeIf {
+                        it.isNotBlank() && !it.equals(cp.name, ignoreCase = true)
+                    },
                     seasonNumber = cp.parentIndexNumber,
                     episodeNumber = cp.indexNumber,
                     genres = cp.genres,

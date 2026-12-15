@@ -354,7 +354,9 @@ class IptvRepository internal constructor(
         currentAccount() ?: return emptyList()
         val list = movies(null)
         val index = movieLinks?.takeIf { it.source === list }
-            ?: withContext(Dispatchers.Default) { IptvLinkIndex(list, { it.tmdbId }, { IptvLinkIndex.keysOf(it.name, null) }) }
+            ?: withContext(Dispatchers.Default) {
+                IptvLinkIndex(list, { it.tmdbId }, { IptvLinkIndex.keysOf(it.name, null) })
+            }
                 .also { movieLinks = it }
         val found = index.find(tmdbId, titles, year, requireYear = true)
         return withoutAdult(IptvSection.MOVIES, found) { it.categoryId }
@@ -383,7 +385,11 @@ class IptvRepository internal constructor(
     suspend fun findSeries(seriesId: Long): IptvSeries? =
         withContext(Dispatchers.Default) {
             val full = memory[fullKey(IptvSection.SERIES)] as? List<*>
-            if (full != null) return@withContext full.firstOrNull { (it as? IptvSeries)?.seriesId == seriesId } as? IptvSeries
+            if (full != null) {
+                return@withContext full.firstOrNull {
+                    (it as? IptvSeries)?.seriesId == seriesId
+                } as? IptvSeries
+            }
             caches.categories.valuesSnapshot().firstNotNullOfOrNull { list ->
                 (list as? List<*>)?.firstNotNullOfOrNull { (it as? IptvSeries)?.takeIf { s -> s.seriesId == seriesId } }
             } ?: series(null).firstOrNull { it.seriesId == seriesId }

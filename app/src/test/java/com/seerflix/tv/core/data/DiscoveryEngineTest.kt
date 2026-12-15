@@ -16,7 +16,14 @@ import java.time.Instant
 
 class DiscoveryEngineTest {
 
-    private fun movie(tmdb: Int, title: String = "M$tmdb", genres: List<String> = emptyList(), jf: String? = null, vote: Double? = 7.0, watched: Boolean = false) =
+    private fun movie(
+        tmdb: Int,
+        title: String = "M$tmdb",
+        genres: List<String> = emptyList(),
+        jf: String? = null,
+        vote: Double? = 7.0,
+        watched: Boolean = false
+    ) =
         UnifiedMediaItem(
             id = jf ?: "tmdb_$tmdb",
             tmdbId = tmdb,

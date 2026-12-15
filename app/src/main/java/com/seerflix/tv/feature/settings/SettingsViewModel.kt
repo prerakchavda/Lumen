@@ -374,7 +374,9 @@ class SettingsViewModel @Inject constructor(
                 traktSignInJob = viewModelScope.launch {
                     val s = strings
                     val code = traktAccount.startSignIn().getOrElse { err ->
-                        _uiState.update { it.copy(traktMessage = s.settingsTraktFailed.format(err.message ?: s.commonError)) }
+                        _uiState.update {
+                            it.copy(traktMessage = s.settingsTraktFailed.format(err.message ?: s.commonError))
+                        }
                         return@launch
                     }
                     _uiState.update { it.copy(traktCode = code, traktMessage = null) }

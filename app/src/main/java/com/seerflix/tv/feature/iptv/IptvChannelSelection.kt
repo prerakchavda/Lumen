@@ -41,7 +41,10 @@ internal class ChannelVisibility(
     }
 }
 
-internal fun List<IptvChannel>.numberedQueue(number: Int, allowed: (IptvChannel) -> Boolean): Pair<List<IptvPlayable>, Int>? {
+internal fun List<IptvChannel>.numberedQueue(
+    number: Int,
+    allowed: (IptvChannel) -> Boolean
+): Pair<List<IptvPlayable>, Int>? {
     if (none { it.number == number && allowed(it) }) return null
     val items = asSequence().filter(allowed).distinctBy { it.streamId }
         .sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }

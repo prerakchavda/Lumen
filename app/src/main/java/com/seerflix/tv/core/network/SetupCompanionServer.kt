@@ -149,7 +149,11 @@ class SetupCompanionServer {
             client.soTimeout = 3_000
             val input = BufferedInputStream(client.getInputStream())
             val req = readHttpRequest(input) ?: run {
-                writeHttpResponse(client, status = "400 Bad Request", html = "<!doctype html><title>Bad Request</title>")
+                writeHttpResponse(
+                    client,
+                    status = "400 Bad Request",
+                    html = "<!doctype html><title>Bad Request</title>"
+                )
                 return
             }
             if (req.tooLarge) {

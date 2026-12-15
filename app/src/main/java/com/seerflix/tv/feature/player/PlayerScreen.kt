@@ -179,7 +179,8 @@ fun PlayerScreen(
         return PlaybackReportState(
             playMethod = state.session?.playMethod?.jellyfinValue,
             audioStreamIndex = state.selectedAudioStreamIndex ?: state.session?.activeAudioStreamIndex,
-            subtitleStreamIndex = state.burnInSubtitleIndex ?: state.activeAssSubtitleIndex ?: state.selectedSubtitleStreamIndex,
+            subtitleStreamIndex = state.burnInSubtitleIndex ?: state.activeAssSubtitleIndex
+                ?: state.selectedSubtitleStreamIndex,
             isMuted = player.volume <= 0.001f,
             volumeLevel = vol,
             playbackRate = state.selectedSpeed
@@ -396,7 +397,9 @@ fun PlayerScreen(
                     val containerAudioTracks = activeSession.audioTracks.filter { !it.isExternal }
                     // "Prefer audio description": the described track in the main language, unless
                     // a track was picked explicitly.
-                    val describedTrackIndex = if (state.preferAudioDescription && state.requestedAudioStreamIndex == null) {
+                    val describedTrackIndex = if (state.preferAudioDescription &&
+                        state.requestedAudioStreamIndex == null
+                    ) {
                         AudioDescriptionPicker.pick(containerAudioTracks, state.preferredAudioLang)?.index
                     } else {
                         null
@@ -425,7 +428,10 @@ fun PlayerScreen(
                     ) {
                         initialAudioAppliedForPlaySession = activeSession.playSessionId
                         val requestedAudio = state.requestedAudioStreamIndex ?: describedTrackIndex
-                        val ordinal = requestedAudio?.let { req -> containerAudioTracks.indexOfFirst { it.index == req } } ?: -1
+                        val ordinal = requestedAudio?.let { req ->
+                            containerAudioTracks.indexOfFirst { it.index == req }
+                        }
+                            ?: -1
                         // By ordinal only when both lists line up one-to-one; otherwise the ordinal
                         // could point elsewhere, so the group is matched by language / channels / codec.
                         val target = if (audioGroups.size == containerAudioTracks.size) {
@@ -490,7 +496,9 @@ fun PlayerScreen(
                     }
                     val matchedSubIdx = state.burnInSubtitleIndex
                         ?: state.activeAssSubtitleIndex
-                        ?: selectedTextFmt?.let { fmt -> matchJellyfinSubtitleTrack(fmt, activeSession.subtitleTracks)?.index }
+                        ?: selectedTextFmt?.let { fmt ->
+                            matchJellyfinSubtitleTrack(fmt, activeSession.subtitleTracks)?.index
+                        }
                     viewModel.updateActiveTrackIndexes(matchedAudioIdx, matchedSubIdx)
 
                     // Apply pre-playback picked subtitle or Jellyfin SubtitleSelectionMode once per playSession.
@@ -738,7 +746,13 @@ fun PlayerScreen(
             if (s != null) {
                 val vf = player.videoFormat
                 val af = player.audioFormat
-                val res = if (vf != null && vf.width > 0 && vf.height > 0) "${vf.width}x${vf.height}" else s.resolutionLabel
+                val res = if (vf != null && vf.width > 0 &&
+                    vf.height > 0
+                ) {
+                    "${vf.width}x${vf.height}"
+                } else {
+                    s.resolutionLabel
+                }
                 val fps = vf?.frameRate?.takeIf { it > 1f } ?: detectedVideoFrameRate.takeIf { it > 1f } ?: s.videoFps
                 val vCodec = vf?.sampleMimeType?.substringAfter('/')?.uppercase() ?: s.videoCodec
                 val aCodec = af?.let { formatAudioTrackLabel(it, 0, strings) } ?: s.audioCodec

@@ -135,7 +135,8 @@ internal fun RequestQualityModal(
     }
 
     var showAdvancedOptions by remember { mutableStateOf(false) }
-    val hasAdvancedOptions = (requestHd && hdServers.isNotEmpty()) || (request4k && has4kServer && uhdServers.isNotEmpty())
+    val hasAdvancedOptions = (requestHd && hdServers.isNotEmpty()) ||
+        (request4k && has4kServer && uhdServers.isNotEmpty())
 
     Dialog(onDismissRequest = onDismiss) {
         Column(

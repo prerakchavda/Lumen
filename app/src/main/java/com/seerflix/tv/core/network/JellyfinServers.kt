@@ -112,7 +112,8 @@ class JellyfinServers internal constructor(
 
     /** The home session for [userId] (the active profile's home user id). */
     fun home(userId: String): ServerSession = ServerSession(
-        server = prefs.cachedServers.firstOrNull { it.isHome } ?: JellyfinServer(id = ServerScopedId.HOME, isHome = true),
+        server = prefs.cachedServers.firstOrNull { it.isHome }
+            ?: JellyfinServer(id = ServerScopedId.HOME, isHome = true),
         api = homeApi,
         userId = userId
     )

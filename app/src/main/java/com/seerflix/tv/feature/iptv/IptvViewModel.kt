@@ -436,12 +436,16 @@ class IptvViewModel @Inject constructor(
                 val fullReady = repository.hasFullList(section)
                 val initial = when {
                     previousCategory != null && entries.any { it.id == previousCategory } -> previousCategory
-                    section != IptvSection.LIVE && s.resumeByKey.values.any { it.kind == section.name } -> IptvVirtualCategory.CONTINUE
+                    section != IptvSection.LIVE &&
+                        s.resumeByKey.values.any { it.kind == section.name } -> IptvVirtualCategory.CONTINUE
                     // Favorites / recents need the whole channel list: only open on them once it's saved
                     // or for Live, where the list is small enough to be worth the wait.
-                    section == IptvSection.LIVE && s.favorites.any { it.startsWith("live:") } -> IptvVirtualCategory.FAVORITES
-                    section == IptvSection.LIVE && personal.recentChannels.value.isNotEmpty() -> IptvVirtualCategory.RECENT
-                    fullReady && section != IptvSection.LIVE && s.favorites.any { it.startsWith(section.name.lowercase() + ":") } ->
+                    section == IptvSection.LIVE &&
+                        s.favorites.any { it.startsWith("live:") } -> IptvVirtualCategory.FAVORITES
+                    section == IptvSection.LIVE &&
+                        personal.recentChannels.value.isNotEmpty() -> IptvVirtualCategory.RECENT
+                    fullReady && section != IptvSection.LIVE &&
+                        s.favorites.any { it.startsWith(section.name.lowercase() + ":") } ->
                         IptvVirtualCategory.FAVORITES
                     provider.isNotEmpty() -> provider.first().id
                     else -> IptvVirtualCategory.ALL

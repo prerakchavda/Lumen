@@ -201,7 +201,11 @@ class XtreamClient(
         /** Picks `ts` (lowest latency, what most panels serve) unless the line only allows HLS. */
         fun preferredLiveFormat(info: IptvAccountInfo?): String {
             val formats = info?.allowedOutputFormats.orEmpty().map { it.lowercase() }
-            return if (formats.isEmpty() || "ts" in formats) "ts" else if ("m3u8" in formats) "m3u8" else formats.first()
+            return if (formats.isEmpty() ||
+                "ts" in formats
+            ) {
+                "ts"
+            } else if ("m3u8" in formats) "m3u8" else formats.first()
         }
 
         fun liveStreamUrl(account: IptvAccount, streamId: Long, format: String): String =
@@ -373,7 +377,8 @@ class XtreamClient(
                 name = o["name"].str() ?: "Movie $id",
                 posterUrl = o["stream_icon"].firstUrl(),
                 categoryId = o["category_id"].str(),
-                rating = o["rating"].double()?.takeIf { it > 0 } ?: o["rating_5based"].double()?.takeIf { it > 0 }?.times(2),
+                rating = o["rating"].double()?.takeIf { it > 0 }
+                    ?: o["rating_5based"].double()?.takeIf { it > 0 }?.times(2),
                 containerExtension = o["container_extension"].str() ?: "mp4",
                 addedEpochSec = o["added"].long(),
                 tmdbId = tmdbIdOf(o)
@@ -470,7 +475,8 @@ class XtreamClient(
                 title = o["title"].str() ?: "Episode $number",
                 plot = info?.get("plot").str(),
                 imageUrl = info?.get("movie_image").firstUrl(),
-                durationSec = info?.get("duration_secs").long()?.takeIf { it > 0 } ?: parseDuration(info?.get("duration").str()),
+                durationSec = info?.get("duration_secs").long()?.takeIf { it > 0 }
+                    ?: parseDuration(info?.get("duration").str()),
                 containerExtension = o["container_extension"].str() ?: "mp4"
             )
         }
@@ -495,7 +501,8 @@ class XtreamClient(
         /** EPG titles / descriptions are base64 on most panels and plain text on a few. */
         internal fun decodeMaybeBase64(value: String?): String? {
             if (value.isNullOrBlank()) return null
-            val looksBase64 = value.length % 4 == 0 && value.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+            val looksBase64 = value.length % 4 == 0 &&
+                value.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
             if (!looksBase64) return value
             return runCatching { String(Base64.getDecoder().decode(value), Charsets.UTF_8) }
                 .getOrNull()

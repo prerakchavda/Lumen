@@ -141,7 +141,10 @@ internal class JellyfinLibraryBrowser(
         ).joinToString("|")
         var state = mergedBrowse
         if (state == null || state.signature != signature || state.emitted != startIndex) {
-            state = MergedBrowse(signature, listOf(BrowseStream(gateway.homeSession(userId))) + extras.map { BrowseStream(it) })
+            state = MergedBrowse(
+                signature,
+                listOf(BrowseStream(gateway.homeSession(userId))) + extras.map { BrowseStream(it) }
+            )
             mergedBrowse = state
         }
         val comparator = CrossServerMerge.browseComparator(sortBy, sortOrder.equals("Descending", ignoreCase = true))

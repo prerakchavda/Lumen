@@ -79,7 +79,9 @@ internal const val IPTV_CARD = "xtream:"
 
 internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry>, label: String): List<CatalogRow> {
     if (entries.isEmpty()) return rows
-    val cards = entries.sortedByDescending { it.updatedAtMs }.distinctBy { it.seriesId?.let { id -> "show:$id" } ?: it.key }
+    val cards = entries.sortedByDescending { it.updatedAtMs }.distinctBy {
+        it.seriesId?.let { id -> "show:$id" } ?: it.key
+    }
         .map { entry ->
             UnifiedMediaItem(
                 id = IPTV_CARD + entry.key, title = "IPTV · " + entry.title,

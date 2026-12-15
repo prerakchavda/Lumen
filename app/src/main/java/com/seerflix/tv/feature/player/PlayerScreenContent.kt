@@ -324,7 +324,10 @@ internal fun BoxScope.PlayerScreenContent(
                     "CH $typed"
                 }
             }
-            (channelHud ?: subtitleOffsetHudText ?: audioOffsetHudText ?: sleepTimerHudText ?: syncPlayNotice ?: state.feedbackMessage)?.let { hudText ->
+            (
+                channelHud ?: subtitleOffsetHudText ?: audioOffsetHudText ?: sleepTimerHudText ?: syncPlayNotice
+                    ?: state.feedbackMessage
+                )?.let { hudText ->
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -425,7 +428,9 @@ internal fun BoxScope.PlayerScreenContent(
 
             // Next Episode Overlay Card (stays quietly on screen while the outro plays;
             // auto-play only advances once the video finishes so the outro is never cut short)
-            if (showNextEpisode && session != null && !showEpisodesDrawer && activeSheet == null && !state.showStillWatchingPrompt) {
+            if (showNextEpisode && session != null && !showEpisodesDrawer && activeSheet == null &&
+                !state.showStillWatchingPrompt
+            ) {
                 // An active queue decides what comes next (and its title), not the series order.
                 val upNextTitle = if (state.hasQueueNext) state.queueNextTitle else session.nextEpisodeTitle
                 NextEpisodeOverlayCard(
@@ -476,7 +481,9 @@ internal fun BoxScope.PlayerScreenContent(
                 (bannerChannel ?: lastBannerChannel[0])?.let { ch ->
                     LiveChannelBanner(
                         channel = ch,
-                        previousChannel = state.previousLiveChannelId?.let { prevId -> state.liveTvChannels.firstOrNull { it.id == prevId } },
+                        previousChannel = state.previousLiveChannelId?.let { prevId ->
+                            state.liveTvChannels.firstOrNull { it.id == prevId }
+                        },
                         liveScores = state.liveScores,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -609,7 +616,9 @@ internal fun BoxScope.PlayerScreenContent(
                         if (liveChannel != null) {
                             LiveChannelBanner(
                                 channel = liveChannel,
-                                previousChannel = state.previousLiveChannelId?.let { prevId -> state.liveTvChannels.firstOrNull { it.id == prevId } },
+                                previousChannel = state.previousLiveChannelId?.let { prevId ->
+                                    state.liveTvChannels.firstOrNull { it.id == prevId }
+                                },
                                 embedded = true,
                                 liveScores = state.liveScores,
                                 modifier = Modifier.fillMaxWidth()

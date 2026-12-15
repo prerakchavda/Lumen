@@ -77,7 +77,12 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
             if (account != null) {
                 prefs[Keys.ACCOUNT] = json.encodeToString(
                     StoredAccount.serializer(),
-                    StoredAccount(account.serverUrl, account.username, SecretCipher.encrypt(account.password), account.userAgent)
+                    StoredAccount(
+                        account.serverUrl,
+                        account.username,
+                        SecretCipher.encrypt(account.password),
+                        account.userAgent
+                    )
                 )
             }
         }
@@ -137,7 +142,10 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
             dataStore.edit { prefs ->
                 if (prefs[Keys.ACCOUNT] == null) return@edit
                 val current = decodeEntries(prefs[keys.resume])
-                prefs[keys.resume] = json.encodeToString(ListSerializer(IptvResumeEntry.serializer()), current.filter { it.key != key })
+                prefs[keys.resume] = json.encodeToString(
+                    ListSerializer(IptvResumeEntry.serializer()),
+                    current.filter { it.key != key }
+                )
             }
         }
     }
@@ -181,7 +189,10 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setSort(section: IptvSection, sort: IptvSort) {
         dataStore.edit { prefs ->
-            prefs[Keys.SORTS] = json.encodeToString(stringMap, decodeMap(prefs[Keys.SORTS]) + (section.name to sort.name))
+            prefs[Keys.SORTS] = json.encodeToString(
+                stringMap,
+                decodeMap(prefs[Keys.SORTS]) + (section.name to sort.name)
+            )
         }
     }
 

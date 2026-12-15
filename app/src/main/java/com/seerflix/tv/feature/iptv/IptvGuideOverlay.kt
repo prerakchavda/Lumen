@@ -196,7 +196,13 @@ internal fun TransparentEpgOverlay(
                             ) { isFocused ->
                                 Text(
                                     "All Channels",
-                                    color = if (isFocused || selected) TiviPalette.textPrimary else TiviPalette.textSecondary,
+                                    color = if (isFocused ||
+                                        selected
+                                    ) {
+                                        TiviPalette.textPrimary
+                                    } else {
+                                        TiviPalette.textSecondary
+                                    },
                                     fontSize = 13.sp,
                                     fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
@@ -217,7 +223,13 @@ internal fun TransparentEpgOverlay(
                             ) { isFocused ->
                                 Text(
                                     cat.name,
-                                    color = if (isFocused || selected) TiviPalette.textPrimary else TiviPalette.textSecondary,
+                                    color = if (isFocused ||
+                                        selected
+                                    ) {
+                                        TiviPalette.textPrimary
+                                    } else {
+                                        TiviPalette.textSecondary
+                                    },
                                     fontSize = 13.sp,
                                     fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
@@ -309,7 +321,9 @@ internal fun TransparentEpgOverlay(
                                             } else {
                                                 S.iptvLater
                                             },
-                                            textColor = if (activeProgramme.endEpochSec <= nowSec && activeChannel.hasArchive) {
+                                            textColor = if (activeProgramme.endEpochSec <= nowSec &&
+                                                activeChannel.hasArchive
+                                            ) {
                                                 colors.accent
                                             } else {
                                                 TiviPalette.textSecondary
@@ -499,7 +513,13 @@ internal fun TransparentEpgOverlay(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     channel.title,
-                                    color = if (rowFocused || playing) TiviPalette.textPrimary else TiviPalette.textSecondary,
+                                    color = if (rowFocused ||
+                                        playing
+                                    ) {
+                                        TiviPalette.textPrimary
+                                    } else {
+                                        TiviPalette.textSecondary
+                                    },
                                     fontSize = 12.sp,
                                     fontWeight = if (rowFocused || playing) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 2,
@@ -544,7 +564,9 @@ internal fun TransparentEpgOverlay(
                                     }
                                     if (shows.isNullOrEmpty()) {
                                         val x = with(density) { timeScroll.value.toDp() }
-                                        val visible = with(density) { timeScroll.viewportSize.toDp() }.takeIf { it > 0.dp } ?: 420.dp
+                                        val visible =
+                                            with(density) { timeScroll.viewportSize.toDp() }.takeIf { it > 0.dp }
+                                                ?: 420.dp
                                         OverlayGuideBlock(
                                             title = if (shows == null) S.iptvLoadingGuide else S.iptvGuideNoInfo,
                                             subtitle = null,

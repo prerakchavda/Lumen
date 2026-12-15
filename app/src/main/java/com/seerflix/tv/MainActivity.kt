@@ -638,7 +638,13 @@ private fun SeerflixNavGraph(
                     val resumeScope = androidx.compose.runtime.rememberCoroutineScope()
                     var pending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                     HomeScreen(
-                        bookmarks = if (activeProfile?.isRestricted == false && iptvAccount != null) bookmarks else emptyList(),
+                        bookmarks = if (activeProfile?.isRestricted == false &&
+                            iptvAccount != null
+                        ) {
+                            bookmarks
+                        } else {
+                            emptyList()
+                        },
                         onRemoveIptv = iptvData::removeResume,
                         onResumeIptv = { entry ->
                             pending?.cancel()

@@ -165,7 +165,9 @@ class AppStartupPreloader @Inject constructor(
         }
 
         val rawStartTab = profile.defaultStartupTab.toHomeTab()
-        val startTab = if (profile.isRestricted && (rawStartTab == HomeTab.LIVE_TV || rawStartTab == HomeTab.COLLECTIONS)) {
+        val startTab = if (profile.isRestricted &&
+            (rawStartTab == HomeTab.LIVE_TV || rawStartTab == HomeTab.COLLECTIONS)
+        ) {
             HomeTab.HOME
         } else {
             rawStartTab

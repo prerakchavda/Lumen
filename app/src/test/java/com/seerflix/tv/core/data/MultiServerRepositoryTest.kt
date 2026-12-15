@@ -88,7 +88,9 @@ class MultiServerRepositoryTest {
                 "getSeasons" -> JellyfinItemsResponse(items = seasons[args[0] as String].orEmpty())
                 "getEpisodes" -> JellyfinItemsResponse(items = episodes[args[0] as String].orEmpty())
                 "getEpisodesBySeasonNumber" -> JellyfinItemsResponse(
-                    items = episodes[args[0] as String].orEmpty().filter { args[2] == null || it.parentIndexNumber == args[2] }
+                    items = episodes[args[0] as String].orEmpty().filter {
+                        args[2] == null || it.parentIndexNumber == args[2]
+                    }
                 )
                 "getEpisodesLite" -> JellyfinItemsResponse(items = episodes[args[0] as String].orEmpty())
                 "getSpecialFeatures", "getLocalTrailers" -> emptyList<JellyfinItemDto>()
@@ -135,7 +137,13 @@ class MultiServerRepositoryTest {
     private fun source(id: String, bitrate: Long = 8_000_000L) =
         JellyfinMediaSourceDto(id = id, name = id, container = "mkv", bitrate = bitrate, supportsDirectPlay = true)
 
-    private fun movie(id: String, name: String, tmdb: String, userData: JellyfinUserDataDto? = null, rating: String? = null) =
+    private fun movie(
+        id: String,
+        name: String,
+        tmdb: String,
+        userData: JellyfinUserDataDto? = null,
+        rating: String? = null
+    ) =
         JellyfinItemDto(
             id = id,
             name = name,
@@ -146,7 +154,12 @@ class MultiServerRepositoryTest {
             mediaSources = listOf(source("src-$id"))
         )
 
-    private fun episode(id: String, seriesId: String, number: Int, userData: JellyfinUserDataDto? = null) = JellyfinItemDto(
+    private fun episode(
+        id: String,
+        seriesId: String,
+        number: Int,
+        userData: JellyfinUserDataDto? = null
+    ) = JellyfinItemDto(
         id = id,
         name = "Episode $number",
         type = "Episode",
@@ -160,7 +173,10 @@ class MultiServerRepositoryTest {
 
     @Before
     fun setUp() = runBlocking {
-        prefs = SessionPreferences(File(tempFolder.root, "multi_repo.preferences_pb"), Json { ignoreUnknownKeys = true })
+        prefs = SessionPreferences(
+            File(tempFolder.root, "multi_repo.preferences_pb"),
+            Json { ignoreUnknownKeys = true }
+        )
         prefs.saveServerUrls(jellyfinUrl = "http://home.test:8096", seerrUrl = "")
         prefs.upsertServer(
             JellyfinServer(

@@ -108,7 +108,9 @@ internal fun CustomizeHomeDialog(
         val visibleIds = visible.map { it.first }.toSet()
         val hiddenOnly = profile.hiddenHomeRowIds.distinct()
             .filterNot { it in visibleIds }
-            .map { id -> id to id.split('_').joinToString(" ") { part -> part.replaceFirstChar { c -> c.uppercase() } } }
+            .map { id ->
+                id to id.split('_').joinToString(" ") { part -> part.replaceFirstChar { c -> c.uppercase() } }
+            }
         val known = visible + hiddenOnly
         val base = if (profile.homeRowOrder.isNotEmpty()) {
             val map = known.toMap()

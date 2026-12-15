@@ -144,7 +144,10 @@ internal class HomeUpdateCoordinator(
                 }
                 withContext(Dispatchers.Main) {
                     val canPromptNow = isScreenVisible &&
-                        (!silentBackground || (uiStateFlow.value.autoUpdateEnabled && uiStateFlow.value.profile?.isRestricted != true))
+                        (
+                            !silentBackground ||
+                                (uiStateFlow.value.autoUpdateEnabled && uiStateFlow.value.profile?.isRestricted != true)
+                            )
                     if (canPromptNow) {
                         if (!uiStateFlow.value.showUpdateDialog) {
                             uiStateFlow.update { it.copy(showUpdateDialog = true) }

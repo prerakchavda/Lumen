@@ -302,7 +302,13 @@ internal fun TracksDialog(tracks: Tracks, player: ExoPlayer, onDismiss: () -> Un
     }
 }
 
-private fun trackLabel(language: String?, label: String?, channels: Int, index: Int, strings: com.seerflix.tv.core.i18n.UiStrings): String {
+private fun trackLabel(
+    language: String?,
+    label: String?,
+    channels: Int,
+    index: Int,
+    strings: com.seerflix.tv.core.i18n.UiStrings
+): String {
     val lang = language?.takeIf { it.isNotBlank() && it != "und" }?.let {
         Locale.forLanguageTag(
             it

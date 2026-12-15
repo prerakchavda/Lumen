@@ -201,7 +201,14 @@ class JellyfinPlaybackManagerTest {
             trickplay = mapOf(
                 "src1" to mapOf(
                     "160" to JellyfinTrickplayInfoDto(width = 160, height = 90, thumbnailCount = 20, interval = 10000),
-                    "320" to JellyfinTrickplayInfoDto(width = 320, height = 180, tileWidth = 10, tileHeight = 10, thumbnailCount = 120, interval = 10000)
+                    "320" to JellyfinTrickplayInfoDto(
+                        width = 320,
+                        height = 180,
+                        tileWidth = 10,
+                        tileHeight = 10,
+                        thumbnailCount = 120,
+                        interval = 10000
+                    )
                 )
             )
         )

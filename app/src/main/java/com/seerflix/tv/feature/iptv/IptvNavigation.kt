@@ -572,7 +572,9 @@ internal fun CategoryList(
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
         Text(
             (
-                if (state.section == IptvSection.SERIES && state.selectedCategoryId == IptvVirtualCategory.CONTINUE && state.query.isBlank()) {
+                if (state.section == IptvSection.SERIES && state.selectedCategoryId == IptvVirtualCategory.CONTINUE &&
+                    state.query.isBlank()
+                ) {
                     S.iptvHoldToRemove
                 } else {
                     S.iptvHoldToFavorite

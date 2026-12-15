@@ -156,7 +156,9 @@ class SyncPlayManager @Inject constructor(
         val joinedViaSocket = _activeGroup.value?.groupId
         val created = groups.firstOrNull { it.groupId == joinedViaSocket }
             ?: groups.filter { it.groupId !in existingIds }
-                .let { fresh -> fresh.singleOrNull() ?: fresh.firstOrNull { it.groupName.equals(clean, ignoreCase = true) } }
+                .let { fresh ->
+                    fresh.singleOrNull() ?: fresh.firstOrNull { it.groupName.equals(clean, ignoreCase = true) }
+                }
             ?: groups.firstOrNull { it.groupName.equals(clean, ignoreCase = true) }
             ?: groups.lastOrNull()
         _activeGroup.value = created
@@ -273,8 +275,10 @@ class SyncPlayManager @Inject constructor(
                 val t0 = System.currentTimeMillis()
                 val resp = jellyfinApi.getUtcTime()
                 val t3 = System.currentTimeMillis()
-                val t1 = JellyfinSocketClient.parseServerTime(resp.requestReceptionTime) ?: return@runCatchingCancellable
-                val t2 = JellyfinSocketClient.parseServerTime(resp.responseTransmissionTime) ?: return@runCatchingCancellable
+                val t1 = JellyfinSocketClient.parseServerTime(resp.requestReceptionTime)
+                    ?: return@runCatchingCancellable
+                val t2 = JellyfinSocketClient.parseServerTime(resp.responseTransmissionTime)
+                    ?: return@runCatchingCancellable
                 val sample = clockSample(t0, t1, t2, t3)
                 if (best == null || sample.first < best!!.first) best = sample
             }

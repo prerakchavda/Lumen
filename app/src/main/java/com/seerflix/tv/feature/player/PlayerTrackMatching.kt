@@ -67,7 +67,9 @@ internal fun matchAudioGroupByFormat(
     val best = candidates.maxOf { score(it) }
     val bestGroups = candidates.filter { score(it) == best }
     if (bestGroups.size == 1) return bestGroups.first()
-    val sameLanguageTracks = containerTracks.filter { SubtitleTrackSelector.normalizeLanguage(it.language) == wantedLang }
+    val sameLanguageTracks = containerTracks.filter {
+        SubtitleTrackSelector.normalizeLanguage(it.language) == wantedLang
+    }
     val positionInLanguage = sameLanguageTracks.indexOfFirst { it.index == wanted.index }
     return candidates.getOrNull(positionInLanguage)?.takeIf { it in bestGroups } ?: bestGroups.first()
 }

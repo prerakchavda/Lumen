@@ -238,7 +238,8 @@ internal fun MovieDetailDialog(
                 if (loading) {
                     Text(S.iptvLoadingDetails, color = TiviPalette.textMuted, fontSize = 13.sp)
                 }
-                val hasBody = !detail.plot.isNullOrBlank() || !detail.director.isNullOrBlank() || !detail.cast.isNullOrBlank()
+                val hasBody = !detail.plot.isNullOrBlank() || !detail.director.isNullOrBlank() ||
+                    !detail.cast.isNullOrBlank()
                 if (hasBody) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -402,8 +403,11 @@ internal fun SeriesDetailDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val continueEp = lastWatched?.let { lw -> detail.episodesBySeason.values.flatten().firstOrNull { it.id == lw.id } }
-                            ?: ordered.firstOrNull { it.id !in watchedIds } ?: ordered.firstOrNull()
+                        val continueEp =
+                            lastWatched?.let { lw ->
+                                detail.episodesBySeason.values.flatten().firstOrNull { it.id == lw.id }
+                            }
+                                ?: ordered.firstOrNull { it.id !in watchedIds } ?: ordered.firstOrNull()
                         if (continueEp != null) {
                             ActionButton(
                                 if (lastWatched != null) {

@@ -1046,7 +1046,13 @@ private fun ProfileSettingsDialog(
                                 },
                                 placeholder = {
                                     Text(
-                                        if (profile.hasPin && !clearPin) strings.profilePinNewPlaceholder else strings.profilePinPlaceholder
+                                        if (profile.hasPin &&
+                                            !clearPin
+                                        ) {
+                                            strings.profilePinNewPlaceholder
+                                        } else {
+                                            strings.profilePinPlaceholder
+                                        }
                                     )
                                 },
                                 visualTransformation = PasswordVisualTransformation(),
@@ -1114,7 +1120,8 @@ private fun ProfileSettingsDialog(
                             preferredAudioLang = audioLang,
                             preferredSubtitleLang = subLang,
                             subtitleSelectionMode = subtitleSelectionMode,
-                            hasLocalTrackPreferenceOverride = profile.hasLocalTrackPreferenceOverride || trackPrefsChanged,
+                            hasLocalTrackPreferenceOverride = profile.hasLocalTrackPreferenceOverride ||
+                                trackPrefsChanged,
                             uiPreset = selectedPreset,
                             uiLanguage = uiLanguage,
                             metadataLanguage = metadataLanguage,

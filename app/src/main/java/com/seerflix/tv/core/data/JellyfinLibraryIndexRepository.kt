@@ -217,7 +217,10 @@ internal class JellyfinLibraryIndexRepository(
                 extraIndexParts.keys.retainAll(srv.signedInExtras().map { it.id }.toSet())
                 val home = homeIndexPart
                 val cur = libraryIndex
-                if (requestedIndexUserId == userId && home != null && home.ownerKey == userId && cur != null && cur.userId == userId && cur.isUsable) {
+                if (requestedIndexUserId == userId && home != null && home.ownerKey == userId && cur != null &&
+                    cur.userId == userId &&
+                    cur.isUsable
+                ) {
                     installIndex(buildIndex(userId, home))
                 }
             }

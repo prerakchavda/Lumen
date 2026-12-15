@@ -201,7 +201,12 @@ class ProfilePickerViewModel @Inject constructor(
             if (guardianAction != null) {
                 pendingGuardianAction = null
                 _uiState.update {
-                    it.copy(pinChallengeProfile = null, pinChallengeGuardian = false, pinEntryInput = "", pinError = null)
+                    it.copy(
+                        pinChallengeProfile = null,
+                        pinChallengeGuardian = false,
+                        pinEntryInput = "",
+                        pinError = null
+                    )
                 }
                 guardianAction()
                 return@launch

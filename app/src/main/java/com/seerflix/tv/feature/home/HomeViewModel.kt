@@ -186,7 +186,8 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
                 _uiState.map { st ->
-                    st.activeTab == HomeTab.LIVE_TV && st.profile?.showLiveScores != false && st.liveTvChannels.isNotEmpty()
+                    st.activeTab == HomeTab.LIVE_TV && st.profile?.showLiveScores != false &&
+                        st.liveTvChannels.isNotEmpty()
                 }.distinctUntilChanged(),
                 screenVisibleFlow
             ) { liveTab, visible -> liveTab && visible }
@@ -1057,7 +1058,9 @@ class HomeViewModel @Inject constructor(
                         row
                     } else {
                         row.copy(
-                            items = row.items.filterNot { com.seerflix.tv.core.data.DiscoveryEngine.identity(it) == key }
+                            items = row.items.filterNot {
+                                com.seerflix.tv.core.data.DiscoveryEngine.identity(it) == key
+                            }
                         )
                     }
                 }.filter { it.items.isNotEmpty() }
@@ -1221,7 +1224,8 @@ class HomeViewModel @Inject constructor(
             ).filter { it != excludeTab }
             val jfBase = currentJellyfinBase()
             tabsToWarm.forEach { tab ->
-                val key = prefs.homeCacheKeyFor(profile, tab, defaultGenre, AvailabilityFilter.ALL, config) ?: return@forEach
+                val key = prefs.homeCacheKeyFor(profile, tab, defaultGenre, AvailabilityFilter.ALL, config)
+                    ?: return@forEach
                 runCatching { homeContentCache.read(key, jfBase) }
             }
         }
@@ -1280,7 +1284,9 @@ class HomeViewModel @Inject constructor(
             val snapshot = tabSnapshots[viewKey]?.takeIf { it.profileSignature == currentSignature }
             if (snapshot != null && snapshot.bundle.hasContentFor(tab)) {
                 val filteredRows = snapshot.bundle.rows.withoutDeleted()
-                val featured = snapshot.bundle.featured?.takeUnless { it.isDeletedBy(catalogRepository.deletedItemIds.value) }
+                val featured = snapshot.bundle.featured?.takeUnless {
+                    it.isDeletedBy(catalogRepository.deletedItemIds.value)
+                }
                     ?: pickInitialFeatured(filteredRows)
                 lastLoadedTab = tab
                 displayedContent = snapshot.cacheKey?.let { it to filteredRows }
@@ -1504,14 +1510,34 @@ class HomeViewModel @Inject constructor(
                                                 )
                                             )
                                             if (shows.isNotEmpty() && movies.isNotEmpty()) {
-                                                add(CatalogRow("my_list_shows", "Saved TV Shows", RowStyle.POSTER, shows))
-                                                add(CatalogRow("my_list_movies", "Saved Movies", RowStyle.POSTER, movies))
+                                                add(
+                                                    CatalogRow(
+                                                        "my_list_shows",
+                                                        "Saved TV Shows",
+                                                        RowStyle.POSTER,
+                                                        shows
+                                                    )
+                                                )
+                                                add(
+                                                    CatalogRow(
+                                                        "my_list_movies",
+                                                        "Saved Movies",
+                                                        RowStyle.POSTER,
+                                                        movies
+                                                    )
+                                                )
                                             }
                                         }
                                     }
                                 }
                                 HomeTab.HOME, HomeTab.SHOWS, HomeTab.MOVIES -> {
-                                    val activeGenre = if (genre.movieGenreId == null && genre.tvGenreId == null) null else genre
+                                    val activeGenre = if (genre.movieGenreId == null &&
+                                        genre.tvGenreId == null
+                                    ) {
+                                        null
+                                    } else {
+                                        genre
+                                    }
                                     catalogRepository.loadHomeRows(
                                         userId = profile.jellyfinUserId,
                                         filterType = tab.filter,

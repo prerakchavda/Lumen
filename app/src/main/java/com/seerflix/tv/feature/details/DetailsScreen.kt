@@ -456,7 +456,9 @@ fun DetailsContent(
                                 // The picker lists the first version's streams; for another version
                                 // its indexes would point into a different file, so play that
                                 // version without the picker instead.
-                                if (selectedSourceId == null || selectedSourceId == item.mediaVersions.firstOrNull()?.id) {
+                                if (selectedSourceId == null ||
+                                    selectedSourceId == item.mediaVersions.firstOrNull()?.id
+                                ) {
                                     extraActions.onOpenTrackPicker()
                                 } else {
                                     resolvePlayTarget()?.let { (id, src) -> onPlayItem(id, src) }
@@ -525,7 +527,9 @@ fun DetailsContent(
                                     ) { _, season ->
                                         SeasonTabChip(
                                             label = season.name,
-                                            isSelected = state.selectedSeasonKey?.let { it == seasonSelectionKey(season) }
+                                            isSelected = state.selectedSeasonKey?.let {
+                                                it == seasonSelectionKey(season)
+                                            }
                                                 ?: (season.seasonNumber == state.selectedSeasonNumber),
                                             isAvailable = season.isPlayable,
                                             onClick = { onSelectSeason(season) }
@@ -606,12 +610,15 @@ fun DetailsContent(
                                             if (ep.isAvailableInJellyfin) {
                                                 focusMemory.lastPlayedEpisodeId = ep.id
                                                 onPlayItem(ep.id, null)
-                                            } else if (ep.isUnreleased() && activeSeasonStatus.isRequestedOrDownloading) {
-                                                val dateLabel = com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
-                                                    ep.airDate,
-                                                    strings,
-                                                    isEpisode = true
-                                                )
+                                            } else if (ep.isUnreleased() &&
+                                                activeSeasonStatus.isRequestedOrDownloading
+                                            ) {
+                                                val dateLabel =
+                                                    com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
+                                                        ep.airDate,
+                                                        strings,
+                                                        isEpisode = true
+                                                    )
                                                 val msg = if (dateLabel != null) {
                                                     strings.detailsAlreadyRequestedAirs.format(dateLabel)
                                                 } else {
@@ -734,7 +741,10 @@ fun DetailsContent(
                                                 item = part,
                                                 onFocus = {},
                                                 onClick = { onOpenDetails(part) },
-                                                onOptionsMenu = if (!part.isPlayable && part.canRequestHd && state.isSeerrConfigured && state.canSubmitRequests) {
+                                                onOptionsMenu = if (!part.isPlayable && part.canRequestHd &&
+                                                    state.isSeerrConfigured &&
+                                                    state.canSubmitRequests
+                                                ) {
                                                     { onRequestCollectionItem(part) }
                                                 } else {
                                                     null

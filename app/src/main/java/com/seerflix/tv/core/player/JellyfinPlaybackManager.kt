@@ -423,7 +423,13 @@ class JellyfinPlaybackManager @Inject constructor(
                 softwareAudioDecodingEnabled = softwareAudioDecodingEnabled,
                 forceServerAudioTranscode = forceServerAudioTranscode
             )
-            val initialEnableDirectPlay = if (forceHls || forceServerAudioTranscode || burnInSubtitleIndex != null) false else null
+            val initialEnableDirectPlay = if (forceHls || forceServerAudioTranscode ||
+                burnInSubtitleIndex != null
+            ) {
+                false
+            } else {
+                null
+            }
             fun playbackInfoAsync(
                 session: ServerSession,
                 id: String,
@@ -464,7 +470,9 @@ class JellyfinPlaybackManager @Inject constructor(
             var target: Target
             var sourceId = requestedSourceId
             var playbackDeferred: Deferred<JellyfinPlaybackInfoResponse?>
-            if (requested.type.equals("Series", ignoreCase = true) || requested.type.equals("Season", ignoreCase = true)) {
+            if (requested.type.equals("Series", ignoreCase = true) ||
+                requested.type.equals("Season", ignoreCase = true)
+            ) {
                 speculativePlayback.cancel()
                 val candidate = resolveEpisodeToPlay(userId, requestedSession, requested)
                 // The episode id is known now: fetch its details and PlaybackInfo in parallel.
@@ -531,7 +539,14 @@ class JellyfinPlaybackManager @Inject constructor(
                 directPlaysUnsupportedAudio(playback, sourceId, deviceProfileFor(session), audioStreamIndex)
             ) {
                 val first: JellyfinPlaybackInfoResponse = playback
-                playback = playbackInfoAsync(session, item.id, sourceId, enableDirectPlay = false, autoOpenLiveStream = openLive).await() ?: first
+                playback = playbackInfoAsync(
+                    session,
+                    item.id,
+                    sourceId,
+                    enableDirectPlay = false,
+                    autoOpenLiveStream = openLive
+                ).await()
+                    ?: first
                 // A live stream the server opened for the discarded answer is never played.
                 if (playback !== first) releaseLiveStreamsOf(session, item.id, first)
             }
@@ -609,7 +624,10 @@ class JellyfinPlaybackManager @Inject constructor(
         // A series that is on several servers: pick from the merged episode list instead.
         mergedSeriesEpisodes(homeUserId, session.scope(targetSeriesId))?.let { merged ->
             val pool = merged
-                .filter { !isSeason || seriesOrSeason.indexNumber == null || it.parentIndexNumber == seriesOrSeason.indexNumber }
+                .filter {
+                    !isSeason || seriesOrSeason.indexNumber == null ||
+                        it.parentIndexNumber == seriesOrSeason.indexNumber
+                }
             val pick = CrossServerMerge.pickEpisodeToPlay(pool)
             val owner = pick?.let { sessionFor(it.id, homeUserId) }
             if (pick != null && owner != null) return Target(owner, pick.unscoped())
@@ -861,7 +879,8 @@ class JellyfinPlaybackManager @Inject constructor(
                 }
                 ExternalSubtitleFile(
                     index = stream.index,
-                    title = stream.displayTitle ?: stream.title ?: stream.language?.uppercase() ?: labels.playerSubtitleTrackN.format(stream.index),
+                    title = stream.displayTitle ?: stream.title ?: stream.language?.uppercase()
+                        ?: labels.playerSubtitleTrackN.format(stream.index),
                     language = stream.language,
                     codec = stream.codec,
                     url = delivery,
@@ -876,7 +895,8 @@ class JellyfinPlaybackManager @Inject constructor(
                 val matchingExt = externalSubtitles.firstOrNull { it.index == stream.index }
                 TrackOption(
                     index = stream.index,
-                    label = stream.displayTitle ?: stream.language?.uppercase() ?: labels.playerSubtitleTrackN.format(stream.index),
+                    label = stream.displayTitle ?: stream.language?.uppercase()
+                        ?: labels.playerSubtitleTrackN.format(stream.index),
                     language = stream.language,
                     codec = stream.codec,
                     isExternal = stream.isExternal,
@@ -1583,7 +1603,10 @@ class JellyfinPlaybackManager @Inject constructor(
             val channels = chosen.channels ?: return false
             val maxChannels = profile.codecProfiles
                 .filter { it.type.equals("Audio", ignoreCase = true) }
-                .filter { it.codec.isNullOrBlank() || it.codec.split(',').any { c -> c.trim().equals(codec, ignoreCase = true) } }
+                .filter {
+                    it.codec.isNullOrBlank() ||
+                        it.codec.split(',').any { c -> c.trim().equals(codec, ignoreCase = true) }
+                }
                 .flatMap { it.conditions }
                 .filter {
                     it.property.equals("AudioChannels", ignoreCase = true) &&

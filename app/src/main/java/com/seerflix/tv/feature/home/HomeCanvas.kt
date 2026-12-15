@@ -373,7 +373,11 @@ internal fun HomeMainCanvas(
                         val moved = heroFocusRequester.tryFocus() ||
                             filterBarFocusRequester.tryFocus() ||
                             firstCardFocusRequester.tryFocus()
-                        if (!moved && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                        if (!moved && (
+                                listState.firstVisibleItemIndex > 0 ||
+                                    listState.firstVisibleItemScrollOffset > 0
+                                )
+                        ) {
                             // The nav was forced on while scrolled into the rows: the top of the page
                             // isn't composed, so scroll back to it first.
                             scope.launch {
@@ -624,7 +628,9 @@ internal fun HomeMainCanvas(
                                         },
                                         onBrowseAll = { extraActions.onBrowseAll(tabMediaType) },
                                         onOpenLibraries = if (state.libraryViews.isNotEmpty()) extraActions.onOpenLibraries else null,
-                                        onOpenCollections = if (state.activeTab == HomeTab.MOVIES && state.profile?.isRestricted != true) {
+                                        onOpenCollections = if (state.activeTab == HomeTab.MOVIES &&
+                                            state.profile?.isRestricted != true
+                                        ) {
                                             { onSelectTab(HomeTab.COLLECTIONS) }
                                         } else {
                                             null

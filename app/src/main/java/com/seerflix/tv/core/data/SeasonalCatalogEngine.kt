@@ -141,7 +141,12 @@ object SeasonalCatalogEngine {
 
         fun isAllowed(item: UnifiedMediaItem): Boolean {
             if (taste.isNotInterested(item) || taste.ratingFor(item) == TasteRating.DISLIKE) return false
-            if (excluded.isNotEmpty() && item.genres.any { DiscoveryEngine.normalizeGenre(it) in excluded }) return false
+            if (excluded.isNotEmpty() && item.genres.any {
+                    DiscoveryEngine.normalizeGenre(it) in excluded
+                }
+            ) {
+                return false
+            }
             return true
         }
 
@@ -168,7 +173,13 @@ object SeasonalCatalogEngine {
             val score = rankScore + ownedBonus + affinityBonus + ratingBonus + dailyJitter(key)
             val existing = merged[key]
             if (existing == null || score > existing.second) {
-                val chosen = if (existing != null && existing.first.isPlayable && !item.isPlayable) existing.first else item
+                val chosen = if (existing != null && existing.first.isPlayable &&
+                    !item.isPlayable
+                ) {
+                    existing.first
+                } else {
+                    item
+                }
                 merged[key] = chosen to score
             }
         }

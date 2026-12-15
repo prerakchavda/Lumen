@@ -865,10 +865,13 @@ internal fun IptvGuide(
                     Spacer(Modifier.width(4.dp))
                     Box(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds().horizontalScroll(timeScroll)) {
                         Box(modifier = Modifier.width((GUIDE_SPAN_MIN * DP_PER_MINUTE).dp).fillMaxHeight()) {
-                            val shows = guide[channel.streamId]?.filter { it.endEpochSec > windowStart && it.startEpochSec < windowEnd }
+                            val shows = guide[channel.streamId]?.filter {
+                                it.endEpochSec > windowStart && it.startEpochSec < windowEnd
+                            }
                             if (shows.isNullOrEmpty()) {
                                 val x = with(density) { timeScroll.value.toDp() }
-                                val visible = with(density) { timeScroll.viewportSize.toDp() }.takeIf { it > 0.dp } ?: 420.dp
+                                val visible =
+                                    with(density) { timeScroll.viewportSize.toDp() }.takeIf { it > 0.dp } ?: 420.dp
                                 GuideBlock(
                                     title = if (shows == null) S.iptvLoadingGuide else S.iptvGuideNoInfo,
                                     subtitle = null,

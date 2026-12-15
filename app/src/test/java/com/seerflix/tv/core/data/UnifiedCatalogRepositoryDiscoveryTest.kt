@@ -412,7 +412,9 @@ class UnifiedCatalogRepositoryDiscoveryTest {
                 SeerrDiscoverPageDto()
             }
         }
-        seerrApi.movieDetailsHandler = { id -> SeerrMovieDetailsDto(id = id, title = "Chart $id", releaseDate = "2026-02-01") }
+        seerrApi.movieDetailsHandler = { id ->
+            SeerrMovieDetailsDto(id = id, title = "Chart $id", releaseDate = "2026-02-01")
+        }
 
         val partial = repositoryWithTrakt(FakeTraktApi().apply { movies = listOf(traktMovie(501), traktMovie(502)) })
         val topped = partial.loadHomeRows(userId = "u1", filterType = MediaType.MOVIE, today = fixedToday)
@@ -586,12 +588,34 @@ class UnifiedCatalogRepositoryDiscoveryTest {
     @Test
     fun `episodes without their own rating are rated by their series for restricted profiles`() = runTest {
         jellyfinApi.libraryItems = listOf(
-            JellyfinItemDto(id = "jf_bluey", name = "Bluey", type = "Series", officialRating = "TV-Y", genres = listOf("Kids")),
+            JellyfinItemDto(
+                id = "jf_bluey",
+                name = "Bluey",
+                type = "Series",
+                officialRating = "TV-Y",
+                genres = listOf("Kids")
+            ),
             JellyfinItemDto(id = "jf_dark", name = "Dark Show", type = "Series", officialRating = "TV-MA")
         )
         jellyfinApi.nextUpItems = listOf(
-            JellyfinItemDto(id = "ep1", name = "Ep 1", type = "Episode", seriesId = "jf_bluey", seriesName = "Bluey", parentIndexNumber = 1, indexNumber = 2),
-            JellyfinItemDto(id = "ep2", name = "Ep 2", type = "Episode", seriesId = "jf_dark", seriesName = "Dark Show", parentIndexNumber = 1, indexNumber = 2)
+            JellyfinItemDto(
+                id = "ep1",
+                name = "Ep 1",
+                type = "Episode",
+                seriesId = "jf_bluey",
+                seriesName = "Bluey",
+                parentIndexNumber = 1,
+                indexNumber = 2
+            ),
+            JellyfinItemDto(
+                id = "ep2",
+                name = "Ep 2",
+                type = "Episode",
+                seriesId = "jf_dark",
+                seriesName = "Dark Show",
+                parentIndexNumber = 1,
+                indexNumber = 2
+            )
         )
         val kids = com.seerflix.tv.core.model.UserProfile(
             id = "u1",
@@ -641,8 +665,20 @@ class UnifiedCatalogRepositoryDiscoveryTest {
     @Test
     fun `loadBoxSetDetails merges Jellyfin BoxSet with missing Seerr saga entries in chronological order`() = runTest {
         jellyfinApi.libraryItems = listOf(
-            JellyfinItemDto(id = "jf_jw1", name = "John Wick", type = "Movie", providerIds = mapOf("Tmdb" to "245891"), productionYear = 2014),
-            JellyfinItemDto(id = "jf_jw2", name = "John Wick: Chapter 2", type = "Movie", providerIds = mapOf("Tmdb" to "324552"), productionYear = 2017)
+            JellyfinItemDto(
+                id = "jf_jw1",
+                name = "John Wick",
+                type = "Movie",
+                providerIds = mapOf("Tmdb" to "245891"),
+                productionYear = 2014
+            ),
+            JellyfinItemDto(
+                id = "jf_jw2",
+                name = "John Wick: Chapter 2",
+                type = "Movie",
+                providerIds = mapOf("Tmdb" to "324552"),
+                productionYear = 2017
+            )
         )
         jellyfinApi.collectionItemsMap["box_jw"] = jellyfinApi.libraryItems
         seerrApi.movieDetailsHandler = { movieId ->
@@ -684,7 +720,12 @@ class UnifiedCatalogRepositoryDiscoveryTest {
     fun `home rows include Ready to Watch reminder alert and New Episodes Coming This Week`() = runTest {
         prefs.toggleReminder("u1", tmdbId = 555, mediaType = MediaType.MOVIE)
         jellyfinApi.libraryItems = listOf(
-            JellyfinItemDto(id = "jf_reminded", name = "Reminded Movie", type = "Movie", providerIds = mapOf("Tmdb" to "555"))
+            JellyfinItemDto(
+                id = "jf_reminded",
+                name = "Reminded Movie",
+                type = "Movie",
+                providerIds = mapOf("Tmdb" to "555")
+            )
         )
         jellyfinApi.upcomingEpisodes = listOf(
             JellyfinItemDto(
@@ -886,8 +927,18 @@ class UnifiedCatalogRepositoryDiscoveryTest {
             JellyfinItemDto(id = "jf-cw-1", name = "Severance", type = "Series", providerIds = mapOf("Tmdb" to "95396"))
         )
         jellyfinApi.latestItems = listOf(
-            JellyfinItemDto(id = "jf-latest-m", name = "Fresh Movie", type = "Movie", providerIds = mapOf("Tmdb" to "88")),
-            JellyfinItemDto(id = "jf-latest-s", name = "Fresh Show", type = "Series", providerIds = mapOf("Tmdb" to "99"))
+            JellyfinItemDto(
+                id = "jf-latest-m",
+                name = "Fresh Movie",
+                type = "Movie",
+                providerIds = mapOf("Tmdb" to "88")
+            ),
+            JellyfinItemDto(
+                id = "jf-latest-s",
+                name = "Fresh Show",
+                type = "Series",
+                providerIds = mapOf("Tmdb" to "99")
+            )
         )
         seerrApi.discoverMoviesHandler = { page, _, _, _, _, _ ->
             if (page == 1) {
@@ -938,13 +989,37 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         val dec6 = LocalDate.of(2026, 12, 6)
 
         jellyfinApi.libraryItems = listOf(
-            JellyfinItemDto(id = "jf-elf", name = "Elf", type = "Movie", genres = listOf("Comedy", "Family"), providerIds = mapOf("Tmdb" to "10719")),
-            JellyfinItemDto(id = "jf-selfless", name = "Selfless", type = "Movie", genres = listOf("Sci-Fi"), providerIds = mapOf("Tmdb" to "99999")),
-            JellyfinItemDto(id = "jf-hawkeye", name = "Hawkeye", type = "Series", genres = listOf("Action"), providerIds = mapOf("Tmdb" to "88329"))
+            JellyfinItemDto(
+                id = "jf-elf",
+                name = "Elf",
+                type = "Movie",
+                genres = listOf("Comedy", "Family"),
+                providerIds = mapOf("Tmdb" to "10719")
+            ),
+            JellyfinItemDto(
+                id = "jf-selfless",
+                name = "Selfless",
+                type = "Movie",
+                genres = listOf("Sci-Fi"),
+                providerIds = mapOf("Tmdb" to "99999")
+            ),
+            JellyfinItemDto(
+                id = "jf-hawkeye",
+                name = "Hawkeye",
+                type = "Series",
+                genres = listOf("Action"),
+                providerIds = mapOf("Tmdb" to "88329")
+            )
         )
         jellyfinApi.taggedItemsByTag = mapOf(
             "christmas" to listOf(
-                JellyfinItemDto(id = "jf-hawkeye", name = "Hawkeye", type = "Series", genres = listOf("Action"), providerIds = mapOf("Tmdb" to "88329"))
+                JellyfinItemDto(
+                    id = "jf-hawkeye",
+                    name = "Hawkeye",
+                    type = "Series",
+                    genres = listOf("Action"),
+                    providerIds = mapOf("Tmdb" to "88329")
+                )
             )
         )
         seerrApi.keywordSearchHandler = { query ->
@@ -1098,7 +1173,12 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         }
         seerrApi.movieDetailsHandler = { id ->
             when (id) {
-                301 -> movieDetailsWithReleases(301, "In Theaters Only", "2026-03-20", listOf(3 to "2026-03-20T00:00:00.000Z"))
+                301 -> movieDetailsWithReleases(
+                    301,
+                    "In Theaters Only",
+                    "2026-03-20",
+                    listOf(3 to "2026-03-20T00:00:00.000Z")
+                )
                 302 -> movieDetailsWithReleases(
                     302, "Just Hit Digital", "2026-02-10",
                     listOf(3 to "2026-02-10T00:00:00.000Z", 4 to "2026-03-25T00:00:00.000Z")
@@ -1161,8 +1241,18 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         }
         seerrApi.movieDetailsHandler = { id ->
             when (id) {
-                601 -> movieDetailsWithReleases(601, "Server Movie", "2026-03-10", listOf(4 to "2026-03-20T00:00:00.000Z"))
-                602 -> movieDetailsWithReleases(602, "Not On Server Digital Movie", "2026-03-15", listOf(4 to "2026-03-22T00:00:00.000Z"))
+                601 -> movieDetailsWithReleases(
+                    601,
+                    "Server Movie",
+                    "2026-03-10",
+                    listOf(4 to "2026-03-20T00:00:00.000Z")
+                )
+                602 -> movieDetailsWithReleases(
+                    602,
+                    "Not On Server Digital Movie",
+                    "2026-03-15",
+                    listOf(4 to "2026-03-22T00:00:00.000Z")
+                )
                 else -> SeerrMovieDetailsDto(id = id, title = "Movie $id")
             }
         }
@@ -1390,7 +1480,12 @@ class UnifiedCatalogRepositoryDiscoveryTest {
         override suspend fun getResumeItems(userId: String, limit: Int, fields: String, mediaTypes: String) =
             JellyfinItemsResponse(resumeItems, resumeItems.size)
 
-        override suspend fun getLatestItems(userId: String, limit: Int, includeItemTypes: String, fields: String): List<JellyfinItemDto> {
+        override suspend fun getLatestItems(
+            userId: String,
+            limit: Int,
+            includeItemTypes: String,
+            fields: String
+        ): List<JellyfinItemDto> {
             lastLatestIncludeItemTypes = includeItemTypes
             return latestItems
         }
@@ -1770,7 +1865,8 @@ class UnifiedCatalogRepositoryDiscoveryTest {
             }
             genre != null -> {
                 genreDiscoverCalls += listOf("movie", genre, primaryReleaseDateLte, voteCountGte)
-                genre.substringBefore(",").toIntOrNull()?.let { moviesByGenreHandler(it, page) } ?: SeerrDiscoverPageDto()
+                genre.substringBefore(",").toIntOrNull()?.let { moviesByGenreHandler(it, page) }
+                    ?: SeerrDiscoverPageDto()
             }
             else -> discoverMoviesHandler(
                 page,
