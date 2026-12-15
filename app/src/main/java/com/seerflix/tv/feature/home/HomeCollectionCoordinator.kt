@@ -6,7 +6,6 @@ import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.CollectionSummary
 import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.UnifiedMediaItem
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,7 +38,7 @@ internal class HomeCollectionCoordinator(
         }
         collectionJob?.cancel()
         collectionJob = scope.launch(Dispatchers.IO) {
-            val details = try {
+            val details = runCatching {
                 catalogRepository.loadBoxSetDetails(
                     userId = profile.jellyfinUserId,
                     boxSetId = boxSetId,
@@ -48,17 +47,14 @@ internal class HomeCollectionCoordinator(
                 )?.let { col ->
                     // Same parental filter as every row: a collection can mix ratings.
                     val allowed = ContentRatingHelper.filterForProfile(col.items, profile)
-                    col.copy(items = allowed, ownedCount = allowed.count {
-                        it.isPlayable
-                    }, totalCount = col.totalCount?.let { allowed.size })
+                    col.copy(
+                        items = allowed,
+                        ownedCount = allowed.count { it.isPlayable },
+                        totalCount = col.totalCount?.let { allowed.size }
+                    )
                 }
-            } catch (e: CancellationException) {
-                ensureActive() // rethrow if the dialog was dismissed / superseded
-                null
-            } catch (e: Exception) {
-                // Never leave the dialog spinning forever (or crash the app) on a network error.
-                null
-            }
+            }.getOrNull()
+            // Propagate dismissal or supersession, but allow a provider timeout to clear the spinner.
             ensureActive()
             stateFlow.update { state ->
                 if (state.activeCollectionDetails?.id != boxSetId || state.profile?.id != profile.id) {
@@ -78,41 +74,42 @@ internal class HomeCollectionCoordinator(
         stateFlow.update { it.copy(activeCollectionDetails = null, collectionDetailsLoading = false) }
     }
 
+    private fun canRequest(state: HomeUiState): Boolean {
+        val reason = when {
+            !state.isSeerrConfigured -> strings.requestNeedsSeerr
+            state.profile?.canSubmitRequests == false -> strings.requestsLockedKids
+            else -> null
+        }
+        if (reason != null) showActionFeedback(reason)
+        return reason == null
+    }
+
+    private fun markPending(ids: Set<Int>, is4k: Boolean, count: Int) {
+        stateFlow.update { state ->
+            val collection = state.activeCollectionDetails
+            val updated = collection?.let { current ->
+                current.copy(items = current.items.map { part ->
+                    when {
+                        part.tmdbId !in ids -> part
+                        is4k -> part.copy(uhdStatus = AvailabilityTier.PENDING)
+                        else -> part.copy(hdStatus = AvailabilityTier.PENDING)
+                    }
+                })
+            }
+            state.copy(
+                activeCollectionDetails = updated,
+                activeDownloadCount = state.activeDownloadCount + count
+            )
+        }
+    }
+
     fun requestCollectionItem(item: UnifiedMediaItem, is4k: Boolean = false) {
         val tmdbId = item.tmdbId ?: return
-        val profile = stateFlow.value.profile
-        if (!stateFlow.value.isSeerrConfigured) {
-            showActionFeedback(strings.requestNeedsSeerr)
-            return
-        }
-        if (profile != null && !profile.canSubmitRequests) {
-            showActionFeedback(strings.requestsLockedKids)
-            return
-        }
+        if (!canRequest(stateFlow.value)) return
         scope.launch(Dispatchers.IO) {
             catalogRepository.submitRequest(tmdbId = tmdbId, mediaType = item.mediaType, is4k = is4k)
                 .onSuccess {
-                    stateFlow.update { state ->
-                        val updatedCol = state.activeCollectionDetails?.let { col ->
-                            col.copy(
-                                items = col.items.map { part ->
-                                    if (part.tmdbId == tmdbId) {
-                                        if (is4k) {
-                                            part.copy(uhdStatus = AvailabilityTier.PENDING)
-                                        } else {
-                                            part.copy(hdStatus = AvailabilityTier.PENDING)
-                                        }
-                                    } else {
-                                        part
-                                    }
-                                }
-                            )
-                        }
-                        state.copy(
-                            activeCollectionDetails = updatedCol,
-                            activeDownloadCount = state.activeDownloadCount + 1
-                        )
-                    }
+                    markPending(setOf(tmdbId), is4k, 1)
                     showActionFeedback(strings.requestedTitleFeedback.format(item.title))
                 }
                 .onFailure { err ->
@@ -125,20 +122,11 @@ internal class HomeCollectionCoordinator(
     private var requestAllJob: Job? = null
 
     fun requestAllMissingInCollection(is4k: Boolean = false) {
-        val profile = stateFlow.value.profile
-        if (!stateFlow.value.isSeerrConfigured) {
-            showActionFeedback(strings.requestNeedsSeerr)
-            return
-        }
-        if (profile != null && !profile.canSubmitRequests) {
-            showActionFeedback(strings.requestsLockedKids)
-            return
-        }
-        val col = stateFlow.value.activeCollectionDetails ?: return
+        val state = stateFlow.value
+        val col = state.activeCollectionDetails
+        if (!canRequest(state) || col == null || requestAllJob?.isActive == true) return
         val missing = col.items.filter { !it.isPlayable && it.canRequestHd && it.tmdbId != null }
         if (missing.isEmpty()) return
-        // A second OK while the batch runs would request every title again.
-        if (requestAllJob?.isActive == true) return
         requestAllJob = scope.launch(Dispatchers.IO) {
             var count = 0
             val requestedTmdbIds = mutableSetOf<Int>()
@@ -150,29 +138,7 @@ internal class HomeCollectionCoordinator(
                         requestedTmdbIds += tmdb
                     }
             }
-            if (requestedTmdbIds.isNotEmpty()) {
-                stateFlow.update { state ->
-                    val updatedCol = state.activeCollectionDetails?.let { cur ->
-                        cur.copy(
-                            items = cur.items.map { part ->
-                                if (part.tmdbId in requestedTmdbIds) {
-                                    if (is4k) {
-                                        part.copy(uhdStatus = AvailabilityTier.PENDING)
-                                    } else {
-                                        part.copy(hdStatus = AvailabilityTier.PENDING)
-                                    }
-                                } else {
-                                    part
-                                }
-                            }
-                        )
-                    }
-                    state.copy(
-                        activeCollectionDetails = updatedCol,
-                        activeDownloadCount = state.activeDownloadCount + count
-                    )
-                }
-            }
+            if (requestedTmdbIds.isNotEmpty()) markPending(requestedTmdbIds, is4k, count)
             val s = strings
             showActionFeedback(
                 when {
