@@ -26,11 +26,7 @@ enum class StreamingService(
     val newAndPopularRowId: String get() = "np_top10_$id"
 }
 
-enum class HomeReleaseType(val badgePrefix: String) {
-    DIGITAL("Digital"),
-    PHYSICAL("DVD / Blu-ray"),
-    TV("TV")
-}
+typealias HomeReleaseType = com.seerflix.tv.core.model.HomeReleaseType
 
 data class HomeReleaseDate(
     val date: LocalDate,
