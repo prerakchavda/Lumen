@@ -9,16 +9,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 
-private const val PCM_FULL_SCALE = 32768f
-private const val PCM_PEAK = PCM_FULL_SCALE - 1f
-private const val STEREO = 2
-private const val THREE_FRONT = 3
-private const val QUAD = 4
-private const val SURROUND_50 = 5
-private const val SURROUND_51 = 6
-private const val SURROUND_61 = 7
-private const val SURROUND_71 = 8
-
 /**
  * Downmixes multi-channel PCM (e.g. 7.1 / 5.1 decoded locally by FFmpeg from DTS-HD MA or TrueHD)
  * down to what the connected TV / HDMI sink can actually play (typically 2.0 stereo on TV speakers
@@ -218,24 +208,14 @@ class ChannelDownmixProcessor(initialMaxOutputChannels: Int = SURROUND_71) : Bas
         if (outScratch.size < outSamples) outScratch = FloatArray(outSamples)
 
         val src = inputBuffer.order(ByteOrder.nativeOrder())
-        if (in16) {
-            for (i in 0 until inSamples) inScratch[i] = src.getShort().toFloat() / PCM_FULL_SCALE
-        } else {
-            for (i in 0 until inSamples) inScratch[i] = src.getFloat()
-        }
+        src.readPcm(inScratch, inSamples, in16)
         // Advance past any unexpected trailing partial frame bytes so ExoPlayer never stalls.
         if (src.hasRemaining()) src.position(src.limit())
 
         ChannelDownmixer.downmix(inScratch, outScratch, frames, inCh, outCh)
 
         val out = replaceOutputBuffer(outSamples * bytesPerSample).order(ByteOrder.nativeOrder())
-        if (in16) {
-            for (i in 0 until outSamples) {
-                out.putShort((outScratch[i] * PCM_PEAK).coerceIn(-PCM_FULL_SCALE, PCM_PEAK).toInt().toShort())
-            }
-        } else {
-            for (i in 0 until outSamples) out.putFloat(outScratch[i])
-        }
+        out.writePcm(outScratch, outSamples, in16)
         out.flip()
     }
 

@@ -65,7 +65,6 @@ object SeasonalCatalogEngine {
     private const val ROTATION_DAY_WEIGHT = 31L
     private const val ROTATION_PROFILE_WEIGHT = 7L
 
-
     /**
      * Verified TMDB keyword IDs used as immediate fallbacks when Seerr's keyword lookup is
      * unavailable or returns no exact match.

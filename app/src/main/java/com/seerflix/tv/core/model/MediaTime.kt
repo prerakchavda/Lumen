@@ -9,6 +9,8 @@ internal const val MINUTES_PER_HOUR = 60
 internal const val TICKS_PER_SECOND = TICKS_PER_MS * MS_PER_SECOND
 internal const val MS_PER_MINUTE = MS_PER_SECOND * SECONDS_PER_MINUTE
 internal const val SECONDS_PER_HOUR = SECONDS_PER_MINUTE * MINUTES_PER_HOUR
+internal const val HOURS_PER_DAY = 24
+internal const val SECONDS_PER_DAY = SECONDS_PER_HOUR * HOURS_PER_DAY
 internal const val TICKS_PER_MINUTE = TICKS_PER_MS * MS_PER_MINUTE
 
 internal fun formatPlaybackTime(ms: Long, padMinutes: Boolean): String {
