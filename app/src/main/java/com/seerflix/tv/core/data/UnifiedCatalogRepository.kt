@@ -188,41 +188,22 @@ class UnifiedCatalogRepository @Inject constructor(
     private var backgroundIndexRefresh: Job? = null
     private val indexDiskMutex = Mutex()
 
-    private data class CachedDetailsEntry(
-        val item: UnifiedMediaItem,
-        val timestampMs: Long
-    )
-    private val detailsCache = object : LinkedHashMap<String, CachedDetailsEntry>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedDetailsEntry>?): Boolean {
-            return size > 64
-        }
-    }
+    /** Details cache stays independent of the catalog orchestration and is safe under concurrent reads. */
+    private val detailsCache = CatalogDetailsCache()
 
     private var cachedHas4kMovie: Boolean? = null
     private var cachedHas4kTv: Boolean? = null
     private var last4kCheckTimestampMs: Long = 0L
 
-    @Synchronized
-    private fun getCachedDetails(key: String): UnifiedMediaItem? {
-        val entry = detailsCache[key] ?: return null
-        if (System.currentTimeMillis() - entry.timestampMs > 120_000L) {
-            detailsCache.remove(key)
-            return null
-        }
-        return entry.item
-    }
+    private fun getCachedDetails(key: String): UnifiedMediaItem? = detailsCache[key]
 
-    @Synchronized
     private fun putCachedDetails(key: String, item: UnifiedMediaItem) {
-        detailsCache[key] = CachedDetailsEntry(item, System.currentTimeMillis())
+        detailsCache[key] = item
     }
 
     /**
-     * Drops cached Details pages. Also called when playback stops and when the server reports a
-     * watched-state change, so reopening a title within the cache window shows the new
-     * Resume / watched state instead of the old one.
+     * Drops cached Details pages when playback or server-side watched state changes.
      */
-    @Synchronized
     fun invalidateDetailsCache() {
         detailsCache.clear()
     }
