@@ -38,7 +38,8 @@ internal val UI_STRINGS_JA: UiStrings by lazy {
         settingsTitle = "設定",
         settingsPlaybackSection = "再生",
         settingsMatchCapsTitle = "このテレビの性能に合わせる",
-        settingsMatchCapsDesc = "このデバイス・テレビ・AVアンプで再生できないもの（SDR画面でのHDR、アンプなしのDTS、未対応のコーデックなど）はサーバーが変換します。検出後に再生がおかしい場合のみオフにしてください。",
+        settingsMatchCapsDesc =
+        "このデバイス・テレビ・AVアンプで再生できないもの（SDR画面でのHDR、アンプなしのDTS、未対応のコーデックなど）はサーバーが変換します。検出後に再生がおかしい場合のみオフにしてください。",
         settingsDetected = "検出結果",
         settingsPassthroughTitle = "オーディオパススルー",
         settingsPassthroughDesc = "Dolby・DTS音声を対応するAVアンプやサウンドバーへそのまま出力します。",
@@ -63,7 +64,8 @@ internal val UI_STRINGS_JA: UiStrings by lazy {
         settingsDisconnected = "未接続",
         settingsDiagnosticsSection = "ヘルプと診断",
         settingsSendLogsTitle = "ログをJellyfinサーバーに送信",
-        settingsSendLogsDesc = "レポート（デバイス、再生対応状況、最近のアプリログ、直近のクラッシュ）をご自身のサーバーの「ダッシュボード > ログ」に保存します。サインイン用トークンは削除され、他の場所には送信されません。",
+        settingsSendLogsDesc =
+        "レポート（デバイス、再生対応状況、最近のアプリログ、直近のクラッシュ）をご自身のサーバーの「ダッシュボード > ログ」に保存します。サインイン用トークンは削除され、他の場所には送信されません。",
         settingsSendingLogs = "送信中...",
         settingsLogsSent = "サーバーに %s として保存しました",
         settingsLogsDisabled = "サーバーがアプリのログを受け付けていません。管理者が「ダッシュボード > 全般」で「クライアントログのアップロードを許可」をオンにできます。",
@@ -510,7 +512,8 @@ internal val UI_STRINGS_JA: UiStrings by lazy {
         profileSignInForbidden = "サインインが拒否されました (HTTP 403)。アカウントの権限を確認してください。"
         profileSignInFailed = "サインインに失敗しました"
         profileQuickConnectDisabled = "このサーバーではクイックコネクトが有効になっていません。下のパスワードでサインインしてください。"
-        profileQuickConnectExpired = "クイックコネクトのコードの有効期限が切れたか、サーバーが応答しなくなりました。パスワードでサインインするか、クイックコネクトに戻って新しいコードを取得してください。"
+        profileQuickConnectExpired =
+            "クイックコネクトのコードの有効期限が切れたか、サーバーが応答しなくなりました。パスワードでサインインするか、クイックコネクトに戻って新しいコードを取得してください。"
 
         // UI presets (0.8)
         presetPickerTitle = "外観とUIプリセット"
@@ -626,7 +629,9 @@ internal val UI_STRINGS_JA: UiStrings by lazy {
         serverSignIn = "サインイン"
         serverSignInAgain = "再度サインイン"
         serverReSignInTitle = "%sに再度サインイン"
-        serverReSignInBody = "このサーバーは保存されたサインイン情報を受け付けなくなりました (パスワードが変更された可能性があります)。再度サインインするまで、このサーバーの作品は非表示になります。その他の機能は引き続き使えます。"
+        serverReSignInBody =
+            "このサーバーは保存されたサインイン情報を受け付けなくなりました " +
+            "(パスワードが変更された可能性があります)。再度サインインするまで、このサーバーの作品は非表示になります。その他の機能は引き続き使えます。"
         serverReSignInLater = "後で"
         addServerIntro = "もう一つのJellyfinサーバーのアドレスを入力してください。同じネットワーク上にある場合は一覧から選択できます。サインインは次のステップで行います。"
         addServerAddress = "サーバーのアドレス"
@@ -1067,7 +1072,8 @@ internal val UI_STRINGS_JA: UiStrings by lazy {
         iptvClose = "閉じる"
         iptvTryAgain = "再試行"
         iptvConnectTitle = "IPTVを接続"
-        iptvConnectDesc = "プロバイダーから提供されたXtream Codesの情報（サーバー、ユーザー名、パスワード）を入力してください。username=とpassword=を含むM3Uリンク全体を貼り付けることもできます。"
+        iptvConnectDesc =
+            "プロバイダーから提供されたXtream Codesの情報（サーバー、ユーザー名、パスワード）を入力してください。username=とpassword=を含むM3Uリンク全体を貼り付けることもできます。"
         iptvServerAddress = "サーバーアドレス"
         iptvUsername = "ユーザー名"
         iptvPassword = "パスワード"

@@ -43,10 +43,13 @@ class UiStrings(
     val settingsTitle: String = "Settings",
     val settingsPlaybackSection: String = "Playback",
     val settingsMatchCapsTitle: String = "Match this TV's capabilities",
-    val settingsMatchCapsDesc: String = "The server converts anything this box, TV or receiver can't play: HDR on an SDR screen, DTS without a receiver, missing codecs. Turn off only if playback looks wrong after detection.",
+    val settingsMatchCapsDesc: String =
+        "The server converts anything this box, TV or receiver can't play: HDR on an SDR screen, DTS without a " +
+            "receiver, missing codecs. Turn off only if playback looks wrong after detection.",
     val settingsDetected: String = "Detected",
     val settingsPassthroughTitle: String = "Audio passthrough",
-    val settingsPassthroughDesc: String = "Send Dolby and DTS audio untouched to a receiver or soundbar that supports it.",
+    val settingsPassthroughDesc: String =
+        "Send Dolby and DTS audio untouched to a receiver or soundbar that supports it.",
     val settingsDownmixTitle: String = "Stereo downmix",
     val settingsDownmixDesc: String = "Mix surround sound down to 2.0 for TV speakers or late-night viewing.",
     val settingsFrameRateTitle: String = "Match frame rate",
@@ -62,16 +65,22 @@ class UiStrings(
     val settingsSubtitlePreview: String = "This is how subtitles will look.",
     val settingsRemoteSection: String = "Remote control",
     val settingsRemoteTitle: String = "Allow control from other Jellyfin apps",
-    val settingsRemoteDesc: String = "Shows this TV under \"Play on\" in Jellyfin on the web, phones and computers, and lets them pause, seek or send messages.",
+    val settingsRemoteDesc: String =
+        "Shows this TV under \"Play on\" in Jellyfin on the web, phones and computers, and lets them pause, seek " +
+            "or send messages.",
     val settingsConnected: String = "Connected to server",
     val settingsConnecting: String = "Connecting...",
     val settingsDisconnected: String = "Not connected",
     val settingsDiagnosticsSection: String = "Help & diagnostics",
     val settingsSendLogsTitle: String = "Send logs to my Jellyfin server",
-    val settingsSendLogsDesc: String = "Saves a report (device, playback support, recent app log, last crash) on your own server under Dashboard > Logs. Sign-in tokens are removed and nothing is sent anywhere else.",
+    val settingsSendLogsDesc: String =
+        "Saves a report (device, playback support, recent app log, last crash) on your own server under " +
+            "Dashboard > Logs. Sign-in tokens are removed and nothing is sent anywhere else.",
     val settingsSendingLogs: String = "Sending...",
     val settingsLogsSent: String = "Saved on your server as %s",
-    val settingsLogsDisabled: String = "Your server doesn't accept app logs. An admin can turn on \"Allow client log upload\" in Dashboard > General.",
+    val settingsLogsDisabled: String =
+        "Your server doesn't accept app logs. An admin can turn on \"Allow client log upload\" in Dashboard > " +
+            "General.",
     val settingsLogsFailed: String = "Couldn't send logs: %s",
     val settingsCrashPending: String = "Lumen closed unexpectedly last time; that report will be included.",
     val settingsServerSection: String = "Server & account",
@@ -104,7 +113,8 @@ class UiStrings(
     val positionRaised: String = "Raised",
     val positionHigh: String = "High",
     val crashPromptTitle: String = "Lumen closed unexpectedly",
-    val crashPromptBody: String = "Send a report to your Jellyfin server so the problem can be looked into? It stays on your server.",
+    val crashPromptBody: String =
+        "Send a report to your Jellyfin server so the problem can be looked into? It stays on your server.",
     val crashPromptSend: String = "Send report",
     val crashPromptDismiss: String = "Not now",
 
@@ -484,7 +494,8 @@ class UiStrings(
     // ---- Live TV guide (0.7) ----
     var liveNoChannels: String = "No Live TV Channels Found"
         internal set
-    var liveNoChannelsHint: String = "Configure an IPTV / HDHomeRun tuner & XMLTV guide in Jellyfin Dashboard → Live TV."
+    var liveNoChannelsHint: String =
+        "Configure an IPTV / HDHomeRun tuner & XMLTV guide in Jellyfin Dashboard → Live TV."
         internal set
     var liveGuideTitle: String = "Live TV & DVR Guide"
         internal set
@@ -596,7 +607,8 @@ class UiStrings(
         internal set
     var updateDownloadingPercent: String = "Downloading update… %1\$d%% (%2\$s / %3\$s)"
         internal set
-    var updatePermissionHint: String = "Enable \"Install unknown apps\" for Lumen in TV settings, then return here to install."
+    var updatePermissionHint: String =
+        "Enable \"Install unknown apps\" for Lumen in TV settings, then return here to install."
         internal set
     var updateReadyHint: String = "Update downloaded. Press Install Update if the Android installer didn't open."
         internal set
@@ -616,7 +628,8 @@ class UiStrings(
         internal set
     var settingsAutoUpdateTitle: String = "Auto-Update App"
         internal set
-    var settingsAutoUpdateDesc: String = "Automatically download new versions when Lumen opens and prompt you to install"
+    var settingsAutoUpdateDesc: String =
+        "Automatically download new versions when Lumen opens and prompt you to install"
         internal set
     var settingsCheckUpdatesTitle: String = "Check for Updates"
         internal set
@@ -801,7 +814,8 @@ class UiStrings(
         internal set
     var profileQuickConnect: String = "Quick Connect"
         internal set
-    var profileQuickConnectHint: String = "Open Jellyfin or Seerr on your phone/computer → Quick Connect, and enter this code:"
+    var profileQuickConnectHint: String =
+        "Open Jellyfin or Seerr on your phone/computer → Quick Connect, and enter this code:"
         internal set
     var profileWaitingApproval: String = "Waiting for approval…"
         internal set
@@ -895,9 +909,12 @@ class UiStrings(
         internal set
     var profileSignInFailed: String = "Sign-in failed"
         internal set
-    var profileQuickConnectDisabled: String = "Quick Connect is not enabled on this server — sign in with your password below."
+    var profileQuickConnectDisabled: String =
+        "Quick Connect is not enabled on this server — sign in with your password below."
         internal set
-    var profileQuickConnectExpired: String = "Quick Connect code expired or the server stopped responding — sign in with your password, or switch back to Quick Connect for a new code."
+    var profileQuickConnectExpired: String =
+        "Quick Connect code expired or the server stopped responding — sign in with your password, or switch " +
+            "back to Quick Connect for a new code."
         internal set
 
     // ---- UI presets (0.7) ----
@@ -921,7 +938,8 @@ class UiStrings(
         internal set
     var requestsSeerrNotConnected: String = "Requests Aren't Set Up Yet"
         internal set
-    var requestsSeerrNotConnectedHint: String = "Ask your server admin to connect Seerr in Server Settings to request new movies and shows."
+    var requestsSeerrNotConnectedHint: String =
+        "Ask your server admin to connect Seerr in Server Settings to request new movies and shows."
         internal set
     var requestsEmpty: String = "No requests yet — search for any movie or show to request it."
         internal set
@@ -973,7 +991,9 @@ class UiStrings(
         internal set
     var setupUpdateReady: String = "Update %s Ready"
         internal set
-    var setupIntro: String = "Add your Jellyfin server (and optional Seerr v3+ request server). Local LAN URLs auto-failover to remote URLs when away from home."
+    var setupIntro: String =
+        "Add your Jellyfin server (and optional Seerr v3+ request server). Local LAN URLs auto-failover to " +
+            "remote URLs when away from home."
         internal set
     var setupJellyfinUrl: String = "Jellyfin Server URL (Primary / Remote)"
         internal set
@@ -1005,7 +1025,8 @@ class UiStrings(
         internal set
     var setupCompanion: String = "Phone Companion Setup"
         internal set
-    var setupCompanionHint: String = "Hate typing URLs with a TV remote? Scan with your phone on the same Wi-Fi to paste URLs directly:"
+    var setupCompanionHint: String =
+        "Hate typing URLs with a TV remote? Scan with your phone on the same Wi-Fi to paste URLs directly:"
         internal set
     var setupCompanionQr: String = "Setup Companion QR Code"
         internal set
@@ -1097,7 +1118,9 @@ class UiStrings(
         internal set
     var serversAddTitle: String = "Add another server"
         internal set
-    var serversAddDesc: String = "Merge a friend's Jellyfin library into Home, search and your libraries. Requests, Live TV and Watch Together stay on your own server."
+    var serversAddDesc: String =
+        "Merge a friend's Jellyfin library into Home, search and your libraries. Requests, Live TV and Watch " +
+            "Together stay on your own server."
         internal set
     var serverStatusOnline: String = "Signed in as %s"
         internal set
@@ -1113,7 +1136,8 @@ class UiStrings(
         internal set
     var serverRemove: String = "Remove %s"
         internal set
-    var serverRemoveDesc: String = "Its titles disappear from this TV for every profile. Nothing on the server is deleted."
+    var serverRemoveDesc: String =
+        "Its titles disappear from this TV for every profile. Nothing on the server is deleted."
         internal set
     var serverRemoveConfirm: String = "Select again to remove %s"
         internal set
@@ -1123,11 +1147,15 @@ class UiStrings(
         internal set
     var serverReSignInTitle: String = "Sign in again to %s"
         internal set
-    var serverReSignInBody: String = "This server no longer accepts the saved sign-in (the password may have changed). Its titles are hidden until you sign in again. Everything else keeps working."
+    var serverReSignInBody: String =
+        "This server no longer accepts the saved sign-in (the password may have changed). Its titles are hidden " +
+            "until you sign in again. Everything else keeps working."
         internal set
     var serverReSignInLater: String = "Later"
         internal set
-    var addServerIntro: String = "Enter the address of the other Jellyfin server. If it is on this network, pick it from the list. You sign in on the next step."
+    var addServerIntro: String =
+        "Enter the address of the other Jellyfin server. If it is on this network, pick it from the list. You " +
+            "sign in on the next step."
         internal set
     var addServerAddress: String = "Server address"
         internal set
@@ -1143,7 +1171,9 @@ class UiStrings(
         internal set
     var addServerSignInTitle: String = "Sign in to %s"
         internal set
-    var addServerSignInHint: String = "Your username from this profile is filled in. Enter the password for your account on this server. Only the sign-in token is kept, never the password."
+    var addServerSignInHint: String =
+        "Your username from this profile is filled in. Enter the password for your account on this server. Only " +
+            "the sign-in token is kept, never the password."
         internal set
     var addServerUsername: String = "Username"
         internal set
@@ -1155,7 +1185,8 @@ class UiStrings(
         internal set
     var addServerUsePassword: String = "Use a password instead"
         internal set
-    var addServerQuickConnectHint: String = "On a device where you are already signed in to %s, open Quick Connect and enter this code:"
+    var addServerQuickConnectHint: String =
+        "On a device where you are already signed in to %s, open Quick Connect and enter this code:"
         internal set
     var addServerQuickConnectWaiting: String = "Waiting for approval..."
         internal set
@@ -1163,17 +1194,22 @@ class UiStrings(
         internal set
     var addServerErrorUsername: String = "Enter a username."
         internal set
-    var addServerErrorCredentials: String = "Couldn't sign in as %s. Check the password, try a different username, or use Quick Connect."
+    var addServerErrorCredentials: String =
+        "Couldn't sign in as %s. Check the password, try a different username, or use Quick Connect."
         internal set
-    var addServerErrorQuickConnect: String = "Quick Connect isn't available on this server. Sign in with a password instead."
+    var addServerErrorQuickConnect: String =
+        "Quick Connect isn't available on this server. Sign in with a password instead."
         internal set
-    var addServerErrorQuickConnectExpired: String = "The Quick Connect code wasn't approved in time. Try again or use a password."
+    var addServerErrorQuickConnectExpired: String =
+        "The Quick Connect code wasn't approved in time. Try again or use a password."
         internal set
     var homeServerOffline: String = "%s is offline. Showing everything else."
         internal set
     var homeServerNeedsSignIn: String = "%s needs a new sign-in (Settings > Other servers)."
         internal set
-    var homeNothingForProfileHint: String = "Nothing here is rated for this profile. Titles without a rating are hidden on Kids and rating-limited profiles."
+    var homeNothingForProfileHint: String =
+        "Nothing here is rated for this profile. Titles without a rating are hidden on Kids and rating-limited " +
+            "profiles."
         internal set
 
     // ---- Phase 1: Playback, Track Parity & Diagnostics (0.9.3) ----
@@ -1237,7 +1273,9 @@ class UiStrings(
         internal set
     var settingsSoftwareAudioTitle: String = "Software audio decoding"
         internal set
-    var settingsSoftwareAudioDesc: String = "Decode AC3, E-AC3, DTS and TrueHD locally to PCM using FFmpeg so video can direct play without HDMI passthrough."
+    var settingsSoftwareAudioDesc: String =
+        "Decode AC3, E-AC3, DTS and TrueHD locally to PCM using FFmpeg so video can direct play without HDMI " +
+            "passthrough."
         internal set
     var settingsSubtitleModeTitle: String = "Subtitle mode"
         internal set
@@ -1419,7 +1457,8 @@ class UiStrings(
         internal set
     var settingsMergeNextUpTitle: String = "Merge Next Up into Continue Watching"
         internal set
-    var settingsMergeNextUpDesc: String = "Show upcoming episodes alongside in-progress titles instead of a separate Next Up row."
+    var settingsMergeNextUpDesc: String =
+        "Show upcoming episodes alongside in-progress titles instead of a separate Next Up row."
         internal set
     var actionLibraries: String = "Libraries"
         internal set
@@ -1501,7 +1540,8 @@ class UiStrings(
         internal set
     var deleteConfirmTitle: String = "Delete \"%s\"?"
         internal set
-    var deleteConfirmBody: String = "This permanently deletes the media file from your Jellyfin server. This cannot be undone."
+    var deleteConfirmBody: String =
+        "This permanently deletes the media file from your Jellyfin server. This cannot be undone."
         internal set
     var deleteConfirmStep1: String = "Yes, I want to delete this"
         internal set

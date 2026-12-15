@@ -113,7 +113,9 @@ abstract class UiFeatureStrings {
         internal set
     var playerNightMode: String = "Night Mode · Dialogue Boost"
         internal set
-    var playerNightModeHint: String = "Evens out loud scenes and quiet dialogue. Dolby and DTS sent to a receiver by passthrough are not changed."
+    var playerNightModeHint: String =
+        "Evens out loud scenes and quiet dialogue. Dolby and DTS sent to a receiver by passthrough are not " +
+            "changed."
         internal set
     var searchRecent: String = "Recent Searches"
         internal set
@@ -145,13 +147,15 @@ abstract class UiFeatureStrings {
         internal set
     var settingsAudioDescriptionTitle: String = "Prefer audio description"
         internal set
-    var settingsAudioDescriptionDesc: String = "Plays the described-video audio track in your language when a title has one."
+    var settingsAudioDescriptionDesc: String =
+        "Plays the described-video audio track in your language when a title has one."
         internal set
     var settingsTextSizeTitle: String = "Text size"
         internal set
     var settingsReduceMotionTitle: String = "Reduce motion"
         internal set
-    var settingsReduceMotionDesc: String = "No zoom on focused cards and buttons, and no moving trailer previews on Home."
+    var settingsReduceMotionDesc: String =
+        "No zoom on focused cards and buttons, and no moving trailer previews on Home."
         internal set
     var settingsHighContrastTitle: String = "High-contrast focus"
         internal set
@@ -159,7 +163,8 @@ abstract class UiFeatureStrings {
         internal set
     var playerAutoSkipCommercials: String = "Skip ad breaks & previews"
         internal set
-    var errorHttpAuthRequired: String = "Authentication required (HTTP %d) — re-sign in to your profile or add a Seerr API Key in Server Settings"
+    var errorHttpAuthRequired: String =
+        "Authentication required (HTTP %d) — re-sign in to your profile or add a Seerr API Key in Server Settings"
         internal set
     var errorHttpNotFound: String = "Media item not found on server (HTTP %d)"
         internal set
@@ -231,7 +236,8 @@ abstract class UiFeatureStrings {
         internal set
     var settingsPersonalRowOrderTitle: String = "Order Home rows by what I watch"
         internal set
-    var settingsPersonalRowOrderDesc: String = "Rows you pick titles from move higher. Off when you set a custom order in Customize Home."
+    var settingsPersonalRowOrderDesc: String =
+        "Rows you pick titles from move higher. Off when you set a custom order in Customize Home."
         internal set
     var settingsResetTasteTitle: String = "Reset recommendations"
         internal set
@@ -286,11 +292,14 @@ abstract class UiFeatureStrings {
         internal set
     var detailsRequestMoreSeasons: String = "Request More Seasons"
         internal set
-    var detailsRequestIntroUnreleased: String = "Not released yet (%s). Request it now and it'll be added automatically when it comes out."
+    var detailsRequestIntroUnreleased: String =
+        "Not released yet (%s). Request it now and it'll be added automatically when it comes out."
         internal set
-    var detailsRequestIntroUnreleasedNoDate: String = "This title isn't released yet. Request it now and it'll be added automatically when it comes out."
+    var detailsRequestIntroUnreleasedNoDate: String =
+        "This title isn't released yet. Request it now and it'll be added automatically when it comes out."
         internal set
-    var detailsRequestIntroTheaters: String = "Currently in theaters. Request it now and it'll be added automatically when it comes to streaming."
+    var detailsRequestIntroTheaters: String =
+        "Currently in theaters. Request it now and it'll be added automatically when it comes to streaming."
         internal set
     var detailsRequestSentUnreleased: String = "Requested! It'll be added automatically when it releases."
         internal set
@@ -378,7 +387,9 @@ abstract class UiFeatureStrings {
 
     var settingsLiveScoresTitle: String = "Live sports scores"
         internal set
-    var settingsLiveScoresDesc: String = "Show the score of games on Live TV in the guide, the channel banner and Multiview. Scores come from ESPN's public scoreboard."
+    var settingsLiveScoresDesc: String =
+        "Show the score of games on Live TV in the guide, the channel banner and Multiview. Scores come from " +
+            "ESPN's public scoreboard."
         internal set
 
     // ---- IPTV (Xtream Codes) hub and player ----
@@ -406,7 +417,8 @@ abstract class UiFeatureStrings {
         internal set
     var iptvLoadingFullList: String = "Getting the full list from your provider. This is only slow the first time."
         internal set
-    var iptvLoadingFullListSearch: String = "Getting the full list from your provider to search it. This is only slow the first time."
+    var iptvLoadingFullListSearch: String =
+        "Getting the full list from your provider to search it. This is only slow the first time."
         internal set
     var iptvHoldToFavorite: String = "Hold OK to add to Favorites"
         internal set
@@ -510,7 +522,9 @@ abstract class UiFeatureStrings {
         internal set
     var iptvConnectTitle: String = "Connect your IPTV"
         internal set
-    var iptvConnectDesc: String = "Enter the Xtream Codes details from your provider (server, username, password). You can also paste the whole M3U link that has username= and password= in it."
+    var iptvConnectDesc: String =
+        "Enter the Xtream Codes details from your provider (server, username, password). You can also paste the " +
+            "whole M3U link that has username= and password= in it."
         internal set
     var iptvServerAddress: String = "Server address"
         internal set
@@ -540,7 +554,8 @@ abstract class UiFeatureStrings {
         internal set
     var iptvPreviewSetting: String = "Preview the highlighted channel"
         internal set
-    var iptvPreviewSettingDesc: String = "Plays the channel you're on in the side panel of the channel list. Uses one of your line's connections."
+    var iptvPreviewSettingDesc: String =
+        "Plays the channel you're on in the side panel of the channel list. Uses one of your line's connections."
         internal set
     var iptvHiddenCategories: String = "Hidden categories (%d)"
         internal set
@@ -726,7 +741,8 @@ abstract class UiFeatureStrings {
         internal set
     var settingsNightModeAutoTitle: String = "Night Mode at night"
         internal set
-    var settingsNightModeAutoDesc: String = "Turns Night Mode (even volume, clearer dialogue) on by itself from %1\$s to %2\$s."
+    var settingsNightModeAutoDesc: String =
+        "Turns Night Mode (even volume, clearer dialogue) on by itself from %1\$s to %2\$s."
         internal set
     var sleepTimerEndOfProgramme: String = "End of programme"
         internal set

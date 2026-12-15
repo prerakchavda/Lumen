@@ -38,10 +38,14 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         settingsTitle = "Einstellungen",
         settingsPlaybackSection = "Wiedergabe",
         settingsMatchCapsTitle = "An dieses TV-Gerät anpassen",
-        settingsMatchCapsDesc = "Der Server wandelt alles um, was diese Box, der Fernseher oder der Receiver nicht abspielen kann: HDR auf einem SDR-Bildschirm, DTS ohne Receiver, fehlende Codecs. Nur ausschalten, wenn die Wiedergabe nach der Erkennung fehlerhaft aussieht.",
+        settingsMatchCapsDesc =
+        "Der Server wandelt alles um, was diese Box, der Fernseher oder der Receiver nicht abspielen kann: " +
+            "HDR auf einem SDR-Bildschirm, DTS ohne Receiver, fehlende Codecs. Nur ausschalten, wenn die " +
+            "Wiedergabe nach der Erkennung fehlerhaft aussieht.",
         settingsDetected = "Erkannt",
         settingsPassthroughTitle = "Audio-Passthrough",
-        settingsPassthroughDesc = "Dolby- und DTS-Ton unverändert an einen kompatiblen Receiver oder eine Soundbar senden.",
+        settingsPassthroughDesc =
+        "Dolby- und DTS-Ton unverändert an einen kompatiblen Receiver oder eine Soundbar senden.",
         settingsDownmixTitle = "Stereo-Downmix",
         settingsDownmixDesc = "Surround-Ton für TV-Lautsprecher oder spätabends auf 2.0 heruntermischen.",
         settingsFrameRateTitle = "Bildrate anpassen",
@@ -57,16 +61,23 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         settingsSubtitlePreview = "So sehen die Untertitel aus.",
         settingsRemoteSection = "Fernsteuerung",
         settingsRemoteTitle = "Steuerung durch andere Jellyfin-Apps erlauben",
-        settingsRemoteDesc = "Zeigt diesen Fernseher unter „Abspielen auf“ in Jellyfin im Web, auf Handys und Computern an. Diese können dann pausieren, spulen oder Nachrichten senden.",
+        settingsRemoteDesc =
+        "Zeigt diesen Fernseher unter „Abspielen auf“ in Jellyfin im Web, auf Handys und Computern an. Diese " +
+            "können dann pausieren, spulen oder Nachrichten senden.",
         settingsConnected = "Mit Server verbunden",
         settingsConnecting = "Verbinden...",
         settingsDisconnected = "Nicht verbunden",
         settingsDiagnosticsSection = "Hilfe & Diagnose",
         settingsSendLogsTitle = "Logs an meinen Jellyfin-Server senden",
-        settingsSendLogsDesc = "Speichert einen Bericht (Gerät, Wiedergabeunterstützung, aktuelles App-Log, letzter Absturz) auf deinem eigenen Server unter Dashboard > Logs. Anmelde-Tokens werden entfernt, und nichts wird anderswohin gesendet.",
+        settingsSendLogsDesc =
+        "Speichert einen Bericht (Gerät, Wiedergabeunterstützung, aktuelles App-Log, letzter Absturz) auf " +
+            "deinem eigenen Server unter Dashboard > Logs. Anmelde-Tokens werden entfernt, und nichts wird " +
+            "anderswohin gesendet.",
         settingsSendingLogs = "Wird gesendet...",
         settingsLogsSent = "Auf deinem Server gespeichert als %s",
-        settingsLogsDisabled = "Dein Server nimmt keine App-Logs an. Ein Admin kann „Client-Log-Upload erlauben“ unter Dashboard > Allgemein aktivieren.",
+        settingsLogsDisabled =
+        "Dein Server nimmt keine App-Logs an. Ein Admin kann „Client-Log-Upload erlauben“ unter Dashboard > " +
+            "Allgemein aktivieren.",
         settingsLogsFailed = "Logs konnten nicht gesendet werden: %s",
         settingsCrashPending = "Lumen wurde beim letzten Mal unerwartet beendet; dieser Bericht wird mitgesendet.",
         settingsServerSection = "Server & Konto",
@@ -99,7 +110,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         positionRaised = "Angehoben",
         positionHigh = "Hoch",
         crashPromptTitle = "Lumen wurde unerwartet beendet",
-        crashPromptBody = "Einen Bericht an deinen Jellyfin-Server senden, damit das Problem untersucht werden kann? Er bleibt auf deinem Server.",
+        crashPromptBody =
+        "Einen Bericht an deinen Jellyfin-Server senden, damit das Problem untersucht werden kann? Er bleibt " +
+            "auf deinem Server.",
         crashPromptSend = "Bericht senden",
         crashPromptDismiss = "Nicht jetzt",
 
@@ -232,7 +245,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         homeNoTitlesMatch = "Keine Titel für „%s“"
         homeNoTitlesMatchHint = "Wechsle zurück zu Alle oder wähle ein anderes Genre."
         homeNothingYet = "Hier gibt es noch nichts"
-        homeNothingYetHint = "Deine Mediatheken haben keine Titel geliefert. Nutze „Aktualisieren“ im Menü für einen neuen Versuch."
+        homeNothingYetHint =
+            "Deine Mediatheken haben keine Titel geliefert. Nutze „Aktualisieren“ im Menü für einen neuen " +
+            "Versuch."
         homeAppearance = "Darstellung"
         homeUpdate = "Update"
         homeAppUpdate = "App-Update"
@@ -249,7 +264,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         homeDetailsCastTrailers = "Details, Besetzung & Trailer"
         homeRemoveFromContinue = "Aus „Weiterschauen“ entfernen"
         homeNoCollections = "Keine Jellyfin-Sammlungen gefunden"
-        homeNoCollectionsHint = "Lege in Jellyfin Sammlungen (BoxSets) an, um hier Filmreihen zu durchstöbern und fehlende Fortsetzungen zu ergänzen."
+        homeNoCollectionsHint =
+            "Lege in Jellyfin Sammlungen (BoxSets) an, um hier Filmreihen zu durchstöbern und fehlende " +
+            "Fortsetzungen zu ergänzen."
         homeCollectionsSubtitle = "Durchstöbere deine Jellyfin-Sammlungen und finde fehlende Teile jeder Filmreihe."
         homeCollectionEmpty = "Keine Titel in dieser Sammlung."
         homeMissingFromLibrary = "Fehlt in der Mediathek"
@@ -303,7 +320,8 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
 
         // Live TV guide (0.8)
         liveNoChannels = "Keine Live-TV-Sender gefunden"
-        liveNoChannelsHint = "Richte im Jellyfin-Dashboard → Live-TV einen IPTV-/HDHomeRun-Tuner und einen XMLTV-Guide ein."
+        liveNoChannelsHint =
+            "Richte im Jellyfin-Dashboard → Live-TV einen IPTV-/HDHomeRun-Tuner und einen XMLTV-Guide ein."
         liveGuideTitle = "Live-TV & Aufnahmen"
         liveChannelCount = "%d Sender verfügbar • Wähle einen Sender, um live einzuschalten."
         liveStream = "Livestream"
@@ -362,8 +380,12 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         updateRetry = "Erneut herunterladen"
         updateDownloading = "Update wird heruntergeladen…"
         updateDownloadingPercent = "Wird heruntergeladen… %1\$d%% (%2\$s / %3\$s)"
-        updatePermissionHint = "Aktiviere „Unbekannte Apps installieren“ für Lumen in den TV-Einstellungen und kehre dann hierher zurück."
-        updateReadyHint = "Update heruntergeladen. Wähle Update installieren, falls der Installer nicht automatisch geöffnet wurde."
+        updatePermissionHint =
+            "Aktiviere „Unbekannte Apps installieren“ für Lumen in den TV-Einstellungen und kehre dann hierher " +
+            "zurück."
+        updateReadyHint =
+            "Update heruntergeladen. Wähle Update installieren, falls der Installer nicht automatisch geöffnet " +
+            "wurde."
         updateFailedPrefix = "Update fehlgeschlagen: %s"
         updateDownloadFailed = "Download fehlgeschlagen"
         updateInstallerUnavailable = "Der Android-Paketinstaller konnte nicht geöffnet werden."
@@ -372,7 +394,8 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         updateLater = "Später"
         settingsUpdatesSection = "App-Updates"
         settingsAutoUpdateTitle = "Automatische Updates"
-        settingsAutoUpdateDesc = "Lädt neue Versionen beim Öffnen von Lumen automatisch herunter und startet den Installer"
+        settingsAutoUpdateDesc =
+            "Lädt neue Versionen beim Öffnen von Lumen automatisch herunter und startet den Installer"
         settingsCheckUpdatesTitle = "Nach Updates suchen"
         settingsCheckUpdatesDesc = "Aktuelle Version: %s · OK zum Prüfen drücken"
         settingsCheckingUpdates = "Suche nach Updates…"
@@ -462,7 +485,8 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         profileWhoIsWatching = "Wer schaut gerade?"
         profileSignInPassword = "Mit Passwort anmelden"
         profileQuickConnect = "Quick Connect"
-        profileQuickConnectHint = "Öffne Jellyfin oder Seerr auf Handy oder Computer → Quick Connect und gib diesen Code ein:"
+        profileQuickConnectHint =
+            "Öffne Jellyfin oder Seerr auf Handy oder Computer → Quick Connect und gib diesen Code ein:"
         profileWaitingApproval = "Warte auf Bestätigung…"
         profileDetectedAccounts = "Gefundene Jellyfin-Konten:"
         profileUsername = "Jellyfin-Benutzername"
@@ -509,8 +533,11 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         profileInvalidCredentials = "Jellyfin-Benutzername oder Passwort ist falsch."
         profileSignInForbidden = "Anmeldung verweigert (HTTP 403). Prüfe die Kontoberechtigungen."
         profileSignInFailed = "Anmeldung fehlgeschlagen"
-        profileQuickConnectDisabled = "Quick Connect ist auf diesem Server nicht aktiviert – melde dich unten mit deinem Passwort an."
-        profileQuickConnectExpired = "Der Quick-Connect-Code ist abgelaufen oder der Server antwortet nicht mehr – melde dich mit deinem Passwort an oder wechsle zurück zu Quick Connect, um einen neuen Code zu erhalten."
+        profileQuickConnectDisabled =
+            "Quick Connect ist auf diesem Server nicht aktiviert – melde dich unten mit deinem Passwort an."
+        profileQuickConnectExpired =
+            "Der Quick-Connect-Code ist abgelaufen oder der Server antwortet nicht mehr – melde dich mit deinem " +
+            "Passwort an oder wechsle zurück zu Quick Connect, um einen neuen Code zu erhalten."
 
         // UI presets (0.8)
         presetPickerTitle = "Darstellung & UI-Stil"
@@ -552,7 +579,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         // Setup screen (0.8)
         setupTitle = "Server einrichten"
         setupUpdateReady = "Update %s bereit"
-        setupIntro = "Füge deinen Jellyfin-Server hinzu (optional einen Seerr-v3+-Anfrageserver). Unterwegs wechseln lokale LAN-URLs automatisch zu den Remote-URLs."
+        setupIntro =
+            "Füge deinen Jellyfin-Server hinzu (optional einen Seerr-v3+-Anfrageserver). Unterwegs wechseln " +
+            "lokale LAN-URLs automatisch zu den Remote-URLs."
         setupJellyfinUrl = "Jellyfin-Server-URL (primär / remote)"
         setupJellyfinUrlPlaceholder = "https://jellyfin.example.com oder http://192.168.1.100:8096"
         setupJellyfinLocalUrl = "Lokale Jellyfin-LAN-URL (optional, Ausfallsicherung)"
@@ -568,7 +597,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         setupDiscoveryScanning = "Suche nach Jellyfin-Servern über UDP 7359…"
         setupDiscoveryNone = "Noch keine Server gefunden. Drücke „Suchen“, um dein LAN zu durchsuchen."
         setupCompanion = "Einrichtung per Handy"
-        setupCompanionHint = "Keine Lust, URLs per Fernbedienung einzutippen? Scanne mit dem Handy im selben WLAN und füge sie direkt ein:"
+        setupCompanionHint =
+            "Keine Lust, URLs per Fernbedienung einzutippen? Scanne mit dem Handy im selben WLAN und füge sie " +
+            "direkt ein:"
         setupCompanionQr = "QR-Code zur Einrichtung"
         setupCompanionOffline = "Verbinde den Fernseher per WLAN / Ethernet, um die Einrichtung per Handy zu starten."
         setupScanNetwork = "Netzwerk durchsuchen"
@@ -613,22 +644,31 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         profileParentPinName = "ein Elternprofil"
         serversSection = "Weitere Server"
         serversAddTitle = "Weiteren Server hinzufügen"
-        serversAddDesc = "Füge die Jellyfin-Mediathek eines Freundes zu Startseite, Suche und deinen Mediatheken hinzu. Anfragen, Live-TV und Gemeinsam Schauen bleiben auf deinem eigenen Server."
+        serversAddDesc =
+            "Füge die Jellyfin-Mediathek eines Freundes zu Startseite, Suche und deinen Mediatheken hinzu. " +
+            "Anfragen, Live-TV und Gemeinsam Schauen bleiben auf deinem eigenen Server."
         serverStatusOnline = "Angemeldet als %s"
-        serverStatusOffline = "Dieser Server ist gerade nicht erreichbar. Seine Titel sind ausgeblendet, bis er wieder da ist."
+        serverStatusOffline =
+            "Dieser Server ist gerade nicht erreichbar. Seine Titel sind ausgeblendet, bis er wieder da ist."
         serverStatusAuth = "Dieser Server hat dich abgemeldet. Auswählen, um dich erneut anzumelden."
         serverStatusNotSignedIn = "Dieses Profil ist hier nicht angemeldet. Auswählen, um dich anzumelden."
         serverBitrateTitle = "Streaming-Qualitätslimit für %s"
         serverBitrateNoLimit = "Kein Limit"
         serverRemove = "%s entfernen"
-        serverRemoveDesc = "Seine Titel verschwinden für alle Profile von diesem Fernseher. Auf dem Server wird nichts gelöscht."
+        serverRemoveDesc =
+            "Seine Titel verschwinden für alle Profile von diesem Fernseher. Auf dem Server wird nichts gelöscht."
         serverRemoveConfirm = "Erneut auswählen, um %s zu entfernen"
         serverSignIn = "Anmelden"
         serverSignInAgain = "Erneut anmelden"
         serverReSignInTitle = "Erneut bei %s anmelden"
-        serverReSignInBody = "Dieser Server akzeptiert die gespeicherte Anmeldung nicht mehr (vielleicht wurde das Passwort geändert). Seine Titel sind ausgeblendet, bis du dich erneut anmeldest. Alles andere funktioniert weiter."
+        serverReSignInBody =
+            "Dieser Server akzeptiert die gespeicherte Anmeldung nicht mehr (vielleicht wurde das Passwort " +
+            "geändert). Seine Titel sind ausgeblendet, bis du dich erneut anmeldest. Alles andere funktioniert " +
+            "weiter."
         serverReSignInLater = "Später"
-        addServerIntro = "Gib die Adresse des anderen Jellyfin-Servers ein. Ist er in diesem Netzwerk, wähle ihn aus der Liste. Die Anmeldung folgt im nächsten Schritt."
+        addServerIntro =
+            "Gib die Adresse des anderen Jellyfin-Servers ein. Ist er in diesem Netzwerk, wähle ihn aus der " +
+            "Liste. Die Anmeldung folgt im nächsten Schritt."
         addServerAddress = "Serveradresse"
         addServerLocalAddress = "Adresse in diesem Netzwerk (optional)"
         addServerTrustSelfSigned = "Dem selbstsignierten Zertifikat dieses Servers vertrauen"
@@ -636,22 +676,33 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         addServerChecking = "Wird geprüft..."
         addServerPhoneHint = "Oder gib die Adresse auf deinem Handy ein: Scanne den Code im selben WLAN."
         addServerSignInTitle = "Bei %s anmelden"
-        addServerSignInHint = "Dein Benutzername aus diesem Profil ist bereits eingetragen. Gib das Passwort deines Kontos auf diesem Server ein. Gespeichert wird nur das Anmelde-Token, nie das Passwort."
+        addServerSignInHint =
+            "Dein Benutzername aus diesem Profil ist bereits eingetragen. Gib das Passwort deines Kontos auf " +
+            "diesem Server ein. Gespeichert wird nur das Anmelde-Token, nie das Passwort."
         addServerUsername = "Benutzername"
         addServerPassword = "Passwort"
         addServerSigningIn = "Anmeldung..."
         addServerUseQuickConnect = "Quick Connect nutzen"
         addServerUsePassword = "Stattdessen Passwort nutzen"
-        addServerQuickConnectHint = "Öffne auf einem Gerät, auf dem du bereits bei %s angemeldet bist, Quick Connect und gib diesen Code ein:"
+        addServerQuickConnectHint =
+            "Öffne auf einem Gerät, auf dem du bereits bei %s angemeldet bist, Quick Connect und gib diesen Code " +
+            "ein:"
         addServerQuickConnectWaiting = "Warte auf Bestätigung..."
         addServerSyncing = "Angemeldet. Mediathek von %s wird hinzugefügt..."
         addServerErrorUsername = "Gib einen Benutzernamen ein."
-        addServerErrorCredentials = "Anmeldung als %s fehlgeschlagen. Prüfe das Passwort, versuche einen anderen Benutzernamen oder nutze Quick Connect."
-        addServerErrorQuickConnect = "Quick Connect ist auf diesem Server nicht verfügbar. Melde dich stattdessen mit einem Passwort an."
-        addServerErrorQuickConnectExpired = "Der Quick-Connect-Code wurde nicht rechtzeitig bestätigt. Versuche es erneut oder nutze ein Passwort."
+        addServerErrorCredentials =
+            "Anmeldung als %s fehlgeschlagen. Prüfe das Passwort, versuche einen anderen Benutzernamen oder " +
+            "nutze Quick Connect."
+        addServerErrorQuickConnect =
+            "Quick Connect ist auf diesem Server nicht verfügbar. Melde dich stattdessen mit einem Passwort an."
+        addServerErrorQuickConnectExpired =
+            "Der Quick-Connect-Code wurde nicht rechtzeitig bestätigt. Versuche es erneut oder nutze ein " +
+            "Passwort."
         homeServerOffline = "%s ist offline. Alles andere wird angezeigt."
         homeServerNeedsSignIn = "%s erfordert eine neue Anmeldung (Einstellungen > Weitere Server)."
-        homeNothingForProfileHint = "Hier ist nichts für dieses Profil freigegeben. Titel ohne Altersfreigabe werden in Kinder- und eingeschränkten Profilen ausgeblendet."
+        homeNothingForProfileHint =
+            "Hier ist nichts für dieses Profil freigegeben. Titel ohne Altersfreigabe werden in Kinder- und " +
+            "eingeschränkten Profilen ausgeblendet."
         playerBurnInBadge = "Eingebrannt"
         playerForcedBadge = "Erzwungen"
         playerBitmapBurnInSection = "Bild-Untertitel (Server-Einbrennen)"
@@ -682,7 +733,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         statsDecoderLine = "Decoder: %s"
         statsBufferDroppedLine = "Puffer: %.1fs • Verworfen: %d"
         settingsSoftwareAudioTitle = "Software-Audiodecodierung"
-        settingsSoftwareAudioDesc = "Decodiert AC3, E-AC3, DTS und TrueHD lokal mit FFmpeg zu PCM, damit Video ohne HDMI-Passthrough direkt abgespielt werden kann."
+        settingsSoftwareAudioDesc =
+            "Decodiert AC3, E-AC3, DTS und TrueHD lokal mit FFmpeg zu PCM, damit Video ohne HDMI-Passthrough " +
+            "direkt abgespielt werden kann."
         settingsSubtitleModeTitle = "Untertitelmodus"
         subtitleModeDefault = "Standard"
         subtitleModeSmart = "Intelligent"
@@ -768,7 +821,8 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         rowSavedMovies = "Gespeicherte Filme"
         cardUpNext = "Als Nächstes"
         settingsMergeNextUpTitle = "Als Nächstes in Weiterschauen einbinden"
-        settingsMergeNextUpDesc = "Kommende Episoden zusammen mit laufenden Titeln statt in einer separaten Zeile anzeigen."
+        settingsMergeNextUpDesc =
+            "Kommende Episoden zusammen mit laufenden Titeln statt in einer separaten Zeile anzeigen."
         actionLibraries = "Mediatheken"
         librariesDialogTitle = "Deine Mediatheken"
         librariesEmpty = "Keine Videomediatheken gefunden."
@@ -808,7 +862,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         trackPickerPlayWithSelection = "Mit gewählten Spuren abspielen"
         actionDeleteItem = "Vom Server löschen"
         deleteConfirmTitle = "„%s“ löschen?"
-        deleteConfirmBody = "Dadurch wird die Mediendatei dauerhaft von deinem Jellyfin-Server gelöscht. Dies kann nicht rückgängig gemacht werden."
+        deleteConfirmBody =
+            "Dadurch wird die Mediendatei dauerhaft von deinem Jellyfin-Server gelöscht. Dies kann nicht " +
+            "rückgängig gemacht werden."
         deleteConfirmStep1 = "Ja, ich möchte dies löschen"
         deleteConfirmStep2 = "Dauerhaftes Löschen bestätigen"
         deleteSuccessFeedback = "Vom Server gelöscht"
@@ -871,7 +927,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         playerSkippedCommercialUndo = "Werbung übersprungen • Rückgängig"
         playerSkippedPreviewUndo = "Vorschau übersprungen • Rückgängig"
         playerNightMode = "Nachtmodus · Dialoge verstärken"
-        playerNightModeHint = "Gleicht laute Szenen und leise Dialoge aus. Dolby und DTS, die per Passthrough an einen Receiver gehen, bleiben unverändert."
+        playerNightModeHint =
+            "Gleicht laute Szenen und leise Dialoge aus. Dolby und DTS, die per Passthrough an einen Receiver " +
+            "gehen, bleiben unverändert."
         searchRecent = "Letzte Suchen"
         searchClearRecent = "Löschen"
         playerYoureWatching = "Du siehst gerade"
@@ -887,14 +945,18 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         settingsAutoSkipCommercialsTitle = "Werbung und Vorschauen automatisch überspringen"
         settingsAccessibilitySection = "Bedienungshilfen"
         settingsAudioDescriptionTitle = "Audiodeskription bevorzugen"
-        settingsAudioDescriptionDesc = "Spielt die Tonspur mit Audiodeskription in deiner Sprache, wenn ein Titel eine hat."
+        settingsAudioDescriptionDesc =
+            "Spielt die Tonspur mit Audiodeskription in deiner Sprache, wenn ein Titel eine hat."
         settingsTextSizeTitle = "Textgröße"
         settingsReduceMotionTitle = "Bewegung reduzieren"
-        settingsReduceMotionDesc = "Kein Zoom auf fokussierten Karten und Tasten und keine bewegten Trailer auf der Startseite."
+        settingsReduceMotionDesc =
+            "Kein Zoom auf fokussierten Karten und Tasten und keine bewegten Trailer auf der Startseite."
         settingsHighContrastTitle = "Fokus mit hohem Kontrast"
         settingsHighContrastDesc = "Ein dickerer, hellgelber Rahmen um das fokussierte Element."
         playerAutoSkipCommercials = "Werbung und Vorschauen überspringen"
-        errorHttpAuthRequired = "Anmeldung erforderlich (HTTP %d) – melde dein Profil erneut an oder füge in den Servereinstellungen einen Seerr-API-Schlüssel hinzu"
+        errorHttpAuthRequired =
+            "Anmeldung erforderlich (HTTP %d) – melde dein Profil erneut an oder füge in den Servereinstellungen " +
+            "einen Seerr-API-Schlüssel hinzu"
         errorHttpNotFound = "Titel auf dem Server nicht gefunden (HTTP %d)"
         errorHttpAlreadyRequested = "Dieser Titel wurde bereits angefragt (HTTP %d)"
         errorHttpServer = "Serverfehler (HTTP %d) – prüfe, ob Jellyfin und Seerr laufen"
@@ -930,7 +992,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         notInterestedFeedback = "%s wird nicht mehr empfohlen"
         settingsRecommendationsSection = "Empfehlungen"
         settingsPersonalRowOrderTitle = "Startseiten-Reihen nach meinem Verhalten sortieren"
-        settingsPersonalRowOrderDesc = "Reihen, die du nutzt, rücken nach oben. Aus, wenn du in „Startseite anpassen“ eine eigene Reihenfolge festlegst."
+        settingsPersonalRowOrderDesc =
+            "Reihen, die du nutzt, rücken nach oben. Aus, wenn du in „Startseite anpassen“ eine eigene " +
+            "Reihenfolge festlegst."
         settingsResetTasteTitle = "Empfehlungen zurücksetzen"
         settingsResetTasteDesc = "Vergisst Bewertungen, „Kein Interesse“-Titel und Reihenverlauf dieses Profils."
         settingsResetTasteConfirm = "Zum Zurücksetzen erneut drücken."
@@ -956,9 +1020,13 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         detailsTierSearching = "Suche %s"
         detailsRequestForRelease = "Für Release anfragen"
         detailsRequestMoreSeasons = "Weitere Staffeln anfragen"
-        detailsRequestIntroUnreleased = "Noch nicht erschienen (%s). Jetzt anfragen, damit es bei Release automatisch hinzugefügt wird."
-        detailsRequestIntroUnreleasedNoDate = "Dieser Titel ist noch nicht erschienen. Jetzt anfragen, damit er bei Release automatisch hinzugefügt wird."
-        detailsRequestIntroTheaters = "Derzeit im Kino. Jetzt anfragen, damit er bei Streaming-Start automatisch hinzugefügt wird."
+        detailsRequestIntroUnreleased =
+            "Noch nicht erschienen (%s). Jetzt anfragen, damit es bei Release automatisch hinzugefügt wird."
+        detailsRequestIntroUnreleasedNoDate =
+            "Dieser Titel ist noch nicht erschienen. Jetzt anfragen, damit er bei Release automatisch " +
+            "hinzugefügt wird."
+        detailsRequestIntroTheaters =
+            "Derzeit im Kino. Jetzt anfragen, damit er bei Streaming-Start automatisch hinzugefügt wird."
         detailsRequestSentUnreleased = "Angefragt! Wird automatisch hinzugefügt, sobald es erscheint."
         detailsAdvancedOptions = "Erweiterte Optionen"
         detailsHideAdvancedOptions = "Erweiterte Optionen ausblenden"
@@ -1001,7 +1069,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         liveMultiviewRetry = "Erneut versuchen"
         liveMultiviewLoading = "Wird eingestellt…"
         settingsLiveScoresTitle = "Live-Sportergebnisse"
-        settingsLiveScoresDesc = "Zeigt den Spielstand laufender Spiele im Programm, im Senderbanner und in Multiview. Die Ergebnisse stammen von ESPNs öffentlicher Anzeigetafel."
+        settingsLiveScoresDesc =
+            "Zeigt den Spielstand laufender Spiele im Programm, im Senderbanner und in Multiview. Die Ergebnisse " +
+            "stammen von ESPNs öffentlicher Anzeigetafel."
         // ---- IPTV ----
         iptvTitle = "IPTV"
         iptvSectionLive = "Live-TV"
@@ -1014,8 +1084,11 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         iptvRefresh = "Aktualisieren"
         iptvAccount = "Konto"
         iptvResultsFor = "Ergebnisse für „%s“"
-        iptvLoadingFullList = "Die vollständige Liste wird von deinem Anbieter geladen. Das dauert nur beim ersten Mal länger."
-        iptvLoadingFullListSearch = "Die vollständige Liste wird zum Durchsuchen von deinem Anbieter geladen. Das dauert nur beim ersten Mal länger."
+        iptvLoadingFullList =
+            "Die vollständige Liste wird von deinem Anbieter geladen. Das dauert nur beim ersten Mal länger."
+        iptvLoadingFullListSearch =
+            "Die vollständige Liste wird zum Durchsuchen von deinem Anbieter geladen. Das dauert nur beim ersten " +
+            "Mal länger."
         iptvHoldToFavorite = "OK halten, um zu Favoriten hinzuzufügen"
         iptvHoldToRemove = "OK halten zum Entfernen"
         iptvCatFavorites = "Favoriten"
@@ -1067,7 +1140,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         iptvClose = "Schließen"
         iptvTryAgain = "Erneut versuchen"
         iptvConnectTitle = "IPTV verbinden"
-        iptvConnectDesc = "Gib die Xtream-Codes-Daten deines Anbieters ein (Server, Benutzername, Passwort). Du kannst auch den kompletten M3U-Link einfügen, der username= und password= enthält."
+        iptvConnectDesc =
+            "Gib die Xtream-Codes-Daten deines Anbieters ein (Server, Benutzername, Passwort). Du kannst auch " +
+            "den kompletten M3U-Link einfügen, der username= und password= enthält."
         iptvServerAddress = "Serveradresse"
         iptvUsername = "Benutzername"
         iptvPassword = "Passwort"
@@ -1082,7 +1157,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         iptvConnections = "Verbindungen: %1\$d von %2\$d belegt"
         iptvHideAdult = "Erwachsenen-Kategorien ausblenden"
         iptvPreviewSetting = "Vorschau des markierten Senders"
-        iptvPreviewSettingDesc = "Spielt den markierten Sender im Seitenbereich der Senderliste ab. Belegt eine der Verbindungen deines Anschlusses."
+        iptvPreviewSettingDesc =
+            "Spielt den markierten Sender im Seitenbereich der Senderliste ab. Belegt eine der Verbindungen " +
+            "deines Anschlusses."
         iptvHiddenCategories = "Ausgeblendete Kategorien (%d)"
         iptvCategoryHint = "Halte OK auf einer Kategorie, um sie nach oben zu verschieben oder auszublenden."
         iptvChangeLogin = "Zugangsdaten ändern"
@@ -1131,9 +1208,13 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         iptvErrSsl = "Sichere Verbindung fehlgeschlagen. Versuche http:// statt https://."
         iptvErrGeneric = "Etwas ist schiefgelaufen"
         iptvErrNotSignedIn = "Nicht bei IPTV angemeldet"
-        iptvErrRefused = "Dein Anbieter hat den Stream abgelehnt (Anmeldung, abgelaufener Anschluss oder zu viele Verbindungen)."
+        iptvErrRefused =
+            "Dein Anbieter hat den Stream abgelehnt (Anmeldung, abgelaufener Anschluss oder zu viele " +
+            "Verbindungen)."
         iptvErrNoStream = "Dein Anbieter hat diesen Stream gerade nicht."
-        iptvErrTooMany = "Zu viele Verbindungen auf deinem IPTV-Anschluss. Beende die Wiedergabe auf einem anderen Gerät und versuche es erneut."
+        iptvErrTooMany =
+            "Zu viele Verbindungen auf deinem IPTV-Anschluss. Beende die Wiedergabe auf einem anderen Gerät und " +
+            "versuche es erneut."
         iptvErrStartTimeout = "Der Stream hat zu lange zum Starten gebraucht."
         iptvErrCantPlay = "Dieser Stream konnte nicht abgespielt werden."
         iptvErrCatchup = "Diese Aufnahme ist bei deinem Anbieter nicht verfügbar."
@@ -1159,7 +1240,8 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         profileResetWatchToday = "Heutige Zeit zurücksetzen"
         watchMinutesShort = "%d Min."
         watchHoursShort = "%s Std."
-        watchLimitReached = "Die heutige Bildschirmzeit für dieses Profil ist aufgebraucht. Sie wird morgen zurückgesetzt."
+        watchLimitReached =
+            "Die heutige Bildschirmzeit für dieses Profil ist aufgebraucht. Sie wird morgen zurückgesetzt."
         watchBedtimeReached = "Schlafenszeit! Auf diesem Profil ist Fernsehen bis %s pausiert."
         watchTimeLeftToday = "Heute noch %s"
         settingsResumeRewindTitle = "Beim Fortsetzen zurückspulen"
@@ -1174,7 +1256,9 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
         watchGrantMore = "+%d Min."
         watchGrantHint = "Mehr Zeit braucht die PIN eines Elternteils."
         settingsNightModeAutoTitle = "Nachtmodus nachts"
-        settingsNightModeAutoDesc = "Schaltet den Nachtmodus (ausgeglichene Lautstärke, klarere Dialoge) von %1\$s bis %2\$s automatisch ein."
+        settingsNightModeAutoDesc =
+            "Schaltet den Nachtmodus (ausgeglichene Lautstärke, klarere Dialoge) von %1\$s bis %2\$s automatisch " +
+            "ein."
         sleepTimerEndOfProgramme = "Ende der Sendung"
     }
 }
