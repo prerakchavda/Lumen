@@ -1,7 +1,6 @@
 package com.seerflix.tv.core.model
 
 import androidx.compose.runtime.Immutable
-import com.seerflix.tv.core.data.UpcomingDateFormatter
 import com.seerflix.tv.core.i18n.UiStrings
 import java.time.LocalDate
 import kotlin.math.roundToInt

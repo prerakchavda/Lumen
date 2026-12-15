@@ -2025,38 +2025,12 @@ class HomeViewModel @Inject constructor(
         return { jfId -> catalogRepository.isLibraryTitleAllowed(jfId, profile) }
     }
 
-    private fun pickInitialFeatured(rows: List<CatalogRow>): UnifiedMediaItem? =
-        rows.firstOrNull { it.id != "continue_watching" }?.items?.firstOrNull()
-            ?: rows.firstOrNull()?.items?.firstOrNull()
-
     private fun currentJellyfinBase(): String =
         prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
 
-    /** Only the row-based tabs are cached; Collections / Live TV load as before. */
-
-    private data class CatalogLoadBundle(
-        val rows: List<CatalogRow>,
-        val collections: List<CollectionSummary>,
-        val playlists: List<com.seerflix.tv.core.model.PlaylistSummary> = emptyList(),
-        val liveChannels: List<LiveTvChannel>,
-        val featured: UnifiedMediaItem?
-    ) {
-        fun hasContentFor(tab: HomeTab): Boolean = when (tab) {
-            HomeTab.COLLECTIONS -> collections.isNotEmpty()
-            HomeTab.LIVE_TV -> liveChannels.isNotEmpty()
-            HomeTab.MY_LIST -> rows.isNotEmpty() || playlists.isNotEmpty()
-            else -> rows.isNotEmpty()
-        }
-    }
 }
 
 private const val LIBRARY_CHANGE_DEBOUNCE_MS = 8_000L
 private const val USER_DATA_DEBOUNCE_MS = 3_000L
 private const val LIVE_TV_STALE_MS = 5 * 60_000L
 private const val TAB_FRESH_TTL_MS = 3 * 60_000L
-
-/** The profile fields that change what Home shows. */
-private fun UserProfile.homeContentSignature(): List<Any?> = listOf(
-    id, jellyfinUserId, effectiveRatingLimit, kidsMode, allowKidsRequests, hiddenHomeRowIds, homeRowOrder,
-    pinnedLibraryIds, mergeNextUpIntoContinueWatching, metadataLanguage
-)
