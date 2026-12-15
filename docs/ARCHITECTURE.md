@@ -15,6 +15,18 @@ The existing `UnifiedCatalogRepository.kt` contained 5,907 lines and `HomeViewMo
 
 `python3 scripts/check_architecture.py` rejects growth in the two largest legacy classes and new oversized Kotlin files; it enforces model package boundaries. Existing CI also executes unit/Paparazzi screenshot tests, Android lint and an R8-minified debug-signed smoke release. Device playback, update compatibility and signing-key continuity require separate verification before a production tag.
 
+## Extracted boundaries
+
+- `JellyfinLibraryIndexRepository` owns library index synchronization and persistence; `LibraryIndex` is its immutable lookup snapshot.
+- `JellyfinLiveTvRepository` owns guide retrieval; `SeerrRequestRepository` owns requests, issues and ARR configuration.
+- `HomeHeroPreviewCoordinator` and `HomeUpdateCoordinator` own Home's scoped preview and update work.
+- `PlayerReportingCoordinator`, `PlayerEpisodeDrawerCoordinator`, and `PlayerRemoteSubtitleCoordinator` manage independent playback concerns; `DetailsScreen` delegates its header, media sections and dialogs to focused files.
+- Date formatting and release type reside in the model package, with source-compatible data-layer aliases.
+
+## Static analysis
+
+Run `./gradlew detekt`. The dedicated CI job scans production, JVM test and Android test sources with Detekt 1.23.8 and its ktlint-based formatting rules, without custom path exclusions, baseline suppression, or auto-correction. The analysis must pass before release; reports are retained even on failure. The complexity budgets in `config/detekt.yml` are explicit and existing violations remain visible.
+
 ## Remaining debt
 
-Move index synchronization, Seerr requests, Trakt recommendations and Live TV retrieval out of `UnifiedCatalogRepository`; separate Home catalog orchestration, preview coordination and update operations from `HomeViewModel`; add Detekt/ktlint with quality thresholds that do not hide legacy issues.
+Complete catalog search, recommendation and discovery decomposition; split the remaining large playback composable and ViewModel paths; resolve the outstanding architecture and static-analysis findings; validate full CI and physical-device regressions before releasing.

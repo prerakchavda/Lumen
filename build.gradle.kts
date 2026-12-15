@@ -6,4 +6,16 @@ plugins {
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.paparazzi) apply false
+    alias(libs.plugins.detekt)
+}
+
+detekt {
+    source.setFrom("app/src/main/java", "app/src/test/java", "app/src/androidTest/java")
+    buildUponDefaultConfig = true
+    config.setFrom("config/detekt.yml")
+    parallel = true
+}
+
+dependencies {
+    detektPlugins("io.gitlab.arturbosch.detekt:detekt-formatting:${libs.versions.detekt.get()}")
 }
