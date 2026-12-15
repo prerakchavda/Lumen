@@ -50,6 +50,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import java.net.HttpURLConnection
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -90,6 +91,7 @@ class UnifiedCatalogRepository @Inject constructor(
     private val links: CrossServerLinks get() = library.links
     private val itemMapper = CatalogItemMapper(prefs, servers, library)
     private val queries = CatalogSearchRepository(jellyfinApi, seerrApi, prefs, servers, gateway, library, itemMapper)
+    private val seasons = SeasonEpisodes(gateway, seerrApi, prefs, itemMapper)
     private val browser = JellyfinLibraryBrowser(jellyfinApi, servers, gateway, library, itemMapper)
 
     private fun primaryImage(homeBase: String, scopedId: String, maxWidth: Int = 340): String? =
@@ -769,9 +771,9 @@ class UnifiedCatalogRepository @Inject constructor(
                 fetchGemsForYou(today, availabilityFilter)
             } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
                 val topRated = allLibraryItems
-                    .filter { (it.communityRating ?: 0.0) >= 7.4 && it.allowedFor(activeProfile) }
+                    .filter { (it.communityRating ?: 0.0) >= LIBRARY_GEM_RATING && it.allowedFor(activeProfile) }
                     .sortedByDescending { it.communityRating ?: 0.0 }
-                    .take(20)
+                    .take(CURATED_ROW_SIZE)
                 gateway.withOverviews(userId, topRated).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
             } else {
                 emptyList()
@@ -961,15 +963,15 @@ class UnifiedCatalogRepository @Inject constructor(
                         genre = "35",
                         sortBy = "popularity.desc",
                         voteCountGte = 80,
-                        withRuntimeLte = 35
+                        withRuntimeLte = SHORT_EPISODE_MINUTES
                     )
                 )
             } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
                 val quickShows = allLibraryItems.filter { dto ->
                     dto.type.equals("Series", ignoreCase = true) &&
-                        (dto.runTimeTicks ?: 0L) in 1L..(35L * TICKS_PER_MINUTE) &&
+                        (dto.runTimeTicks ?: 0L) in 1L..(SHORT_EPISODE_MINUTES * TICKS_PER_MINUTE) &&
                         dto.allowedFor(activeProfile)
-                }.take(20)
+                }.take(CURATED_ROW_SIZE)
                 gateway.withOverviews(
                     userId,
                     quickShows
@@ -1067,18 +1069,14 @@ class UnifiedCatalogRepository @Inject constructor(
             val movieDtos = if (wantMovies) {
                 index.asSequence().filter {
                     it.type.equals("Movie", ignoreCase = true) && it.allowedFor(activeProfile)
-                }.take(
-                    25
-                ).toList()
+                }.take(LIBRARY_PREVIEW_SIZE).toList()
             } else {
                 emptyList()
             }
             val seriesDtos = if (wantSeries) {
                 index.asSequence().filter {
                     it.type.equals("Series", ignoreCase = true) && it.allowedFor(activeProfile)
-                }.take(
-                    25
-                ).toList()
+                }.take(LIBRARY_PREVIEW_SIZE).toList()
             } else {
                 emptyList()
             }
@@ -1168,15 +1166,15 @@ class UnifiedCatalogRepository @Inject constructor(
         val personalPicks = discovery?.topPicks.orEmpty()
             .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
         val todaysTopPicks = buildList {
-            addAll(personalPicks.take(20))
-            if (size < 12) {
+            addAll(personalPicks.take(CURATED_ROW_SIZE))
+            if (size < MIN_PERSONAL_PICKS) {
                 addAll(trending)
                 if (filterType == MediaType.MOVIE) addAll(top10MoviesNow)
                 if (filterType == MediaType.SERIES) addAll(top10TvNow)
             }
         }.filterNot { taste.isNotInterested(it) || taste.ratingFor(it) == TasteRating.DISLIKE }
             .distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
-            .take(20)
+            .take(CURATED_ROW_SIZE)
         val profileFirstName = activeProfile?.name?.trim()?.takeIf { it.isNotEmpty() }
         val topPicksTitle = if (personalPicks.size >= MIN_DISCOVERY_ROW_ITEMS && profileFirstName != null) {
             TOP_PICKS_FOR_PREFIX + profileFirstName
@@ -1593,9 +1591,9 @@ class UnifiedCatalogRepository @Inject constructor(
                 id = "genre_top10_movies_${genre.id}",
                 title = "Top 10 ${genre.label} Movies",
                 style = RowStyle.TOP_10,
-                items = movies.take(10)
+                items = movies.take(TOP_N)
             )
-            val moreMovies = movies.drop(10)
+            val moreMovies = movies.drop(TOP_N)
             if (moreMovies.isNotEmpty()) {
                 rows += CatalogRow(
                     id = "genre_more_movies_${genre.id}",
@@ -1612,9 +1610,9 @@ class UnifiedCatalogRepository @Inject constructor(
                 id = "genre_top10_tv_${genre.id}",
                 title = "Top 10 ${genre.label} TV Shows",
                 style = RowStyle.TOP_10,
-                items = tv.take(10)
+                items = tv.take(TOP_N)
             )
-            val moreTv = tv.drop(10)
+            val moreTv = tv.drop(TOP_N)
             if (moreTv.isNotEmpty()) {
                 rows += CatalogRow(
                     id = "genre_more_tv_${genre.id}",
@@ -1739,7 +1737,7 @@ class UnifiedCatalogRepository @Inject constructor(
             val trending = filterMoviesAvailableAtHome(trendingRaw, today)
             // Unreleased / theater-only titles stay out of the numbered Trending chart.
             if (trending.isNotEmpty()) {
-                add(CatalogRow("np_trending", "Trending Now", RowStyle.TOP_10, trending.take(10)))
+                add(CatalogRow("np_trending", "Trending Now", RowStyle.TOP_10, trending.take(TOP_N)))
             }
             if (airingThisWeek.isNotEmpty()) {
                 add(CatalogRow("np_airing_this_week", "New Episodes Coming This Week", RowStyle.POSTER, airingThisWeek))
@@ -1797,7 +1795,7 @@ class UnifiedCatalogRepository @Inject constructor(
         today: LocalDate,
         availabilityFilter: AvailabilityFilter
     ): List<UnifiedMediaItem> {
-        val windowStart = today.minusDays(90).toString()
+        val windowStart = today.minusDays(MOVIE_CHART_DAYS).toString()
         val windowEnd = today.toString()
         val windowed = fetchTop10Matching(availabilityFilter) { page ->
             val raw = runCatchingCancellable {
@@ -1959,8 +1957,8 @@ class UnifiedCatalogRepository @Inject constructor(
         today: LocalDate,
         availabilityFilter: AvailabilityFilter
     ): HomeReleaseMovieRows = coroutineScope {
-        val candidateStart = today.minusDays(150).toString()
-        val candidateEnd = today.plusDays(45).toString()
+        val candidateStart = today.minusDays(RELEASE_LOOKBACK_DAYS).toString()
+        val candidateEnd = today.plusDays(RELEASE_LOOKAHEAD_DAYS).toString()
         val candidates = (1..2).flatMap { page ->
             runCatchingCancellable {
                 seerrApi.getDiscoverMovies(
@@ -2007,7 +2005,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 )
             }
             .filter(availabilityFilter::matches)
-            .take(20)
+            .take(CURATED_ROW_SIZE)
 
         val comingToStreamingDvd = resolved
             .filter { (_, _, hr) -> hr.date.isAfter(today) && !hr.date.isAfter(comingCutoff) }
@@ -2021,7 +2019,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 )
             }
             .filter(availabilityFilter::matches)
-            .take(20)
+            .take(CURATED_ROW_SIZE)
 
         HomeReleaseMovieRows(
             newOnDigital = newOnDigital,
@@ -2340,7 +2338,7 @@ class UnifiedCatalogRepository @Inject constructor(
                                 DiscoveryFilters(
                                     genre = tvGenreParam,
                                     sortBy = spec.sortBy,
-                                    voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(10),
+                                    voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(SEASONAL_TV_KEYWORD_VOTES),
                                     voteAverageGte = spec.voteAverageGte,
                                     keywords = kwId.toString()
                                 )
@@ -2387,7 +2385,7 @@ class UnifiedCatalogRepository @Inject constructor(
                             DiscoveryFilters(
                                 genre = spec.tvGenre,
                                 sortBy = spec.sortBy,
-                                voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(15),
+                                voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(SEASONAL_TV_FALLBACK_VOTES),
                                 voteAverageGte = spec.voteAverageGte
                             )
                         )
@@ -2429,27 +2427,6 @@ class UnifiedCatalogRepository @Inject constructor(
             excludeGenreNames = spec.excludeGenreNames,
             limit = CURATED_ROW_SIZE
         )
-    }
-
-    private suspend fun fetchCuratedPool(
-        availabilityFilter: AvailabilityFilter,
-        fetchPage: suspend (Int) -> List<UnifiedMediaItem>
-    ): List<UnifiedMediaItem> {
-        val maxPages = if (availabilityFilter == AvailabilityFilter.ALL) 1 else 2
-        val collected = mutableListOf<UnifiedMediaItem>()
-        val seenKeys = mutableSetOf<String>()
-        for (page in 1..maxPages) {
-            val raw = fetchPage(page)
-            if (raw.isEmpty()) break
-            raw.filter(availabilityFilter::matches).forEach { item ->
-                val key = "${item.mediaType}_${item.tmdbId}_${item.id}"
-                if (seenKeys.add(key)) {
-                    collected += item
-                }
-            }
-            if (collected.size >= CURATED_ROW_SIZE) break
-        }
-        return collected.take(CURATED_ROW_SIZE)
     }
 
     private fun regionTodaySuffix(region: String): String = when (region.uppercase(java.util.Locale.US)) {
@@ -2506,56 +2483,6 @@ class UnifiedCatalogRepository @Inject constructor(
         }
     }.getOrDefault(emptyList())
 
-    private suspend fun fetchTop10Matching(
-        availabilityFilter: AvailabilityFilter,
-        fetchPage: suspend (Int) -> List<UnifiedMediaItem>
-    ): List<UnifiedMediaItem> {
-        val maxPages = if (availabilityFilter == AvailabilityFilter.ALL) 1 else 3
-        val collected = mutableListOf<UnifiedMediaItem>()
-        val seenKeys = mutableSetOf<String>()
-        for (page in 1..maxPages) {
-            val raw = fetchPage(page)
-            if (raw.isEmpty()) break
-            raw.filter(availabilityFilter::matches).forEach { item ->
-                val key = "${item.mediaType}_${item.tmdbId}_${item.id}"
-                if (seenKeys.add(key)) {
-                    collected += item
-                }
-            }
-            if (collected.size >= 10) break
-        }
-        return collected.take(10)
-    }
-
-    private suspend fun fetchGenrePool(
-        availabilityFilter: AvailabilityFilter,
-        fetchPage: suspend (Int) -> List<UnifiedMediaItem>
-    ): List<UnifiedMediaItem> {
-        val maxPages = if (availabilityFilter == AvailabilityFilter.ALL) 1 else 3
-        val collected = mutableListOf<UnifiedMediaItem>()
-        val seenKeys = mutableSetOf<String>()
-        for (page in 1..maxPages) {
-            val raw = fetchPage(page)
-            if (raw.isEmpty()) break
-            raw.filter(availabilityFilter::matches).forEach { item ->
-                val key = "${item.mediaType}_${item.tmdbId}_${item.id}"
-                if (seenKeys.add(key)) {
-                    collected += item
-                }
-            }
-            if (collected.size >= 20) break
-        }
-        return collected
-    }
-
-    private fun isReleasedOnOrBefore(dateStr: String?, cutoff: LocalDate): Boolean {
-        // No (or an unreadable) date means TMDB doesn't know when it comes out: not released.
-        val prefix = dateStr?.trim()?.take(10)
-        if (prefix.isNullOrBlank()) return false
-        val parsed = runCatchingCancellable { LocalDate.parse(prefix) }.getOrNull() ?: return false
-        return !parsed.isAfter(cutoff)
-    }
-
     suspend fun loadTrendingTitles(
         userId: String,
         activeProfile: UserProfile? = null
@@ -2565,7 +2492,7 @@ class UnifiedCatalogRepository @Inject constructor(
             return@coroutineScope ContentRatingHelper.filterForProfile(
                 gateway.withOverviews(
                     userId,
-                    allLibraryItems.asSequence().filter { it.allowedFor(activeProfile) }.take(20).toList()
+                    allLibraryItems.asSequence().filter { it.allowedFor(activeProfile) }.take(CURATED_ROW_SIZE).toList()
                 ).map { mapJellyfinItem(it) },
                 activeProfile
             )
@@ -2686,7 +2613,7 @@ class UnifiedCatalogRepository @Inject constructor(
                         overview = extra.overview.orEmpty(),
                         extraType = extra.extraType,
                         runtimeMinutes = extra.runTimeTicks?.let { (it / TICKS_PER_MINUTE).toInt() },
-                        thumbnailUrl = primaryImage(jfBaseUrl, extra.id, 480)
+                        thumbnailUrl = primaryImage(jfBaseUrl, extra.id, EPISODE_STILL_WIDTH)
                     )
                 }
             }
@@ -2914,77 +2841,7 @@ class UnifiedCatalogRepository @Inject constructor(
         jellyfinSeriesId: String?,
         jellyfinSeasonId: String?,
         seasonNumber: Int
-    ): List<EpisodeSummary> = coroutineScope {
-        val jfEpisodesDeferred = async {
-            if (jellyfinSeriesId != null) {
-                gateway.episodesAcrossServers(userId, jellyfinSeriesId, jellyfinSeasonId, seasonNumber)
-            } else {
-                emptyList()
-            }
-        }
-        val seerrSeasonDeferred = async {
-            if (isSeerrEnabled && tmdbId != null) {
-                runCatchingCancellable {
-                    seerrApi.getTvSeasonDetails(
-                        tmdbId,
-                        seasonNumber,
-                        language = metaLang
-                    )
-                }.getOrNull()
-            } else {
-                null
-            }
-        }
-
-        val jfEpisodes = jfEpisodesDeferred.await()
-        val jfByEpNum = jfEpisodes.associateBy { it.indexNumber ?: -1 }
-        val seerrEps = seerrSeasonDeferred.await()?.episodes.orEmpty()
-        val jfBase = jfBaseUrl
-        fun fromJellyfin(jf: JellyfinItemDto) = EpisodeSummary(
-            id = jf.id,
-            name = jf.name,
-            overview = jf.overview.orEmpty(),
-            seasonNumber = jf.parentIndexNumber ?: seasonNumber,
-            episodeNumber = jf.indexNumber ?: 0,
-            runtimeTicks = jf.runTimeTicks ?: 0L,
-            resumePositionTicks = jf.userData?.playbackPositionTicks ?: 0L,
-            stillUrl = primaryImage(jfBase, jf.id, 480),
-            isAvailableInJellyfin = true,
-            isWatched = jf.userData?.played == true,
-            airDate = jf.premiereDate
-        )
-
-        if (seerrEps.isNotEmpty()) {
-            val seerrNumbers = seerrEps.mapTo(HashSet()) { it.episodeNumber }
-            val fromSeerr = seerrEps.map { ep ->
-                val jf = jfByEpNum[ep.episodeNumber]
-                EpisodeSummary(
-                    id = jf?.id ?: "tmdb_${tmdbId}_s${seasonNumber}_e${ep.episodeNumber}",
-                    name = jf?.name ?: ep.name ?: "Episode ${ep.episodeNumber}",
-                    overview = jf?.overview ?: ep.overview.orEmpty(),
-                    seasonNumber = seasonNumber,
-                    episodeNumber = ep.episodeNumber,
-                    runtimeTicks = jf?.runTimeTicks ?: 0L,
-                    resumePositionTicks = jf?.userData?.playbackPositionTicks ?: 0L,
-                    stillUrl = jf?.let { primaryImage(jfBase, it.id, 480) }
-                        ?: MediaImageUrls.tmdbBackdrop(ep.stillPath),
-                    isAvailableInJellyfin = jf != null,
-                    isWatched = jf?.userData?.played == true,
-                    airDate = ep.airDate ?: jf?.premiereDate
-                )
-            }
-            // Episodes TMDB doesn't list (extras, specials numbered differently) are still on the
-            // server and playable: keep them instead of hiding them behind Seerr's list.
-            val jellyfinOnly = jfEpisodes.filter { it.indexNumber == null || it.indexNumber !in seerrNumbers }
-            if (jellyfinOnly.isEmpty()) {
-                fromSeerr
-            } else {
-                (fromSeerr + jellyfinOnly.map(::fromJellyfin)).sortedBy { it.episodeNumber }
-            }
-        } else {
-            jfEpisodes.map(::fromJellyfin)
-        }
-    }
+    ): List<EpisodeSummary> = seasons.load(userId, tmdbId, jellyfinSeriesId, jellyfinSeasonId, seasonNumber)
 
     suspend fun loadRecommendations(
         userId: String,
@@ -3006,7 +2863,7 @@ class UnifiedCatalogRepository @Inject constructor(
             if (results.isNotEmpty()) {
                 indexReady.await()
                 return@coroutineScope ContentRatingHelper.filterForProfile(
-                    results.take(15).map { mapSeerrResult(it, mediaType) },
+                    results.take(SIMILAR_TITLE_LIMIT).map { mapSeerrResult(it, mediaType) },
                     activeProfile
                 )
             }
@@ -3152,7 +3009,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 )
             }
             .distinctBy { it.backdropUrl }
-            .take(30)
+            .take(SCREENSAVER_SLIDE_LIMIT)
             .toList()
             .shuffled()
     }
@@ -3572,7 +3429,7 @@ class UnifiedCatalogRepository @Inject constructor(
         filterType: MediaType?,
         activeProfile: UserProfile?
     ): CatalogRow? = coroutineScope {
-        val seeds = discovery.seeds.filter { it.item.jellyfinId != null }.take(10)
+        val seeds = discovery.seeds.filter { it.item.jellyfinId != null }.take(PERSON_SEED_LIMIT)
         if (seeds.size < 2) return@coroutineScope null
         val ids = seeds.mapNotNull { it.item.jellyfinId }
         val peopleById = ids.groupBy { ServerScopedId.serverOf(it) }.map { (_, group) ->
@@ -3602,7 +3459,7 @@ class UnifiedCatalogRepository @Inject constructor(
         }.getOrDefault(emptyList())
             .filter { (filterType == null || it.mediaType == filterType) && DiscoveryEngine.identity(it) !in seedIds }
             .sortedBy { it.isWatched }
-            .take(20)
+            .take(CURATED_ROW_SIZE)
         if (items.size < MIN_PERSON_ROW_ITEMS) return@coroutineScope null
         val prefix = if (pick.isDirector) DIRECTED_BY_PREFIX else STARRING_PREFIX
         CatalogRow("more_from_person", prefix + pick.name, RowStyle.POSTER, items)
@@ -3616,30 +3473,18 @@ class UnifiedCatalogRepository @Inject constructor(
         userId: String,
         filterType: MediaType?,
         today: LocalDate
-    ): List<UnifiedMediaItem> = coroutineScope {
-        val account = traktAccount ?: return@coroutineScope emptyList()
-        if (!account.isAvailable) return@coroutineScope emptyList()
-        val types = when (filterType) {
-            null -> listOf(MediaType.MOVIE, MediaType.SERIES)
-            MediaType.MOVIE -> listOf(MediaType.MOVIE)
-            else -> listOf(MediaType.SERIES)
-        }
-        val perType = types.map { t -> async { account.recommendations(userId, t).map { t to it } } }.awaitAll()
-        val interleaved = buildList {
-            val max = perType.maxOfOrNull { it.size } ?: 0
-            for (i in 0 until max) perType.forEach { list -> list.getOrNull(i)?.let(::add) }
-        }.take(TRAKT_ROW_LIMIT)
-        if (interleaved.isEmpty()) return@coroutineScope emptyList()
-        interleaved.map { (type, tmdb) ->
-            async {
-                val owned = if (type == MediaType.MOVIE) tmdbToJellyfinMovie[tmdb] else tmdbToJellyfinSeries[tmdb]
-                when {
-                    owned != null -> mapJellyfinItem(owned)
-                    isSeerrEnabled -> chartCardWithDetails(tmdb, type, today)?.first
-                    else -> null
-                }
+    ): List<UnifiedMediaItem> {
+        val account = traktAccount?.takeIf { it.isAvailable } ?: return emptyList()
+        return TraktRecommendationRow(
+            recommend = { type -> account.recommendations(userId, type) },
+            owned = { type, id ->
+                val index = if (type == MediaType.MOVIE) tmdbToJellyfinMovie else tmdbToJellyfinSeries
+                index[id]?.let { mapJellyfinItem(it) }
+            },
+            discover = { type, id ->
+                if (isSeerrEnabled) chartCardWithDetails(id, type, today)?.first else null
             }
-        }.awaitAll().filterNotNull()
+        ).load(filterType)
     }
 
     /**
@@ -3695,7 +3540,6 @@ class UnifiedCatalogRepository @Inject constructor(
         private const val MIN_DISCOVERY_ROW_ITEMS = 5
         private const val MIN_PERSON_ROW_ITEMS = 4
         private const val MAX_HOUSEHOLD_USERS = 12
-        private const val TRAKT_ROW_LIMIT = 24
         private const val SEED_RECS_TTL_MS = 30L * 60 * 1000
         private const val DAY_MS = 86_400_000L
         internal const val BECAUSE_YOU_WATCHED_PREFIX = "Because you watched "
@@ -3706,8 +3550,18 @@ class UnifiedCatalogRepository @Inject constructor(
         internal fun liveTvProgramCap(channelCount: Int): Int = JellyfinLiveTvRepository.liveTvProgramCap(channelCount)
 
         // Top 10 charts & curated rows
-        private const val TOP_N = 10
-        private const val CURATED_ROW_SIZE = 20
+        private const val LIBRARY_PREVIEW_SIZE = 25
+        private const val MIN_PERSONAL_PICKS = 12
+        private const val SHORT_EPISODE_MINUTES = 35
+        private const val LIBRARY_GEM_RATING = 7.4
+        private const val MOVIE_CHART_DAYS = 90L
+        private const val RELEASE_LOOKBACK_DAYS = 150L
+        private const val RELEASE_LOOKAHEAD_DAYS = 45L
+        private const val SEASONAL_TV_KEYWORD_VOTES = 10
+        private const val SEASONAL_TV_FALLBACK_VOTES = 15
+        private const val SIMILAR_TITLE_LIMIT = 15
+        private const val SCREENSAVER_SLIDE_LIMIT = 30
+        private const val PERSON_SEED_LIMIT = 10
         private const val MIN_SEASONAL_KEYWORD_RESULTS = 6
         private const val MIN_SEASONAL_SECONDARY_ITEMS = 4
 
@@ -3747,10 +3601,14 @@ class UnifiedCatalogRepository @Inject constructor(
             val codeMatch = Regex("""HTTP\s+(\d{3})""", RegexOption.IGNORE_CASE).find(raw)
             val code = codeMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
             return when (code) {
-                401, 403 -> strings.errorHttpAuthRequired.format(code)
-                404 -> strings.errorHttpNotFound.format(404)
-                409 -> strings.errorHttpAlreadyRequested.format(409)
-                500, 502, 503, 504 -> strings.errorHttpServer.format(code)
+                HttpURLConnection.HTTP_UNAUTHORIZED,
+                HttpURLConnection.HTTP_FORBIDDEN -> strings.errorHttpAuthRequired.format(code)
+                HttpURLConnection.HTTP_NOT_FOUND -> strings.errorHttpNotFound.format(code)
+                HttpURLConnection.HTTP_CONFLICT -> strings.errorHttpAlreadyRequested.format(code)
+                HttpURLConnection.HTTP_INTERNAL_ERROR,
+                HttpURLConnection.HTTP_BAD_GATEWAY,
+                HttpURLConnection.HTTP_UNAVAILABLE,
+                HttpURLConnection.HTTP_GATEWAY_TIMEOUT -> strings.errorHttpServer.format(code)
                 else -> if (raw.isNotBlank()) raw else fallback
             }
         }
