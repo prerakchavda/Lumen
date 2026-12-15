@@ -436,7 +436,7 @@ class IptvPlayerViewModel @Inject constructor(
         val current = s.current ?: return
         if (s.watchTimeBlockedMessage != null) return
         recovery?.cancel()
-        if (!s.isLive && positionMs > 0) savePosition(positionMs, 0L)
+        if (!s.isLive && positionMs > 0 && s.stream?.playable == current) savePosition(positionMs, 0L)
         val start = if (s.isLive) 0L else lastPositionMs
         if (current.isCatchup && !triedCatchupFallback) {
             triedCatchupFallback = true
@@ -498,9 +498,10 @@ class IptvPlayerViewModel @Inject constructor(
 
     /** Movies / episodes: remember where we are (cleared by the store once nearly finished). */
     fun savePosition(positionMs: Long, durationMs: Long) {
-        lastPositionMs = positionMs
         val current = _state.value.current ?: return
-        if (current.kind == IptvSection.LIVE) return
+        if (current.kind == IptvSection.LIVE || _state.value.stream?.playable != current) return
+        if (positionMs <= 0L) return
+        lastPositionMs = positionMs
         val now = System.currentTimeMillis()
         val s = _state.value
         val next = s.queue.getOrNull(s.index + 1)?.bookmark(0L, 0L, now)

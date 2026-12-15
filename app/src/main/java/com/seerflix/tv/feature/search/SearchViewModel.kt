@@ -155,8 +155,19 @@ class SearchViewModel @Inject constructor(
     init {
         loadTrendingSuggestions()
         viewModelScope.launch {
-            authRepository.activeProfileFlow.map { it?.id to it?.isRestricted }.distinctUntilChanged().collect {
-                if (it.second != false) clearSources()
+            var previous: Pair<String?, Boolean?>? = null
+            authRepository.activeProfileFlow.map { it?.id to it?.isRestricted }.distinctUntilChanged().collect { identity ->
+                val old = previous
+                previous = identity
+                if (old != null && old != identity) {
+                    searchJob?.cancel()
+                    clearSources()
+                    guide?.cancel()
+                    guide = null
+                    guideUser = null
+                    _uiState.update { it.copy(results = emptyList(), personResults = emptyList(), trendingItems = emptyList(), selectedGenre = null, activePersonName = null, isSearching = false) }
+                    if (_uiState.value.query.trim().length >= 2) onQueryChange(_uiState.value.query)
+                } else if (identity.second != false) clearSources()
             }
         }
         viewModelScope.launch {
@@ -218,6 +229,8 @@ class SearchViewModel @Inject constructor(
                 query = newQuery.trim(),
                 activeProfile = profile
             )
+            val active = authRepository.activeProfileFlow.first()
+            if (active?.id != profile?.id || active?.isRestricted != profile?.isRestricted) return@launch
             // A newer keystroke may have superseded this search while it was in flight; never let
             // stale results land on top of the current query.
             ensureActive()

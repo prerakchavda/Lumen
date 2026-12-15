@@ -61,7 +61,7 @@ internal const val IPTV_CARD = "xtream:"
 
 internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry>, label: String): List<CatalogRow> {
     if (entries.isEmpty()) return rows
-    val cards = entries.sortedByDescending { it.updatedAtMs }.distinctBy { it.seriesId?.let { id -> "show:$id" } ?: it.key }
+    val cards = entries.filter { it.kind == IptvSection.MOVIES.name || it.kind == IptvSection.SERIES.name }.sortedByDescending { it.updatedAtMs }.distinctBy { it.seriesId?.let { id -> "show:$id" } ?: it.key }
         .map { entry ->
             UnifiedMediaItem(
                 id = IPTV_CARD + entry.key, title = "IPTV · " + entry.title,
@@ -71,6 +71,7 @@ internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry
                 isNextUp = entry.positionMs == 0L, lastPlayedMs = entry.updatedAtMs
             )
         }
+    if (cards.isEmpty()) return rows
     val index = rows.indexOfFirst { it.id == "continue_watching" }
     return rows.toMutableList().apply {
         if (index < 0) {
@@ -78,7 +79,7 @@ internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry
                 CatalogRow("continue_watching", label, RowStyle.CONTINUE_WATCHING, cards))
         } else {
             val original = get(index)
-            val combined = (original.items + cards).sortedByDescending { it.lastPlayedMs ?: 0L }
+            val combined = (original.items.filterNot { it.id.startsWith(IPTV_CARD) } + cards).sortedByDescending { it.lastPlayedMs ?: 0L }
             set(index, original.copy(items = combined))
         }
     }

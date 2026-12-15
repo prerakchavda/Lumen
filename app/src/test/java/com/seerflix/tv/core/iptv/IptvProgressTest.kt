@@ -41,6 +41,16 @@ class IptvProgressTest {
         assertEquals(listOf(1000L, 3000L, 7000L, null), (0..3).map(::recoveryDelayMs))
     }
 
+    @Test fun staleProgressCannotUndoNewerCompletion() {
+        val completed = start.record(done.copy(updatedAtMs = 100L), next)
+        assertEquals(completed, completed.record(done.copy(positionMs = 70000L, updatedAtMs = 99L)))
+    }
+
+    @Test fun mergingHomeTwiceDoesNotDuplicateIptvCards() {
+        val firstMerge = mergeContinue(emptyList(), listOf(next), "Continue")
+        assertEquals(firstMerge, mergeContinue(firstMerge, listOf(next), "Continue"))
+    }
+
     @Test fun existingProgressInNextEpisodeSurvivesCompletion() {
         val partial = next.copy(positionMs = 61000L)
         assertEquals(listOf(partial), start.record(partial).record(done, next).resume)

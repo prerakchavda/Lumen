@@ -19,6 +19,11 @@ internal class IptvPersonalData(
     private val writer: CoroutineScope,
     private val migration: Deferred<Unit>
 ) {
+    private val providerBinding = writer.launch(start = CoroutineStart.UNDISPATCHED) {
+        migration.await()
+        data?.bindProvider()
+    }
+
     private fun <T> read(source: Flow<T>?, empty: T): Flow<T> =
         source?.onStart { migration.await() }?.flowOn(Dispatchers.IO) ?: flowOf(empty)
 
@@ -32,7 +37,7 @@ internal class IptvPersonalData(
     private fun write(action: suspend IptvStore.Personal.() -> Unit) {
         val owner = data ?: return
         writer.launch(start = CoroutineStart.UNDISPATCHED) {
-            migration.await()
+            providerBinding.join()
             owner.action()
         }
     }

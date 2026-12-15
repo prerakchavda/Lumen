@@ -2,7 +2,7 @@ package com.seerflix.tv.core.iptv
 
 /** A provider may send seasons out of order or leave gaps in the numbering. */
 internal fun IptvSeriesDetail.orderedEpisodes(): List<IptvEpisode> =
-    seasons.flatMap { episodesBySeason[it].orEmpty().sortedBy { ep -> ep.episodeNumber } }
+    seasons.sorted().flatMap { episodesBySeason[it].orEmpty().sortedBy { ep -> ep.episodeNumber } }
         .distinctBy { it.id }
 
 internal fun IptvEpisode.playable(series: IptvSeries) = IptvPlayable(
@@ -23,6 +23,9 @@ internal data class IptvProgress(
 ) {
     fun record(entry: IptvResumeEntry, next: IptvResumeEntry? = null, manual: Boolean? = null): IptvProgress {
         val previous = resume.firstOrNull { it.key == entry.key }
+        val completed = history.firstOrNull { it.key == entry.key }
+        if (manual == null && (previous?.updatedAtMs ?: Long.MIN_VALUE) > entry.updatedAtMs) return this
+        if (manual == null && (completed?.updatedAtMs ?: Long.MIN_VALUE) > entry.updatedAtMs) return this
         val saved = if (entry.durationMs > 0) entry else entry.copy(durationMs = previous?.durationMs ?: 0L)
         val finished = manual ?: (saved.durationMs > 0 && saved.progress >= 0.92f)
         val others = resume.filterNot { it.key == entry.key }

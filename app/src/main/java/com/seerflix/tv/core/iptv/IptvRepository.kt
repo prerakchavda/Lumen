@@ -134,7 +134,7 @@ class IptvRepository internal constructor(
     /** Drops cached lists; with [includeDisk] the next load comes from the provider, not the saved copy. */
     fun clearCaches(includeDisk: Boolean = false) {
         generation++
-        memory.clear(); inFlight.clear(); backgroundRefreshes.clear()
+        memory.clear(); inFlight.values.forEach { it.cancel() }; inFlight.clear(); backgroundRefreshes.clear()
         caches = IptvCaches()
         movieLinks = null; seriesLinks = null
         if (includeDisk) diskClear = scope.launch { disk.clear() }
@@ -265,7 +265,9 @@ class IptvRepository internal constructor(
                 d.invokeOnCompletion { inFlight.remove(key, d) }
             }
         }
-        return job.await() as T
+        val result = job.await() as T
+        if (generation != gen) throw kotlinx.coroutines.CancellationException("IPTV catalogue changed")
+        return result
     }
 
     private fun <T : Any> refreshInBackground(

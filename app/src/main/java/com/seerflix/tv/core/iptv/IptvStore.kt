@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.seerflix.tv.core.network.SecretCipher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.serialization.Serializable
@@ -31,6 +32,7 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
 
     private object Keys {
         val ACCOUNT = stringPreferencesKey("account")
+        val PROVIDER_EPOCH = androidx.datastore.preferences.core.longPreferencesKey("provider_epoch")
         val HIDE_ADULT = stringPreferencesKey("hide_adult")
         val HIDDEN_CATEGORIES = stringPreferencesKey("hidden_categories")
         val PINNED_CATEGORIES = stringPreferencesKey("pinned_categories")
@@ -60,6 +62,7 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
                 runCatching { json.decodeFromString(StoredAccount.serializer(), raw) }.getOrNull()
             }
             if (account == null || previous?.serverUrl != account.serverUrl || previous?.username != account.username) {
+                prefs[Keys.PROVIDER_EPOCH] = (prefs[Keys.PROVIDER_EPOCH] ?: 0L) + 1L
                 prefs.remove(Keys.ACCOUNT)
                 // Another provider has other ids: its favourites / resume points would be wrong.
                 IptvProfileKeys.clearProvider(prefs)
@@ -79,12 +82,18 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { IptvProfileKeys.migrate(it, owner) }
     }
 
+    suspend fun providerEpoch(): Long = dataStore.data.first()[Keys.PROVIDER_EPOCH] ?: 0L
+
     inner class Personal(private val keys: IptvProfileKeys) {
+        private var expectedEpoch: Long? = null
+        suspend fun bindProvider() { if (expectedEpoch == null) expectedEpoch = providerEpoch() }
+        private fun accepts(prefs: Preferences): Boolean = prefs[Keys.ACCOUNT] != null &&
+            (expectedEpoch == null || expectedEpoch == (prefs[Keys.PROVIDER_EPOCH] ?: 0L))
         val favorites: Flow<Set<String>> = observe(keys.favorites).map { decodeStrings(it).toSet() }
 
         suspend fun toggleFavorite(key: String) {
             dataStore.edit { prefs ->
-                if (prefs[Keys.ACCOUNT] == null) return@edit
+                if (!accepts(prefs)) return@edit
                 val current = decodeStrings(prefs[keys.favorites])
                 val next = if (key in current) current - key else current + key
                 prefs[keys.favorites] = json.encodeToString(ListSerializer(String.serializer()), next)
@@ -97,7 +106,7 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
 
         suspend fun markChannelWatched(streamId: Long) {
             dataStore.edit { prefs ->
-                if (prefs[Keys.ACCOUNT] == null) return@edit
+                if (!accepts(prefs)) return@edit
                 val current = decodeStrings(prefs[keys.recents])
                 val next = (listOf(streamId.toString()) + current.filter { it != streamId.toString() }).take(MAX_RECENT_CHANNELS)
                 prefs[keys.recents] = json.encodeToString(ListSerializer(String.serializer()), next)
@@ -115,7 +124,7 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
 
         suspend fun saveResume(entry: IptvResumeEntry, next: IptvResumeEntry?, manual: Boolean?) {
             dataStore.edit { prefs ->
-                if (prefs[Keys.ACCOUNT] == null) return@edit
+                if (!accepts(prefs)) return@edit
                 val before = IptvProgress(decodeEntries(prefs[keys.resume]), decodeEntries(prefs[keys.history]))
                 val after = before.record(entry, next, manual)
                 if (before.resume != after.resume) prefs[keys.resume] = json.encodeToString(entries, after.resume)
@@ -125,7 +134,7 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
 
         suspend fun removeResume(key: String) {
             dataStore.edit { prefs ->
-                if (prefs[Keys.ACCOUNT] == null) return@edit
+                if (!accepts(prefs)) return@edit
                 val current = decodeEntries(prefs[keys.resume])
                 prefs[keys.resume] = json.encodeToString(ListSerializer(IptvResumeEntry.serializer()), current.filter { it.key != key })
             }

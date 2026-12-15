@@ -167,7 +167,11 @@ fun IptvPlayerScreen(
     }
 
     fun saveNow() {
-        if (!currentState.isLive && player.playbackState == Player.STATE_READY && player.currentPosition > 0) viewModel.savePosition(player.currentPosition, player.duration.coerceAtLeast(0))
+        val session = currentState
+        if (!session.isLive && session.stream?.playable == session.current && session.error == null &&
+            player.playbackState == Player.STATE_READY && player.currentPosition > 0) {
+            viewModel.savePosition(player.currentPosition, player.duration.coerceAtLeast(0))
+        }
     }
 
     DisposableEffect(player) {
@@ -176,7 +180,7 @@ fun IptvPlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
                 if (playbackState == Player.STATE_READY) durationMs = player.duration.coerceAtLeast(0)
-                if (playbackState == Player.STATE_ENDED) {
+                if (playbackState == Player.STATE_ENDED && currentState.stream?.playable == currentState.current && currentState.error == null) {
                     if (currentState.isLive) {
                         viewModel.onPlaybackError(null, 0L)
                     } else {
