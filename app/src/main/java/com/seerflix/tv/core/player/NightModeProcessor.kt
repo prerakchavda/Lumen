@@ -134,7 +134,7 @@ class NightModeCompressor {
     }
 }
 
-/** Media3 adapter for [NightModeCompressor]. Like every AudioProcessor, it does nothing on HDMI bitstream passthrough. */
+/** [NightModeCompressor] adapter. HDMI bitstream passthrough skips audio processing. */
 @OptIn(UnstableApi::class)
 class NightModeProcessor : BaseAudioProcessor() {
     private val compressor = NightModeCompressor()

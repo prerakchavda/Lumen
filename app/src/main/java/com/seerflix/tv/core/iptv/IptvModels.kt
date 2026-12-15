@@ -1,6 +1,8 @@
 package com.seerflix.tv.core.iptv
 
 import androidx.compose.runtime.Immutable
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import kotlinx.serialization.Serializable
 
 /** An Xtream Codes login: the provider's server address plus the subscriber's username / password. */
@@ -130,6 +132,13 @@ data class IptvProgramme(
     /** Start exactly as the panel wrote it (`yyyy-MM-dd HH:mm:ss`, server time); catch-up links need it. */
     val serverStart: String? = null
 ) {
+    internal fun archiveStart(): String = serverStart
+        ?: java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date(startEpochSec * MS_PER_SECOND))
+
+    internal fun archiveMinutes(): Int =
+        ((endEpochSec - startEpochSec + SECONDS_PER_MINUTE - 1) / SECONDS_PER_MINUTE).toInt()
+
     fun progress(nowSec: Long): Float {
         val span = (endEpochSec - startEpochSec).coerceAtLeast(1)
         return ((nowSec - startEpochSec).toFloat() / span).coerceIn(0f, 1f)

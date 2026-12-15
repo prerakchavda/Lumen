@@ -352,7 +352,11 @@ internal fun TransparentEpgOverlay(
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         LiveClock(fontSize = 17.sp)
                         Text(
-                            if (state.liveGroups.isNotEmpty()) "◀ Groups · OK Watch · Back Close" else "OK Watch · Back Close",
+                            if (state.liveGroups.isNotEmpty()) {
+                                "◀ Groups · OK Watch · Back Close"
+                            } else {
+                                "OK Watch · Back Close"
+                            },
                             color = TiviPalette.textMuted,
                             fontSize = 10.sp
                         )

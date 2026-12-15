@@ -114,7 +114,8 @@ internal object JellyfinStreamPolicy {
             } else {
                 ""
             }
-            return "$cleanBase/Videos/$itemId/stream?Static=true&MediaSourceId=${source.id}$sessionParams&api_key=$token"
+            return "$cleanBase/Videos/$itemId/stream?Static=true" +
+                "&MediaSourceId=${source.id}$sessionParams&api_key=$token"
         }
 
         // Always prefer Jellyfin's server-generated TranscodingUrl whenever HLS/transcoding is
@@ -219,7 +220,8 @@ internal object JellyfinStreamPolicy {
         val byWidth = item.trickplay[mediaSourceId] ?: item.trickplay.values.firstOrNull() ?: return null
         val chosen = byWidth["320"] ?: byWidth.values.minByOrNull { kotlin.math.abs(it.width - 320) } ?: return null
         if (chosen.thumbnailCount <= 0 || chosen.width <= 0 || chosen.height <= 0) return null
-        val template = "$base/Videos/${item.id}/Trickplay/${chosen.width}/{tileIndex}.jpg?mediaSourceId=$mediaSourceId&api_key=$token"
+        val template = "$base/Videos/${item.id}/Trickplay/${chosen.width}/{tileIndex}.jpg" +
+            "?mediaSourceId=$mediaSourceId&api_key=$token"
         return TrickplayInfo(
             width = chosen.width,
             height = chosen.height,

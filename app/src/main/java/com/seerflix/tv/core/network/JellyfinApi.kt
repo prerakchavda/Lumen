@@ -43,7 +43,7 @@ interface JellyfinApi {
         @Query("Limit") limit: Int = 20,
         @Query(
             "Fields"
-        ) fields: String = "PrimaryImageAspectRatio,BasicSyncInfo,Overview,Genres,ProviderIds,UserData,RunTimeTicks,MediaStreams",
+        ) fields: String = SYNC_FIELDS,
         @Query("MediaTypes") mediaTypes: String = "Video"
     ): JellyfinItemsResponse
 
@@ -54,7 +54,7 @@ interface JellyfinApi {
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
         @Query(
             "Fields"
-        ) fields: String = "PrimaryImageAspectRatio,Overview,Genres,ProviderIds,UserData,RunTimeTicks,RemoteTrailers,MediaStreams"
+        ) fields: String = HOME_FIELDS
     ): List<JellyfinItemDto>
 
     @GET("Users/{userId}/Views")
@@ -69,7 +69,7 @@ interface JellyfinApi {
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
         @Query(
             "Fields"
-        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,RemoteTrailers,MediaStreams",
+        ) fields: String = BROWSE_FIELDS,
         @Query("SortBy") sortBy: String = "DateCreated,SortName",
         @Query("SortOrder") sortOrder: String = "Descending",
         @Query("Limit") limit: Int = 500,
@@ -94,7 +94,7 @@ interface JellyfinApi {
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
         @Query(
             "Fields"
-        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,RemoteTrailers,MediaStreams",
+        ) fields: String = BROWSE_FIELDS,
         @Query("Limit") limit: Int = 500
     ): JellyfinItemsResponse
 
@@ -106,7 +106,7 @@ interface JellyfinApi {
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
         @Query(
             "Fields"
-        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
+        ) fields: String = CARD_FIELDS,
         @Query("SortBy") sortBy: String = "DatePlayed",
         @Query("SortOrder") sortOrder: String = "Descending",
         @Query("Limit") limit: Int = 24
@@ -188,7 +188,7 @@ interface JellyfinApi {
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
         @Query(
             "Fields"
-        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
+        ) fields: String = CARD_FIELDS,
         @Query("Limit") limit: Int = 30
     ): JellyfinItemsResponse
 
@@ -198,7 +198,7 @@ interface JellyfinApi {
         @Path("itemId") itemId: String,
         @Query(
             "Fields"
-        ) fields: String = "Chapters,MediaSources,MediaStreams,Overview,Genres,ProviderIds,UserData,People,RemoteTrailers,OfficialRating"
+        ) fields: String = DETAILS_FIELDS
     ): JellyfinItemDto
 
     @GET("Items/{itemId}/SpecialFeatures")
@@ -268,7 +268,7 @@ interface JellyfinApi {
         @Query("Recursive") recursive: Boolean = true,
         @Query(
             "Fields"
-        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams,PremiereDate",
+        ) fields: String = PREMIERE_FIELDS,
         @Query("SortBy") sortBy: String = "PremiereDate,ProductionYear,SortName",
         @Query("SortOrder") sortOrder: String = "Ascending",
         @Query("Limit") limit: Int = 100
@@ -456,7 +456,7 @@ interface JellyfinApi {
         @Query("Limit") limit: Int = 60,
         @Query(
             "Fields"
-        ) fields: String = "ProviderIds,ProductionYear,OfficialRating,CommunityRating,UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks,Overview",
+        ) fields: String = SEARCH_FIELDS,
         @Query("ImageTypeLimit") imageTypeLimit: Int = 1,
         @Query("EnableImageTypes") enableImageTypes: String = "Primary,Backdrop,Thumb",
         @Query("EnableTotalRecordCount") enableTotalRecordCount: Boolean = true
@@ -478,7 +478,7 @@ interface JellyfinApi {
         @Query("Limit") limit: Int = 20,
         @Query(
             "Fields"
-        ) fields: String = "PrimaryImageAspectRatio,BasicSyncInfo,Overview,Genres,ProviderIds,UserData,RunTimeTicks,MediaStreams",
+        ) fields: String = SYNC_FIELDS,
         @Query("EnableRewatching") enableRewatching: Boolean = false,
         @Query("DisableFirstEpisode") disableFirstEpisode: Boolean = false,
         @Query("NextUpDateCutoff") nextUpDateCutoff: String? = null,
@@ -502,7 +502,7 @@ interface JellyfinApi {
         @Query("UserId") userId: String,
         @Query(
             "Fields"
-        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
+        ) fields: String = CARD_FIELDS,
         @Query("Limit") limit: Int = 200
     ): JellyfinItemsResponse
 
@@ -539,7 +539,7 @@ interface JellyfinApi {
         @Query("IncludeItemTypes") includeItemTypes: String = "Movie,Series",
         @Query(
             "Fields"
-        ) fields: String = "ProviderIds,Overview,Genres,RunTimeTicks,UserData,ProductionYear,OfficialRating,CommunityRating,MediaStreams",
+        ) fields: String = CARD_FIELDS,
         @Query("SortBy") sortBy: String = "PremiereDate,ProductionYear,SortName",
         @Query("SortOrder") sortOrder: String = "Descending",
         @Query("Limit") limit: Int = 60
@@ -565,3 +565,31 @@ interface JellyfinApi {
         @Query("InheritFromParent") inheritFromParent: Boolean = true
     ): JellyfinItemsResponse
 }
+
+private const val SYNC_FIELDS =
+    "PrimaryImageAspectRatio,BasicSyncInfo,Overview,Genres," +
+        "ProviderIds,UserData,RunTimeTicks,MediaStreams"
+
+private const val HOME_FIELDS =
+    "PrimaryImageAspectRatio,Overview,Genres,ProviderIds," +
+        "UserData,RunTimeTicks,RemoteTrailers,MediaStreams"
+
+private const val BROWSE_FIELDS =
+    "ProviderIds,Overview,Genres,RunTimeTicks,UserData," +
+        "ProductionYear,OfficialRating,CommunityRating,RemoteTrailers,MediaStreams"
+
+private const val CARD_FIELDS =
+    "ProviderIds,Overview,Genres,RunTimeTicks,UserData," +
+        "ProductionYear,OfficialRating,CommunityRating,MediaStreams"
+
+private const val DETAILS_FIELDS =
+    "Chapters,MediaSources,MediaStreams,Overview,Genres," +
+        "ProviderIds,UserData,People,RemoteTrailers,OfficialRating"
+
+private const val PREMIERE_FIELDS =
+    "ProviderIds,Overview,Genres,RunTimeTicks,UserData," +
+        "ProductionYear,OfficialRating,CommunityRating,MediaStreams,PremiereDate"
+
+private const val SEARCH_FIELDS =
+    "ProviderIds,ProductionYear,OfficialRating,CommunityRating," +
+        "UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks,Overview"

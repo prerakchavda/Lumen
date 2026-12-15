@@ -305,7 +305,11 @@ internal class SeerrRequestRepository(
                                     isTheatricalOnly = !isUnreleased &&
                                         !MovieReleaseClassifier.isAvailableAtHome(m, today)
                                     if (downloadProgress == null) {
-                                        val list = if (req.is4k) m.mediaInfo?.downloadStatus4k else m.mediaInfo?.downloadStatus
+                                        val list = if (req.is4k) {
+                                            m.mediaInfo?.downloadStatus4k
+                                        } else {
+                                            m.mediaInfo?.downloadStatus
+                                        }
                                         downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
                                     }
                                 }
@@ -323,7 +327,11 @@ internal class SeerrRequestRepository(
                                     isUnreleased = UpcomingDateFormatter.isFutureDate(tv.firstAirDate, today)
                                     isTheatricalOnly = false
                                     if (downloadProgress == null) {
-                                        val list = if (req.is4k) tv.mediaInfo?.downloadStatus4k else tv.mediaInfo?.downloadStatus
+                                        val list = if (req.is4k) {
+                                            tv.mediaInfo?.downloadStatus4k
+                                        } else {
+                                            tv.mediaInfo?.downloadStatus
+                                        }
                                         downloadProgress = DownloadProgressParser.parse(list.orEmpty(), req.is4k)
                                     }
                                 }
@@ -377,7 +385,11 @@ internal class SeerrRequestRepository(
         }
     }.recoverCatching { throw IllegalStateException(formatHttpError(it, strings.requestsLoadFailed), it) }
 
-    suspend fun loadSeerrIssues(take: Int = 50, skip: Int = 0): Result<List<SeerrIssueSummary>> = runCatchingCancellable {
+    suspend fun loadSeerrIssues(
+        take: Int =
+            50,
+        skip: Int = 0
+    ): Result<List<SeerrIssueSummary>> = runCatchingCancellable {
         if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
         val page = seerrApi.getIssues(take = take, skip = skip, filter = "all", sort = "added")
         val detailPermits = kotlinx.coroutines.sync.Semaphore(8)

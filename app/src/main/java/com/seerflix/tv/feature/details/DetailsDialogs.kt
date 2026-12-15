@@ -576,7 +576,9 @@ internal fun ThemeSongPlayerEffect(
             val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> runCatching {
-                        if (player.playbackState != androidx.media3.common.Player.STATE_ENDED) player.playWhenReady = true
+                        if (player.playbackState != androidx.media3.common.Player.STATE_ENDED) {
+                            player.playWhenReady = true
+                        }
                     }
                     Lifecycle.Event.ON_PAUSE -> runCatching { player.playWhenReady = false }
                     // Covered by the player or another screen: free the decoder and audio track.

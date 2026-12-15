@@ -631,7 +631,8 @@ internal fun LiveTvHeroPanel(
                             ((program.startMs - nowMs + MS_PER_MINUTE - 1) / MS_PER_MINUTE).toInt()
                         )
                     program.startMs > nowMs -> {
-                        val sameDay = java.time.Instant.ofEpochMilli(program.startMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
+                        val sameDay = java.time.Instant.ofEpochMilli(program.startMs)
+                            .atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
                             java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
                         if (sameDay) null else dayFmt.format(java.time.Instant.ofEpochMilli(program.startMs))
                     }
@@ -835,7 +836,8 @@ private fun LiveTvGuideGrid(
                         val label = slotTimeFmt.format(java.time.Instant.ofEpochMilli(slotMs))
                         // The first mark also names the day when the window isn't today.
                         val withDay = idx == 0 && windowOffsetSlots > 0 &&
-                            java.time.Instant.ofEpochMilli(slotMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() !=
+                            java.time.Instant.ofEpochMilli(slotMs)
+                                .atZone(java.time.ZoneId.systemDefault()).toLocalDate() !=
                             java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
                         Text(
                             text = if (withDay) {
@@ -1758,7 +1760,10 @@ private fun EpgProgramCell(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth(
-                        ((nowMs - cell.startMs).toFloat() / (cell.endMs - cell.startMs).coerceAtLeast(1L).toFloat()).coerceIn(
+                        (
+                            (nowMs - cell.startMs).toFloat() /
+                                (cell.endMs - cell.startMs).coerceAtLeast(1L).toFloat()
+                            ).coerceIn(
                             0f,
                             1f
                         )

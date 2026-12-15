@@ -16,7 +16,6 @@ import com.seerflix.tv.core.iptv.bookmark
 import com.seerflix.tv.core.iptv.recoveryDelayMs
 import com.seerflix.tv.core.iptv.withIptvRow
 import com.seerflix.tv.core.model.MS_PER_SECOND
-import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.core.model.WatchTimeRules
 import com.seerflix.tv.core.network.PlayerClient
 import com.seerflix.tv.core.network.SessionPreferences
@@ -222,7 +221,8 @@ class IptvPlayerViewModel @Inject constructor(
         preparation = viewModelScope.launch {
             runCatching {
                 val account = repository.currentAccount() ?: error(strings.iptvErrNotSignedIn)
-                val format = liveFormat ?: XtreamClient.preferredLiveFormat(repository.accountInfo.value).also { liveFormat = it }
+                val format = liveFormat
+                    ?: XtreamClient.preferredLiveFormat(repository.accountInfo.value).also { liveFormat = it }
                 val url = overrideUrl ?: repository.streamUrl(playable, format)
                 IptvStream(
                     playable = playable,
@@ -330,11 +330,8 @@ class IptvPlayerViewModel @Inject constructor(
 
     /** Plays a past archived programme straight from the translucent in-player EPG overlay. */
     fun playCatchupFromOverlay(channel: IptvPlayable, programme: IptvProgramme) {
-        val start = programme.serverStart ?: java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
-            .format(java.util.Date(programme.startEpochSec * MS_PER_SECOND))
-        val minutes = ((programme.endEpochSec - programme.startEpochSec + SECONDS_PER_MINUTE - 1) / SECONDS_PER_MINUTE).toInt().coerceAtLeast(
-            1
-        )
+        val start = programme.archiveStart()
+        val minutes = programme.archiveMinutes().coerceAtLeast(1)
         val catchupItem = IptvPlayable(
             kind = IptvSection.LIVE,
             id = channel.id,

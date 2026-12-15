@@ -124,7 +124,8 @@ class LiveScoresTest {
         val body = """{"events":[{"id":"9","date":"2026-12-13T15:00Z","status":{"type":{"state":"in","shortDetail":"67'"}},
             "competitions":[{"competitors":[
               {"homeAway":"home","score":"2","team":{"location":"Arsenal","name":"Arsenal","abbreviation":"ARS","displayName":"Arsenal","shortDisplayName":"Arsenal"}},
-              {"homeAway":"away","score":"1","team":{"location":"Chelsea","name":"Chelsea","abbreviation":"CHE","displayName":"Chelsea","shortDisplayName":"Chelsea"}}]}]}]}"""
+              {"homeAway":"away","score":"1","team":{"location":"Chelsea","name":"Chelsea","abbreviation":"CHE",
+                  "displayName":"Chelsea","shortDisplayName":"Chelsea"}}]}]}]}"""
         val g = LiveScoreMatcher.parseScoreboard(body, ScoreLeague.EPL, json).single()
         assertEquals("ARS 2 – CHE 1", g.scoreLine)
         val p = program(

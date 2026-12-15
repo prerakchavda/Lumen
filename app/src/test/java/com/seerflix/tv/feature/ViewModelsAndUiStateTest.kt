@@ -46,12 +46,20 @@ class ViewModelsAndUiStateTest {
         val reqPending = MediaRequestSummary(
             requestId = 1, tmdbId = 10, mediaType = MediaType.MOVIE, title = "Dune 3",
             posterUrl = null, backdropUrl = null, is4k = false,
-            requestStatus = 1, mediaStatus = AvailabilityTier.PENDING, requestedBy = "Alex", createdAt = "", downloadProgress = null
+            requestStatus = 1,
+            mediaStatus = AvailabilityTier.PENDING,
+            requestedBy = "Alex",
+            createdAt = "",
+            downloadProgress = null
         )
         val reqReady = MediaRequestSummary(
             requestId = 2, tmdbId = 20, mediaType = MediaType.SERIES, title = "Severance",
             posterUrl = null, backdropUrl = null, is4k = true,
-            requestStatus = 2, mediaStatus = AvailabilityTier.AVAILABLE, requestedBy = "Alex", createdAt = "", downloadProgress = null
+            requestStatus = 2,
+            mediaStatus = AvailabilityTier.AVAILABLE,
+            requestedBy = "Alex",
+            createdAt = "",
+            downloadProgress = null
         )
         val openIssue = SeerrIssueSummary(
             issueId = 100, tmdbId = 20, mediaType = MediaType.SERIES, title = "Severance",

@@ -302,13 +302,21 @@ internal fun RequestQualityModal(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (showAdvancedOptions) strings.detailsHideAdvancedOptions else strings.detailsAdvancedOptions,
+                        text = if (showAdvancedOptions) {
+                            strings.detailsHideAdvancedOptions
+                        } else {
+                            strings.detailsAdvancedOptions
+                        },
                         color = if (advFocused) colors.white else colors.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Icon(
-                        imageVector = if (showAdvancedOptions) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        imageVector = if (showAdvancedOptions) {
+                            Icons.Filled.KeyboardArrowUp
+                        } else {
+                            Icons.Filled.KeyboardArrowDown
+                        },
                         contentDescription = null,
                         tint = if (advFocused) colors.white else colors.textSecondary,
                         modifier = Modifier.size(16.dp)

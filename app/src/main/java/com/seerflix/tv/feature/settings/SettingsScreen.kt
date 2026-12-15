@@ -167,7 +167,13 @@ fun SettingsScreen(
             ToggleRow(
                 title = strings.settingsMatchCapsTitle,
                 description = strings.settingsMatchCapsDesc +
-                    (if (state.capabilitySummary.isNotBlank()) "\n${strings.settingsDetected}: ${state.capabilitySummary}" else ""),
+                    (
+                        if (state.capabilitySummary.isNotBlank()) {
+                            "\n${strings.settingsDetected}: ${state.capabilitySummary}"
+                        } else {
+                            ""
+                        }
+                        ),
                 checked = state.matchDeviceCapabilities,
                 onToggle = { viewModel.setMatchDeviceCapabilities(!state.matchDeviceCapabilities) },
                 strings = strings,

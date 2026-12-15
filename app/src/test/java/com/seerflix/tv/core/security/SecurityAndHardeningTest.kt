@@ -88,7 +88,7 @@ class SecurityAndHardeningTest {
     }
 
     @Test
-    fun `AppUpdateInstaller scopes GitHub URLs to prerakchavda lumen and verifies SHA-256 and ZIP integrity`() = runTest {
+    fun `installer checks GitHub origin, SHA-256 and ZIP integrity`() = runTest {
         // Repo scoping: other GitHub repos must be rejected!
         assertTrue(
             AppUpdateInstaller.isTrustedReleaseUrl(
@@ -166,7 +166,7 @@ class SecurityAndHardeningTest {
     }
 
     @Test
-    fun `SetupCompanionServer enforces Host header, handles UTF-8 Content-Length, adds security headers, and invalidates token after save`() {
+    fun `setup checks host and UTF-8 length, sets headers and expires saved token`() {
         val received = mutableListOf<CompanionFormResult>()
         val server = SetupCompanionServer()
         val urlStr = server.start(
@@ -198,7 +198,10 @@ class SecurityAndHardeningTest {
             Socket(host, port).use { sock ->
                 val out = sock.getOutputStream()
                 out.write(
-                    "POST /$token/save HTTP/1.1\r\nHost: $host:$port\r\nContent-Length: -5\r\nConnection: close\r\n\r\n".toByteArray()
+                    (
+                        "POST /$token/save HTTP/1.1\r\nHost: $host:$port\r\n" +
+                            "Content-Length: -5\r\nConnection: close\r\n\r\n"
+                        ).toByteArray()
                 )
                 out.flush()
                 val resp = sock.getInputStream().bufferedReader().readText()
@@ -218,8 +221,10 @@ class SecurityAndHardeningTest {
             getConn.disconnect()
 
             // 4. Valid POST with multi-byte UTF-8 body succeeds and consumes single-use token
-            val bodyBytes = "jellyfinUrl=http%3A%2F%2F192.168.1.99%3A8096&seerrUrl=http%3A%2F%2F192.168.1.99%3A5055&seerrApiKey=caf%C3%A9"
-                .toByteArray(Charsets.UTF_8)
+            val form = "jellyfinUrl=http%3A%2F%2F192.168.1.99%3A8096" +
+                "&seerrUrl=http%3A%2F%2F192.168.1.99%3A5055" +
+                "&seerrApiKey=caf%C3%A9"
+            val bodyBytes = form.toByteArray(Charsets.UTF_8)
             val postConn = (URL("http://$host:$port/$token/save").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true

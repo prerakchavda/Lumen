@@ -104,7 +104,11 @@ internal class HomeHeroPreviewCoordinator(
                         enriched.jellyfinId ?: item.jellyfinId
                     },
                     episodeLabel = item.episodeLabel ?: enriched.episodeLabel,
-                    resumePositionTicks = if (item.resumePositionTicks > 0L) item.resumePositionTicks else enriched.resumePositionTicks
+                    resumePositionTicks = if (item.resumePositionTicks > 0L) {
+                        item.resumePositionTicks
+                    } else {
+                        enriched.resumePositionTicks
+                    }
                 )?.also { merged ->
                     featuredStateFlow.update { state ->
                         if (state.featuredItem?.id == item.id) {

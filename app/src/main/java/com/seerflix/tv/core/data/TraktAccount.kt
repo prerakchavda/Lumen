@@ -105,7 +105,11 @@ class TraktAccount internal constructor(
         val token = validToken(userId) ?: return emptyList()
         val bearer = "Bearer ${token.accessToken}"
         val ids = runCatchingCancellable {
-            val titles = if (type == MediaType.MOVIE) api!!.recommendedMovies(bearer) else api!!.recommendedShows(bearer)
+            val titles = if (type == MediaType.MOVIE) {
+                api!!.recommendedMovies(bearer)
+            } else {
+                api!!.recommendedShows(bearer)
+            }
             titles.mapNotNull { it.ids.tmdb }.distinct()
         }.onFailure { e -> runCatching { Log.w(TAG, "Trakt recommendations failed: ${e.message}") } }
             .getOrNull() ?: return recCache[key]?.ids.orEmpty()

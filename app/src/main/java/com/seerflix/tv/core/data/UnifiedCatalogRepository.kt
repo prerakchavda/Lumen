@@ -717,7 +717,9 @@ class UnifiedCatalogRepository @Inject constructor(
             becauseYouWatchedRows(discovery, taste, filterType, availabilityFilter)
         }
         val libraryDiscoveryDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async emptyMap<String, List<UnifiedMediaItem>>()
+            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                return@async emptyMap<String, List<UnifiedMediaItem>>()
+            }
             val affinity = discoveryDeferred.await()?.affinity.orEmpty()
             runCatchingCancellable { libraryDiscoveryRows(userId, filterType, affinity, today, taste) }
                 .getOrDefault(emptyMap())
@@ -1991,7 +1993,9 @@ class UnifiedCatalogRepository @Inject constructor(
         val newOnDigital = resolved
             .filter { (_, _, hr) -> !hr.date.isAfter(today) && !hr.date.isBefore(newCutoff) }
             .sortedWith(
-                compareByDescending<Triple<SeerrMediaResultDto, SeerrMovieDetailsDto, HomeReleaseDate>> { it.third.date }
+                compareByDescending<Triple<SeerrMediaResultDto, SeerrMovieDetailsDto, HomeReleaseDate>> {
+                    it.third.date
+                }
                     .thenByDescending { it.first.popularity ?: 0.0 }
             )
             .map { (dto, details, hr) ->
@@ -3113,7 +3117,8 @@ class UnifiedCatalogRepository @Inject constructor(
         val base = (if (session.isHome) jfBaseUrl else servers?.baseUrlForItem(itemId).orEmpty()).trimEnd('/')
         if (base.isBlank()) return null
         val token = if (session.isHome) prefs.cachedToken.orEmpty() else servers?.token(session.id).orEmpty()
-        return "$base/Audio/${song.id}/universal?UserId=${session.userId}&api_key=$token&Container=mp3,aac,opus,flac&AudioCodec=aac"
+        return "$base/Audio/${song.id}/universal?UserId=${session.userId}&api_key=$token" +
+            "&Container=mp3,aac,opus,flac&AudioCodec=aac"
     }
 
     /**
@@ -3441,7 +3446,8 @@ class UnifiedCatalogRepository @Inject constructor(
                 val type = DiscoveryEngine.titleType(seed.item.mediaType)
                 val tmdb = seed.item.tmdbId
                     ?: seed.item.jellyfinId?.let { if (type == MediaType.SERIES) seriesTmdbIdFor(it) else null }
-                val cacheKey = "$userId|$type|${tmdb ?: seed.item.jellyfinId}|$metaLang|${activeProfile?.effectiveRatingLimit}"
+                val cacheKey = "$userId|$type|${tmdb ?: seed.item.jellyfinId}" +
+                    "|$metaLang|${activeProfile?.effectiveRatingLimit}"
                 val now = System.currentTimeMillis()
                 val cached = seedRecsCache[cacheKey]?.takeIf { now - it.first in 0 until SEED_RECS_TTL_MS }?.second
                 val recs = cached ?: runCatchingCancellable {

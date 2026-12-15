@@ -91,8 +91,10 @@ fun WatchTimeBlockedScreen(
                             when (val result = onGrant(entered, minutes)) {
                                 WatchTimeGrantor.Result.Granted -> grantMinutes = null
                                 WatchTimeGrantor.Result.WrongPin -> pinError = strings.profilePinIncorrect
-                                is WatchTimeGrantor.Result.LockedOut ->
-                                    pinError = strings.profilePinLockedOut.format((result.remainingMs + MS_PER_SECOND - 1) / MS_PER_SECOND)
+                                is WatchTimeGrantor.Result.LockedOut -> {
+                                    val seconds = (result.remainingMs + MS_PER_SECOND - 1) / MS_PER_SECOND
+                                    pinError = strings.profilePinLockedOut.format(seconds)
+                                }
                             }
                             pin = ""
                             checking = false

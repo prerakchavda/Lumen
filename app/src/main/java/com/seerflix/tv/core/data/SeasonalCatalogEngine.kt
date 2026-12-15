@@ -151,7 +151,10 @@ object SeasonalCatalogEngine {
         }
 
         fun dailyJitter(itemKey: String): Double {
-            val hash = (today.toEpochDay() * 31L + profileId.hashCode() * 17L + rowId.hashCode() * 13L + itemKey.hashCode())
+            val hash = (
+                today.toEpochDay() * 31L +
+                    profileId.hashCode() * 17L + rowId.hashCode() * 13L + itemKey.hashCode()
+                )
             // Deterministic hash mix -> [0.0, 1.0)
             var z = hash xor (hash ushr 33)
             z *= -49064778989728563L

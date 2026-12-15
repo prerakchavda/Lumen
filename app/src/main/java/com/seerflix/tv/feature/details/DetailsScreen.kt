@@ -61,6 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.seerflix.tv.core.data.UpcomingDateFormatter
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.AvailabilityTier
@@ -355,7 +356,11 @@ fun DetailsContent(
                         }
                         HeroPillButton(
                             text = strings.commonGoBack,
-                            icon = if (state.isBlockedByParentalControls) Icons.Filled.Lock else Icons.AutoMirrored.Filled.ArrowBack,
+                            icon = if (state.isBlockedByParentalControls) {
+                                Icons.Filled.Lock
+                            } else {
+                                Icons.AutoMirrored.Filled.ArrowBack
+                            },
                             isPrimary = state.isBlockedByParentalControls,
                             onClick = onBack,
                             modifier = if (state.isBlockedByParentalControls) {
@@ -581,8 +586,16 @@ fun DetailsContent(
                                             }
                                         )
                                         HeroPillButton(
-                                            text = if (allWatched) strings.actionMarkSeasonUnwatched else strings.actionMarkSeasonWatched,
-                                            icon = if (allWatched) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            text = if (allWatched) {
+                                                strings.actionMarkSeasonUnwatched
+                                            } else {
+                                                strings.actionMarkSeasonWatched
+                                            },
+                                            icon = if (allWatched) {
+                                                Icons.Filled.VisibilityOff
+                                            } else {
+                                                Icons.Filled.Visibility
+                                            },
                                             isPrimary = false,
                                             onClick = extraActions.onToggleSeasonWatched
                                         )
@@ -616,7 +629,7 @@ fun DetailsContent(
                                                 activeSeasonStatus.isRequestedOrDownloading
                                             ) {
                                                 val dateLabel =
-                                                    com.seerflix.tv.core.data.UpcomingDateFormatter.formatReleaseDateLabel(
+                                                    UpcomingDateFormatter.formatReleaseDateLabel(
                                                         ep.airDate,
                                                         strings,
                                                         isEpisode = true
@@ -707,7 +720,7 @@ fun DetailsContent(
                                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                                             ) {
                                                 Text(
-                                                    text = com.seerflix.tv.core.data.UpcomingDateFormatter.collectionCompletionLabel(
+                                                    text = UpcomingDateFormatter.collectionCompletionLabel(
                                                         saga.ownedCount,
                                                         saga.totalCount,
                                                         AppStrings.current

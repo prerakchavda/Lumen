@@ -6,6 +6,7 @@ internal const val MICROS_PER_MS = 1_000L
 internal const val MS_PER_SECOND = 1_000L
 internal const val SECONDS_PER_MINUTE = 60L
 internal const val MINUTES_PER_HOUR = 60
+internal const val TICKS_PER_SECOND = TICKS_PER_MS * MS_PER_SECOND
 internal const val MS_PER_MINUTE = MS_PER_SECOND * SECONDS_PER_MINUTE
 internal const val SECONDS_PER_HOUR = SECONDS_PER_MINUTE * MINUTES_PER_HOUR
 internal const val TICKS_PER_MINUTE = TICKS_PER_MS * MS_PER_MINUTE

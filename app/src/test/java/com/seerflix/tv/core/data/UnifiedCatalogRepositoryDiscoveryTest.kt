@@ -18,6 +18,7 @@ import com.seerflix.tv.core.network.JellyfinPublicSystemInfo
 import com.seerflix.tv.core.network.JellyfinQuickConnectAuthRequest
 import com.seerflix.tv.core.network.JellyfinQuickConnectState
 import com.seerflix.tv.core.network.JellyfinRemoteSubtitleDto
+import com.seerflix.tv.core.network.JellyfinSyncPlayGroupDto
 import com.seerflix.tv.core.network.JellyfinUpdateUserDataRequest
 import com.seerflix.tv.core.network.JellyfinUserDto
 import com.seerflix.tv.core.network.SeerrApi
@@ -876,7 +877,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
     }
 
     @Test
-    fun `streaming service top 10 rows query watchProviders on New and Popular and rank combined movies and tv by popularity`() = runTest {
+    fun `provider charts rank movies and series together on New and Popular`() = runTest {
         seerrApi.streamingMoviesHandler = { providers, page ->
             if (page == 1 && providers == StreamingService.NETFLIX.providerIds) {
                 SeerrDiscoverPageDto(
@@ -984,7 +985,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
     }
 
     @Test
-    fun `december promotes christmas keyword rows near top across home, movies, and tv shows and blends owned titles`() = runTest {
+    fun `December prioritizes seasonal keyword rows and includes owned titles`() = runTest {
         val profile = com.seerflix.tv.core.model.UserProfile("p1", "Prerak", "u1", "tok")
         val dec6 = LocalDate.of(2026, 12, 6)
 
@@ -1148,7 +1149,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
     }
 
     @Test
-    fun `theater-only movies are excluded from Top 10 and Today's Top Picks while Digital and DVD rows surface home releases`() = runTest {
+    fun `home charts exclude theatrical releases and show Digital and DVD titles`() = runTest {
         seerrApi.discoverMoviesHandler = { page, _, _, _, _, _ ->
             if (page == 1) {
                 SeerrDiscoverPageDto(
@@ -1654,7 +1655,7 @@ class UnifiedCatalogRepositoryDiscoveryTest {
             sortBy: String?,
             enableTotalRecordCount: Boolean?
         ) = JellyfinItemsResponse()
-        override suspend fun getSyncPlayGroups(): List<com.seerflix.tv.core.network.JellyfinSyncPlayGroupDto> = emptyList()
+        override suspend fun getSyncPlayGroups(): List<JellyfinSyncPlayGroupDto> = emptyList()
         override suspend fun createSyncPlayGroup(
             body: com.seerflix.tv.core.network.JellyfinCreateSyncPlayRequest
         ) = Unit

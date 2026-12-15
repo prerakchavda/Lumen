@@ -624,7 +624,11 @@ private fun RequestItemCard(
                     )
                 }
                 Text(
-                    text = if (req.mediaStatus.isInLibrary) strings.requestsOpenToWatch else strings.requestsViewDetails,
+                    text = if (req.mediaStatus.isInLibrary) {
+                        strings.requestsOpenToWatch
+                    } else {
+                        strings.requestsViewDetails
+                    },
                     color = if (req.mediaStatus.isInLibrary) colors.matchGreen else colors.textPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold

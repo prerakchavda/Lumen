@@ -134,7 +134,9 @@ class MainActivity : ComponentActivity() {
         // The screensaver never takes focus (so the card underneath keeps it and Back keeps
         // working); the key that wakes it is consumed here, including its repeats and key-up.
         if (event.keyCode == swallowedWakeKeyCode) {
-            if (event.action == android.view.KeyEvent.ACTION_UP) swallowedWakeKeyCode = android.view.KeyEvent.KEYCODE_UNKNOWN
+            if (event.action == android.view.KeyEvent.ACTION_UP) {
+                swallowedWakeKeyCode = android.view.KeyEvent.KEYCODE_UNKNOWN
+            }
             if (event.action != android.view.KeyEvent.ACTION_DOWN || event.repeatCount > 0) return true
             swallowedWakeKeyCode = android.view.KeyEvent.KEYCODE_UNKNOWN
         }
@@ -259,12 +261,21 @@ private object Routes {
     const val SEARCH = "search?query={query}&personId={personId}&jfPersonId={jfPersonId}&personName={personName}"
     const val REQUESTS = "requests"
     const val DETAILS = "details/{tmdbId}/{jellyfinId}/{mediaType}"
-    const val PLAYER = "player/{itemId}?mediaSourceId={mediaSourceId}&startMs={startMs}&fromStart={fromStart}&audioIndex={audioIndex}&subtitleIndex={subtitleIndex}&syncplay={syncplay}"
+    const val PLAYER = "player/{itemId}?mediaSourceId={mediaSourceId}" +
+        "&startMs={startMs}" +
+        "&fromStart={fromStart}" +
+        "&audioIndex={audioIndex}" +
+        "&subtitleIndex={subtitleIndex}" +
+        "&syncplay={syncplay}"
     const val SETTINGS = "settings"
 
     /** Add another Jellyfin server; with a server id, sign in again to that one. */
     const val ADD_SERVER = "servers/add?serverId={serverId}"
-    const val LIBRARY = "library?parentId={parentId}&title={title}&types={types}&collectionType={collectionType}&folderMode={folderMode}"
+    const val LIBRARY = "library?parentId={parentId}" +
+        "&title={title}" +
+        "&types={types}" +
+        "&collectionType={collectionType}" +
+        "&folderMode={folderMode}"
     const val TRAILER = "trailer?title={title}&youtubeKey={youtubeKey}&localTrailerId={localTrailerId}"
 
     /** Live TV Multiview; channels are comma-separated channel ids (none: start with the picker). */
@@ -321,7 +332,12 @@ private object Routes {
         val encSrc = Uri.encode(mediaSourceId.orEmpty())
         val aIdx = audioIndex?.toString() ?: "-1"
         val sIdx = subtitleIndex?.toString() ?: "-1"
-        return "player/$encItem?mediaSourceId=$encSrc&startMs=${startMs ?: 0L}&fromStart=$fromStart&audioIndex=$aIdx&subtitleIndex=$sIdx&syncplay=$fromSyncPlay"
+        return "player/$encItem?mediaSourceId=$encSrc" +
+            "&startMs=${startMs ?: 0L}" +
+            "&fromStart=$fromStart" +
+            "&audioIndex=$aIdx" +
+            "&subtitleIndex=$sIdx" +
+            "&syncplay=$fromSyncPlay"
     }
 
     fun library(
@@ -659,7 +675,9 @@ private fun SeerflixNavGraph(
                                     iptvRepository.queueFor(entry)
                                 }
                                 if (navController.currentDestination?.route == Routes.HOME &&
-                                    ownerId != null && authRepository.activeProfileFlow.first()?.takeUnless { it.isRestricted }?.id == ownerId &&
+                                    ownerId != null &&
+                                    authRepository.activeProfileFlow.first()
+                                        ?.takeUnless { it.isRestricted }?.id == ownerId &&
                                     iptvRepository.currentAccount() != null
                                 ) {
                                     iptvRepository.setQueue(queue, index, entry.positionMs)
@@ -1006,7 +1024,8 @@ private fun SeerflixNavGraph(
         val crashScope = androidx.compose.runtime.rememberCoroutineScope()
         LaunchedEffect(currentRoute, showSplash) {
             if (!showSplash && currentRoute == Routes.HOME && crashReport == null && !crashHandled) {
-                crashReport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.pendingCrash() }
+                crashReport =
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diagnostics.pendingCrash() }
             }
         }
         crashReport?.let {
@@ -1024,9 +1043,12 @@ private fun SeerflixNavGraph(
                             ) { diagnostics.dismissCrash() }
                         }
                         serverMessage = "" to when (result) {
-                            is com.seerflix.tv.core.diagnostics.LogUploadResult.Uploaded -> crashStrings.settingsLogsSent.format(result.fileName)
-                            com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer -> crashStrings.settingsLogsDisabled
-                            is com.seerflix.tv.core.diagnostics.LogUploadResult.Failed -> crashStrings.settingsLogsFailed.format(result.message)
+                            is com.seerflix.tv.core.diagnostics.LogUploadResult.Uploaded ->
+                                crashStrings.settingsLogsSent.format(result.fileName)
+                            com.seerflix.tv.core.diagnostics.LogUploadResult.DisabledOnServer ->
+                                crashStrings.settingsLogsDisabled
+                            is com.seerflix.tv.core.diagnostics.LogUploadResult.Failed ->
+                                crashStrings.settingsLogsFailed.format(result.message)
                         }
                     }
                 },

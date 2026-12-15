@@ -226,6 +226,7 @@ internal class JellyfinLibraryBrowser(
 
     private companion object {
         private const val BROWSE_FIELDS_MERGED =
-            "ProviderIds,ProductionYear,OfficialRating,CommunityRating,UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks,SortName,DateCreated"
+            "ProviderIds,ProductionYear,OfficialRating,CommunityRating," +
+                "UserData,PrimaryImageAspectRatio,Genres,RunTimeTicks,SortName,DateCreated"
     }
 }

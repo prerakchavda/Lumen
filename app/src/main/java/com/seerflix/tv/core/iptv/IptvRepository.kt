@@ -2,7 +2,6 @@ package com.seerflix.tv.core.iptv
 
 import android.content.Context
 import com.seerflix.tv.core.model.MS_PER_SECOND
-import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.core.network.MediaClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -460,9 +459,8 @@ class IptvRepository internal constructor(
 
     /** What the player opens to watch [programme] from the channel's catch-up archive. */
     fun catchupPlayable(channel: IptvChannel, programme: IptvProgramme): IptvPlayable {
-        val start = programme.serverStart ?: java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
-            .format(java.util.Date(programme.startEpochSec * MS_PER_SECOND))
-        val minutes = ((programme.endEpochSec - programme.startEpochSec + SECONDS_PER_MINUTE - 1) / SECONDS_PER_MINUTE).toInt()
+        val start = programme.archiveStart()
+        val minutes = programme.archiveMinutes()
         return IptvPlayable(
             kind = IptvSection.LIVE,
             id = channel.streamId,

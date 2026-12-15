@@ -93,7 +93,9 @@ class LiveRecoveryTest {
             }
             assertTrue("direct=$direct started=$startedFirst", gaveUp)
             assertTrue(
-                steps <= 1 + LiveRecovery.DIRECT_MAX_RECONNECTS + LiveRecovery.MAX_FRESH_SESSIONS + LiveRecovery.SERVER_MAX_SAME_URL_RECONNECTS + 1
+                steps <= 1 +
+                    LiveRecovery.DIRECT_MAX_RECONNECTS + LiveRecovery.MAX_FRESH_SESSIONS +
+                    LiveRecovery.SERVER_MAX_SAME_URL_RECONNECTS + 1
             )
         }
     }

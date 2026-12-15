@@ -51,7 +51,11 @@ class OnboardingNetworkingAndUpdatesTest {
 
     @Test
     fun `SetupCompanionServer parseFormBody decodes URLs and self-signed toggle`() {
-        val body = "jellyfinUrl=https%3A%2F%2Fjf.example.com%2F&jellyfinLocalUrl=http%3A%2F%2F192.168.1.10%3A8096&seerrUrl=&seerrLocalUrl=http%3A%2F%2F192.168.1.10%3A5055&trustSelfSigned=on"
+        val body = "jellyfinUrl=https%3A%2F%2Fjf.example.com%2F" +
+            "&jellyfinLocalUrl=http%3A%2F%2F192.168.1.10%3A8096" +
+            "&seerrUrl=" +
+            "&seerrLocalUrl=http%3A%2F%2F192.168.1.10%3A5055" +
+            "&trustSelfSigned=on"
         val parsed = SetupCompanionServer.parseFormBody(body)
 
         assertEquals("https://jf.example.com/", parsed.jellyfinUrl)

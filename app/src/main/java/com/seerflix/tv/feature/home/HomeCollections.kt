@@ -797,8 +797,10 @@ internal fun CollectionDetailsDialog(
                                             part.activeDownload != null -> part.activeDownload!!.label
                                             part.isUnreleased() -> strings.statusNotReleasedYet
                                             part.isTheatricalOnly -> strings.statusInTheaters
-                                            part.overallAvailability == AvailabilityTier.PROCESSING -> strings.statusSearchingForDownload
-                                            part.overallAvailability == AvailabilityTier.PENDING -> strings.commonRequested
+                                            part.overallAvailability == AvailabilityTier.PROCESSING ->
+                                                strings.statusSearchingForDownload
+                                            part.overallAvailability == AvailabilityTier.PENDING ->
+                                                strings.commonRequested
                                             part.canRequestHd -> strings.homeMissingFromLibrary
                                             else -> null
                                         }

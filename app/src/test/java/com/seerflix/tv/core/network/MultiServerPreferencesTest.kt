@@ -76,7 +76,7 @@ class MultiServerPreferencesTest {
     }
 
     @Test
-    fun `first launch after 0_9 turns the configured server into the home server and keeps everything else`() = runBlocking {
+    fun `migration makes existing server home without losing settings`() = runBlocking {
         val prefs = SessionPreferences(writeLegacyFile("legacy.preferences_pb"), json)
 
         prefs.warmup()

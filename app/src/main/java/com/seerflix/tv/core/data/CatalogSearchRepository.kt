@@ -176,7 +176,7 @@ internal class CatalogSearchRepository(
                 s.api.getItemsByPerson(userId = s.userId, personIds = s.raw(resolvedJfPersonId)).items
             }.orEmpty().scopedTo(owningSession.id)
         }
-        // If multiple servers are connected and we know the person's name, also pull matching credits from other servers.
+        // A known name lets us include credits from other connected servers.
         val otherServerItemsDeferred = async {
             val name = personName?.takeIf { it.isNotBlank() } ?: return@async emptyList<List<JellyfinItemDto>>()
             val extras = servers?.availableExtras().orEmpty()

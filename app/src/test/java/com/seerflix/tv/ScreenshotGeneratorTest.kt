@@ -326,7 +326,9 @@ class ScreenshotGeneratorTest {
             jellyfinId = "jf_sev_series",
             mediaType = MediaType.SERIES,
             title = "Severance",
-            overview = "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives. When a mysterious colleague appears outside of work, it begins a journey to discover the truth.",
+            overview = "Mark leads a team of office workers whose memories have been " +
+                "surgically divided between their work and personal lives. When a mysterious colleague " +
+                "appears outside of work, it begins a journey to discover the truth.",
             releaseYear = "2022",
             runtimeMinutes = 50,
             maturityRating = "TV-MA",
@@ -437,7 +439,8 @@ class ScreenshotGeneratorTest {
                 EpisodeSummary(
                     id = "ep1",
                     name = "Hello, Ms. Cobel",
-                    overview = "Mark returns to Lumon under startlingly different circumstances as secrets from the outside world surface.",
+                    overview = "Mark returns to Lumon under startlingly different circumstances " +
+                        "as secrets from the outside world surface.",
                     seasonNumber = 2,
                     episodeNumber = 1,
                     runtimeTicks = 30_000_000_000L,
@@ -681,7 +684,13 @@ class ScreenshotGeneratorTest {
             profiles = listOf(
                 UserProfile("1", "Prerak", "1", "t1", avatarColorHex = 0xFFE50914, isAdmin = true, pinHash = "locked"),
                 UserProfile(
-                    "3", "Sam (Kids)", "3", "t3", avatarColorHex = 0xFF2EA44F, kidsMode = true, uiPreset = UiPreset.DISNEY_PLUS,
+                    "3",
+                    "Sam (Kids)",
+                    "3",
+                    "t3",
+                    avatarColorHex = 0xFF2EA44F,
+                    kidsMode = true,
+                    uiPreset = UiPreset.DISNEY_PLUS,
                     dailyWatchLimitMinutes = 60, watchTimeDay = today, watchTimeTodayMs = 15 * 60_000L
                 ),
                 UserProfile(
@@ -1180,7 +1189,9 @@ class ScreenshotGeneratorTest {
                     prog(
                         "e1", "NBA: Celtics at Lakers", -45, 165, sports = true, live = true,
                         image = "art://still/nba/CELTICS @ LAKERS/0xFF3D0A0E/0xFFFF6F00",
-                        overview = "A Finals rematch under the lights in Los Angeles: Boston's league-best defense meets the Lakers' new-look backcourt in the first meeting of the season.",
+                        overview = "A Finals rematch under the lights in Los Angeles: Boston's " +
+                            "league-best defense meets the Lakers' new-look backcourt in the first meeting of " +
+                            "the season.",
                         genres = listOf("Basketball"), rating = "TV-G"
                     ),
                     prog("e2", "SportsCenter", 120, 60, sports = true, live = true),
@@ -1238,7 +1249,14 @@ class ScreenshotGeneratorTest {
                 false,
                 listOf(
                     prog(
-                        "s1", "Cosmos: Possible Worlds", -15, 60, season = 1, ep = 3, episode = "Lost Cities of Life", series = true,
+                        "s1",
+                        "Cosmos: Possible Worlds",
+                        -15,
+                        60,
+                        season = 1,
+                        ep = 3,
+                        episode = "Lost Cities of Life",
+                        series = true,
                         image = "art://still/cosmos/COSMOS/0xFF0E3A4C/0xFF7C4DFF"
                     ),
                     prog("s2", "How the Universe Works", 45, 60, series = true),
@@ -1393,7 +1411,8 @@ class ScreenshotGeneratorTest {
                 jellyfinId = "jf_bb",
                 mediaType = MediaType.SERIES,
                 title = "Breaking Bad",
-                overview = "A high school chemistry teacher diagnosed with inoperable lung cancer turns to manufacturing and selling methamphetamine to secure his family's future.",
+                overview = "A high school chemistry teacher diagnosed with inoperable lung " +
+                    "cancer turns to manufacturing and selling methamphetamine to secure his family's future.",
                 releaseYear = "2008",
                 runtimeMinutes = 47,
                 maturityRating = "TV-MA",
@@ -1896,7 +1915,9 @@ class ScreenshotGeneratorTest {
         playSessionId = "sess",
         resumeTicks = 0L,
         runtimeTicks = 99_600_000_000L,
-        overview = "Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family. Facing a choice between the love of his life and the fate of the universe, he must prevent a terrible future only he can foresee."
+        overview = "Paul Atreides unites with Chani and the Fremen while seeking " +
+            "revenge against the conspirators who destroyed his family. Facing a choice between the love of " +
+            "his life and the fate of the universe, he must prevent a terrible future only he can foresee."
     )
 
     @androidx.compose.runtime.Composable
@@ -2167,7 +2188,8 @@ class ScreenshotGeneratorTest {
         jellyfinId = "jf_dune_2",
         mediaType = MediaType.MOVIE,
         title = "Dune: Part Two",
-        overview = "Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.",
+        overview = "Paul Atreides unites with Chani and the Fremen while seeking " +
+            "revenge against the conspirators who destroyed his family.",
         releaseYear = "2024",
         runtimeMinutes = 166,
         maturityRating = "PG-13",

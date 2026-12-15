@@ -257,6 +257,7 @@ internal class JellyfinCatalogGateway(
         private val HOME_SERVER = JellyfinServer(id = ServerScopedId.HOME, isHome = true)
         private const val DETAILS_EXTRA_TIMEOUT_MS = 5_000L
         private const val LATEST_FIELDS_MERGED =
-            "PrimaryImageAspectRatio,Overview,Genres,ProviderIds,UserData,RunTimeTicks,RemoteTrailers,MediaStreams,DateCreated"
+            "PrimaryImageAspectRatio,Overview,Genres,ProviderIds," +
+                "UserData,RunTimeTicks,RemoteTrailers,MediaStreams,DateCreated"
     }
 }

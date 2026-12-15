@@ -521,7 +521,11 @@ internal fun HomeMainCanvas(
                 val topInset = if (spec.navStyle == NavLayoutStyle.TOP_GLASS_PILL) 70.dp else 0.dp
                 // Netflix's tabs float over the top of the list too, but only while it is scrolled to
                 // the top, so they push the first item down without affecting the compact header.
-                val navOverlayInset = if (spec.navStyle == NavLayoutStyle.TOP_TEXT_TABS) NETFLIX_TOP_TABS_HEIGHT else topInset
+                val navOverlayInset = if (spec.navStyle == NavLayoutStyle.TOP_TEXT_TABS) {
+                    NETFLIX_TOP_TABS_HEIGHT
+                } else {
+                    topInset
+                }
                 val listTopPadding = if (state.featuredItem == null) navOverlayInset + 22.dp else 0.dp
                 // Platform spec (pivot on Android TV) wrapped with our critically-damped spring for
                 // horizontal rows; the vertical list gets the Home-specific spec below.
@@ -612,9 +616,13 @@ internal fun HomeMainCanvas(
                         }
 
                         if (isMoviesOrShows) {
-                            // Clean Netflix-style control row: Categories picker pill + browse-all, Libraries, Collections, availability filter.
+                            // Category, library, collection and availability controls.
                             item(key = "genre_filter_bar", contentType = "genre_bar") {
-                                val tabMediaType = if (state.activeTab == HomeTab.MOVIES) MediaType.MOVIE else MediaType.SERIES
+                                val tabMediaType = if (state.activeTab == HomeTab.MOVIES) {
+                                    MediaType.MOVIE
+                                } else {
+                                    MediaType.SERIES
+                                }
                                 Box(Modifier.focusRequester(filterBarFocusRequester)) {
                                     GenreFilterBar(
                                         mediaType = tabMediaType,
@@ -627,7 +635,11 @@ internal fun HomeMainCanvas(
                                             strings.libraryAllShows
                                         },
                                         onBrowseAll = { extraActions.onBrowseAll(tabMediaType) },
-                                        onOpenLibraries = if (state.libraryViews.isNotEmpty()) extraActions.onOpenLibraries else null,
+                                        onOpenLibraries = if (state.libraryViews.isNotEmpty()) {
+                                            extraActions.onOpenLibraries
+                                        } else {
+                                            null
+                                        },
                                         onOpenCollections = if (state.activeTab == HomeTab.MOVIES &&
                                             state.profile?.isRestricted != true
                                         ) {

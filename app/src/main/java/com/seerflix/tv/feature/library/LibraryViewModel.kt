@@ -303,7 +303,12 @@ class LibraryViewModel @Inject constructor(
         loadJob?.cancel()
         _uiState.update {
             it.copy(
-                isLoading = true, errorMessage = null, loadMoreFailed = false, items = emptyList(), totalCount = 0, nextServerIndex = 0,
+                isLoading = true,
+                errorMessage = null,
+                loadMoreFailed = false,
+                items = emptyList(),
+                totalCount = 0,
+                nextServerIndex = 0,
                 reloadGeneration = it.reloadGeneration + 1,
                 focusTargetId = focusTargetId,
                 refocusGrid = refocusGrid

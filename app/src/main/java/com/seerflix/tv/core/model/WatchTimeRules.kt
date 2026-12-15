@@ -118,7 +118,8 @@ object WatchTimeRules {
             rest == 30L -> strings.watchHoursShort.format(
                 String.format(Locale.forLanguageTag(strings.languageCode), "%.1f", minutes / 60.0)
             )
-            else -> strings.watchHoursShort.format(hours.toString()) + " " + strings.watchMinutesShort.format(rest.toInt())
+            else -> strings.watchHoursShort.format(hours.toString()) +
+                " " + strings.watchMinutesShort.format(rest.toInt())
         }
     }
 

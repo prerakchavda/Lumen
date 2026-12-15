@@ -809,7 +809,8 @@ internal fun EpisodeRowCard(
                             label to upcomingTint
                         }
                         episode.airDate.isNullOrBlank() -> strings.statusComingSoon to upcomingTint
-                        seasonStatus == AvailabilityTier.PROCESSING -> strings.statusSearchingForDownload to colors.downloadingBlue
+                        seasonStatus == AvailabilityTier.PROCESSING ->
+                            strings.statusSearchingForDownload to colors.downloadingBlue
                         seasonStatus == AvailabilityTier.PENDING -> strings.commonRequested to colors.pendingAmber
                         else -> strings.detailsNotOnServer to colors.pendingAmber
                     }

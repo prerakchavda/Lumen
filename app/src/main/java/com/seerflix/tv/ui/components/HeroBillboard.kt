@@ -235,8 +235,16 @@ fun HeroBillboard(
                     )
                 } else {
                     val tagText = when (spec.preset) {
-                        UiPreset.APPLE_TV -> "LUMEN • " + if (item.mediaType.name == "MOVIE") strings.heroFilm else strings.heroSeries
-                        UiPreset.DISNEY_PLUS -> if (item.mediaType.name == "MOVIE") strings.heroFeaturedFilm else strings.heroFeaturedSeries
+                        UiPreset.APPLE_TV -> "LUMEN • " + if (item.mediaType.name == "MOVIE") {
+                            strings.heroFilm
+                        } else {
+                            strings.heroSeries
+                        }
+                        UiPreset.DISNEY_PLUS -> if (item.mediaType.name == "MOVIE") {
+                            strings.heroFeaturedFilm
+                        } else {
+                            strings.heroFeaturedSeries
+                        }
                         UiPreset.NETFLIX -> if (item.mediaType.name == "MOVIE") strings.heroFilm else strings.heroSeries
                     }
                     val pillShape = remember(spec.preset) {
@@ -459,7 +467,11 @@ fun HeroBillboard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    imageVector = if (isMuted) {
+                        Icons.AutoMirrored.Filled.VolumeOff
+                    } else {
+                        Icons.AutoMirrored.Filled.VolumeUp
+                    },
                     contentDescription = strings.heroTogglePreviewAudio,
                     tint = colors.white,
                     modifier = Modifier.size(20.dp)

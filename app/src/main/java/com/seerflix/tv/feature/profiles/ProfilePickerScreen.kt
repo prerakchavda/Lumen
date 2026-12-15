@@ -405,7 +405,11 @@ fun ProfilePickerContent(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     DialogButton(
-                        text = if (state.usePasswordMode) strings.profileUseQuickConnect else strings.profileUsePassword,
+                        text = if (state.usePasswordMode) {
+                            strings.profileUseQuickConnect
+                        } else {
+                            strings.profileUsePassword
+                        },
                         isPrimary = false,
                         onClick = { onToggleAuthMode(!state.usePasswordMode) },
                         modifier = Modifier
@@ -1172,7 +1176,11 @@ private fun PreferenceSwitchRow(
             .fillMaxWidth()
             .semantics {
                 role = androidx.compose.ui.semantics.Role.Switch
-                toggleableState = if (checked) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off
+                toggleableState = if (checked) {
+                    androidx.compose.ui.state.ToggleableState.On
+                } else {
+                    androidx.compose.ui.state.ToggleableState.Off
+                }
             }
             .clip(RoundedCornerShape(6.dp))
             .background(if (focused) colors.surfaceElevated else colors.surface)

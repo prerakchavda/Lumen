@@ -72,7 +72,8 @@ object CrashRecorder {
 
     internal fun deviceHeader(): String =
         "App: Lumen ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
-            "Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}"
+            "Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), " +
+            "Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}"
 }
 
 sealed interface LogUploadResult {
@@ -191,7 +192,8 @@ class DiagnosticsRepository @Inject constructor(
             ),
             Regex("(connect\\.sid=)[^;\\s\"]+", RegexOption.IGNORE_CASE),
             Regex(
-                "(\"(?:AccessToken|access_token|refresh_token|password|Pw|seerrApiKey|jellyfinToken|seerrCookie)\"\\s*:\\s*\")[^\"]+",
+                "(\"(?:AccessToken|access_token|refresh_token|password" +
+                    "|Pw|seerrApiKey|jellyfinToken|seerrCookie)\"\\s*:\\s*\")[^\"]+",
                 RegexOption.IGNORE_CASE
             )
         )

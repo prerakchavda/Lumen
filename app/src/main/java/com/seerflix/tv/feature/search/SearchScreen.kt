@@ -162,6 +162,7 @@ fun SearchContent(
     val colors = SeerflixTokens.colors
     val spec = SeerflixTokens.spec
     val strings = AppStrings.current
+    val availability = state.availabilityFilter
     val gridMinWidth = if (spec.cardStyle == CardPresentationStyle.WIDESCREEN_16_9) 224.dp else 148.dp
     val searchInputFocusRequester = remember { FocusRequester() }
     val clearFilterFocusRequester = remember { FocusRequester() }
@@ -645,9 +646,9 @@ fun SearchContent(
                                     item(key = "af_in_lib", contentType = "filter_chip") {
                                         SearchFilterPill(
                                             label = strings.commonInLibrary,
-                                            selected = state.availabilityFilter == SearchAvailabilityFilter.IN_LIBRARY,
+                                            selected = availability == SearchAvailabilityFilter.IN_LIBRARY,
                                             onClick = {
-                                                val next = if (state.availabilityFilter == SearchAvailabilityFilter.IN_LIBRARY) {
+                                                val next = if (availability == SearchAvailabilityFilter.IN_LIBRARY) {
                                                     SearchAvailabilityFilter.ALL
                                                 } else {
                                                     SearchAvailabilityFilter.IN_LIBRARY
@@ -659,9 +660,9 @@ fun SearchContent(
                                     item(key = "af_req", contentType = "filter_chip") {
                                         SearchFilterPill(
                                             label = strings.homeFilterRequestable,
-                                            selected = state.availabilityFilter == SearchAvailabilityFilter.REQUESTABLE,
+                                            selected = availability == SearchAvailabilityFilter.REQUESTABLE,
                                             onClick = {
-                                                val next = if (state.availabilityFilter == SearchAvailabilityFilter.REQUESTABLE) {
+                                                val next = if (availability == SearchAvailabilityFilter.REQUESTABLE) {
                                                     SearchAvailabilityFilter.ALL
                                                 } else {
                                                     SearchAvailabilityFilter.REQUESTABLE

@@ -271,6 +271,7 @@ object AssSubtitleParser {
             .removeSuffix("&")
             .padStart(RGB_DIGITS, '0')
         val value = cleaned.toLongOrNull(HEX_RADIX) ?: return null
+
         // ASS stores AABBGGRR with inverted alpha.
         fun channel(index: Int) = (value shr (index * Byte.SIZE_BITS)).toUByte().toInt()
         val transparency = if (cleaned.length >= ARGB_DIGITS) channel(ALPHA_CHANNEL) else 0

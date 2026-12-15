@@ -230,7 +230,7 @@ fun IptvPlayerScreen(
         }
     }
 
-    // (Re)load whenever the view model hands over a new stream, reusing the live stream seamlessly when already playing.
+    // Reuse the live stream when it is already playing.
     LaunchedEffect(state.stream?.token) {
         val stream = state.stream ?: return@LaunchedEffect
         val liveStreamId = if (stream.playable.kind == IptvSection.LIVE && !stream.playable.isCatchup) {

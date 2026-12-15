@@ -252,7 +252,8 @@ internal fun buildJellyfinAuthHeader(deviceId: String, token: String?): String =
         ?.takeIf { it.isNotBlank() }
         ?: "Google TV"
     append(
-        """MediaBrowser Client="Lumen", Device="$deviceName", DeviceId="$deviceId", Version="${BuildConfig.VERSION_NAME}""""
+        """MediaBrowser Client="Lumen", Device="$deviceName", """ +
+            """DeviceId="$deviceId", Version="${BuildConfig.VERSION_NAME}""""
     )
     if (!token.isNullOrBlank()) {
         append(""", Token="$token"""")

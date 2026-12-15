@@ -215,7 +215,8 @@ internal fun VodOsd(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                (if (isPlaying) "" else S.iptvPlayerPaused + " · ") + S.iptvPlayerVodHint + if (hasNext) " · " + S.iptvPlayerNextEpisode else "",
+                (if (isPlaying) "" else S.iptvPlayerPaused + " · ") +
+                    S.iptvPlayerVodHint + if (hasNext) " · " + S.iptvPlayerNextEpisode else "",
                 color = TiviPalette.textMuted,
                 fontSize = 12.sp
             )

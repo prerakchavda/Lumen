@@ -336,7 +336,7 @@ class MultiServerRepositoryTest {
     }
 
     @Test
-    fun `playback prefers the home copy, resumes from the newest progress and reports only to the playing server`() = runBlocking {
+    fun `home copy resumes newest progress and reports only to playback server`() = runBlocking {
         repo.refreshLibraryIndex(homeUser)
 
         // Started from the friend's copy (e.g. its Continue Watching entry): the home copy plays.
@@ -385,7 +385,7 @@ class MultiServerRepositoryTest {
     }
 
     @Test
-    fun `a title only on the other server plays from it and the next episode can come from either server`() = runBlocking {
+    fun `remote title can continue on either server`() = runBlocking {
         repo.refreshLibraryIndex(homeUser)
 
         val dune = playback.preparePlayback(userId = homeUser, itemId = "s1a2b3~dune").getOrThrow()

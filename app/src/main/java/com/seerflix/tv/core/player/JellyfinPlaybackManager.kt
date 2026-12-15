@@ -612,7 +612,7 @@ class JellyfinPlaybackManager @Inject constructor(
         }
     }
 
-    /** Picks the episode to play for a Series/Season: most recent in-progress, or Next Up if a later episode was completed. */
+    /** Prefer in-progress episodes, then Next Up after a later completed episode. */
     private suspend fun resolveEpisodeToPlay(
         homeUserId: String,
         session: ServerSession,
@@ -917,7 +917,8 @@ class JellyfinPlaybackManager @Inject constructor(
                     name = ch.name?.takeIf { it.isNotBlank() } ?: labels.playerChapterN.format(idx + 1),
                     startPositionMs = (ch.startPositionTicks / 10_000L).coerceAtLeast(0L),
                     imageUrl = ch.imageTag?.takeIf { it.isNotBlank() && base.isNotBlank() }?.let { tag ->
-                        "$base/Items/${item.id}/Images/Chapter/$serverIdx?tag=$tag&maxWidth=320&quality=85&api_key=$token"
+                        "$base/Items/${item.id}/Images/Chapter/$serverIdx" +
+                            "?tag=$tag&maxWidth=320&quality=85&api_key=$token"
                     }
                 )
             }

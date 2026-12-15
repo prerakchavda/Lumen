@@ -744,7 +744,11 @@ class DetailsViewModel @Inject constructor(
                             } else {
                                 it.episodes
                             },
-                            feedbackBanner = if (nextWatched) strings.detailsMarkedWatched else strings.detailsMarkedUnwatched
+                            feedbackBanner = if (nextWatched) {
+                                strings.detailsMarkedWatched
+                            } else {
+                                strings.detailsMarkedUnwatched
+                            }
                         )
                     }
                 }
@@ -973,7 +977,11 @@ class DetailsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             item = it.item?.copy(isInMyList = inList),
-                            feedbackBanner = if (inList) strings.detailsAddedToMyList else strings.detailsRemovedFromMyList
+                            feedbackBanner = if (inList) {
+                                strings.detailsAddedToMyList
+                            } else {
+                                strings.detailsRemovedFromMyList
+                            }
                         )
                     }
                 }

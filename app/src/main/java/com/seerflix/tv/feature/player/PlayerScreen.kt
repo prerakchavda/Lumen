@@ -1568,7 +1568,11 @@ fun PlayerScreen(
                         }
                         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
                         KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                            val delta = if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -SEEK_STEP_MS else SEEK_STEP_MS
+                            val delta = if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                                -SEEK_STEP_MS
+                            } else {
+                                SEEK_STEP_MS
+                            }
                             if (session?.isLiveTv != true) {
                                 seekBy(delta)
                                 osdVisible = true

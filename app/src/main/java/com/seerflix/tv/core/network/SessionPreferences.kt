@@ -724,8 +724,16 @@ class SessionPreferences private constructor(
                                 ?: existing.preferredSubtitleLang
                             )
                     },
-                    subtitleSelectionMode = if (keepLocalTracks) existing.subtitleSelectionMode else profile.subtitleSelectionMode,
-                    playDefaultAudioTrack = if (keepLocalTracks) existing.playDefaultAudioTrack else profile.playDefaultAudioTrack,
+                    subtitleSelectionMode = if (keepLocalTracks) {
+                        existing.subtitleSelectionMode
+                    } else {
+                        profile.subtitleSelectionMode
+                    },
+                    playDefaultAudioTrack = if (keepLocalTracks) {
+                        existing.playDefaultAudioTrack
+                    } else {
+                        profile.playDefaultAudioTrack
+                    },
                     hasLocalTrackPreferenceOverride = existing.hasLocalTrackPreferenceOverride,
                     subtitleFontScale = existing.subtitleFontScale,
                     subtitleBackgroundAlpha = existing.subtitleBackgroundAlpha,
@@ -947,7 +955,8 @@ class SessionPreferences private constructor(
                         stereoDownmixEnabled = stereoDownmixEnabled ?: it.stereoDownmixEnabled,
                         assSubtitleMode = assSubtitleMode ?: it.assSubtitleMode,
                         subtitleSelectionMode = subtitleSelectionMode ?: it.subtitleSelectionMode,
-                        hasLocalTrackPreferenceOverride = if (subtitleSelectionMode != null) true else it.hasLocalTrackPreferenceOverride,
+                        hasLocalTrackPreferenceOverride =
+                        if (subtitleSelectionMode != null) true else it.hasLocalTrackPreferenceOverride,
                         bingeLimitEpisodes = bingeLimitEpisodes ?: it.bingeLimitEpisodes,
                         mergeNextUpIntoContinueWatching = mergeNextUpIntoContinueWatching
                             ?: it.mergeNextUpIntoContinueWatching,

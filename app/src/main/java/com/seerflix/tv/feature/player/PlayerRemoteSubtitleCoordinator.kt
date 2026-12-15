@@ -49,7 +49,11 @@ internal class PlayerRemoteSubtitleCoordinator(
                         it.copy(
                             remoteSubtitles = results,
                             remoteSubtitlesLoading = false,
-                            subtitleSearchMessage = if (results.isEmpty()) strings.playerNoRemoteSubtitles.format(language) else null
+                            subtitleSearchMessage = if (results.isEmpty()) {
+                                strings.playerNoRemoteSubtitles.format(language)
+                            } else {
+                                null
+                            }
                         )
                     }
                 }

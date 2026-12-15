@@ -158,7 +158,8 @@ class Phase1PlaybackParityTest {
         val (tcMethod, tcReasons) = JellyfinPlaybackManager.resolvePlayMethodAndReasons(
             isHls = true,
             source = transcodeSource,
-            streamUrl = "https://jf.example/Videos/1/master.m3u8?VideoBitrate=8000000&TranscodeReasons=VideoCodecNotSupported%2CAudioCodecNotSupported",
+            streamUrl = "https://jf.example/Videos/1/master.m3u8?VideoBitrate=8000000" +
+                "&TranscodeReasons=VideoCodecNotSupported%2CAudioCodecNotSupported",
             burnInSubtitleIndex = 6
         )
         assertEquals(PlayMethod.TRANSCODE, tcMethod)

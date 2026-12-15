@@ -9,7 +9,10 @@ import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.RemoteSubtitleOption
 import com.seerflix.tv.core.model.SeasonSummary
 import com.seerflix.tv.core.model.SleepTimerOption
+import com.seerflix.tv.core.model.SubtitleEdgeStyle
+import com.seerflix.tv.core.model.SubtitlePosition
 import com.seerflix.tv.core.model.SubtitleSelectionMode
+import com.seerflix.tv.core.model.SubtitleTextColor
 import com.seerflix.tv.core.model.SyncPlayGroup
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.VideoResizeMode
@@ -69,9 +72,9 @@ data class PlayerUiState(
     val requestedAudioStreamIndex: Int? = null,
     val subtitleFontScale: Float = 1.0f,
     val subtitleBackgroundAlpha: Float = 0.6f,
-    val subtitleTextColor: com.seerflix.tv.core.model.SubtitleTextColor = com.seerflix.tv.core.model.SubtitleTextColor.WHITE,
-    val subtitleEdgeStyle: com.seerflix.tv.core.model.SubtitleEdgeStyle = com.seerflix.tv.core.model.SubtitleEdgeStyle.OUTLINE,
-    val subtitlePosition: com.seerflix.tv.core.model.SubtitlePosition = com.seerflix.tv.core.model.SubtitlePosition.BOTTOM,
+    val subtitleTextColor: SubtitleTextColor = SubtitleTextColor.WHITE,
+    val subtitleEdgeStyle: SubtitleEdgeStyle = SubtitleEdgeStyle.OUTLINE,
+    val subtitlePosition: SubtitlePosition = SubtitlePosition.BOTTOM,
     val subtitleOffsetMs: Long = 0L,
     val audioOffsetMs: Long = 0L,
     val videoResizeMode: VideoResizeMode = VideoResizeMode.FIT,

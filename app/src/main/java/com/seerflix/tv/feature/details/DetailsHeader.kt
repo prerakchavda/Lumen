@@ -646,7 +646,11 @@ internal fun DetailsHeaderSection(
                         if (showRemind) {
                             add(
                                 MoreAction(
-                                    if (item.isReminderSet) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+                                    if (item.isReminderSet) {
+                                        Icons.Filled.NotificationsActive
+                                    } else {
+                                        Icons.Filled.Notifications
+                                    },
                                     if (item.isReminderSet) strings.detailsReminderSet else strings.detailsRemindMe,
                                     close(onToggleReminder)
                                 )

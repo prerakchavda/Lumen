@@ -197,7 +197,7 @@ fun HomeScreen(
     )
 }
 
-/** Library grid, playlists, queue, Live TV, and in-app updater callbacks, bundled so they don't have to be threaded one by one. */
+/** Callbacks shared by library, playlist, queue, Live TV and update screens. */
 @androidx.compose.runtime.Immutable
 data class HomeExtraActions(
     val onBrowseAll: (MediaType) -> Unit = {},

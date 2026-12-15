@@ -568,8 +568,10 @@ internal fun BoxScope.PlayerScreenContent(
                                     val timerText = state.sleepTimerEndMs?.let { end ->
                                         val minsLeft =
                                             ((end - System.currentTimeMillis()) / MS_PER_MINUTE).coerceAtLeast(1L)
-                                        "${strings.playerSleepTimer}: ${strings.sleepTimerMinutesShort.format(minsLeft)}"
-                                    } ?: "${strings.playerSleepTimer}: ${state.sleepTimerOption.localized(strings, state.session?.isLiveTv == true)}"
+                                        "${strings.playerSleepTimer}: " +
+                                            "${strings.sleepTimerMinutesShort.format(minsLeft)}"
+                                    } ?: "${strings.playerSleepTimer}: " +
+                                        "${state.sleepTimerOption.localized(strings, state.session?.isLiveTv == true)}"
                                     Text(
                                         timerText,
                                         color = colors.white,
@@ -595,7 +597,8 @@ internal fun BoxScope.PlayerScreenContent(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "${AppStrings.current.actionWatchTogether}: ${group.groupName} (${group.participants.size})",
+                                        text = "${AppStrings.current.actionWatchTogether}: ${group.groupName} " +
+                                            "(${group.participants.size})",
                                         color = colors.white,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -720,7 +723,9 @@ internal fun BoxScope.PlayerScreenContent(
                                             onFocusChange = { focused ->
                                                 if (focused) {
                                                     focusedOsdActionLabel = strings.playerGoLive
-                                                } else if (focusedOsdActionLabel == strings.playerGoLive) focusedOsdActionLabel = null
+                                                } else if (focusedOsdActionLabel == strings.playerGoLive) {
+                                                    focusedOsdActionLabel = null
+                                                }
                                             }
                                         )
                                     }
@@ -733,7 +738,9 @@ internal fun BoxScope.PlayerScreenContent(
                                     onFocusChange = { focused ->
                                         if (focused) {
                                             focusedOsdActionLabel = strings.playerCaptions
-                                        } else if (focusedOsdActionLabel == strings.playerCaptions) focusedOsdActionLabel = null
+                                        } else if (focusedOsdActionLabel == strings.playerCaptions) {
+                                            focusedOsdActionLabel = null
+                                        }
                                     }
                                 )
                                 Spacer(Modifier.width(12.dp))
@@ -770,7 +777,9 @@ internal fun BoxScope.PlayerScreenContent(
                                         onFocusChange = { focused ->
                                             if (focused) {
                                                 focusedOsdActionLabel = strings.playerChannels
-                                            } else if (focusedOsdActionLabel == strings.playerChannels) focusedOsdActionLabel = null
+                                            } else if (focusedOsdActionLabel == strings.playerChannels) {
+                                                focusedOsdActionLabel = null
+                                            }
                                         }
                                     )
                                     if (onOpenMultiview != null) {
@@ -781,7 +790,9 @@ internal fun BoxScope.PlayerScreenContent(
                                             onFocusChange = { focused ->
                                                 if (focused) {
                                                     focusedOsdActionLabel = strings.liveMultiview
-                                                } else if (focusedOsdActionLabel == strings.liveMultiview) focusedOsdActionLabel = null
+                                                } else if (focusedOsdActionLabel == strings.liveMultiview) {
+                                                    focusedOsdActionLabel = null
+                                                }
                                             }
                                         )
                                     }
@@ -798,7 +809,9 @@ internal fun BoxScope.PlayerScreenContent(
                                             onFocusChange = { focused ->
                                                 if (focused) {
                                                     focusedOsdActionLabel = strings.playerPreviousChannel
-                                                } else if (focusedOsdActionLabel == strings.playerPreviousChannel) focusedOsdActionLabel = null
+                                                } else if (focusedOsdActionLabel == strings.playerPreviousChannel) {
+                                                    focusedOsdActionLabel = null
+                                                }
                                             }
                                         )
                                     }
@@ -814,7 +827,9 @@ internal fun BoxScope.PlayerScreenContent(
                                         onFocusChange = { focused ->
                                             if (focused) {
                                                 focusedOsdActionLabel = strings.playerEpisodes
-                                            } else if (focusedOsdActionLabel == strings.playerEpisodes) focusedOsdActionLabel = null
+                                            } else if (focusedOsdActionLabel == strings.playerEpisodes) {
+                                                focusedOsdActionLabel = null
+                                            }
                                         }
                                     )
                                 }
@@ -826,7 +841,9 @@ internal fun BoxScope.PlayerScreenContent(
                                         onFocusChange = { focused ->
                                             if (focused) {
                                                 focusedOsdActionLabel = strings.playerChapters
-                                            } else if (focusedOsdActionLabel == strings.playerChapters) focusedOsdActionLabel = null
+                                            } else if (focusedOsdActionLabel == strings.playerChapters) {
+                                                focusedOsdActionLabel = null
+                                            }
                                         }
                                     )
                                 }
@@ -837,7 +854,9 @@ internal fun BoxScope.PlayerScreenContent(
                                     onFocusChange = { focused ->
                                         if (focused) {
                                             focusedOsdActionLabel = strings.playerAudio
-                                        } else if (focusedOsdActionLabel == strings.playerAudio) focusedOsdActionLabel = null
+                                        } else if (focusedOsdActionLabel == strings.playerAudio) {
+                                            focusedOsdActionLabel = null
+                                        }
                                     }
                                 )
                                 PlayerControlIcon(
@@ -847,7 +866,9 @@ internal fun BoxScope.PlayerScreenContent(
                                     onFocusChange = { focused ->
                                         if (focused) {
                                             focusedOsdActionLabel = strings.playerPlaybackSettings
-                                        } else if (focusedOsdActionLabel == strings.playerPlaybackSettings) focusedOsdActionLabel = null
+                                        } else if (focusedOsdActionLabel == strings.playerPlaybackSettings) {
+                                            focusedOsdActionLabel = null
+                                        }
                                     }
                                 )
                                 if (state.hasQueuePrevious) {
@@ -860,7 +881,9 @@ internal fun BoxScope.PlayerScreenContent(
                                         onFocusChange = { focused ->
                                             if (focused) {
                                                 focusedOsdActionLabel = strings.playerPreviousTrack
-                                            } else if (focusedOsdActionLabel == strings.playerPreviousTrack) focusedOsdActionLabel = null
+                                            } else if (focusedOsdActionLabel == strings.playerPreviousTrack) {
+                                                focusedOsdActionLabel = null
+                                            }
                                         }
                                     )
                                 }

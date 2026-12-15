@@ -282,7 +282,8 @@ class HomeViewModel @Inject constructor(
                 // while an adult profile was active must not stay there for this one.
                 if (active.isRestricted && (
                         previous == null || previous.id != active.id ||
-                            previous.effectiveRatingLimit != active.effectiveRatingLimit || previous.kidsMode != active.kidsMode
+                            previous.effectiveRatingLimit != active.effectiveRatingLimit ||
+                            previous.kidsMode != active.kidsMode
                         )
                 ) {
                     // removeReadyPromotions() swallows provider errors itself.

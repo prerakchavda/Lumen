@@ -20,6 +20,7 @@ import com.seerflix.tv.core.model.SeriesTrackChoice
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleSelectionMode
 import com.seerflix.tv.core.model.TICKS_PER_MS
+import com.seerflix.tv.core.model.TICKS_PER_SECOND
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.VideoResizeMode
 import com.seerflix.tv.core.model.WatchTimeRules
@@ -633,17 +634,16 @@ class PlayerViewModel @Inject constructor(
                 .onSuccess { prepared ->
                     preparedPlaySessionId = prepared.session.playSessionId
                     val previousSession = _uiState.value.session
+                    val rewindTicks = profile.resumeRewindSeconds * TICKS_PER_SECOND
                     var adjustedSession = if (resumeOverrideMs != null) {
                         prepared.session.copy(resumeTicks = resumeOverrideMs * TICKS_PER_MS)
                     } else if (!isSameItem && profile.resumeRewindSeconds > 0 && !prepared.session.isLiveTv &&
                         !prepared.session.isTrailer &&
                         // Not back to 0: that would count as starting over (cinema intros, etc.).
-                        prepared.session.resumeTicks > profile.resumeRewindSeconds * 10_000_000L
+                        prepared.session.resumeTicks > rewindTicks
                     ) {
                         // Resuming from the saved position: start a few seconds earlier to pick the thread back up.
-                        prepared.session.copy(
-                            resumeTicks = (prepared.session.resumeTicks - profile.resumeRewindSeconds * 10_000_000L).coerceAtLeast(0L)
-                        )
+                        prepared.session.copy(resumeTicks = prepared.session.resumeTicks - rewindTicks)
                     } else {
                         prepared.session
                     }
@@ -889,7 +889,8 @@ class PlayerViewModel @Inject constructor(
                             else -> {
                                 val activeAudio = adjustedSession.audioTracks.firstOrNull {
                                     it.index == (effectiveAudioIndex ?: adjustedSession.activeAudioStreamIndex)
-                                } ?: adjustedSession.audioTracks.firstOrNull { it.isDefault } ?: adjustedSession.audioTracks.firstOrNull()
+                                } ?: adjustedSession.audioTracks.firstOrNull { it.isDefault }
+                                    ?: adjustedSession.audioTracks.firstOrNull()
                                 SubtitleTrackSelector.selectSubtitleTrack(
                                     mode = profile.subtitleSelectionMode,
                                     preferredSubtitleLang = _uiState.value.preferredSubtitleLang,
@@ -902,9 +903,10 @@ class PlayerViewModel @Inject constructor(
                         // Only the selected track itself goes to the styled overlay: an ASS overlay
                         // loaded for a different (e.g. SRT) selection would hide that subtitle.
                         if (selectedSub != null && isAssCodec(selectedSub.codec)) {
-                            adjustedSession.externalSubtitleFiles.firstOrNull { it.index == selectedSub.index }?.let { ext ->
-                                assSubtitles.loadAssSubtitleFile(ext)
-                            }
+                            adjustedSession.externalSubtitleFiles
+                                .firstOrNull { it.index == selectedSub.index }?.let { ext ->
+                                    assSubtitles.loadAssSubtitleFile(ext)
+                                }
                         }
                     }
                 }
