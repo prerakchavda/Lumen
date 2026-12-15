@@ -455,7 +455,7 @@ internal fun DetailsHeaderSection(
                     )
                 }
 
-                if (showIptvButton && iptvLink != null) {
+                if (showIptvButton) {
                     val resumable = iptvLink.movie != null && iptvLink.resumePositionMs > 0L
                     HeroPillButton(
                         text = when {
@@ -581,7 +581,7 @@ internal fun DetailsHeaderSection(
                                 close(onOpenExternalPlayer)
                             )
                         )
-                        if (showIptvInMore && iptvLink != null) {
+                        if (showIptvInMore) {
                             val label = when {
                                 iptvLink.seriesId != null -> strings.detailsEpisodesOnIptv
                                 iptvLink.resumePositionMs > 0L -> strings.detailsResumeOnIptv
@@ -629,7 +629,7 @@ internal fun DetailsHeaderSection(
                         if (showIssue) add(
                             MoreAction(Icons.Filled.Flag, strings.actionReportIssue, close(onOpenReportIssue))
                         )
-                        if (showCancelReq && pendingReqId != null) {
+                        if (showCancelReq) {
                             add(
                                 MoreAction(
                                     Icons.Filled.Close,

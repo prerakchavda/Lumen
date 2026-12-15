@@ -1557,7 +1557,7 @@ internal fun LiveTvProgramDialog(
                 (reminded || com.seerflix.tv.core.data.LiveTvEpgHelper.canRemind(headline, nowMs))
             if (canRemind || onToggleHidden != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    if (canRemind && headline != null && onToggleReminder != null) {
+                    if (canRemind) {
                         LiveMenuButton(
                             label = if (reminded) strings.liveReminderCancel else strings.liveRemindMe,
                             onClick = { onToggleReminder(headline) },
