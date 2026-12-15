@@ -74,7 +74,9 @@ import androidx.compose.ui.window.Dialog
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.LiveTvChannel
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.ui.components.SizedAsyncImage
+import com.seerflix.tv.ui.components.VIDEO_ASPECT_RATIO
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -191,7 +193,7 @@ internal fun LiveTvGuideContent(
     // programme highlight, the progress bars and the first window follow the clock.
     val nowMs by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
         while (true) {
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            delay(MS_PER_MINUTE - System.currentTimeMillis() % MS_PER_MINUTE)
             value = System.currentTimeMillis()
         }
     }
@@ -473,9 +475,11 @@ private fun LiveTvTopBar(
         Spacer(Modifier.weight(1f))
         if (showJumps) {
             val primeTime = remember(
-                nowMs / 60_000L
+                nowMs / MS_PER_MINUTE
             ) { com.seerflix.tv.core.data.LiveTvEpgHelper.nextLocalHour(nowMs, 20) }
-            val tomorrow = remember(nowMs / 60_000L) { com.seerflix.tv.core.data.LiveTvEpgHelper.tomorrowAt(nowMs, 8) }
+            val tomorrow = remember(
+                nowMs / MS_PER_MINUTE
+            ) { com.seerflix.tv.core.data.LiveTvEpgHelper.tomorrowAt(nowMs, 8) }
             val base = com.seerflix.tv.core.data.LiveTvEpgHelper.floorToHalfHour(nowMs)
             val primeSlot = com.seerflix.tv.core.data.LiveTvEpgHelper.slotOffsetFor(base, primeTime)
             val tomorrowSlot = com.seerflix.tv.core.data.LiveTvEpgHelper.slotOffsetFor(base, tomorrow)
@@ -619,9 +623,13 @@ internal fun LiveTvHeroPanel(
                 val range = com.seerflix.tv.core.data.LiveTvEpgHelper.timeRangeLabel(program, timeFmt)
                 val airingNow = nowMs >= program.startMs && nowMs < program.endMs
                 val timing = when {
-                    airingNow -> strings.liveMinutesLeft.format(((program.endMs - nowMs + 59_999L) / 60_000L).toInt())
+                    airingNow -> strings.liveMinutesLeft.format(
+                        ((program.endMs - nowMs + MS_PER_MINUTE - 1) / MS_PER_MINUTE).toInt()
+                    )
                     program.startMs > nowMs && program.startMs - nowMs < 3_600_000L ->
-                        strings.liveStartsIn.format(((program.startMs - nowMs + 59_999L) / 60_000L).toInt())
+                        strings.liveStartsIn.format(
+                            ((program.startMs - nowMs + MS_PER_MINUTE - 1) / MS_PER_MINUTE).toInt()
+                        )
                     program.startMs > nowMs -> {
                         val sameDay = java.time.Instant.ofEpochMilli(program.startMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
                             java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
@@ -667,7 +675,7 @@ internal fun LiveTvHeroPanel(
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .aspectRatio(16f / 9f)
+                .aspectRatio(VIDEO_ASPECT_RATIO)
                 .background(
                     Brush.linearGradient(listOf(tint.copy(alpha = 0.35f), colors.deepBlack))
                 ),
@@ -1136,7 +1144,7 @@ private fun OnNowTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .aspectRatio(VIDEO_ASPECT_RATIO)
                 .clip(shape)
                 .background(Brush.linearGradient(listOf(tint.copy(alpha = 0.45f), colors.deepBlack)))
                 .border(if (focused) 3.dp else 1.dp, if (focused) colors.white else colors.badgeBorder, shape)
@@ -1219,7 +1227,7 @@ private fun OnNowTile(
                 ) {
                     Text(
                         strings.liveMinutesLeft.format(
-                            ((program.endMs - nowMs + 59_999L) / 60_000L).toInt().coerceAtLeast(0)
+                            ((program.endMs - nowMs + MS_PER_MINUTE - 1) / MS_PER_MINUTE).toInt().coerceAtLeast(0)
                         ),
                         color = Color.White,
                         fontSize = 10.sp,

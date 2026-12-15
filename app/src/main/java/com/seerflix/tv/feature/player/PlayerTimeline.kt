@@ -30,8 +30,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.ChapterMarker
+import com.seerflix.tv.core.model.MS_PER_MINUTE
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.model.TrickplayInfo
+import com.seerflix.tv.core.player.FAST_SEEK_STEP_MS
 import com.seerflix.tv.core.player.LiveRecovery
+import com.seerflix.tv.core.player.MAX_SEEK_STEP_MS
+import com.seerflix.tv.core.player.SEEK_STEP_MS
 import com.seerflix.tv.core.player.SkipSegment
 import com.seerflix.tv.core.player.SkipSegmentType
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
@@ -100,9 +105,9 @@ internal fun OsdSeekBar(
                         if (native.action == KeyEvent.ACTION_DOWN) {
                             // Accelerates while the key is held: 10 s, then 30 s, then 60 s steps.
                             val stepMs = when {
-                                native.repeatCount < 5 -> 10_000L
-                                native.repeatCount < 15 -> 30_000L
-                                else -> 60_000L
+                                native.repeatCount < 5 -> SEEK_STEP_MS
+                                native.repeatCount < 15 -> FAST_SEEK_STEP_MS
+                                else -> MAX_SEEK_STEP_MS
                             }
                             val direction = if (native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1L else 1L
                             val base = scrubPreviewMs() ?: positionMs()
@@ -151,8 +156,8 @@ internal fun OsdSeekBar(
         if (duration > 0L) {
             // Skippable segments as bands over the track: commercials in amber, the rest in white.
             skipSegments.forEach { segment ->
-                val startX = size.width * ((segment.startTicks / 10_000L).toFloat() / totalFloat).coerceIn(0f, 1f)
-                val endX = size.width * ((segment.endTicks / 10_000L).toFloat() / totalFloat).coerceIn(0f, 1f)
+                val startX = size.width * ((segment.startTicks / TICKS_PER_MS).toFloat() / totalFloat).coerceIn(0f, 1f)
+                val endX = size.width * ((segment.endTicks / TICKS_PER_MS).toFloat() / totalFloat).coerceIn(0f, 1f)
                 if (endX - startX >= 1f) {
                     drawRect(
                         color = if (segment.type == SkipSegmentType.COMMERCIAL) {
@@ -191,7 +196,7 @@ internal fun OsdClock() {
     val context = LocalContext.current
     val nowMs by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
         while (true) {
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            delay(MS_PER_MINUTE - System.currentTimeMillis() % MS_PER_MINUTE)
             value = System.currentTimeMillis()
         }
     }
@@ -217,7 +222,7 @@ internal fun OsdTimeText(
         0L
     } else {
         val left = durationMs() - positionMs()
-        if (left > 0L) (left / 60_000L + 1) * 60_000L else 0L
+        if (left > 0L) (left / MS_PER_MINUTE + 1) * MS_PER_MINUTE else 0L
     }
     val endsAt = com.seerflix.tv.ui.components.rememberEndsAtLabel(remainingMinuteMs, speed)
     // Timeshifted live TV shows how far behind live it is ("-1:23").

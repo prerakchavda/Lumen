@@ -548,7 +548,7 @@ internal fun HomeMainCanvas(
                     }
                         .distinctUntilChanged()
                         .collectLatest { lastVisibleRowIdx ->
-                            delay(80L)
+                            delay(ARTWORK_PREFETCH_DELAY_MS)
                             val start = (lastVisibleRowIdx + 1).coerceAtLeast(0)
                             val end = (start + 2).coerceAtMost(rows.size)
                             withContext(Dispatchers.Default) {

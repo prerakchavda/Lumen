@@ -2,6 +2,7 @@ package com.seerflix.tv.feature.player
 
 import com.seerflix.tv.core.data.TraktAccount
 import com.seerflix.tv.core.model.PlaybackSessionData
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.PlaybackReportState
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,7 @@ internal class PlayerReportingCoordinator(
     fun isExternalHandoff(sessionId: String): Boolean = externalHandoffPlaySessionId == sessionId
 
     fun reportExternalPosition(session: PlaybackSessionData, positionMs: Long) {
-        playbackManager.reportStoppedDetached(session, positionMs * 10_000L, buildDefaultReportState(null))
+        playbackManager.reportStoppedDetached(session, positionMs * TICKS_PER_MS, buildDefaultReportState(null))
     }
 
     private var lastTraktSessionId: String? = null
@@ -56,7 +57,7 @@ internal class PlayerReportingCoordinator(
         val tmdbId = (if (session.isEpisode) activeSeriesTmdbId() else session.tmdbId)
             ?: session.tmdbId
             ?: return
-        val runtimeMs = (session.runtimeTicks / 10_000L).coerceAtLeast(0L)
+        val runtimeMs = (session.runtimeTicks / TICKS_PER_MS).coerceAtLeast(0L)
         if (runtimeMs <= 0L) return
         val progress = ((positionMs.coerceAtLeast(0L).toDouble() / runtimeMs.toDouble()) * 100.0)
             .toFloat()
@@ -98,7 +99,7 @@ internal class PlayerReportingCoordinator(
         // An external-player hand-off resumed here clears this first (reportProgress).
         if (session.playSessionId == stoppedPlaySessionId) return
         val full = buildDefaultReportState(reportState)
-        playbackManager.enqueueStart(session, positionMs * 10_000L, full)
+        playbackManager.enqueueStart(session, positionMs * TICKS_PER_MS, full)
         lastTraktSessionId = session.playSessionId
         lastTraktPaused = false
         dispatchTraktScrobble(session, com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.START, positionMs)
@@ -124,7 +125,7 @@ internal class PlayerReportingCoordinator(
             return
         }
         val full = buildDefaultReportState(reportState)
-        playbackManager.enqueueProgress(session, positionMs * 10_000L, isPaused, full)
+        playbackManager.enqueueProgress(session, positionMs * TICKS_PER_MS, isPaused, full)
         if (lastTraktSessionId == session.playSessionId && lastTraktPaused != isPaused) {
             lastTraktPaused = isPaused
             val action = if (isPaused) {
@@ -160,7 +161,7 @@ internal class PlayerReportingCoordinator(
         val full = buildDefaultReportState(reportState)
         // Not viewModelScope: this is called from the screen's onDispose right before the
         // ViewModel is cleared, which would cancel the request before it is sent.
-        playbackManager.reportStoppedDetached(session, positionMs.coerceAtLeast(0L) * 10_000L, full)
+        playbackManager.reportStoppedDetached(session, positionMs.coerceAtLeast(0L) * TICKS_PER_MS, full)
         dispatchTraktScrobble(session, com.seerflix.tv.core.data.TraktAccount.ScrobbleAction.STOP, positionMs)
         lastTraktPaused = null
         invalidateDetailsCache()

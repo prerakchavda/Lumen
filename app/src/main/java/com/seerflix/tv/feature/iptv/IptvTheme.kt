@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.seerflix.tv.core.model.MINUTES_PER_HOUR
+import com.seerflix.tv.core.model.MS_PER_MINUTE
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -52,7 +55,7 @@ internal fun LiveClock(
             nowMs = System.currentTimeMillis()
         }
     }
-    val text = remember(nowMs / 60_000L) {
+    val text = remember(nowMs / MS_PER_MINUTE) {
         DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(nowMs))
     }
     Text(
@@ -152,9 +155,9 @@ internal fun SideDrawerDialog(
 
 /** Formats remaining minutes of an on-air programme, e.g. "42m left". */
 internal fun remainingLabel(endEpochSec: Long, nowSec: Long): String? {
-    val mins = ((endEpochSec - nowSec) / 60L).coerceAtLeast(0L)
+    val mins = ((endEpochSec - nowSec) / SECONDS_PER_MINUTE).coerceAtLeast(0L)
     if (mins <= 0L) return null
-    val h = mins / 60L
-    val m = mins % 60L
+    val h = mins / MINUTES_PER_HOUR
+    val m = mins % MINUTES_PER_HOUR
     return if (h > 0L) "${h}h ${m}m left" else "${m}m left"
 }

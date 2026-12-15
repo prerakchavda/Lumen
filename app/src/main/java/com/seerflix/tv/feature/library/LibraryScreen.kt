@@ -68,6 +68,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.UnifiedMediaItem
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.components.TabularNumbers
 import com.seerflix.tv.ui.components.TitleMetaLine
@@ -117,7 +118,7 @@ fun LibraryScreen(
             // Restored after process death: the grid reloads, so treat it as a first visit.
             focusedFirstPage = false
         }
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         if (!returning || state.items.isEmpty()) {
             if (!focusedFirstPage) runCatching { filterButtonFocus.requestFocus() }
             return@LaunchedEffect
@@ -134,7 +135,7 @@ fun LibraryScreen(
     LaunchedEffect(state.items.isNotEmpty()) {
         if (state.items.isNotEmpty() && !focusedFirstPage) {
             focusedFirstPage = true
-            delay(60L)
+            delay(FOCUS_SETTLE_MS)
             runCatching { firstItemFocus.requestFocus() }
         }
     }
@@ -150,7 +151,7 @@ fun LibraryScreen(
         val targetIndex = state.focusTargetId?.let { id -> state.items.indexOfFirst { it.jellyfinId == id } } ?: -1
         runCatching { gridState.scrollToItem(targetIndex.coerceAtLeast(0)) }
         if (!state.refocusGrid || showFilterPanel) return@LaunchedEffect
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { if (targetIndex > 0) restoreFocus.requestFocus() else firstItemFocus.requestFocus() }
     }
 
@@ -299,7 +300,7 @@ fun LibraryScreen(
                         Spacer(Modifier.height(14.dp))
                         val retryFocus = remember { FocusRequester() }
                         LaunchedEffect(Unit) {
-                            delay(60L)
+                            delay(FOCUS_SETTLE_MS)
                             runCatching { retryFocus.requestFocus() }
                         }
                         SortFilterButton(

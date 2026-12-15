@@ -71,15 +71,19 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.seerflix.tv.core.i18n.AppStrings
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleEdgeStyle
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.model.VideoResizeMode
 import com.seerflix.tv.core.player.LiveRecovery
 import com.seerflix.tv.core.player.PlaybackReportState
+import com.seerflix.tv.core.player.SEEK_STEP_MS
 import com.seerflix.tv.core.player.SkipSegment
 import com.seerflix.tv.core.player.SkipSegmentType
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
 import com.seerflix.tv.feature.settings.localized
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
@@ -237,7 +241,7 @@ internal fun BoxScope.PlayerScreenContent(
             Box(modifier = Modifier.fillMaxSize().background(Color.Black))
             val errorRetryFocusRequester = remember { FocusRequester() }
             LaunchedEffect(state.errorMessage) {
-                delay(60L)
+                delay(FOCUS_SETTLE_MS)
                 runCatching { errorRetryFocusRequester.requestFocus() }
             }
             Column(
@@ -386,7 +390,7 @@ internal fun BoxScope.PlayerScreenContent(
                         icon = Icons.Filled.SkipNext,
                         isPrimary = true,
                         onClick = {
-                            val target = segment.endTicks / 10_000L
+                            val target = segment.endTicks / TICKS_PER_MS
                             seekExact(target)
                             viewModel.notifySyncPlaySeek(target)
                             currentPosMs = target
@@ -562,7 +566,8 @@ internal fun BoxScope.PlayerScreenContent(
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
                                     val timerText = state.sleepTimerEndMs?.let { end ->
-                                        val minsLeft = ((end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
+                                        val minsLeft =
+                                            ((end - System.currentTimeMillis()) / MS_PER_MINUTE).coerceAtLeast(1L)
                                         "${strings.playerSleepTimer}: ${strings.sleepTimerMinutesShort.format(minsLeft)}"
                                     } ?: "${strings.playerSleepTimer}: ${state.sleepTimerOption.localized(strings, state.session?.isLiveTv == true)}"
                                     Text(
@@ -684,13 +689,13 @@ internal fun BoxScope.PlayerScreenContent(
                                     PlayerControlIcon(
                                         icon = Icons.Filled.Replay10,
                                         label = strings.playerBack10,
-                                        onClick = { seekBy(-10_000L) },
+                                        onClick = { seekBy(-SEEK_STEP_MS) },
                                         onFocusChange = { if (it) focusedOsdActionLabel = null }
                                     )
                                     PlayerControlIcon(
                                         icon = Icons.Filled.Forward10,
                                         label = strings.playerForward10,
-                                        onClick = { seekBy(10_000L) },
+                                        onClick = { seekBy(SEEK_STEP_MS) },
                                         onFocusChange = { if (it) focusedOsdActionLabel = null }
                                     )
                                 } else if (liveBehindMs != null) {
@@ -698,13 +703,13 @@ internal fun BoxScope.PlayerScreenContent(
                                     PlayerControlIcon(
                                         icon = Icons.Filled.Replay10,
                                         label = strings.playerBack10,
-                                        onClick = { liveSeekBy(-10_000L) },
+                                        onClick = { liveSeekBy(-SEEK_STEP_MS) },
                                         onFocusChange = { if (it) focusedOsdActionLabel = null }
                                     )
                                     PlayerControlIcon(
                                         icon = Icons.Filled.Forward10,
                                         label = strings.playerForward10,
-                                        onClick = { liveSeekBy(10_000L) },
+                                        onClick = { liveSeekBy(SEEK_STEP_MS) },
                                         onFocusChange = { if (it) focusedOsdActionLabel = null }
                                     )
                                     if ((liveBehindMs ?: 0L) >= LiveRecovery.AT_LIVE_TOLERANCE_MS) {

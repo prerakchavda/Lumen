@@ -64,6 +64,7 @@ import com.seerflix.tv.core.iptv.IptvLiveView
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.IptvSort
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 
@@ -296,7 +297,7 @@ internal fun digitOf(key: Key): Char? = when (key) {
 @Composable
 private fun subscriptionWarningText(state: IptvUiState): String? {
     val info = state.accountInfo ?: return null
-    val nowSec = System.currentTimeMillis() / 1000
+    val nowSec = System.currentTimeMillis() / MS_PER_SECOND
     return info.expiresAtEpochSec?.let { exp ->
         val zone = java.time.ZoneId.systemDefault()
         val days = java.time.temporal.ChronoUnit.DAYS.between(

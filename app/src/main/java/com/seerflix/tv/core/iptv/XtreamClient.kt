@@ -1,5 +1,8 @@
 package com.seerflix.tv.core.iptv
 
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.SECONDS_PER_HOUR
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -518,7 +521,7 @@ class XtreamClient(
             if (value.isNullOrBlank()) return null
             return runCatching {
                 SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-                    .parse(value)?.time?.div(1000)
+                    .parse(value)?.time?.div(MS_PER_SECOND)
             }.getOrNull()
         }
 
@@ -526,12 +529,12 @@ class XtreamClient(
         internal fun parseDuration(value: String?): Long? {
             if (value.isNullOrBlank()) return null
             val parts = value.split(':').mapNotNull { it.trim().toLongOrNull() }
-            if (parts.size == 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
-            if (parts.size == 2) return parts[0] * 60 + parts[1]
+            if (parts.size == 3) return parts[0] * SECONDS_PER_HOUR + parts[1] * SECONDS_PER_MINUTE + parts[2]
+            if (parts.size == 2) return parts[0] * SECONDS_PER_MINUTE + parts[1]
             return Regex(
                 """(\d+)\s*min""",
                 RegexOption.IGNORE_CASE
-            ).find(value)?.groupValues?.get(1)?.toLongOrNull()?.times(60)
+            ).find(value)?.groupValues?.get(1)?.toLongOrNull()?.times(SECONDS_PER_MINUTE)
         }
     }
 }

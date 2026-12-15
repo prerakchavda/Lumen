@@ -338,7 +338,7 @@ fun NetflixPosterCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
+                    .aspectRatio(VIDEO_ASPECT_RATIO)
                     .clip(corner)
                     .background(colors.surface)
                     .tvFocusBorder(
@@ -410,8 +410,8 @@ fun NetflixPosterCard(
         return
     }
 
-    val cardWidth = if (spec.preset == UiPreset.DISNEY_PLUS) 142.dp else 136.dp
-    val cardHeight = cardWidth * 1.5f
+    val cardWidth = posterWidth(spec.preset)
+    val cardHeight = cardWidth * POSTER_HEIGHT_RATIO
     val canExpand = expandOnFocus || expandedPreview
 
     // Fast path (default): fixed-width poster card with zero recomposition on focus/scale.
@@ -861,7 +861,7 @@ fun Top10PosterCard(
         Top10Style.CORNER_PILL_BADGE -> {
             Column(
                 modifier = modifier
-                    .width(232.dp)
+                    .width(rankedLandscapeWidth)
                     .tvFocusScale(
                         focusedScale = 1.06f,
                         reduceMotion = reduceMotion,
@@ -879,7 +879,7 @@ fun Top10PosterCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
+                        .aspectRatio(VIDEO_ASPECT_RATIO)
                         .clip(corner)
                         .background(colors.surface)
                         .tvFocusBorder(
@@ -894,8 +894,8 @@ fun Top10PosterCard(
                     CardArtwork(
                         url = item.backdropUrl ?: item.posterUrl,
                         item = item,
-                        width = 232.dp,
-                        height = 232.dp * 9f / 16f
+                        width = rankedLandscapeWidth,
+                        height = rankedLandscapeWidth / VIDEO_ASPECT_RATIO
                     )
                     Box(
                         modifier = Modifier
@@ -937,8 +937,8 @@ fun Top10PosterCard(
         Top10Style.SAPPHIRE_BADGE -> {
             Box(
                 modifier = modifier
-                    .width(146.dp)
-                    .aspectRatio(2f / 3f)
+                    .width(rankedPosterWidth)
+                    .aspectRatio(1f / POSTER_HEIGHT_RATIO)
                     .tvFocusScale(
                         focusedScale = 1.06f,
                         reduceMotion = reduceMotion,
@@ -966,8 +966,8 @@ fun Top10PosterCard(
                 CardArtwork(
                     url = item.posterUrl ?: item.backdropUrl,
                     item = item,
-                    width = 146.dp,
-                    height = 219.dp
+                    width = rankedPosterWidth,
+                    height = rankedPosterHeight
                 )
                 Box(
                     modifier = Modifier
@@ -1142,7 +1142,7 @@ fun ContinueWatchingCard(
     val focusRingWidth = focusRing(2.5.dp)
     val cornerRadiusDp = spec.cardCornerRadiusDp.dp
     val corner = remember(spec.cardCornerRadiusDp) { RoundedCornerShape(cornerRadiusDp) }
-    val cardWidth = if (spec.preset == UiPreset.APPLE_TV) 228.dp else 212.dp
+    val cardWidth = continueWatchingWidth(spec.preset)
     val focusedState = remember { mutableStateOf(false) }
     val cardA11yStrings = AppStrings.current
     val stateDesc = remember(item, cardA11yStrings) { cardStateDescription(item, cardA11yStrings) }
@@ -1167,7 +1167,7 @@ fun ContinueWatchingCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .aspectRatio(VIDEO_ASPECT_RATIO)
                 .clip(corner)
                 .background(colors.surface)
                 .tvFocusBorder(

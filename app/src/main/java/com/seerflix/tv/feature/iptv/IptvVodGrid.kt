@@ -59,6 +59,7 @@ import coil3.compose.AsyncImage
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvResumeEntry
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.launch
@@ -98,7 +99,7 @@ internal fun MovieGrid(state: IptvUiState, viewModel: IptvViewModel, firstResult
             val heroPoster = focusedMovie.posterUrl ?: fallbackPosters["movie:${focusedMovie.streamId}"]
             val addedDate = remember(focusedMovie.addedEpochSec) {
                 focusedMovie.addedEpochSec?.takeIf { it > 0L }?.let {
-                    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000L))
+                    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * MS_PER_SECOND))
                 }
             }
             val remainingText = focusedResume?.let {

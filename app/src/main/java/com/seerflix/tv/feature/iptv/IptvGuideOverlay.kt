@@ -63,6 +63,9 @@ import com.seerflix.tv.core.iptv.IptvPlayable
 import com.seerflix.tv.core.iptv.IptvProgramme
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
@@ -75,7 +78,6 @@ import java.util.Date
  * timeline with live progress bars, catch-up archive support, and a collapsible left Groups pane.
  */
 private const val OVERLAY_DP_PER_MINUTE = 4.0f
-private const val OVERLAY_GUIDE_SPAN_MIN = 12 * 60
 private val OVERLAY_CHANNEL_COLUMN = 216.dp
 private val OVERLAY_ROW_HEIGHT = 54.dp
 
@@ -92,15 +94,15 @@ internal fun TransparentEpgOverlay(
     val colors = SeerflixTokens.colors
     var showGroups by remember { mutableStateOf(false) }
     BackHandler(enabled = showGroups) { showGroups = false }
-    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / MS_PER_SECOND) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(30_000L)
-            nowSec = System.currentTimeMillis() / 1000
+            nowSec = System.currentTimeMillis() / MS_PER_SECOND
         }
     }
-    val windowStart = remember { (System.currentTimeMillis() / 1000 / 1800) * 1800 - 1800 }
-    val windowEnd = windowStart + OVERLAY_GUIDE_SPAN_MIN * 60L
+    val windowStart = remember { guideWindowStart(System.currentTimeMillis()) }
+    val windowEnd = windowStart + GUIDE_SPAN_MIN * SECONDS_PER_MINUTE
     val timeScroll = rememberScrollState()
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (state.index - 2).coerceAtLeast(0))
     val initialFocus = remember { FocusRequester() }
@@ -122,7 +124,7 @@ internal fun TransparentEpgOverlay(
                 listState.scrollToItem((target - 2).coerceAtLeast(0))
             }
         }
-        delay(60)
+        delay(FOCUS_SETTLE_MS)
         if (showGroups) {
             runCatching { groupsFocus.requestFocus() }
         } else {
@@ -397,11 +399,11 @@ internal fun TransparentEpgOverlay(
                     ) {
                         Box(
                             modifier = Modifier.width(
-                                (OVERLAY_GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp
+                                (GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp
                             ).fillMaxHeight()
                         ) {
                             val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
-                            for (slot in 0 until OVERLAY_GUIDE_SPAN_MIN / 30) {
+                            for (slot in 0 until GUIDE_SPAN_MIN / GUIDE_SLOT_MINUTES) {
                                 val x = (slot * 30 * OVERLAY_DP_PER_MINUTE).dp
                                 Box(
                                     modifier = Modifier
@@ -411,7 +413,7 @@ internal fun TransparentEpgOverlay(
                                         .background(TiviPalette.hairline)
                                 )
                                 Text(
-                                    fmt.format(Date((windowStart + slot * 1800L) * 1000)),
+                                    fmt.format(Date((windowStart + slot * GUIDE_SLOT_SECONDS) * MS_PER_SECOND)),
                                     color = TiviPalette.textSecondary,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -456,7 +458,7 @@ internal fun TransparentEpgOverlay(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                 ) {
                     itemsIndexed(state.queue, key = { _, ch -> ch.id }) { index, channel ->
-                        LaunchedEffect(channel.id, nowSec / 60L) {
+                        LaunchedEffect(channel.id, nowSec / SECONDS_PER_MINUTE) {
                             delay(200)
                             onRequestGuide(channel.id)
                         }
@@ -556,7 +558,7 @@ internal fun TransparentEpgOverlay(
                             ) {
                                 Box(
                                     modifier = Modifier.width(
-                                        (OVERLAY_GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp
+                                        (GUIDE_SPAN_MIN * OVERLAY_DP_PER_MINUTE).dp
                                     ).fillMaxHeight()
                                 ) {
                                     val shows = state.guideEpg[channel.id]?.filter {
@@ -622,7 +624,7 @@ internal fun TransparentEpgOverlay(
                                                     ),
                                                 onFocus = { focused = channel to p },
                                                 onClick = {
-                                                    val now = System.currentTimeMillis() / 1000
+                                                    val now = System.currentTimeMillis() / MS_PER_SECOND
                                                     when {
                                                         p.endEpochSec <= now && channel.hasArchive -> onPlayCatchup(
                                                             channel,

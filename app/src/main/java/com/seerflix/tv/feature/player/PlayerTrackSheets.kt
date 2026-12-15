@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.ExternalSubtitleFile
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.RemoteSubtitleOption
 import com.seerflix.tv.core.model.SeriesTrackChoice
@@ -36,6 +37,7 @@ import com.seerflix.tv.core.model.SubtitleTextColor
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.SubtitleTrackSelector
 import com.seerflix.tv.feature.settings.localized
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -132,7 +134,7 @@ internal fun CaptionsSideSheet(
         }
 
     LaunchedEffect(Unit) {
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { firstFocusRequester.requestFocus() }
     }
 
@@ -260,7 +262,7 @@ internal fun CaptionsSideSheet(
 
         // Subtitle Timing Sync (±ms)
         if (!isTrailer) {
-            val offsetSec = subtitleOffsetMs / 1000.0
+            val offsetSec = subtitleOffsetMs / MS_PER_SECOND.toDouble()
             val offsetLabel = String.format(Locale.US, "%+.2fs", offsetSec)
             SheetSectionHeader(strings.playerSubtitleSync.format(offsetLabel))
             if (isBitmapSubtitle) {
@@ -470,7 +472,7 @@ internal fun AudioSideSheet(
         }
 
     LaunchedEffect(Unit) {
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { firstFocusRequester.requestFocus() }
     }
 

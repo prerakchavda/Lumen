@@ -52,6 +52,8 @@ import com.seerflix.tv.core.iptv.IptvChannel
 import com.seerflix.tv.core.iptv.IptvProgramme
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.ui.components.VIDEO_ASPECT_RATIO
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 
@@ -92,11 +94,11 @@ internal fun LiveContent(
     ) {
         androidx.compose.foundation.lazy.LazyListState()
     }
-    var nowSec by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    var nowSec by remember { mutableStateOf(System.currentTimeMillis() / MS_PER_SECOND) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(30_000)
-            nowSec = System.currentTimeMillis() / 1000
+            nowSec = System.currentTimeMillis() / MS_PER_SECOND
         }
     }
     if (state.channels.isEmpty()) {
@@ -256,7 +258,7 @@ private fun ChannelPreview(
             .padding(16.dp)
     ) {
         if (channel == null) return@Column
-        val previewMod = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
+        val previewMod = Modifier.fillMaxWidth().aspectRatio(VIDEO_ASPECT_RATIO).clip(RoundedCornerShape(10.dp))
         if (previewEnabled) {
             ChannelPreviewPlayer(
                 channel = channel,
@@ -327,7 +329,7 @@ private fun ChannelPreview(
             programmes == null -> Text(S.iptvLoadingGuide, color = TiviPalette.textMuted, fontSize = 13.sp)
             programmes.isEmpty() -> Text(S.iptvNoGuide, color = TiviPalette.textMuted, fontSize = 13.sp)
             else -> {
-                val nowSec = System.currentTimeMillis() / 1000
+                val nowSec = System.currentTimeMillis() / MS_PER_SECOND
                 programmes.take(4).forEach { p ->
                     val onAir = p.isOnAir(nowSec)
                     Row(

@@ -1,5 +1,6 @@
 package com.seerflix.tv.core.network
 
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -399,7 +400,7 @@ class SetupCompanionServer {
         private val secureRandom = SecureRandom()
 
         /** The form stops listening after this long without a request from the phone. */
-        const val IDLE_TIMEOUT_MS = 10 * 60_000L
+        const val IDLE_TIMEOUT_MS = 10 * MS_PER_MINUTE
 
         internal fun generateAccessToken(): String {
             val bytes = ByteArray(12)

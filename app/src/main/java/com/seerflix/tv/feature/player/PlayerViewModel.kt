@@ -12,12 +12,14 @@ import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.ExternalSubtitleFile
 import com.seerflix.tv.core.model.FrameRateMatchMode
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.SeriesTrackChoice
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleSelectionMode
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.VideoResizeMode
 import com.seerflix.tv.core.model.WatchTimeRules
@@ -632,7 +634,7 @@ class PlayerViewModel @Inject constructor(
                     preparedPlaySessionId = prepared.session.playSessionId
                     val previousSession = _uiState.value.session
                     var adjustedSession = if (resumeOverrideMs != null) {
-                        prepared.session.copy(resumeTicks = resumeOverrideMs * 10_000L)
+                        prepared.session.copy(resumeTicks = resumeOverrideMs * TICKS_PER_MS)
                     } else if (!isSameItem && profile.resumeRewindSeconds > 0 && !prepared.session.isLiveTv &&
                         !prepared.session.isTrailer &&
                         // Not back to 0: that would count as starting over (cinema intros, etc.).
@@ -1376,7 +1378,7 @@ class PlayerViewModel @Inject constructor(
     fun onExternalPlayerResult(data: Intent?): Long? {
         val session = _uiState.value.session ?: return null
         if (session.isLiveTv || !reporting.isExternalHandoff(session.playSessionId)) return null
-        val positionMs = ExternalPlayerHelper.resultPositionMs(data, runtimeMs = session.runtimeTicks / 10_000L)
+        val positionMs = ExternalPlayerHelper.resultPositionMs(data, runtimeMs = session.runtimeTicks / TICKS_PER_MS)
             ?: return null
         if (!session.isTrailer && !session.isCinemaIntro) {
             reporting.reportExternalPosition(session, positionMs)
@@ -1397,12 +1399,12 @@ class PlayerViewModel @Inject constructor(
 
     fun notifySyncPlaySeek(positionMs: Long) {
         if (!syncPlayManager.isActive) return
-        viewModelScope.launch { syncPlayManager.requestSeek(positionMs.coerceAtLeast(0L) * 10_000L) }
+        viewModelScope.launch { syncPlayManager.requestSeek(positionMs.coerceAtLeast(0L) * TICKS_PER_MS) }
     }
 
     fun reportSyncPlayState(ready: Boolean, positionMs: Long, isPlaying: Boolean) {
         if (!syncPlayManager.isActive) return
-        val ticks = positionMs.coerceAtLeast(0L) * 10_000L
+        val ticks = positionMs.coerceAtLeast(0L) * TICKS_PER_MS
         viewModelScope.launch {
             if (ready) {
                 syncPlayManager.reportReady(
@@ -1504,7 +1506,7 @@ class PlayerViewModel @Inject constructor(
                 ?.let { com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(it, nowMs).first }
                 ?.endMs?.takeIf { it > nowMs }
         } else {
-            option.minutes?.takeIf { it > 0 }?.let { mins -> nowMs + mins * 60_000L }
+            option.minutes?.takeIf { it > 0 }?.let { mins -> nowMs + mins * MS_PER_MINUTE }
         }
         _uiState.update { it.copy(sleepTimerOption = option, sleepTimerEndMs = endMs) }
     }

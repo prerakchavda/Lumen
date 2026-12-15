@@ -2,6 +2,7 @@ package com.seerflix.tv.core.data
 
 import androidx.compose.runtime.Immutable
 import com.seerflix.tv.core.model.LiveTvProgram
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.network.GeneralClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -435,7 +436,7 @@ class LiveScoresRepository @Inject constructor(
         private const val MLB_SCHEDULE_URL = "https://statsapi.mlb.com/api/v1/schedule?sportId=1&hydrate=linescore,team"
         private const val BASE_URL = "https://site.api.espn.com/apis/site/v2/sports"
         private const val LIVE_TTL_MS = 45_000L
-        private const val IDLE_TTL_MS = 5 * 60_000L
+        private const val IDLE_TTL_MS = 5 * MS_PER_MINUTE
 
         /** How often screens showing scores ask again. */
         const val REFRESH_MS = 45_000L

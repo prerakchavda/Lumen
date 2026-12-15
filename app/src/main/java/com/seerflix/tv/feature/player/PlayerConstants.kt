@@ -9,6 +9,7 @@ import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.VideoResizeMode
+import com.seerflix.tv.core.model.formatPlaybackTime
 
 /** A playing live stream stuck buffering this long is reopened. */
 internal const val LIVE_STALL_MS = 8_000L
@@ -70,17 +71,11 @@ internal fun VideoResizeMode.localized(s: UiStrings): String = when (this) {
 
 internal fun SleepTimerOption.localized(s: UiStrings, isLiveTv: Boolean = false): String = when (this) {
     SleepTimerOption.OFF -> s.optionOff
-    SleepTimerOption.MIN_15 -> s.sleepTimerMinutesShort.format(15)
-    SleepTimerOption.MIN_30 -> s.sleepTimerMinutesShort.format(30)
-    SleepTimerOption.MIN_45 -> s.sleepTimerMinutesShort.format(45)
-    SleepTimerOption.MIN_60 -> s.sleepTimerMinutesShort.format(60)
+    SleepTimerOption.MIN_15,
+    SleepTimerOption.MIN_30,
+    SleepTimerOption.MIN_45,
+    SleepTimerOption.MIN_60 -> s.sleepTimerMinutesShort.format(minutes)
     SleepTimerOption.END_OF_VIDEO -> if (isLiveTv) s.sleepTimerEndOfProgramme else s.sleepTimerEndOfVideo
 }
 
-internal fun formatMs(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val h = totalSec / 3600L
-    val m = (totalSec % 3600L) / 60L
-    val s = totalSec % 60L
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
-}
+internal fun formatMs(ms: Long): String = formatPlaybackTime(ms, padMinutes = true)

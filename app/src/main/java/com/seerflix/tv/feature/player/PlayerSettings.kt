@@ -38,6 +38,7 @@ import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.VideoResizeMode
 import com.seerflix.tv.feature.settings.localized
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
@@ -75,7 +76,7 @@ internal fun PlaybackSettingsSideSheet(
     val firstFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { firstFocusRequester.requestFocus() }
     }
 

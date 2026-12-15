@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.i18n.AppStrings
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.player.WatchTimeGrantor
 import com.seerflix.tv.feature.profiles.PinEntryCard
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -57,7 +58,7 @@ fun WatchTimeBlockedScreen(
 
     LaunchedEffect(grantMinutes) {
         if (grantMinutes != null) return@LaunchedEffect
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { backFocus.requestFocus() }
     }
     BackHandler {
@@ -91,7 +92,7 @@ fun WatchTimeBlockedScreen(
                                 WatchTimeGrantor.Result.Granted -> grantMinutes = null
                                 WatchTimeGrantor.Result.WrongPin -> pinError = strings.profilePinIncorrect
                                 is WatchTimeGrantor.Result.LockedOut ->
-                                    pinError = strings.profilePinLockedOut.format((result.remainingMs + 999L) / 1000L)
+                                    pinError = strings.profilePinLockedOut.format((result.remainingMs + MS_PER_SECOND - 1) / MS_PER_SECOND)
                             }
                             pin = ""
                             checking = false

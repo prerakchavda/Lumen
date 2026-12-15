@@ -30,6 +30,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -100,7 +102,7 @@ internal fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
     }
     SideDrawerDialog(onDismiss = { viewModel.showAccount(false) }, width = 480.dp) {
         LaunchedEffect(editing) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             if (!editing) runCatching { first.requestFocus() }
         }
         if (editing) {
@@ -135,7 +137,7 @@ internal fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
             )
             state.accountInfo?.let { info ->
                 val expiry = info.expiresAtEpochSec?.let {
-                    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000))
+                    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * MS_PER_SECOND))
                 } ?: S.iptvNever
                 Text(
                     S.iptvStatusExpires.format(info.status, expiry),

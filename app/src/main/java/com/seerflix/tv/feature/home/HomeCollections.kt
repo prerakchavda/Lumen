@@ -64,6 +64,7 @@ import com.seerflix.tv.core.model.CollectionSummary
 import com.seerflix.tv.core.model.JellyfinLibraryView
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.components.SizedAsyncImage
+import com.seerflix.tv.ui.components.VIDEO_ASPECT_RATIO
 import com.seerflix.tv.ui.components.tvFocusBorder
 import com.seerflix.tv.ui.theme.NavLayoutStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -198,7 +199,7 @@ private fun CollectionHubCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .aspectRatio(VIDEO_ASPECT_RATIO)
                 .clip(innerCorner)
                 .background(colors.surfaceElevated)
         ) {

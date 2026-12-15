@@ -13,6 +13,7 @@ import com.seerflix.tv.core.diagnostics.DiagnosticsRepository
 import com.seerflix.tv.core.diagnostics.LogUploadResult
 import com.seerflix.tv.core.model.AppUpdateInfo
 import com.seerflix.tv.core.model.FrameRateMatchMode
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.model.ServerStatus
 import com.seerflix.tv.core.model.SubtitleEdgeStyle
 import com.seerflix.tv.core.model.SubtitlePosition
@@ -177,7 +178,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     private fun lockoutMessage(remainingMs: Long): String =
-        strings.profilePinLockedOut.format((remainingMs + 999L) / 1000L)
+        strings.profilePinLockedOut.format((remainingMs + MS_PER_SECOND - 1) / MS_PER_SECOND)
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()

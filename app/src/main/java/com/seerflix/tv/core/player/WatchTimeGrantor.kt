@@ -2,6 +2,7 @@ package com.seerflix.tv.core.player
 
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.PinAttemptThrottle
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.UserProfile
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
@@ -40,7 +41,7 @@ class WatchTimeGrantor @Inject constructor(
             return if (lockout > 0L) Result.LockedOut(lockout) else Result.WrongPin
         }
         pinThrottle.recordSuccess(matched.id)
-        val until = System.currentTimeMillis() + minutes * 60_000L
+        val until = System.currentTimeMillis() + minutes * MS_PER_MINUTE
         authRepository.updateProfile(profileId) { it.copy(watchTimeBonusUntilMs = until) }
         return Result.Granted
     }

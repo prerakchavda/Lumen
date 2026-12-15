@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import com.seerflix.tv.core.i18n.AppStrings
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import kotlinx.coroutines.delay
 import java.util.Date
 
@@ -19,7 +20,7 @@ fun rememberEndsAtLabel(remainingMs: Long, speed: Float = 1f): String? {
     val strings = AppStrings.current
     val nowMs by produceState(System.currentTimeMillis()) {
         while (true) {
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            delay(MS_PER_MINUTE - System.currentTimeMillis() % MS_PER_MINUTE)
             value = System.currentTimeMillis()
         }
     }

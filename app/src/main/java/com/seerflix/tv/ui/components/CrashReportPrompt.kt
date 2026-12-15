@@ -39,7 +39,7 @@ fun CrashReportPrompt(onSend: () -> Unit, onDismiss: () -> Unit) {
     val strings = AppStrings.current
     val sendFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(80L)
+        delay(EXTENDED_FOCUS_SETTLE_MS)
         runCatching { sendFocus.requestFocus() }
     }
     Dialog(onDismissRequest = onDismiss) {

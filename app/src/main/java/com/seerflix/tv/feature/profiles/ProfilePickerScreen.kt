@@ -72,6 +72,7 @@ import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.ContentRatingLimit
 import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.HomeTabId
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.model.WatchTimeRules
@@ -990,7 +991,7 @@ private fun ProfileSettingsDialog(
                         }
                     }
                     val usedTodayMinutes = remember(profile) {
-                        WatchTimeRules.usedTodayMs(profile, java.time.LocalDateTime.now()) / 60_000L
+                        WatchTimeRules.usedTodayMs(profile, java.time.LocalDateTime.now()) / MS_PER_MINUTE
                     }
                     if (dailyWatchLimit > 0 || usedTodayMinutes > 0) {
                         Row(
@@ -1340,10 +1341,10 @@ private fun NetflixAvatarTile(
         if (!isManageMode && WatchTimeRules.hasRules(profile)) {
             val strings = AppStrings.current
             // Refreshed every minute so "45 min left" turns into "Bedtime" on time.
-            val minuteTick by androidx.compose.runtime.produceState(System.currentTimeMillis() / 60_000L) {
+            val minuteTick by androidx.compose.runtime.produceState(System.currentTimeMillis() / MS_PER_MINUTE) {
                 while (true) {
-                    kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L)
-                    value = System.currentTimeMillis() / 60_000L
+                    kotlinx.coroutines.delay(MS_PER_MINUTE - System.currentTimeMillis() % MS_PER_MINUTE)
+                    value = System.currentTimeMillis() / MS_PER_MINUTE
                 }
             }
             val note = remember(profile, minuteTick, strings) {

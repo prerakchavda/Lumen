@@ -63,6 +63,7 @@ import com.seerflix.tv.core.model.SubtitleEdgeStyle
 import com.seerflix.tv.core.model.SubtitlePosition
 import com.seerflix.tv.core.model.SubtitleTextColor
 import com.seerflix.tv.core.network.SocketState
+import com.seerflix.tv.ui.components.EXTENDED_FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
@@ -107,7 +108,7 @@ fun SettingsScreen(
         )
     }
     LaunchedEffect(Unit) {
-        delay(80L)
+        delay(EXTENDED_FOCUS_SETTLE_MS)
         runCatching { firstFocus.requestFocus() }
     }
 

@@ -2,13 +2,14 @@ package com.seerflix.tv.core.data
 
 import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.LiveTvProgram
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 
 /**
  * Pure time-grid math and channel-surfing helpers for Live TV EPG & in-player channel switching.
  */
 object LiveTvEpgHelper {
 
-    const val HALF_HOUR_MS: Long = 30L * 60_000L
+    const val HALF_HOUR_MS: Long = 30L * MS_PER_MINUTE
     const val GRID_SLOTS: Int = 6 // 3 hours visible per page (6 × 30 min)
     const val GRID_WINDOW_MS: Long = HALF_HOUR_MS * GRID_SLOTS
 
@@ -337,7 +338,7 @@ object LiveTvEpgHelper {
     // ---- Reminders ----
 
     /** How long before a programme starts its reminder pops up. */
-    const val REMINDER_LEAD_MS: Long = 60_000L
+    const val REMINDER_LEAD_MS: Long = MS_PER_MINUTE
 
     /** Reminders whose programme starts within [leadMs] (or has started and not ended yet). */
     fun dueReminders(

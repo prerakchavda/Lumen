@@ -36,7 +36,9 @@ import com.seerflix.tv.core.data.DetailsSeedCache
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.diagnostics.DiagnosticsRepository
 import com.seerflix.tv.core.iptv.queueFor
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.MediaType
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.network.JellyfinSocketClient
@@ -509,7 +511,7 @@ private fun SeerflixNavGraph(
             when (event) {
                 is ServerEvent.Play -> {
                     if (!signedIn || event.itemIds.isEmpty()) return@collect
-                    val startMs = event.startPositionTicks / 10_000L
+                    val startMs = event.startPositionTicks / TICKS_PER_MS
                     val entries = event.itemIds.mapIndexed { idx, id ->
                         QueueEntry(
                             itemId = id,
@@ -575,7 +577,11 @@ private fun SeerflixNavGraph(
             if (route == Routes.PLAYER) return@collect
             runCatching {
                 navController.navigate(
-                    Routes.player(action.itemId, startMs = action.startPositionTicks / 10_000L, fromSyncPlay = true)
+                    Routes.player(
+                        action.itemId,
+                        startMs = action.startPositionTicks / TICKS_PER_MS,
+                        fromSyncPlay = true
+                    )
                 )
             }
         }
@@ -1088,7 +1094,7 @@ private fun SeerflixNavGraph(
                 return@LaunchedEffect
             }
             if (showScreensaver) return@LaunchedEffect
-            val timeoutMs = screensaverTimeoutMin * 60_000L
+            val timeoutMs = screensaverTimeoutMin * MS_PER_MINUTE
             // Only counts while Lumen is on screen; idle time is measured from the last key press.
             screensaverLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
                 while (true) {

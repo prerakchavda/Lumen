@@ -3,6 +3,7 @@ package com.seerflix.tv.core.player
 import android.util.Log
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.SyncPlayGroup
 import com.seerflix.tv.core.network.JellyfinApi
 import com.seerflix.tv.core.network.JellyfinCreateSyncPlayRequest
@@ -379,7 +380,7 @@ class SyncPlayManager @Inject constructor(
     companion object {
         private const val TAG = "LumenSyncPlay"
         private const val CLOCK_SAMPLES = 3
-        private const val CLOCK_RESYNC_MS = 60_000L
+        private const val CLOCK_RESYNC_MS = MS_PER_MINUTE
 
         /** Queue changes that mean "play a different item now"; others (shuffle, reorder) don't. */
         private val ITEM_CHANGE_REASONS = setOf("NewPlaylist", "SetCurrentItem", "NextItem", "PreviousItem")

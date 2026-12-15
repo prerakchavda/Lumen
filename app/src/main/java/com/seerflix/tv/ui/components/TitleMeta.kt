@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.seerflix.tv.core.model.MINUTES_PER_HOUR
+import com.seerflix.tv.core.model.TICKS_PER_MINUTE
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import java.util.Locale
@@ -40,12 +42,10 @@ fun formatTimeLeft(runtimeTicks: Long, positionTicks: Long): String? {
     if (runtimeTicks <= 0L || positionTicks <= 0L) return null
     val minutes = ((runtimeTicks - positionTicks) / TICKS_PER_MINUTE).toInt()
     if (minutes <= 0) return null
-    val h = minutes / 60
-    val m = minutes % 60
+    val h = minutes / MINUTES_PER_HOUR
+    val m = minutes % MINUTES_PER_HOUR
     return if (h > 0) "${h}h ${m}m" else "${m}m"
 }
-
-private const val TICKS_PER_MINUTE = 600_000_000L
 
 /**
  * "S2 E4" for any of the episode code spellings the app receives ("S2 • E4", "S2:E4", "S02E04",

@@ -75,6 +75,7 @@ import androidx.media3.ui.PlayerView
 import com.seerflix.tv.core.data.LiveTvEpgHelper
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.LiveTvChannel
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.player.LiveRecovery
 import com.seerflix.tv.core.player.PlayerTuning
@@ -98,7 +99,7 @@ fun MultiviewScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val nowMs by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
         while (true) {
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            delay(MS_PER_MINUTE - System.currentTimeMillis() % MS_PER_MINUTE)
             value = System.currentTimeMillis()
         }
     }

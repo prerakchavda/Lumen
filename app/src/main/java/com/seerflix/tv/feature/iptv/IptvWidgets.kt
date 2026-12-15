@@ -54,6 +54,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.seerflix.tv.core.iptv.IptvProgramme
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.formatPlaybackTime
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.TvTextFieldContainer
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -444,7 +447,7 @@ internal fun ConfirmDialog(
     val cancelFocus = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         LaunchedEffect(Unit) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { cancelFocus.requestFocus() }
         }
         Column(
@@ -511,7 +514,7 @@ internal fun Modifier.restoreFocus(key: String?): Modifier {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         if (restore.value == key) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { requester.requestFocus() }
             restore.value = null
         }
@@ -521,13 +524,7 @@ internal fun Modifier.restoreFocus(key: String?): Modifier {
 
 internal fun timeRange(p: IptvProgramme): String {
     val fmt = DateFormat.getTimeInstance(DateFormat.SHORT)
-    return "${fmt.format(Date(p.startEpochSec * 1000))} – ${fmt.format(Date(p.endEpochSec * 1000))}"
+    return "${fmt.format(Date(p.startEpochSec * MS_PER_SECOND))} – ${fmt.format(Date(p.endEpochSec * MS_PER_SECOND))}"
 }
 
-internal fun formatDuration(ms: Long): String {
-    val totalSec = (ms / 1000).coerceAtLeast(0)
-    val h = totalSec / 3600
-    val m = (totalSec % 3600) / 60
-    val s = totalSec % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
+internal fun formatDuration(ms: Long): String = formatPlaybackTime(ms, padMinutes = false)

@@ -36,6 +36,7 @@ import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.components.ContinueWatchingCard
 import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.components.Top10PosterCard
+import com.seerflix.tv.ui.components.rowArtwork
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -81,7 +82,7 @@ internal fun CatalogRowSection(
         snapshotFlow { rowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .distinctUntilChanged()
             .collectLatest { lastVisibleIdx ->
-                delay(80L)
+                delay(ARTWORK_PREFETCH_DELAY_MS)
                 val start = (lastVisibleIdx + 1).coerceAtLeast(0)
                 val end = (start + HORIZONTAL_PREFETCH_LOOKAHEAD).coerceAtMost(rowItems.size)
                 withContext(Dispatchers.Default) {
@@ -193,6 +194,7 @@ internal fun CatalogRowSection(
 
 /** ~one 1080p screen width of the narrowest (Netflix portrait) cards plus a partial one. */
 internal const val ROW_NESTED_PREFETCH_COUNT = 7
+internal const val ARTWORK_PREFETCH_DELAY_MS = 80L
 private const val HORIZONTAL_PREFETCH_LOOKAHEAD = 5
 
 /**
@@ -206,33 +208,7 @@ internal fun prefetchRowCardArtwork(
     style: RowStyle,
     item: UnifiedMediaItem
 ) {
-    val (url, widthDp, heightDp) = when (style) {
-        RowStyle.CONTINUE_WATCHING -> {
-            val w = if (spec.preset == UiPreset.APPLE_TV) 228f else 212f
-            Triple(item.backdropUrl ?: item.posterUrl, w, w * 9f / 16f)
-        }
-        RowStyle.TOP_10 -> when (spec.top10Style) {
-            com.seerflix.tv.ui.theme.Top10Style.CORNER_PILL_BADGE ->
-                Triple(item.backdropUrl ?: item.posterUrl, 232f, 232f * 9f / 16f)
-            com.seerflix.tv.ui.theme.Top10Style.SAPPHIRE_BADGE ->
-                Triple(item.posterUrl ?: item.backdropUrl, 146f, 219f)
-            com.seerflix.tv.ui.theme.Top10Style.OUTLINED_NUMERAL ->
-                Triple(
-                    item.posterUrl ?: item.backdropUrl,
-                    com.seerflix.tv.ui.components.TOP10_POSTER_WIDTH.value,
-                    com.seerflix.tv.ui.components.TOP10_POSTER_HEIGHT.value
-                )
-        }
-        else -> {
-            if (spec.cardStyle == com.seerflix.tv.ui.theme.CardPresentationStyle.WIDESCREEN_16_9) {
-                val w = com.seerflix.tv.ui.components.WIDESCREEN_CARD_WIDTH.value
-                Triple(item.backdropUrl ?: item.posterUrl, w, w * 9f / 16f)
-            } else {
-                val w = if (spec.preset == UiPreset.DISNEY_PLUS) 142f else 136f
-                Triple(item.posterUrl ?: item.backdropUrl, w, w * 1.5f)
-            }
-        }
-    }
+    val (url, widthDp, heightDp) = rowArtwork(spec, style, item)
     com.seerflix.tv.ui.components.prefetchSizedImage(
         context = context,
         url = url,

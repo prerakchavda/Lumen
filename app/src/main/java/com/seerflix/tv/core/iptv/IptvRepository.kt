@@ -1,6 +1,8 @@
 package com.seerflix.tv.core.iptv
 
 import android.content.Context
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.core.network.MediaClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -396,10 +398,10 @@ class IptvRepository internal constructor(
         }
 
     fun cachedNowAndNext(streamId: Long): List<IptvProgramme>? =
-        caches.nowNext.fresh(streamId, System.currentTimeMillis() / 1000)
+        caches.nowNext.fresh(streamId, System.currentTimeMillis() / MS_PER_SECOND)
 
     fun cachedGuide(streamId: Long): List<IptvProgramme>? =
-        caches.guide.fresh(streamId, System.currentTimeMillis() / 1000)
+        caches.guide.fresh(streamId, System.currentTimeMillis() / MS_PER_SECOND)
 
     suspend fun nowAndNext(streamId: Long): List<IptvProgramme> = listings(streamId, timeline = false)
 
@@ -408,11 +410,11 @@ class IptvRepository internal constructor(
     private suspend fun listings(streamId: Long, timeline: Boolean): List<IptvProgramme> {
         val snapshot = caches
         val cache = if (timeline) snapshot.guide else snapshot.nowNext
-        cache.fresh(streamId, System.currentTimeMillis() / 1000)?.let { return it }
+        cache.fresh(streamId, System.currentTimeMillis() / MS_PER_SECOND)?.let { return it }
         val account = currentAccount() ?: return emptyList()
         return epgLimiter.withPermit {
             if (snapshot !== caches) return@withPermit emptyList()
-            cache.fresh(streamId, System.currentTimeMillis() / 1000)?.let { return@withPermit it }
+            cache.fresh(streamId, System.currentTimeMillis() / MS_PER_SECOND)?.let { return@withPermit it }
             val shows = try {
                 if (timeline) {
                     client.shortEpg(account, streamId, limit = GUIDE_LIMIT)
@@ -426,7 +428,7 @@ class IptvRepository internal constructor(
                 return@withPermit emptyList()
             }
             if (snapshot !== caches) return@withPermit emptyList()
-            val now = System.currentTimeMillis() / 1000
+            val now = System.currentTimeMillis() / MS_PER_SECOND
             val upcoming = shows.filter { it.endEpochSec > now }
             snapshot.nowNext.put(streamId, now, upcoming)
             if (timeline) {
@@ -444,7 +446,7 @@ class IptvRepository internal constructor(
      * [IptvChannel.archiveDays] days, newest first. The show on air now is included (watch from start).
      */
     suspend fun catchup(channel: IptvChannel): List<IptvProgramme> {
-        val nowSec = System.currentTimeMillis() / 1000
+        val nowSec = System.currentTimeMillis() / MS_PER_SECOND
         val archive = caches.archive
         val all = archive.fresh(channel.streamId, nowSec) ?: run {
             val account = requireAccount()
@@ -459,8 +461,8 @@ class IptvRepository internal constructor(
     /** What the player opens to watch [programme] from the channel's catch-up archive. */
     fun catchupPlayable(channel: IptvChannel, programme: IptvProgramme): IptvPlayable {
         val start = programme.serverStart ?: java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
-            .format(java.util.Date(programme.startEpochSec * 1000))
-        val minutes = ((programme.endEpochSec - programme.startEpochSec + 59) / 60).toInt()
+            .format(java.util.Date(programme.startEpochSec * MS_PER_SECOND))
+        val minutes = ((programme.endEpochSec - programme.startEpochSec + SECONDS_PER_MINUTE - 1) / SECONDS_PER_MINUTE).toInt()
         return IptvPlayable(
             kind = IptvSection.LIVE,
             id = channel.streamId,
@@ -527,7 +529,7 @@ class IptvRepository internal constructor(
         private const val EPG_PARALLEL = 4
 
         /** A saved catalogue older than this is shown at once and refreshed in the background. */
-        private const val DISK_FRESH_MS = 6 * 60 * 60 * 1000L
+        private const val DISK_FRESH_MS = 6 * 60 * 60 * MS_PER_SECOND
 
         private val CATEGORY_LIST = ListSerializer(IptvCategory.serializer())
         private val CHANNEL_LIST = ListSerializer(IptvChannel.serializer())

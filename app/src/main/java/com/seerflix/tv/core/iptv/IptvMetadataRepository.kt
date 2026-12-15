@@ -1,6 +1,7 @@
 package com.seerflix.tv.core.iptv
 
 import com.seerflix.tv.core.data.MediaImageUrls
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.core.network.SeerrApi
 import com.seerflix.tv.core.network.SeerrCreditsDto
 import com.seerflix.tv.core.network.SeerrMediaResultDto
@@ -208,7 +209,7 @@ class IptvMetadataRepository @Inject constructor(
                 genre = detail.genre.meaningful() ?: dto.genres.joinToString(", ") { it.name }.meaningful(),
                 cast = detail.cast.meaningful() ?: castOf(dto.credits),
                 releaseDate = detail.releaseDate.meaningful() ?: dto.releaseDate.meaningful(),
-                durationSec = detail.durationSec ?: dto.runtime?.takeIf { it > 0 }?.let { it * 60L },
+                durationSec = detail.durationSec ?: dto.runtime?.takeIf { it > 0 }?.let { it * SECONDS_PER_MINUTE },
                 backdropUrl = detail.backdropUrl ?: MediaImageUrls.tmdbBackdrop(dto.backdropPath),
                 youtubeTrailer = detail.youtubeTrailer.meaningful() ?: trailerOf(dto.relatedVideos)
             )

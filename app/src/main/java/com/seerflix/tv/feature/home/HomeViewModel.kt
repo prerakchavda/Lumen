@@ -16,6 +16,7 @@ import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.LiveTvChannel
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.ReadyRequestAlert
 import com.seerflix.tv.core.model.RowStyle
@@ -1738,5 +1739,5 @@ class HomeViewModel @Inject constructor(
 
 private const val LIBRARY_CHANGE_DEBOUNCE_MS = 8_000L
 private const val USER_DATA_DEBOUNCE_MS = 3_000L
-private const val LIVE_TV_STALE_MS = 5 * 60_000L
-private const val TAB_FRESH_TTL_MS = 3 * 60_000L
+private const val LIVE_TV_STALE_MS = 5 * MS_PER_MINUTE
+private const val TAB_FRESH_TTL_MS = 3 * MS_PER_MINUTE

@@ -2,6 +2,7 @@ package com.seerflix.tv.core.data
 
 import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.MediaType
+import com.seerflix.tv.core.model.TICKS_PER_MINUTE
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.network.JellyfinItemDto
 import kotlinx.serialization.Serializable
@@ -308,7 +309,6 @@ object DiscoveryEngine {
     // Rows built from the library index (no network): what's already on the server.
     // ---------------------------------------------------------------------------------------
 
-    private const val TICKS_PER_MINUTE = 600_000_000L
     private const val DAY_MS = 86_400_000L
 
     private fun JellyfinItemDto.isTitle(): Boolean =

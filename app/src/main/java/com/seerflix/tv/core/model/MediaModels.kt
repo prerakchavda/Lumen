@@ -98,7 +98,7 @@ data class EpisodeSummary(
         }
 
     val runtimeMinutes: Int
-        get() = (runtimeTicks / 600_000_000L).toInt()
+        get() = (runtimeTicks / TICKS_PER_MINUTE).toInt()
 
     fun isUnreleased(today: LocalDate = LocalDate.now()): Boolean =
         !isAvailableInJellyfin && UpcomingDateFormatter.isFutureDate(airDate, today)
@@ -442,8 +442,8 @@ data class UnifiedMediaItem(
 
     val formattedRuntime: String?
         get() = runtimeMinutes?.takeIf { it > 0 }?.let { mins ->
-            val h = mins / 60
-            val m = mins % 60
+            val h = mins / MINUTES_PER_HOUR
+            val m = mins % MINUTES_PER_HOUR
             if (h > 0) "${h}h ${m}m" else "${m}m"
         }
 }

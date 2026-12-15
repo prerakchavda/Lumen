@@ -25,6 +25,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.SECONDS_PER_HOUR
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.core.model.SubtitleEdgeStyle
 import com.seerflix.tv.core.model.SubtitlePosition
 import com.seerflix.tv.core.model.SubtitleTextColor
@@ -68,170 +71,146 @@ object AssSubtitleParser {
     private val resetRegex = Regex("""\\r([^\\}]*)""")
     private val tagBlockRegex = Regex("""\{([^}]*)\}""")
 
+    private const val DEFAULT_FIELD_COUNT = 10
+    private const val DEFAULT_STYLE_INDEX = 3
+    private const val MAX_ALIGNMENT = 9
+
     fun parse(rawContent: String): List<AssCue> {
-        if (rawContent.isBlank()) return emptyList()
         val styles = mutableMapOf<String, AssStyleSpec>()
         val cues = mutableListOf<AssCue>()
-
         var section = ""
         var styleFormat = emptyList<String>()
         var eventFormat = emptyList<String>()
-
-        rawContent.lineSequence().forEach { rawLine ->
+        for (rawLine in rawContent.lineSequence()) {
             val line = rawLine.trim()
-            if (line.isEmpty() || line.startsWith(";")) return@forEach
-
-            if (line.startsWith("[") && line.endsWith("]")) {
-                section = line.lowercase()
-                return@forEach
-            }
-
-            when (section) {
-                "[v4+ styles]", "[v4 styles]" -> {
-                    when {
-                        line.startsWith("Format:", ignoreCase = true) -> {
-                            styleFormat = line.substringAfter(":")
-                                .split(",")
-                                .map { it.trim().lowercase() }
-                        }
-                        line.startsWith("Style:", ignoreCase = true) -> {
-                            val values = line.substringAfter(":").split(",").map { it.trim() }
-                            val nameIdx = styleFormat.indexOf("name").takeIf { it >= 0 } ?: 0
-                            val name = values.getOrNull(nameIdx)?.takeIf { it.isNotBlank() } ?: return@forEach
-                            val alignIdx = styleFormat.indexOf("alignment")
-                            val colorIdx = styleFormat.indexOf("primarycolour")
-                            val boldIdx = styleFormat.indexOf("bold")
-                            val italicIdx = styleFormat.indexOf("italic")
-
-                            styles[name] = AssStyleSpec(
-                                name = name,
-                                alignment = alignIdx.takeIf { it >= 0 }
-                                    ?.let { values.getOrNull(it)?.toIntOrNull() }
-                                    ?: 2,
-                                primaryColor = colorIdx.takeIf { it >= 0 }
-                                    ?.let { values.getOrNull(it)?.let(::parseAssColor) }
-                                    ?: Color.White,
-                                bold = boldIdx.takeIf { it >= 0 }
-                                    ?.let { values.getOrNull(it) == "-1" || values.getOrNull(it) == "1" }
-                                    ?: false,
-                                italic = italicIdx.takeIf { it >= 0 }
-                                    ?.let { values.getOrNull(it) == "-1" || values.getOrNull(it) == "1" }
-                                    ?: false
-                            )
-                        }
-                    }
+            when {
+                line.isEmpty() || line.startsWith(";") -> continue
+                line.startsWith("[") && line.endsWith("]") -> section = line.lowercase()
+                section == "[v4+ styles]" || section == "[v4 styles]" -> when {
+                    line.startsWith("Format:", ignoreCase = true) -> styleFormat = readFormat(line)
+                    line.startsWith("Style:", ignoreCase = true) ->
+                        readStyle(line, styleFormat)?.let { styles[it.name] = it }
                 }
-                "[events]" -> {
-                    when {
-                        line.startsWith("Format:", ignoreCase = true) -> {
-                            eventFormat = line.substringAfter(":")
-                                .split(",")
-                                .map { it.trim().lowercase() }
-                        }
-                        line.startsWith("Dialogue:", ignoreCase = true) -> {
-                            val fieldCount = if (eventFormat.isNotEmpty()) eventFormat.size else 10
-                            val values = line.substringAfter(":").trimStart().split(",", limit = fieldCount)
-                            val startIdx = eventFormat.indexOf("start").takeIf { it >= 0 } ?: 1
-                            val endIdx = eventFormat.indexOf("end").takeIf { it >= 0 } ?: 2
-                            val styleIdx = eventFormat.indexOf("style").takeIf { it >= 0 } ?: 3
-                            val textIdx = eventFormat.indexOf("text").takeIf { it >= 0 } ?: (fieldCount - 1)
-
-                            val startMs = parseTimestampMs(values.getOrNull(startIdx).orEmpty()) ?: return@forEach
-                            val endMs = parseTimestampMs(values.getOrNull(endIdx).orEmpty()) ?: return@forEach
-                            if (endMs <= startMs) return@forEach
-
-                            val styleName = values.getOrNull(styleIdx)?.trim().orEmpty()
-                            val styleSpec = styles[styleName] ?: AssStyleSpec(name = styleName)
-                            val rawText = values.getOrNull(textIdx).orEmpty()
-
-                            var alignment = styleSpec.alignment
-                            var color = styleSpec.primaryColor
-                            var usesDefaultColor = styleSpec.primaryColor == Color.White
-                            var isBold = styleSpec.bold
-                            var isItalic = styleSpec.italic
-                            var drawingMode = false
-
-                            // Parse sequentially so inline overrides ({\i1}word{\i0}) only apply to
-                            // their span and \p1..\pN vector drawing commands are dropped instead of
-                            // rendering coordinate strings on screen.
-                            val parsedSpans = mutableListOf<AssTextSpan>()
-                            var cursor = 0
-                            tagBlockRegex.findAll(rawText).forEach { match ->
-                                if (match.range.first > cursor && !drawingMode) {
-                                    val segment = unescapeAssText(rawText.substring(cursor, match.range.first))
-                                    if (segment.isNotEmpty()) {
-                                        parsedSpans += AssTextSpan(
-                                            text = segment,
-                                            color = color,
-                                            isBold = isBold,
-                                            isItalic = isItalic,
-                                            usesDefaultColor = usesDefaultColor
-                                        )
-                                    }
-                                }
-                                val block = match.groupValues[1]
-                                resetRegex.find(block)?.let { resetMatch ->
-                                    val resetName = resetMatch.groupValues[1].trim()
-                                    val target = styles[resetName] ?: styleSpec
-                                    color = target.primaryColor
-                                    usesDefaultColor = target.primaryColor == Color.White
-                                    isBold = target.bold
-                                    isItalic = target.italic
-                                }
-                                alignmentRegex.find(block)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
-                                    alignment = it
-                                }
-                                colorRegex.find(block)?.groupValues?.getOrNull(1)?.let { hex ->
-                                    parseAssColor("&H$hex&")?.let { parsed ->
-                                        color = parsed
-                                        usesDefaultColor = false
-                                    }
-                                }
-                                boldRegex.find(block)?.groupValues?.getOrNull(1)?.let {
-                                    isBold = it == "1"
-                                }
-                                italicRegex.find(block)?.groupValues?.getOrNull(1)?.let {
-                                    isItalic = it == "1"
-                                }
-                                drawingRegex.find(block)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { p ->
-                                    drawingMode = p > 0
-                                }
-                                cursor = match.range.last + 1
-                            }
-                            if (cursor < rawText.length && !drawingMode) {
-                                val tail = unescapeAssText(rawText.substring(cursor))
-                                if (tail.isNotEmpty()) {
-                                    parsedSpans += AssTextSpan(
-                                        text = tail,
-                                        color = color,
-                                        isBold = isBold,
-                                        isItalic = isItalic,
-                                        usesDefaultColor = usesDefaultColor
-                                    )
-                                }
-                            }
-
-                            val trimmedSpans = trimSpans(parsedSpans)
-                            val cleanText = trimmedSpans.joinToString("") { it.text }.trim()
-                            if (cleanText.isNotEmpty()) {
-                                val firstSpan = trimmedSpans.first()
-                                cues += AssCue(
-                                    startMs = startMs,
-                                    endMs = endMs,
-                                    text = cleanText,
-                                    alignment = alignment.coerceIn(1, 9),
-                                    primaryColor = firstSpan.color,
-                                    isBold = firstSpan.isBold,
-                                    isItalic = firstSpan.isItalic,
-                                    spans = trimmedSpans
-                                )
-                            }
-                        }
-                    }
+                section == "[events]" -> when {
+                    line.startsWith("Format:", ignoreCase = true) -> eventFormat = readFormat(line)
+                    line.startsWith("Dialogue:", ignoreCase = true) ->
+                        readDialogue(line, eventFormat, styles)?.let(cues::add)
                 }
             }
         }
         return cues.sortedBy { it.startMs }
+    }
+
+    private fun readFormat(line: String) = line.substringAfter(":").split(",").map { it.trim().lowercase() }
+
+    private fun readStyle(line: String, format: List<String>): AssStyleSpec? {
+        val values = line.substringAfter(":").split(",").map { it.trim() }
+        fun field(key: String) = values.getOrNull(format.indexOf(key))
+        fun enabled(key: String) = when (field(key)) {
+            "-1", "1" -> true
+            else -> false
+        }
+        val name = values.getOrNull(format.indexOf("name").coerceAtLeast(0))?.takeIf { it.isNotBlank() }
+        return name?.let {
+            AssStyleSpec(
+                name = it,
+                alignment = field("alignment")?.toIntOrNull() ?: 2,
+                primaryColor = field("primarycolour")?.let(::parseAssColor) ?: Color.White,
+                bold = enabled("bold"),
+                italic = enabled("italic")
+            )
+        }
+    }
+
+    private fun readDialogue(
+        line: String,
+        format: List<String>,
+        styles: Map<String, AssStyleSpec>
+    ): AssCue? {
+        // Limit splitting to preserve commas in the final text field.
+        val count = format.size.takeIf { it > 0 } ?: DEFAULT_FIELD_COUNT
+        val values = line.substringAfter(":").trimStart().split(",", limit = count)
+        fun field(key: String, fallback: Int): String {
+            val index = format.indexOf(key).takeIf { it >= 0 } ?: fallback
+            return values.getOrNull(index).orEmpty()
+        }
+
+        val start = parseTimestampMs(field("start", 1))
+        val end = parseTimestampMs(field("end", 2))
+        if (start == null || end == null || end <= start) return null
+        val name = field("style", DEFAULT_STYLE_INDEX).trim()
+        val style = styles[name] ?: AssStyleSpec(name = name)
+        return Dialogue(style, styles).cue(field("text", count - 1), start, end)
+    }
+
+    private class Dialogue(
+        private val base: AssStyleSpec,
+        private val styles: Map<String, AssStyleSpec>
+    ) {
+        private var alignment = base.alignment
+        private var color = base.primaryColor
+        private var defaultColor = color == Color.White
+        private var bold = base.bold
+        private var italic = base.italic
+        private var drawing = false
+        private val spans = mutableListOf<AssTextSpan>()
+
+        fun cue(text: String, start: Long, end: Long): AssCue? {
+            var cursor = 0
+            tagBlockRegex.findAll(text).forEach { match ->
+                append(text, cursor, match.range.first)
+                applyTags(match.groupValues[1])
+                cursor = match.range.last + 1
+            }
+            append(text, cursor, text.length)
+            val trimmed = trimSpans(spans)
+            val cleanText = trimmed.joinToString("") { it.text }.trim()
+            if (cleanText.isEmpty()) return null
+            val first = trimmed.first()
+            return AssCue(
+                startMs = start,
+                endMs = end,
+                text = cleanText,
+                alignment = alignment.coerceIn(1, MAX_ALIGNMENT),
+                primaryColor = first.color,
+                isBold = first.isBold,
+                isItalic = first.isItalic,
+                spans = trimmed
+            )
+        }
+
+        private fun append(text: String, start: Int, end: Int) {
+            if (drawing || start >= end) return
+            val segment = unescapeAssText(text.substring(start, end))
+            if (segment.isNotEmpty()) {
+                spans += AssTextSpan(
+                    text = segment,
+                    color = color,
+                    isBold = bold,
+                    isItalic = italic,
+                    usesDefaultColor = defaultColor
+                )
+            }
+        }
+
+        private fun applyTags(block: String) {
+            fun Regex.argument() = find(block)?.groupValues?.getOrNull(1)
+            resetRegex.argument()?.let {
+                val target = styles[it.trim()] ?: base
+                color = target.primaryColor
+                defaultColor = color == Color.White
+                bold = target.bold
+                italic = target.italic
+            }
+            alignmentRegex.argument()?.toIntOrNull()?.let { alignment = it }
+            colorRegex.argument()?.let { parseAssColor("&H$it&") }?.let {
+                color = it
+                defaultColor = false
+            }
+            boldRegex.argument()?.let { bold = it == "1" }
+            italicRegex.argument()?.let { italic = it == "1" }
+            drawingRegex.argument()?.toIntOrNull()?.let { drawing = it > 0 }
+        }
     }
 
     private fun unescapeAssText(segment: String): String =
@@ -263,33 +242,44 @@ object AssSubtitleParser {
         return list
     }
 
+    private const val TIMESTAMP_FIELDS = 3
+    private const val MS_PER_CENTISECOND = 10L
+
     fun parseTimestampMs(raw: String): Long? {
-        val trimmed = raw.trim()
-        val parts = trimmed.split(":")
-        if (parts.size != 3) return null
-        val hours = parts[0].toLongOrNull() ?: return null
-        val minutes = parts[1].toLongOrNull() ?: return null
+        val parts = raw.trim().split(":")
+        if (parts.size != TIMESTAMP_FIELDS) return null
+        val hours = parts[0].toLongOrNull()
+        val minutes = parts[1].toLongOrNull()
         val secParts = parts[2].split(".")
-        val seconds = secParts.getOrNull(0)?.toLongOrNull() ?: return null
+        val seconds = secParts.first().toLongOrNull()
+        if (hours == null || minutes == null || seconds == null) return null
         val centisRaw = secParts.getOrNull(1).orEmpty().padEnd(2, '0').take(2)
         val centis = centisRaw.toLongOrNull() ?: 0L
-        return (hours * 3600L + minutes * 60L + seconds) * 1000L + centis * 10L
+        val totalSeconds = hours * SECONDS_PER_HOUR + minutes * SECONDS_PER_MINUTE + seconds
+        return totalSeconds * MS_PER_SECOND + centis * MS_PER_CENTISECOND
     }
+
+    private const val RGB_DIGITS = 6
+    private const val ARGB_DIGITS = 8
+    private const val HEX_RADIX = 16
+    private const val ALPHA_CHANNEL = 3
 
     fun parseAssColor(raw: String): Color? {
         val cleaned = raw.trim()
             .removePrefix("&H")
             .removePrefix("&h")
             .removeSuffix("&")
-            .padStart(6, '0')
-        val value = cleaned.toLongOrNull(16) ?: return null
-        // ASS colors are &HAABBGGRR (00 alpha = opaque, FF alpha = transparent)
-        val b = ((value shr 16) and 0xFF).toInt()
-        val g = ((value shr 8) and 0xFF).toInt()
-        val r = (value and 0xFF).toInt()
-        val aByte = if (cleaned.length >= 8) ((value shr 24) and 0xFF).toInt() else 0
-        val alpha = 255 - aByte
-        return Color(red = r, green = g, blue = b, alpha = alpha.coerceIn(0, 255))
+            .padStart(RGB_DIGITS, '0')
+        val value = cleaned.toLongOrNull(HEX_RADIX) ?: return null
+        // ASS stores AABBGGRR with inverted alpha.
+        fun channel(index: Int) = (value shr (index * Byte.SIZE_BITS)).toUByte().toInt()
+        val transparency = if (cleaned.length >= ARGB_DIGITS) channel(ALPHA_CHANNEL) else 0
+        return Color(
+            red = channel(0),
+            green = channel(1),
+            blue = channel(2),
+            alpha = UByte.MAX_VALUE.toInt() - transparency
+        )
     }
 }
 
@@ -406,6 +396,25 @@ fun AssSubtitleOverlay(
     )
 }
 
+private data class SubtitleSlot(
+    val box: Alignment,
+    val horizontal: Alignment.Horizontal,
+    val text: TextAlign
+)
+
+// ASS alignment follows numeric keypad order, starting at the bottom left.
+private val subtitleSlots = listOf(
+    SubtitleSlot(Alignment.BottomStart, Alignment.Start, TextAlign.Start),
+    SubtitleSlot(Alignment.BottomCenter, Alignment.CenterHorizontally, TextAlign.Center),
+    SubtitleSlot(Alignment.BottomEnd, Alignment.End, TextAlign.End),
+    SubtitleSlot(Alignment.CenterStart, Alignment.Start, TextAlign.Start),
+    SubtitleSlot(Alignment.Center, Alignment.CenterHorizontally, TextAlign.Center),
+    SubtitleSlot(Alignment.CenterEnd, Alignment.End, TextAlign.End),
+    SubtitleSlot(Alignment.TopStart, Alignment.Start, TextAlign.Start),
+    SubtitleSlot(Alignment.TopCenter, Alignment.CenterHorizontally, TextAlign.Center),
+    SubtitleSlot(Alignment.TopEnd, Alignment.End, TextAlign.End)
+)
+
 /**
  * Renders already-resolved active cues (see [AssCueIndex]), stacking simultaneous cues that share
  * an alignment (`\an1`..`\an9`) cleanly in a [Column] instead of overlapping on identical pixels.
@@ -428,7 +437,7 @@ fun AssActiveCuesOverlay(
         SubtitlePosition.HIGH -> 132.dp
     }
     val defaultUserColor = Color(textColor.argb)
-    val grouped = remember(activeCues) { activeCues.groupBy { it.alignment.coerceIn(1, 9) } }
+    val grouped = remember(activeCues) { activeCues.groupBy { it.alignment.coerceIn(1, subtitleSlots.size) } }
 
     Box(
         modifier = modifier
@@ -436,37 +445,16 @@ fun AssActiveCuesOverlay(
             .padding(start = 48.dp, end = 48.dp, top = 36.dp, bottom = bottomPadding)
     ) {
         grouped.forEach { (alignCode, cuesForSlot) ->
-            val boxAlignment = when (alignCode) {
-                1 -> Alignment.BottomStart
-                2 -> Alignment.BottomCenter
-                3 -> Alignment.BottomEnd
-                4 -> Alignment.CenterStart
-                5 -> Alignment.Center
-                6 -> Alignment.CenterEnd
-                7 -> Alignment.TopStart
-                8 -> Alignment.TopCenter
-                9 -> Alignment.TopEnd
-                else -> Alignment.BottomCenter
-            }
-            val horizontalAlign = when (alignCode) {
-                1, 4, 7 -> Alignment.Start
-                3, 6, 9 -> Alignment.End
-                else -> Alignment.CenterHorizontally
-            }
-            val textAlign = when (alignCode) {
-                1, 4, 7 -> TextAlign.Start
-                3, 6, 9 -> TextAlign.End
-                else -> TextAlign.Center
-            }
+            val slot = subtitleSlots[alignCode - 1]
             Column(
-                modifier = Modifier.align(boxAlignment),
-                horizontalAlignment = horizontalAlign,
+                modifier = Modifier.align(slot.box),
+                horizontalAlignment = slot.horizontal,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 cuesForSlot.forEach { cue ->
                     AssCueText(
                         cue = cue,
-                        textAlign = textAlign,
+                        textAlign = slot.text,
                         fontScale = fontScale,
                         backgroundAlpha = backgroundAlpha,
                         defaultUserColor = defaultUserColor,

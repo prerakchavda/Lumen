@@ -58,6 +58,9 @@ import com.seerflix.tv.core.iptv.IptvMovieDetail
 import com.seerflix.tv.core.iptv.IptvResumeEntry
 import com.seerflix.tv.core.iptv.IptvSeriesDetail
 import com.seerflix.tv.core.iptv.orderedEpisodes
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
+import com.seerflix.tv.ui.components.VIDEO_ASPECT_RATIO
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
@@ -84,7 +87,7 @@ internal fun MovieDetailDialog(
     }
     FullScreenDialog(onDismiss) {
         LaunchedEffect(Unit) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { playFocus.requestFocus() }
         }
         Backdrop(detail.backdropUrl ?: detail.movie.posterUrl)
@@ -148,7 +151,7 @@ internal fun MovieDetailDialog(
                     }
                     detail.durationSec?.takeIf { it > 0L }?.let {
                         TechBadge(
-                            text = formatDuration(it * 1000L),
+                            text = formatDuration(it * MS_PER_SECOND),
                             background = TiviPalette.cardElevated,
                             textColor = TiviPalette.textPrimary
                         )
@@ -309,7 +312,7 @@ internal fun SeriesDetailDialog(
     }
     FullScreenDialog(onDismiss) {
         LaunchedEffect(loading) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { firstFocus.requestFocus() }
         }
         Backdrop(detail.series.backdropUrl ?: detail.series.coverUrl)
@@ -521,7 +524,7 @@ private fun EpisodeGlassRow(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .width(164.dp)
-                .aspectRatio(16f / 9f)
+                .aspectRatio(VIDEO_ASPECT_RATIO)
                 .clip(thumbShape)
                 .background(TiviPalette.cardSurface)
                 .border(1.dp, if (focused) colors.accent.copy(alpha = 0.6f) else TiviPalette.hairline, thumbShape)
@@ -606,7 +609,7 @@ private fun EpisodeGlassRow(
                 )
                 episode.durationSec?.takeIf { it > 0L }?.let {
                     TechBadge(
-                        text = formatDuration(it * 1000L),
+                        text = formatDuration(it * MS_PER_SECOND),
                         background = if (focused) colors.accent.copy(alpha = 0.2f) else TiviPalette.cardElevated,
                         textColor = if (focused) TiviPalette.textPrimary else TiviPalette.textSecondary,
                         borderColor = if (focused) colors.accent.copy(alpha = 0.45f) else TiviPalette.hairline

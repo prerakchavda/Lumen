@@ -2,6 +2,7 @@ package com.seerflix.tv.core.player
 
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.model.WatchTimeRules
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +41,7 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
     /** Minutes left today under the daily limit, or null without one. */
     val minutesLeftToday: Long?
         get() = if (limitMinutes > 0) {
-            ((limitMinutes * 60_000L - usedMs).coerceAtLeast(0L) + 59_999L) / 60_000L
+            ((limitMinutes * MS_PER_MINUTE - usedMs).coerceAtLeast(0L) + MS_PER_MINUTE - 1) / MS_PER_MINUTE
         } else {
             null
         }
@@ -57,7 +58,7 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
         if (warned || !hasRules) return null
         val bonusLeftMs = bonusUntilMs - System.currentTimeMillis()
         val left = if (bonusLeftMs > 0L) {
-            (bonusLeftMs + 59_999L) / 60_000L
+            (bonusLeftMs + MS_PER_MINUTE - 1) / MS_PER_MINUTE
         } else {
             WatchTimeRules.minutesUntilBlock(limitMinutes, bedtimeHour, usedMs, now) ?: return null
         }
@@ -103,7 +104,7 @@ class WatchTimeTracker(private val authRepository: AuthRepository) {
             pendingMs += elapsedMs
         }
         val block = blockNow(now)
-        if (pendingMs >= 60_000L || block != null) flush()
+        if (pendingMs >= MS_PER_MINUTE || block != null) flush()
         return block
     }
 

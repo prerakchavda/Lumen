@@ -6,6 +6,7 @@ import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.RelatedVideoItem
 import com.seerflix.tv.core.model.SeasonSummary
 import com.seerflix.tv.core.model.ServerScopedId
+import com.seerflix.tv.core.model.TICKS_PER_MINUTE
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.network.JellyfinItemDto
 import com.seerflix.tv.core.network.JellyfinServers
@@ -131,7 +132,7 @@ internal class CatalogItemMapper(
             overview = dto.overview.orEmpty(),
             tagline = dto.taglines.firstOrNull(),
             releaseYear = dto.productionYear?.toString(),
-            runtimeMinutes = dto.runTimeTicks?.let { (it / 600_000_000L).toInt() },
+            runtimeMinutes = dto.runTimeTicks?.let { (it / TICKS_PER_MINUTE).toInt() },
             maturityRating = dto.officialRating?.takeIf { it.isNotBlank() } ?: parentSeries?.officialRating,
             voteAverage = dto.communityRating,
             genres = dto.genres.ifEmpty { parentSeries?.genres.orEmpty() },
@@ -253,7 +254,7 @@ internal class CatalogItemMapper(
             isTheatricalOnly = isTheatricalOnly,
             collectionId = collection?.id,
             collectionName = collection?.name,
-            runtimeMinutes = seerr.runtime ?: jf?.runTimeTicks?.let { (it / 600_000_000L).toInt() },
+            runtimeMinutes = seerr.runtime ?: jf?.runTimeTicks?.let { (it / TICKS_PER_MINUTE).toInt() },
             maturityRating = jf?.officialRating ?: seerr.certification(),
             voteAverage = seerr.voteAverage,
             genres = seerr.genres.map { it.name },

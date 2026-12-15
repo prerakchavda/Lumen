@@ -2,6 +2,7 @@ package com.seerflix.tv.core.data
 
 import android.util.Log
 import com.seerflix.tv.BuildConfig
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.network.TraktApi
@@ -59,8 +60,8 @@ class TraktAccount internal constructor(
     /** Step 2: waits (polling at Trakt's pace) until the code is approved, denied or expires. */
     suspend fun awaitSignIn(userId: String, code: TraktDeviceCodeDto): SignInResult {
         val api = api ?: return SignInResult.Failed("Trakt isn't set up in this build")
-        var intervalMs = code.interval.coerceAtLeast(1) * 1000L
-        val deadline = clock() + code.expiresIn * 1000L
+        var intervalMs = code.interval.coerceAtLeast(1) * MS_PER_SECOND
+        val deadline = clock() + code.expiresIn * MS_PER_SECOND
         while (clock() < deadline) {
             delay(intervalMs)
             val response = runCatchingCancellable {
@@ -162,7 +163,7 @@ class TraktAccount internal constructor(
 
     private suspend fun validToken(userId: String): TraktTokenDto? = refreshLock.withLock {
         val token = prefs.getTraktToken(userId) ?: return@withLock null
-        if (!token.isExpired(clock() / 1000)) return@withLock token
+        if (!token.isExpired(clock() / MS_PER_SECOND)) return@withLock token
         val refreshed = runCatchingCancellable {
             api!!.refreshToken(TraktRefreshRequest(token.refreshToken, clientId, clientSecret))
         }.getOrNull()?.withCreatedAt(clock())
@@ -175,10 +176,10 @@ class TraktAccount internal constructor(
     }
 
     private fun TraktTokenDto.withCreatedAt(nowMs: Long) =
-        if (createdAt > 0) this else copy(createdAt = nowMs / 1000)
+        if (createdAt > 0) this else copy(createdAt = nowMs / MS_PER_SECOND)
 
     companion object {
         private const val TAG = "TraktAccount"
-        private const val CACHE_MS = 4L * 60 * 60 * 1000
+        private const val CACHE_MS = 4L * 60 * 60 * MS_PER_SECOND
     }
 }

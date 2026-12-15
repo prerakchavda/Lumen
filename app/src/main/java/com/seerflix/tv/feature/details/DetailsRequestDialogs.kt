@@ -57,6 +57,7 @@ import com.seerflix.tv.core.model.ArrServerOption
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.UnifiedMediaItem
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
@@ -345,7 +346,7 @@ internal fun RequestQualityModal(
 
             val sendRequestFocusRequester = remember { FocusRequester() }
             LaunchedEffect(Unit) {
-                delay(60L)
+                delay(FOCUS_SETTLE_MS)
                 runCatching { sendRequestFocusRequester.requestFocus() }
             }
 
@@ -481,7 +482,7 @@ internal fun ReportIssueModal(
     var message by remember { mutableStateOf("") }
     val submitIssueFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { submitIssueFocusRequester.requestFocus() }
     }
 

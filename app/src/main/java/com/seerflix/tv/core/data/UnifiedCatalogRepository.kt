@@ -27,6 +27,7 @@ import com.seerflix.tv.core.model.SeasonSummary
 import com.seerflix.tv.core.model.SeerrIssueSummary
 import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.ServerScopedId
+import com.seerflix.tv.core.model.TICKS_PER_MINUTE
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
@@ -964,7 +965,7 @@ class UnifiedCatalogRepository @Inject constructor(
             } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
                 val quickShows = allLibraryItems.filter { dto ->
                     dto.type.equals("Series", ignoreCase = true) &&
-                        (dto.runTimeTicks ?: 0L) in 1L..(35L * 600_000_000L) &&
+                        (dto.runTimeTicks ?: 0L) in 1L..(35L * TICKS_PER_MINUTE) &&
                         dto.allowedFor(activeProfile)
                 }.take(20)
                 gateway.withOverviews(
@@ -1492,13 +1493,12 @@ class UnifiedCatalogRepository @Inject constructor(
             )
         }
 
-        val decorated = decorateNetflixBadges(
-            rows = rows,
+        val decorated = CatalogBadges(
             top10Movies = top10MoviesNow,
             top10Tv = top10TvNow,
             latestItems = latest,
             airingThisWeek = airingThisWeek
-        )
+        ).decorate(rows)
         val polished = DiscoveryEngine.dedupeAcrossRows(DiscoveryEngine.filterDisliked(decorated, taste))
         applyRowCustomizationAndParentalFilters(polished, activeProfile, taste.rowOpens)
     }
@@ -1762,13 +1762,12 @@ class UnifiedCatalogRepository @Inject constructor(
                 add(CatalogRow("np_latest", "Just Added to Your Server", RowStyle.POSTER, latest))
             }
         }
-        val decorated = decorateNetflixBadges(
-            rows = rows,
+        val decorated = CatalogBadges(
             top10Movies = moviesNow,
             top10Tv = tvNow,
             latestItems = latest,
             airingThisWeek = airingThisWeek
-        )
+        ).decorate(rows)
         applyRowCustomizationAndParentalFilters(decorated, activeProfile)
     }
 
@@ -2449,63 +2448,6 @@ class UnifiedCatalogRepository @Inject constructor(
         return collected.take(CURATED_ROW_SIZE)
     }
 
-    private fun decorateNetflixBadges(
-        rows: List<CatalogRow>,
-        top10Movies: List<UnifiedMediaItem>,
-        top10Tv: List<UnifiedMediaItem>,
-        latestItems: List<UnifiedMediaItem>,
-        airingThisWeek: List<UnifiedMediaItem>
-    ): List<CatalogRow> {
-        val top10MovieTmdb = top10Movies.mapNotNull { it.tmdbId }.toSet()
-        val top10TvTmdb = top10Tv.mapNotNull { it.tmdbId }.toSet()
-
-        fun UnifiedMediaItem.matchKeys(): List<String> = buildList(2) {
-            tmdbId?.let { add("${mediaType.name}_$it") }
-            jellyfinId?.let { add("jf_$it") }
-        }
-
-        val serverLatest = latestItems.filter { it.isPlayable }
-        val newEpisodeKeys = airingThisWeek
-            .filter { it.isPlayable }
-            .flatMapTo(HashSet()) { it.matchKeys() }
-        val newSeasonKeys = buildSet {
-            serverLatest.filter { it.mediaType == MediaType.SERIES }.forEach { addAll(it.matchKeys()) }
-        }
-        val recentlyAddedKeys = buildSet {
-            serverLatest.filter { it.mediaType == MediaType.MOVIE }.forEach { addAll(it.matchKeys()) }
-        }
-
-        return rows.map { row ->
-            if (row.style == RowStyle.CONTINUE_WATCHING) return@map row
-            row.copy(
-                items = row.items.map { item ->
-                    if (item.boxSetId != null) return@map item
-                    val inTop10 = when (item.mediaType) {
-                        MediaType.MOVIE -> item.tmdbId != null && item.tmdbId in top10MovieTmdb
-                        MediaType.SERIES -> item.tmdbId != null && item.tmdbId in top10TvTmdb
-                        MediaType.EPISODE -> false
-                    }
-                    val badge = if (!item.upcomingBadgeLabel.isNullOrBlank()) {
-                        item.netflixBadgeLabel
-                    } else {
-                        val keys = item.matchKeys()
-                        when {
-                            keys.any { it in newEpisodeKeys } -> "New Episode"
-                            keys.any { it in newSeasonKeys } -> "New Season"
-                            keys.any { it in recentlyAddedKeys } -> "Recently Added"
-                            else -> item.netflixBadgeLabel
-                        }
-                    }
-                    if (inTop10 == item.isTop10 && badge == item.netflixBadgeLabel) {
-                        item
-                    } else {
-                        item.copy(isTop10 = inTop10, netflixBadgeLabel = badge)
-                    }
-                }
-            )
-        }
-    }
-
     private fun regionTodaySuffix(region: String): String = when (region.uppercase(java.util.Locale.US)) {
         "US" -> "in the U.S. Today"
         "GB", "UK" -> "in the UK Today"
@@ -2739,7 +2681,7 @@ class UnifiedCatalogRepository @Inject constructor(
                         name = extra.name,
                         overview = extra.overview.orEmpty(),
                         extraType = extra.extraType,
-                        runtimeMinutes = extra.runTimeTicks?.let { (it / 600_000_000L).toInt() },
+                        runtimeMinutes = extra.runTimeTicks?.let { (it / TICKS_PER_MINUTE).toInt() },
                         thumbnailUrl = primaryImage(jfBaseUrl, extra.id, 480)
                     )
                 }

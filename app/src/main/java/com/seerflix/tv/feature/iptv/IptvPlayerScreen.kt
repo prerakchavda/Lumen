@@ -61,6 +61,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.player.BufferingWatchdog
+import com.seerflix.tv.core.player.FAST_SEEK_STEP_MS
+import com.seerflix.tv.core.player.MAX_SEEK_STEP_MS
+import com.seerflix.tv.core.player.SEEK_STEP_MS
 import com.seerflix.tv.core.player.StablePlaybackEffect
 import com.seerflix.tv.core.player.WatchTimeEffect
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -679,9 +682,9 @@ private fun digitKey(key: Key): Char? = when (key) {
 
 /** Hold to seek faster: 10 s, then 30 s, then a minute per step. */
 private fun seekStep(repeatCount: Int): Long = when {
-    repeatCount > 20 -> 60_000L
-    repeatCount > 6 -> 30_000L
-    else -> 10_000L
+    repeatCount > 20 -> MAX_SEEK_STEP_MS
+    repeatCount > 6 -> FAST_SEEK_STEP_MS
+    else -> SEEK_STEP_MS
 }
 
 private fun resolutionBadge(width: Int, height: Int): String = when {

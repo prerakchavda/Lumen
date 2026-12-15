@@ -7,7 +7,9 @@ import androidx.tvprovider.media.tv.Channel
 import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.MediaType
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -233,7 +235,7 @@ class TvChannelSyncManager @Inject constructor(
             // sync pushed weeks-old titles above other apps' fresh ones and lost our own order.
             val engagedAt = item.lastPlayedMs?.takeIf { it > 0L }
                 ?: existingRowId?.let { engagementByRowId[it] }
-                ?: (now - index * 60_000L)
+                ?: (now - index * MS_PER_MINUTE)
             val program = buildWatchNextProgram(item, engagedAt) ?: return@forEachIndexed
             if (existingRowId != null) {
                 resolver.update(
@@ -407,8 +409,8 @@ class TvChannelSyncManager @Inject constructor(
                 builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
             }
             if (item.runtimeTicks > 0L) {
-                builder.setDurationMillis((item.runtimeTicks / 10_000L).toInt())
-                builder.setLastPlaybackPositionMillis((item.resumePositionTicks / 10_000L).toInt())
+                builder.setDurationMillis((item.runtimeTicks / TICKS_PER_MS).toInt())
+                builder.setLastPlaybackPositionMillis((item.resumePositionTicks / TICKS_PER_MS).toInt())
             }
             return builder.build()
         }

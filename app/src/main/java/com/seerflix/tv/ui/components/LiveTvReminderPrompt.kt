@@ -44,6 +44,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import com.seerflix.tv.core.data.LiveTvEpgHelper
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.LiveTvReminder
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
@@ -138,7 +139,7 @@ internal fun LiveTvReminderCard(
                         tint = colors.accent,
                         modifier = Modifier.size(18.dp)
                     )
-                    val minutes = ((reminder.startMs - nowMs) / 60_000L).toInt()
+                    val minutes = ((reminder.startMs - nowMs) / MS_PER_MINUTE).toInt()
                     Text(
                         text = if (minutes >= 1) {
                             strings.liveStartsIn.format(
@@ -220,4 +221,4 @@ private fun ReminderButton(label: String, primary: Boolean, onClick: () -> Unit,
 }
 
 private const val REMINDER_TICK_MS = 15_000L
-private const val AUTO_DISMISS_MS = 60_000L
+private const val AUTO_DISMISS_MS = MS_PER_MINUTE

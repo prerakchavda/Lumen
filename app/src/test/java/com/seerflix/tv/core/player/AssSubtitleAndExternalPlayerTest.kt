@@ -14,6 +14,27 @@ import org.junit.Test
 class AssSubtitleAndExternalPlayerTest {
 
     @Test
+    fun customFieldOrderPreservesCommasAndResetsInlineStyles() {
+        val cues = AssSubtitleParser.parse(
+            """
+            [V4+ Styles]
+            Format: Bold, Name, PrimaryColour
+            Style: -1,Strong,&H800000FF
+            [Events]
+            Format: Style, End, Start, Text
+            Dialogue: Strong,0:00:01.0,0:00:02.0,Invalid range
+            Dialogue: Strong,0:00:02.0,0:00:01.5,{\b0}One, {\r}two
+            """.trimIndent()
+        )
+        val cue = cues.single()
+        assertEquals(1_500L, cue.startMs)
+        assertEquals("One, two", cue.text)
+        assertEquals(Color(255, 0, 0, 127), cue.primaryColor)
+        assertFalse(cue.spans.first().isBold)
+        assertTrue(cue.spans.last().isBold)
+    }
+
+    @Test
     fun `AssSubtitleParser parses V4+ styles, inline override tags, newlines, and sorts cues`() {
         val ass = """
             [Script Info]

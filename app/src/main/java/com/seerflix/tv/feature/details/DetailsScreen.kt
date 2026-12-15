@@ -70,6 +70,8 @@ import com.seerflix.tv.core.model.SeasonSummary
 import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.player.QueueEntry
+import com.seerflix.tv.ui.components.EXTENDED_FOCUS_SETTLE_MS
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -330,7 +332,7 @@ fun DetailsContent(
             state.errorMessage != null || state.item == null -> {
                 val errorBackFocusRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) {
-                    delay(60L)
+                    delay(FOCUS_SETTLE_MS)
                     runCatching { errorBackFocusRequester.requestFocus() }
                 }
                 Column(
@@ -378,7 +380,7 @@ fun DetailsContent(
                 LaunchedEffect(Unit) {
                     if (!focusMemory.initialFocusDone || focusMemory.lastPlayedEpisodeId == null) return@LaunchedEffect
                     repeat(10) {
-                        delay(80L)
+                        delay(EXTENDED_FOCUS_SETTLE_MS)
                         if (runCatching { returnEpisodeFocusRequester.requestFocus() }.getOrDefault(false)) {
                             // Kept: coming back again (from a cast member, a related title) lands
                             // here too. Playing from the header clears it.

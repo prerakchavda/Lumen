@@ -316,7 +316,7 @@ data class UserProfile(
 
         /** A reminder is kept until its programme ends (or an hour after it starts without an end). */
         fun reminderStillUseful(reminder: LiveTvReminder, nowMs: Long): Boolean {
-            val end = if (reminder.endMs > reminder.startMs) reminder.endMs else reminder.startMs + 60 * 60_000L
+            val end = if (reminder.endMs > reminder.startMs) reminder.endMs else reminder.startMs + 60 * MS_PER_MINUTE
             return end > nowMs
         }
 

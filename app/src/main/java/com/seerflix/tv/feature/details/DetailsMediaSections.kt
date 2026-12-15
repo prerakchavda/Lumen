@@ -55,6 +55,7 @@ import com.seerflix.tv.core.model.ExtrasItem
 import com.seerflix.tv.core.model.MediaSourceOption
 import com.seerflix.tv.core.model.RelatedVideoItem
 import com.seerflix.tv.core.model.UnifiedMediaItem
+import com.seerflix.tv.ui.components.VIDEO_ASPECT_RATIO
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
@@ -344,7 +345,7 @@ private fun RelatedVideoCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .aspectRatio(VIDEO_ASPECT_RATIO)
                 .clip(corner)
                 .background(colors.surfaceElevated)
                 .then(
@@ -416,7 +417,7 @@ private fun ExtrasFeatureCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .aspectRatio(VIDEO_ASPECT_RATIO)
                 .clip(corner)
                 .background(colors.surfaceElevated)
                 .then(
@@ -711,7 +712,7 @@ internal fun EpisodeRowCard(
         Box(
             modifier = Modifier
                 .width(168.dp)
-                .aspectRatio(16f / 9f)
+                .aspectRatio(VIDEO_ASPECT_RATIO)
                 .clip(RoundedCornerShape(6.dp))
                 .background(colors.surfaceElevated)
         ) {

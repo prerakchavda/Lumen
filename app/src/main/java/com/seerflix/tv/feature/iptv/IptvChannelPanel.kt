@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.iptv.IptvCategory
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 
@@ -69,11 +71,11 @@ internal fun ChannelListPanel(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (state.index - 4).coerceAtLeast(0))
     val currentFocus = remember { FocusRequester() }
     val groupsFocus = remember { FocusRequester() }
-    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / MS_PER_SECOND) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(30_000L)
-            nowSec = System.currentTimeMillis() / 1000
+            nowSec = System.currentTimeMillis() / MS_PER_SECOND
         }
     }
 
@@ -243,7 +245,7 @@ internal fun ChannelListPanel(
                     val now = state.channelEpg[item.id]?.firstOrNull {
                         it.startEpochSec <= nowSec && it.endEpochSec > nowSec
                     }
-                    LaunchedEffect(item.id, nowSec / 60L) {
+                    LaunchedEffect(item.id, nowSec / SECONDS_PER_MINUTE) {
                         delay(200)
                         onRequestEpg(item.id)
                     }

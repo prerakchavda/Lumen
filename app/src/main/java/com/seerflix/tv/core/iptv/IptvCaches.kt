@@ -1,6 +1,7 @@
 package com.seerflix.tv.core.iptv
 
 import com.seerflix.tv.core.data.BoundedCache
+import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 
 /** Each account/refresh gets new caches so late responses only write to the retired instance. */
 internal class IptvCaches {
@@ -8,8 +9,8 @@ internal class IptvCaches {
     val movies = BoundedCache<Long, IptvMovieDetail>(128)
     val series = BoundedCache<Long, IptvSeriesDetail>(32)
     val nowNext = ProgrammeCache(256, 120L, expireAtProgrammeEnd = true)
-    val guide = ProgrammeCache(128, 15 * 60L)
-    val archive = ProgrammeCache(16, 5 * 60L)
+    val guide = ProgrammeCache(128, 15 * SECONDS_PER_MINUTE)
+    val archive = ProgrammeCache(16, 5 * SECONDS_PER_MINUTE)
 }
 
 internal class ProgrammeCache(

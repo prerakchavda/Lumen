@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.EpisodeSummary
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.model.PlayMethod
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
@@ -66,7 +67,10 @@ import com.seerflix.tv.core.player.AssCue
 import com.seerflix.tv.core.player.AssCueIndex
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
 import com.seerflix.tv.feature.settings.localized
+import com.seerflix.tv.ui.components.EXTENDED_FOCUS_SETTLE_MS
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.HeroPillButton
+import com.seerflix.tv.ui.components.VIDEO_ASPECT_RATIO
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
@@ -84,7 +88,7 @@ internal fun PostPlayOverlay(
     val strings = AppStrings.current
     val firstCardFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(80L)
+        delay(EXTENDED_FOCUS_SETTLE_MS)
         runCatching { firstCardFocus.requestFocus() }
     }
     Box(
@@ -294,7 +298,7 @@ fun StreamInfoOverlay(
         if (liveStats != null) {
             Text(
                 text = strings.statsBufferDroppedLine.format(
-                    liveStats.bufferedDurationMs / 1000.0,
+                    liveStats.bufferedDurationMs / MS_PER_SECOND.toDouble(),
                     liveStats.droppedFrames
                 ),
                 color = colors.textSecondary,
@@ -321,7 +325,7 @@ internal fun StillWatchingOverlay(
     val corner = RoundedCornerShape(spec.dialogCornerRadiusDp.dp)
     val continueFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         runCatching { continueFocus.requestFocus() }
     }
     Box(
@@ -497,7 +501,7 @@ internal fun TrickplayPreviewCard(
             Box(
                 modifier = Modifier
                     .width(176.dp)
-                    .aspectRatio(16f / 9f)
+                    .aspectRatio(VIDEO_ASPECT_RATIO)
                     .clip(RoundedCornerShape(6.dp))
                     .border(focusRing(2.dp), colors.focusBorder, RoundedCornerShape(6.dp))
                     .background(Color.Black)
@@ -634,7 +638,7 @@ fun EpisodesDrawerOverlay(
                         // yet, and focusing an unattached requester silently does nothing.
                         val idx = episodes.indexOfFirst { it.id == targetFocusEpisodeId }
                         if (idx >= 0) runCatching { episodeListState.scrollToItem(idx) }
-                        delay(60L)
+                        delay(FOCUS_SETTLE_MS)
                         runCatching { activeEpisodeFocusRequester.requestFocus() }
                     }
                 }
@@ -684,7 +688,7 @@ fun EpisodesDrawerOverlay(
                             Box(
                                 modifier = Modifier
                                     .width(120.dp)
-                                    .aspectRatio(16f / 9f)
+                                    .aspectRatio(VIDEO_ASPECT_RATIO)
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(colors.surfaceElevated)
                             ) {

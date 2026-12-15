@@ -53,6 +53,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.seerflix.tv.core.data.LiveTvEpgHelper
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.LiveTvChannel
+import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.ui.components.SizedAsyncImage
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -152,7 +153,7 @@ internal fun LiveTvSearchDialog(
                         val whenLabel = when {
                             program == null -> strings.liveSearchChannel
                             onNow -> {
-                                val left = (program.remainingMs(nowMs) / 60_000L).toInt()
+                                val left = (program.remainingMs(nowMs) / MS_PER_MINUTE).toInt()
                                 if (program.endMs > 0L) {
                                     "${strings.liveBadgeLive}  ·  ${strings.liveMinutesLeft.format(left)}"
                                 } else {

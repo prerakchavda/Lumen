@@ -55,7 +55,7 @@ object WatchTimeRules {
     /** Why watching isn't allowed right now, or null when it is. */
     fun block(limitMinutes: Int, bedtimeHour: Int, usedTodayMs: Long, now: LocalDateTime): Block? = when {
         isBedtime(bedtimeHour, now) -> Block.BEDTIME
-        limitMinutes > 0 && usedTodayMs >= limitMinutes * 60_000L -> Block.DAILY_LIMIT
+        limitMinutes > 0 && usedTodayMs >= limitMinutes * MS_PER_MINUTE -> Block.DAILY_LIMIT
         else -> null
     }
 
@@ -88,7 +88,7 @@ object WatchTimeRules {
      */
     fun minutesUntilBlock(limitMinutes: Int, bedtimeHour: Int, usedTodayMs: Long, now: LocalDateTime): Long? {
         val byLimit = if (limitMinutes > 0) {
-            ((limitMinutes * 60_000L - usedTodayMs).coerceAtLeast(0L) + 59_999L) / 60_000L
+            ((limitMinutes * MS_PER_MINUTE - usedTodayMs).coerceAtLeast(0L) + MS_PER_MINUTE - 1) / MS_PER_MINUTE
         } else {
             null
         }
@@ -104,14 +104,14 @@ object WatchTimeRules {
     /** Minutes left today under the daily limit, or null without one. */
     fun minutesLeftToday(profile: UserProfile, now: LocalDateTime): Long? {
         if (profile.dailyWatchLimitMinutes <= 0) return null
-        val leftMs = profile.dailyWatchLimitMinutes * 60_000L - usedTodayMs(profile, now)
-        return (leftMs.coerceAtLeast(0L) + 59_999L) / 60_000L
+        val leftMs = profile.dailyWatchLimitMinutes * MS_PER_MINUTE - usedTodayMs(profile, now)
+        return (leftMs.coerceAtLeast(0L) + MS_PER_MINUTE - 1) / MS_PER_MINUTE
     }
 
     /** "45 min", "1 h", "1.5 h", "2 h 15 min" in [strings]' language. */
     fun formatDuration(minutes: Long, strings: UiStrings): String {
-        val hours = minutes / 60
-        val rest = minutes % 60
+        val hours = minutes / MINUTES_PER_HOUR
+        val rest = minutes % MINUTES_PER_HOUR
         return when {
             hours == 0L -> strings.watchMinutesShort.format(rest.toInt())
             rest == 0L -> strings.watchHoursShort.format(hours.toString())

@@ -55,6 +55,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.seerflix.tv.core.iptv.IptvPlayable
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
@@ -71,7 +72,7 @@ internal fun RecentChannelsBar(
     val colors = SeerflixTokens.colors
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(60)
+        delay(FOCUS_SETTLE_MS)
         runCatching { firstFocus.requestFocus() }
     }
     val shape = RoundedCornerShape(16.dp)

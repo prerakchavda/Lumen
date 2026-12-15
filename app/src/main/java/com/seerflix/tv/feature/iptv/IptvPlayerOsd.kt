@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.iptv.IptvProgramme
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.ui.theme.SeerflixTokens
 
 @Composable
@@ -40,7 +41,7 @@ internal fun LiveBanner(
     hasRecents: Boolean = false
 ) {
     val colors = SeerflixTokens.colors
-    val nowSec = System.currentTimeMillis() / 1000
+    val nowSec = System.currentTimeMillis() / MS_PER_SECOND
     val now = programmes.firstOrNull { it.startEpochSec <= nowSec && it.endEpochSec > nowSec }
     val next = programmes.firstOrNull { it.startEpochSec >= (now?.endEpochSec ?: nowSec) }
     val shape = RoundedCornerShape(16.dp)

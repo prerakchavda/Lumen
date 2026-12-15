@@ -79,6 +79,8 @@ import coil3.compose.AsyncImage
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.MediaType
+import com.seerflix.tv.core.model.TICKS_PER_MINUTE
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.components.TitleMetaLine
@@ -297,8 +299,9 @@ internal fun DetailsHeaderSection(
             // Rating, year, maturity, runtime, genres, format badges — same line as the banner.
             // Movies in the library: when it would end if started (or resumed) now.
             val remainingMs = if (item.mediaType == MediaType.MOVIE && item.jellyfinId != null) {
-                val runtimeTicks = item.runtimeTicks.takeIf { it > 0L } ?: ((item.runtimeMinutes ?: 0) * 600_000_000L)
-                ((runtimeTicks - item.resumePositionTicks) / 10_000L).coerceAtLeast(0L)
+                val runtimeTicks = item.runtimeTicks.takeIf { it > 0L }
+                    ?: ((item.runtimeMinutes ?: 0) * TICKS_PER_MINUTE)
+                ((runtimeTicks - item.resumePositionTicks) / TICKS_PER_MS).coerceAtLeast(0L)
             } else {
                 0L
             }

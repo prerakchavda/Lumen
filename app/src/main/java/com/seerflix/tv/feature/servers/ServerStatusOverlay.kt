@@ -42,6 +42,7 @@ import com.seerflix.tv.core.data.ServerAccountRepository
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.ServerHealth
 import com.seerflix.tv.core.model.ServerStatus
+import com.seerflix.tv.ui.components.EXTENDED_FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -136,7 +137,7 @@ fun ServerStatusOverlay(
     if (asking != null) {
         val signInFocus = remember { FocusRequester() }
         LaunchedEffect(asking.server.id) {
-            delay(80L)
+            delay(EXTENDED_FOCUS_SETTLE_MS)
             runCatching { signInFocus.requestFocus() }
         }
         val dismiss = { viewModel.dismissPrompt(asking.server.id) }

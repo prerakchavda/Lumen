@@ -44,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seerflix.tv.core.i18n.AppStrings
+import com.seerflix.tv.core.model.MS_PER_MINUTE
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
@@ -87,7 +89,7 @@ internal fun ChannelsSideSheet(
     val channelListState = rememberLazyListState()
     LaunchedEffect(Unit) {
         if (shown.isNotEmpty()) runCatching { channelListState.scrollToItem(activeIdx) }
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         if (shown.isNotEmpty()) {
             runCatching { activeFocusRequester.requestFocus() }
         } else {
@@ -320,7 +322,7 @@ internal fun LiveChannelBanner(
         }
     }
     val timeFmt = com.seerflix.tv.feature.home.rememberLiveTvClockFormatter(strings.languageCode)
-    val (cur, next) = remember(channel, nowMs / 60_000L) {
+    val (cur, next) = remember(channel, nowMs / MS_PER_MINUTE) {
         com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(channel, nowMs)
     }
     val shape = RoundedCornerShape(14.dp)
@@ -428,7 +430,7 @@ internal fun LiveChannelBanner(
                     )
                     Text(
                         strings.liveMinutesLeft.format(
-                            ((cur.endMs - nowMs + 59_999L) / 60_000L).toInt().coerceAtLeast(0)
+                            ((cur.endMs - nowMs + MS_PER_MINUTE - 1) / MS_PER_MINUTE).toInt().coerceAtLeast(0)
                         ),
                         color = colors.matchGreen,
                         fontSize = 12.sp,

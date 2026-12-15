@@ -1,6 +1,7 @@
 package com.seerflix.tv.core.network
 
 import android.util.Log
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -319,7 +320,7 @@ class JellyfinSocketClient @Inject constructor(
         keepAliveJob?.cancel()
         if (socket == null) return
         keepAliveJob = scope.launch {
-            val interval = (timeoutSeconds * 1000L / 2).coerceAtLeast(5_000L)
+            val interval = (timeoutSeconds * MS_PER_SECOND / 2).coerceAtLeast(5_000L)
             while (isActive) {
                 send("KeepAlive")
                 delay(interval)

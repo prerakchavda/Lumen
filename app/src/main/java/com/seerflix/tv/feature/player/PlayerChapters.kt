@@ -48,6 +48,8 @@ import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.ChapterMarker
 import com.seerflix.tv.core.model.TrickplayInfo
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
+import com.seerflix.tv.ui.components.VIDEO_ASPECT_RATIO
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
@@ -76,7 +78,7 @@ internal fun ChaptersSideSheet(
 
     LaunchedEffect(chapters.size) {
         if (chapters.isNotEmpty()) runCatching { chapterListState.scrollToItem(initialIdx) }
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         if (chapters.isNotEmpty()) {
             runCatching { activeChapterFocusRequester.requestFocus() }
         } else {
@@ -167,7 +169,7 @@ private fun ChapterRow(
             Box(
                 modifier = Modifier
                     .width(112.dp)
-                    .aspectRatio(16f / 9f)
+                    .aspectRatio(VIDEO_ASPECT_RATIO)
                     .clip(RoundedCornerShape(4.dp))
                     .background(Color.Black)
             ) {

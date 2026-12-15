@@ -11,9 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,9 +58,13 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.FrameRateMatchMode
+import com.seerflix.tv.core.model.MICROS_PER_MS
+import com.seerflix.tv.core.model.MS_PER_MINUTE
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleSelectionMode
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.player.AudioDescriptionPicker
 import com.seerflix.tv.core.player.AutoSkipHelper
 import com.seerflix.tv.core.player.BufferingWatchdog
@@ -71,12 +73,14 @@ import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.LiveRecovery
 import com.seerflix.tv.core.player.PlaybackReportState
 import com.seerflix.tv.core.player.PlayerTuning
+import com.seerflix.tv.core.player.SEEK_STEP_MS
 import com.seerflix.tv.core.player.StablePlaybackEffect
 import com.seerflix.tv.core.player.SubtitleTrackSelector
 import com.seerflix.tv.core.player.SyncPlayAction
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
 import com.seerflix.tv.core.player.WatchTimeEffect
 import com.seerflix.tv.feature.settings.localized
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -120,7 +124,6 @@ fun PlayerScreen(
     var detectedVideoFrameRate by remember { mutableFloatStateOf(0f) }
     var activeVideoDecoderName by remember { mutableStateOf<String?>(null) }
     var activeAudioDecoderName by remember { mutableStateOf<String?>(null) }
-    var liveStreamStats by overlay.liveStreamStats
     var initialSubtitleAppliedForPlaySession by remember { mutableStateOf<String?>(null) }
     var initialAudioAppliedForPlaySession by remember { mutableStateOf<String?>(null) }
     // Item the "prefer audio description" switch already moved to its described track (transcodes
@@ -279,7 +282,7 @@ fun PlayerScreen(
     LaunchedEffect(osdVisible, showEpisodesDrawer, activeSheet, state.isLoading, state.errorMessage) {
         // The error screen focuses its own Retry button.
         if (showEpisodesDrawer || activeSheet != null || state.errorMessage != null) return@LaunchedEffect
-        delay(60L)
+        delay(FOCUS_SETTLE_MS)
         if (osdVisible) {
             runCatching { playPauseFocusRequester.requestFocus() }
         } else {
@@ -642,14 +645,14 @@ fun PlayerScreen(
 
     // Apply live subtitle sync offset & re-parse buffered cues when user adjusts offset
     LaunchedEffect(player, state.subtitleOffsetMs) {
-        engine.subtitleOffsetUsRef.set(state.subtitleOffsetMs * 1000L)
+        engine.subtitleOffsetUsRef.set(state.subtitleOffsetMs * MICROS_PER_MS)
         if (!hasInitializedOffsetEffect) {
             hasInitializedOffsetEffect = true
             return@LaunchedEffect
         }
         // Loading a new item resets the offset to 0 — nothing to re-apply and no HUD needed.
         if (state.isLoading) return@LaunchedEffect
-        val sec = state.subtitleOffsetMs / 1000.0
+        val sec = state.subtitleOffsetMs / MS_PER_SECOND.toDouble()
         subtitleOffsetHudText = strings.playerSubtitleSyncHud.format(String.format(Locale.US, "%+.2fs", sec))
         val activeSession = state.session
         val assOverlayActive = state.assSubtitleMode == AssSubtitleMode.STYLED && state.activeAssCues.isNotEmpty()
@@ -735,48 +738,19 @@ fun PlayerScreen(
         sleepTimerHudText = null
     }
 
-    // Real "Stats for Nerds" sampler — only runs when the overlay is toggled on.
     LaunchedEffect(player, state.showStreamInfo, state.session?.playSessionId) {
-        if (!state.showStreamInfo) {
-            liveStreamStats = null
-            return@LaunchedEffect
-        }
+        overlay.liveStreamStats.value = null
+        if (!state.showStreamInfo) return@LaunchedEffect
+        val session = state.session ?: return@LaunchedEffect
         while (true) {
-            val s = state.session
-            if (s != null) {
-                val vf = player.videoFormat
-                val af = player.audioFormat
-                val res = if (vf != null && vf.width > 0 &&
-                    vf.height > 0
-                ) {
-                    "${vf.width}x${vf.height}"
-                } else {
-                    s.resolutionLabel
-                }
-                val fps = vf?.frameRate?.takeIf { it > 1f } ?: detectedVideoFrameRate.takeIf { it > 1f } ?: s.videoFps
-                val vCodec = vf?.sampleMimeType?.substringAfter('/')?.uppercase() ?: s.videoCodec
-                val aCodec = af?.let { formatAudioTrackLabel(it, 0, strings) } ?: s.audioCodec
-                val vBitrate = vf?.bitrate?.takeIf { it > 0 }?.toLong() ?: s.videoBitrate
-                val aBitrate = af?.bitrate?.takeIf { it > 0 }?.toLong() ?: s.audioBitrate
-                val bufferedMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
-                val dropped = player.videoDecoderCounters?.droppedBufferCount ?: 0
-                liveStreamStats = LiveStreamStats(
-                    playMethod = s.playMethod,
-                    transcodeReasons = s.transcodeReasons,
-                    videoCodec = vCodec,
-                    videoResolution = res,
-                    videoFps = fps,
-                    videoBitrateBps = vBitrate,
-                    hdrFormat = s.hdrFormat,
-                    audioCodec = aCodec,
-                    audioBitrateBps = aBitrate,
-                    videoDecoderName = activeVideoDecoderName,
-                    audioDecoderName = activeAudioDecoderName,
-                    bufferedDurationMs = bufferedMs,
-                    droppedFrames = dropped
-                )
-            }
-            delay(1000L)
+            overlay.liveStreamStats.value = player.sampleStreamStats(
+                session,
+                strings,
+                detectedVideoFrameRate,
+                activeVideoDecoderName,
+                activeAudioDecoderName
+            )
+            delay(STATS_REFRESH_MS)
         }
     }
 
@@ -856,7 +830,7 @@ fun PlayerScreen(
         if (state.session?.isLiveTv != true) return@LaunchedEffect
         val watchdog = BufferingWatchdog()
         while (true) {
-            delay(1_000L)
+            delay(MS_PER_SECOND)
             val waiting = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING &&
                 !viewModel.uiState.value.isLoading
             val limit = if (liveStreamStarted) LIVE_STALL_MS else LIVE_FIRST_FRAME_STALL_MS
@@ -897,7 +871,7 @@ fun PlayerScreen(
                 liveRebufferedSinceLive = false
                 player.seekToDefaultPosition()
             }
-            delay(1_000L)
+            delay(MS_PER_SECOND)
         }
     }
 
@@ -933,7 +907,7 @@ fun PlayerScreen(
         )
         // Drop the previous item's position so auto-skip / up-next don't evaluate the new item
         // against stale values before the progress loop catches up.
-        currentPosMs = (session.resumeTicks / 10_000L).coerceAtLeast(0L)
+        currentPosMs = (session.resumeTicks / TICKS_PER_MS).coerceAtLeast(0L)
         durationMs = 0L
         if (session.trailerAudioUrl != null) {
             val dsFactory = DefaultHttpDataSource.Factory()
@@ -1028,7 +1002,7 @@ fun PlayerScreen(
         }
         player.trackSelectionParameters = paramsBuilder.build()
 
-        val resumeMs = (session.resumeTicks / 10_000L).coerceAtLeast(0L)
+        val resumeMs = (session.resumeTicks / TICKS_PER_MS).coerceAtLeast(0L)
         if (resumeMs > 5_000L) {
             // Snap to a keyframe within ±3 s: a frame-exact resume decodes and drops everything
             // from the previous keyframe, which delays the first frame on 4K HEVC.
@@ -1141,7 +1115,7 @@ fun PlayerScreen(
             // Only evaluate once the new item is actually loaded and ready; right after a session switch
             // currentPosMs can still hold the previous item's position.
             if (state.isLoading || player.playbackState != Player.STATE_READY) return@collect
-            val liveTicks = player.currentPosition.coerceAtLeast(0L) * 10_000L
+            val liveTicks = player.currentPosition.coerceAtLeast(0L) * TICKS_PER_MS
             val candidate = AutoSkipHelper.autoSkipCandidate(
                 itemId = activeSession.itemId,
                 segments = AutoSkipHelper.segmentsOf(activeSession),
@@ -1152,8 +1126,8 @@ fun PlayerScreen(
                 autoSkipCommercials = state.autoSkipCommercials
             ) ?: return@collect
             skippedSegmentKeys = skippedSegmentKeys + candidate.key(activeSession.itemId)
-            val startMs = candidate.startTicks / 10_000L
-            val targetMs = candidate.endTicks / 10_000L
+            val startMs = candidate.startTicks / TICKS_PER_MS
+            val targetMs = candidate.endTicks / TICKS_PER_MS
             seekExact(targetMs)
             // Watch Together: keep the group on the same frame as this TV.
             if (viewModel.isSyncPlayActive()) viewModel.notifySyncPlaySeek(targetMs)
@@ -1181,7 +1155,7 @@ fun PlayerScreen(
         derivedStateOf {
             val s = state.session ?: return@derivedStateOf null
             val hasUpNext = state.hasQueueNext || s.nextEpisodeId != null
-            AutoSkipHelper.activeSkipSegment(latestSkipSegments, currentPosMs * 10_000L, hasUpNext)
+            AutoSkipHelper.activeSkipSegment(latestSkipSegments, currentPosMs * TICKS_PER_MS, hasUpNext)
         }
     }
 
@@ -1199,7 +1173,7 @@ fun PlayerScreen(
             // Last 25 s, or the last fifth for short episodes (a fixed 25 s window with a 60 s
             // minimum never showed Up Next for short-form shows), or once playback has ended.
             s != null && hasNext && (
-                (s.creditsStartTicks != null && pos * 10_000L >= s.creditsStartTicks) ||
+                (s.creditsStartTicks != null && pos * TICKS_PER_MS >= s.creditsStartTicks) ||
                     (dur > 0L && pos >= dur - minOf(25_000L, dur / 5)) ||
                     playbackEnded
                 )
@@ -1214,7 +1188,12 @@ fun PlayerScreen(
             val s = state.session ?: return@derivedStateOf false
             val isMovie = s.seriesId == null && !s.isTrailer && !s.isLiveTv && !s.isCinemaIntro &&
                 s.nextEpisodeId == null && !state.hasQueueNext
-            isMovie && (playbackEnded || (s.creditsStartTicks != null && currentPosMs * 10_000L >= s.creditsStartTicks))
+            isMovie && (
+                playbackEnded || (
+                    s.creditsStartTicks != null &&
+                        currentPosMs * TICKS_PER_MS >= s.creditsStartTicks
+                    )
+                )
         }
     }
     LaunchedEffect(inPostPlayWindow) {
@@ -1341,7 +1320,7 @@ fun PlayerScreen(
             return@LaunchedEffect
         }
         if (showPausedScreensaver) return@LaunchedEffect
-        val timeoutMs = state.screensaverTimeoutMinutes * 60_000L
+        val timeoutMs = state.screensaverTimeoutMinutes * MS_PER_MINUTE
         var lastTick = lastInteractionTick.longValue
         while (true) {
             delay(timeoutMs)
@@ -1399,7 +1378,7 @@ fun PlayerScreen(
             pendingCommand?.cancel()
             when (action) {
                 is SyncPlayAction.LoadItem -> {
-                    val startMs = action.startPositionTicks / 10_000L
+                    val startMs = action.startPositionTicks / TICKS_PER_MS
                     if (viewModel.isCurrentItem(action.itemId)) {
                         player.pause()
                         seekExact(startMs)
@@ -1412,7 +1391,7 @@ fun PlayerScreen(
                     }
                 }
                 is SyncPlayAction.Command -> pendingCommand = launch {
-                    val positionMs = action.positionTicks / 10_000L
+                    val positionMs = action.positionTicks / TICKS_PER_MS
                     val waitMs = action.atLocalMs - android.os.SystemClock.elapsedRealtime()
                     when (action.command) {
                         "Unpause" -> {
@@ -1489,13 +1468,13 @@ fun PlayerScreen(
                 "PlayPause" -> togglePlayPause()
                 "Stop" -> exitPlayer()
                 "Seek" -> cmd.seekPositionTicks?.let { ticks ->
-                    val target = ticks / 10_000L
+                    val target = ticks / TICKS_PER_MS
                     seekExact(target)
                     viewModel.notifySyncPlaySeek(target)
                     currentPosMs = target
                 }
-                "Rewind" -> seekBy(-10_000L)
-                "FastForward" -> seekBy(10_000L)
+                "Rewind" -> seekBy(-SEEK_STEP_MS)
+                "FastForward" -> seekBy(SEEK_STEP_MS)
                 "NextTrack" -> skipToNextItem()
                 "PreviousTrack" -> skipToPreviousItem()
             }
@@ -1512,7 +1491,7 @@ fun PlayerScreen(
         activeSkipSegment != null -> {
             {
                 activeSkipSegment?.let { segment ->
-                    val target = segment.endTicks / 10_000L
+                    val target = segment.endTicks / TICKS_PER_MS
                     seekExact(target)
                     viewModel.notifySyncPlaySeek(target)
                     currentPosMs = target
@@ -1589,7 +1568,7 @@ fun PlayerScreen(
                         }
                         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
                         KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                            val delta = if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -10_000L else 10_000L
+                            val delta = if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -SEEK_STEP_MS else SEEK_STEP_MS
                             if (session?.isLiveTv != true) {
                                 seekBy(delta)
                                 osdVisible = true
@@ -1695,7 +1674,7 @@ fun PlayerScreen(
                             if (activeSheet != null || showEpisodesDrawer) {
                                 false
                             } else if (!osdVisible && session?.isLiveTv != true) {
-                                seekBy(-10_000L)
+                                seekBy(-SEEK_STEP_MS)
                                 osdVisible = true
                                 true
                             } else if (!osdVisible && session?.isLiveTv == true) {
@@ -1753,7 +1732,7 @@ fun PlayerScreen(
                             if (activeSheet != null || showEpisodesDrawer) {
                                 false
                             } else if (!osdVisible && session?.isLiveTv != true) {
-                                seekBy(10_000L)
+                                seekBy(SEEK_STEP_MS)
                                 osdVisible = true
                                 true
                             } else if (!osdVisible && session?.isLiveTv == true && state.liveTvChannels.isNotEmpty()) {

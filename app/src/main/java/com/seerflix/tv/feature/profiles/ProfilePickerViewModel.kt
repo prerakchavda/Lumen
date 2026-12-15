@@ -6,6 +6,7 @@ import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.PinAttemptThrottle
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
+import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -230,7 +231,7 @@ class ProfilePickerViewModel @Inject constructor(
     }
 
     private fun showPinLockout(remainingMs: Long) {
-        val secs = (remainingMs + 999L) / 1000L
+        val secs = (remainingMs + MS_PER_SECOND - 1) / MS_PER_SECOND
         _uiState.update {
             it.copy(pinEntryInput = "", pinError = strings.profilePinLockedOut.format(secs))
         }

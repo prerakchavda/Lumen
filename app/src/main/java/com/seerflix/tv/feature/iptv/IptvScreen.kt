@@ -45,6 +45,8 @@ import com.seerflix.tv.core.iptv.IptvChannel
 import com.seerflix.tv.core.iptv.IptvProgramme
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.model.MS_PER_SECOND
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -212,7 +214,7 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
         if (!focusResultsPending || !showingCurrent) return@LaunchedEffect
         focusResultsPending = false
         if (!isEmpty(state)) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { firstResult.requestFocus() }
         }
     }
@@ -227,7 +229,7 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
     }
     var programmeDialog by remember { mutableStateOf<Pair<IptvChannel, IptvProgramme>?>(null) }
     programmeDialog?.let { (channel, programme) ->
-        val past = programme.endEpochSec <= System.currentTimeMillis() / 1000
+        val past = programme.endEpochSec <= System.currentTimeMillis() / MS_PER_SECOND
         ProgrammeDialog(
             channel = channel,
             programme = programme,
@@ -258,7 +260,7 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
     }
     LaunchedEffect(searchOpen) {
         if (searchOpen) {
-            delay(60)
+            delay(FOCUS_SETTLE_MS)
             runCatching { searchFocus.requestFocus() }
         }
     }
@@ -400,7 +402,7 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
                                     onRequestGroups = {
                                         groupsCollapsedInGuide = false
                                         scope.launch {
-                                            delay(60)
+                                            delay(FOCUS_SETTLE_MS)
                                             runCatching { groupsFocus.requestFocus() }
                                         }
                                     },
