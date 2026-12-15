@@ -3152,124 +3152,23 @@ class UnifiedCatalogRepository @Inject constructor(
         }
     }
 
-    suspend fun loadBoxSetCollections(userId: String): List<CollectionSummary> {
-        val base = jfBaseUrl
-        val merged = gateway.hasExtraServers
-        val boxSets = runCatchingCancellable {
-            gateway.mergedItems(
-                extra = { s -> s.api.getCollections(userId = s.userId).items },
-                home = { jellyfinApi.getCollections(userId = userId).items }
-            )
-        }.getOrDefault(emptyList())
-        return boxSets.map { dto ->
-            val tmdbColId = dto.providerIds["TmdbCollection"]?.toIntOrNull()
-                ?: dto.providerIds["Tmdb"]?.toIntOrNull()
-                ?: dto.providerIds["tmdb"]?.toIntOrNull()
-            val backdrop = jellyfinBackdropUrl(base, dto) ?: jellyfinPrimaryUrl(base, dto, maxWidth = 1280)
-            CollectionSummary(
-                id = dto.id,
-                tmdbCollectionId = tmdbColId,
-                name = dto.name,
-                overview = dto.overview.orEmpty(),
-                posterUrl = jellyfinPrimaryUrl(base, dto),
-                backdropUrl = backdrop,
-                ownedCount = dto.childCount ?: 0,
-                totalCount = null
-            )
-        }.let { all ->
-            // The same collection on two servers is listed once (the home server's comes first).
-            if (!merged) all
-            else all.distinctBy { c -> c.tmdbCollectionId?.let { "tmdb:$it" } ?: "name:${c.name.trim().lowercase()}" }
-        }
-    }
+    private val boxSets = CatalogCollections(jellyfinApi, seerrApi, prefs, gateway, library, itemMapper)
+
+    suspend fun loadBoxSetCollections(userId: String): List<CollectionSummary> =
+        boxSets.loadBoxSetCollections(userId)
 
     suspend fun loadBoxSetDetails(
         userId: String,
         boxSetId: String,
         fallbackTitle: String = "Collection",
         tmdbCollectionIdHint: Int? = null
-    ): CollectionSummary? {
-        ensureLibraryIndex(userId)
-        val ownedDtos = gateway.sessionFor(boxSetId, userId)?.let { session ->
-            gateway.onServer(session) { s -> s.api.getCollectionItems(userId = s.userId, parentId = s.raw(boxSetId)).items }
-                ?.scopedTo(session.id)
-        }.orEmpty()
-        val ownedItems = ownedDtos
-            .map { mapJellyfinItem(it) }
-            .sortedBy { it.releaseDate?.takeIf { d -> d.isNotBlank() } ?: it.releaseYear ?: "9999" }
-
-        val resolvedColId = if (isSeerrEnabled) {
-            tmdbCollectionIdHint ?: ownedItems
-                .firstOrNull { it.mediaType == MediaType.MOVIE && it.tmdbId != null }
-                ?.tmdbId
-                ?.let { movieTmdb ->
-                    runCatchingCancellable { seerrApi.getMovieDetails(movieTmdb, language = metaLang).resolvedCollection?.id }.getOrNull()
-                }
-        } else null
-
-        if (resolvedColId != null) {
-            val saga = loadCollectionSaga(userId, resolvedColId)
-            if (saga != null && saga.items.isNotEmpty()) {
-                val ownedByTmdb = ownedItems.filter { it.tmdbId != null }.associateBy { it.tmdbId!! }
-                val sagaTmdbIds = saga.items.mapNotNull { it.tmdbId }.toSet()
-                val mergedSaga = saga.items.map { part ->
-                    val owned = part.tmdbId?.let { ownedByTmdb[it] }
-                    owned ?: part
-                }
-                val extras = ownedItems.filter { it.tmdbId == null || it.tmdbId !in sagaTmdbIds }
-                val combined = (mergedSaga + extras)
-                    .sortedBy { it.releaseDate?.takeIf { d -> d.isNotBlank() } ?: it.releaseYear ?: "9999" }
-                return saga.copy(
-                    id = boxSetId,
-                    name = fallbackTitle.ifBlank { saga.name },
-                    ownedCount = combined.count { it.isPlayable },
-                    totalCount = combined.size,
-                    items = combined
-                )
-            }
-        }
-
-        if (ownedItems.isEmpty()) return null
-        return CollectionSummary(
-            id = boxSetId,
-            tmdbCollectionId = resolvedColId,
-            name = fallbackTitle,
-            overview = ownedItems.firstOrNull()?.overview.orEmpty(),
-            posterUrl = ownedItems.firstOrNull()?.posterUrl,
-            backdropUrl = ownedItems.firstOrNull()?.backdropUrl,
-            ownedCount = ownedItems.size,
-            totalCount = null,
-            items = ownedItems
-        )
-    }
+    ): CollectionSummary? = boxSets.loadBoxSetDetails(userId, boxSetId, fallbackTitle, tmdbCollectionIdHint)
 
     suspend fun loadCollectionSaga(
         userId: String,
         collectionId: Int,
         activeProfile: UserProfile? = null
-    ): CollectionSummary? {
-        if (!isSeerrEnabled) return null
-        ensureLibraryIndex(userId)
-        val dto = runCatchingCancellable { seerrApi.getCollectionDetails(collectionId, language = metaLang) }.getOrNull() ?: return null
-        val items = ContentRatingHelper.filterForProfile(
-            dto.parts
-                .map { mapSeerrResult(it, MediaType.MOVIE) }
-                .sortedBy { it.releaseDate?.takeIf { d -> d.isNotBlank() } ?: it.releaseYear ?: "9999" },
-            activeProfile
-        )
-        val ownedCount = items.count { it.isPlayable }
-        return CollectionSummary(
-            id = "tmdb_col_${dto.id}",
-            tmdbCollectionId = dto.id,
-            name = dto.name,
-            overview = dto.overview.orEmpty(),
-            posterUrl = MediaImageUrls.tmdbPoster(dto.posterPath) ?: items.firstOrNull()?.posterUrl,
-            backdropUrl = MediaImageUrls.tmdbBackdrop(dto.backdropPath) ?: items.firstOrNull()?.backdropUrl,
-            ownedCount = ownedCount,
-            totalCount = items.size,
-            items = items
-        )
-    }
+    ): CollectionSummary? = boxSets.loadCollectionSaga(userId, collectionId, activeProfile)
 
     fun CollectionSummary.toPosterCardItem(): UnifiedMediaItem = UnifiedMediaItem(
         id = "boxset_$id",
