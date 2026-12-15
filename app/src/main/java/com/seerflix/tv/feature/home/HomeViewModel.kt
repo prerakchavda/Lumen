@@ -13,8 +13,6 @@ import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.CatalogRow
-import com.seerflix.tv.core.model.CollectionSummary
-import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.HomeTabId
 import com.seerflix.tv.core.model.LiveTvChannel
@@ -110,7 +108,13 @@ class HomeViewModel @Inject constructor(
 
     private var feedbackJob: Job? = null
     private var catalogJob: Job? = null
-    private var collectionJob: Job? = null
+    private val collections = HomeCollectionCoordinator(
+        viewModelScope,
+        _uiState,
+        catalogRepository,
+        { strings },
+        ::showActionFeedback
+    )
     private var auxiliaryJob: Job? = null
     private var warmTabsJob: Job? = null
 
@@ -1168,163 +1172,15 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun openCollection(boxSetId: String, title: String, tmdbCollectionId: Int? = null) {
-        val profile = _uiState.value.profile ?: return
-        _uiState.update {
-            it.copy(
-                activeCollectionDetails = CollectionSummary(
-                    id = boxSetId,
-                    tmdbCollectionId = tmdbCollectionId,
-                    name = title
-                ),
-                collectionDetailsLoading = true
-            )
-        }
-        collectionJob?.cancel()
-        collectionJob = viewModelScope.launch(Dispatchers.IO) {
-            val details = try {
-                catalogRepository.loadBoxSetDetails(
-                    userId = profile.jellyfinUserId,
-                    boxSetId = boxSetId,
-                    fallbackTitle = title,
-                    tmdbCollectionIdHint = tmdbCollectionId
-                )?.let { col ->
-                    // Same parental filter as every row: a collection can mix ratings.
-                    val allowed = ContentRatingHelper.filterForProfile(col.items, profile)
-                    col.copy(items = allowed, ownedCount = allowed.count {
-                        it.isPlayable
-                    }, totalCount = col.totalCount?.let { allowed.size })
-                }
-            } catch (e: CancellationException) {
-                ensureActive() // rethrow if the dialog was dismissed / superseded
-                null
-            } catch (e: Exception) {
-                // Never leave the dialog spinning forever (or crash the app) on a network error.
-                null
-            }
-            _uiState.update { state ->
-                if (state.activeCollectionDetails?.id != boxSetId) {
-                    state
-                } else {
-                    state.copy(
-                        activeCollectionDetails = details ?: state.activeCollectionDetails,
-                        collectionDetailsLoading = false
-                    )
-                }
-            }
-        }
-    }
+    fun openCollection(boxSetId: String, title: String, tmdbCollectionId: Int? = null) =
+        collections.openCollection(boxSetId, title, tmdbCollectionId)
 
-    fun dismissCollectionDetails() {
-        collectionJob?.cancel()
-        _uiState.update { it.copy(activeCollectionDetails = null, collectionDetailsLoading = false) }
-    }
+    fun dismissCollectionDetails() = collections.dismissCollectionDetails()
 
-    fun requestCollectionItem(item: UnifiedMediaItem, is4k: Boolean = false) {
-        val tmdbId = item.tmdbId ?: return
-        val profile = _uiState.value.profile
-        if (!_uiState.value.isSeerrConfigured) {
-            showActionFeedback(strings.requestNeedsSeerr)
-            return
-        }
-        if (profile != null && !profile.canSubmitRequests) {
-            showActionFeedback(strings.requestsLockedKids)
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.submitRequest(tmdbId = tmdbId, mediaType = item.mediaType, is4k = is4k)
-                .onSuccess {
-                    _uiState.update { state ->
-                        val updatedCol = state.activeCollectionDetails?.let { col ->
-                            col.copy(
-                                items = col.items.map { part ->
-                                    if (part.tmdbId == tmdbId) {
-                                        if (is4k) {
-                                            part.copy(uhdStatus = AvailabilityTier.PENDING)
-                                        } else {
-                                            part.copy(hdStatus = AvailabilityTier.PENDING)
-                                        }
-                                    } else {
-                                        part
-                                    }
-                                }
-                            )
-                        }
-                        state.copy(
-                            activeCollectionDetails = updatedCol,
-                            activeDownloadCount = state.activeDownloadCount + 1
-                        )
-                    }
-                    showActionFeedback(strings.requestedTitleFeedback.format(item.title))
-                }
-                .onFailure { err ->
-                    val s = strings
-                    showActionFeedback(s.requestFailed.format(err.message ?: s.commonUnknownError))
-                }
-        }
-    }
+    fun requestCollectionItem(item: UnifiedMediaItem, is4k: Boolean = false) =
+        collections.requestCollectionItem(item, is4k)
 
-    private var requestAllJob: Job? = null
-
-    fun requestAllMissingInCollection(is4k: Boolean = false) {
-        val profile = _uiState.value.profile
-        if (!_uiState.value.isSeerrConfigured) {
-            showActionFeedback(strings.requestNeedsSeerr)
-            return
-        }
-        if (profile != null && !profile.canSubmitRequests) {
-            showActionFeedback(strings.requestsLockedKids)
-            return
-        }
-        val col = _uiState.value.activeCollectionDetails ?: return
-        val missing = col.items.filter { !it.isPlayable && it.canRequestHd && it.tmdbId != null }
-        if (missing.isEmpty()) return
-        // A second OK while the batch runs would request every title again.
-        if (requestAllJob?.isActive == true) return
-        requestAllJob = viewModelScope.launch(Dispatchers.IO) {
-            var count = 0
-            val requestedTmdbIds = mutableSetOf<Int>()
-            missing.forEach { part ->
-                val tmdb = part.tmdbId ?: return@forEach
-                catalogRepository.submitRequest(tmdbId = tmdb, mediaType = part.mediaType, is4k = is4k)
-                    .onSuccess {
-                        count++
-                        requestedTmdbIds += tmdb
-                    }
-            }
-            if (requestedTmdbIds.isNotEmpty()) {
-                _uiState.update { state ->
-                    val updatedCol = state.activeCollectionDetails?.let { cur ->
-                        cur.copy(
-                            items = cur.items.map { part ->
-                                if (part.tmdbId in requestedTmdbIds) {
-                                    if (is4k) {
-                                        part.copy(uhdStatus = AvailabilityTier.PENDING)
-                                    } else {
-                                        part.copy(hdStatus = AvailabilityTier.PENDING)
-                                    }
-                                } else {
-                                    part
-                                }
-                            }
-                        )
-                    }
-                    state.copy(
-                        activeCollectionDetails = updatedCol,
-                        activeDownloadCount = state.activeDownloadCount + count
-                    )
-                }
-            }
-            val s = strings
-            showActionFeedback(
-                when {
-                    count == 1 -> s.requestedMissingInOne.format(col.name)
-                    count > 1 -> s.requestedMissingInMany.format(count, col.name)
-                    else -> s.requestsSubmitFailed
-                }
-            )
-        }
-    }
+    fun requestAllMissingInCollection(is4k: Boolean = false) = collections.requestAllMissingInCollection(is4k)
 
     /**
      * Called when D-pad focus highlights a tab in the top navigation bar (before OK is pressed).

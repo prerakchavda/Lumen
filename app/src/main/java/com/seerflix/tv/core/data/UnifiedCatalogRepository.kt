@@ -80,7 +80,8 @@ class UnifiedCatalogRepository @Inject constructor(
     private val servers: JellyfinServers? = null,
     private val copies: CrossServerCopies? = null,
     /** "Connect Trakt" recommendations; null (unit tests) or not connected = no Trakt row. */
-    private val traktAccount: TraktAccount? = null
+    private val traktAccount: TraktAccount? = null,
+    private val charts: SeerrChartProvider = SeerrChartProvider(seerrApi)
 ) {
     init {
         // formatHttpError() is static; let it follow the active profile's language.
@@ -1942,80 +1943,6 @@ class UnifiedCatalogRepository @Inject constructor(
         return collected
     }
 
-    private class ChartCardCacheEntry(
-        val atMs: Long,
-        val result: SeerrMediaResultDto,
-        val rating: String?,
-        val movieDetails: SeerrMovieDetailsDto? = null
-    )
-
-    /** Short-lived: charts are re-resolved on every Home load, but availability can change. */
-    private val chartCardCache = java.util.concurrent.ConcurrentHashMap<String, ChartCardCacheEntry>()
-
-    /**
-     * In-flight detail lookups by cache key. On a cold Home load the trending filter, the Top 10
-     * rows and the release-date rows ask for the same popular titles at the same time; they now
-     * share one request instead of each fetching `/movie/{id}`.
-     */
-    private val chartCardInFlight =
-        java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<ChartCardLookup>>()
-
-    /** [abandoned]: the caller that was fetching it was cancelled; a waiter fetches it itself. */
-    private class ChartCardLookup(val entry: ChartCardCacheEntry?, val abandoned: Boolean = false)
-
-    private suspend fun chartCardEntry(tmdbId: Int, type: MediaType): ChartCardCacheEntry? {
-        val key = "${type.name}_${tmdbId}_$metaLang"
-        val now = System.currentTimeMillis()
-        chartCardCache[key]?.takeIf { now - it.atMs in 0 until CHART_CARD_TTL_MS }?.let { return it }
-        val mine = kotlinx.coroutines.CompletableDeferred<ChartCardLookup>()
-        val existing = chartCardInFlight.putIfAbsent(key, mine)
-        if (existing != null) {
-            val shared = existing.await()
-            if (!shared.abandoned) return shared.entry
-            return runCatchingCancellable { fetchChartCardEntry(tmdbId, type, metaLang) }.getOrNull()
-                ?.also { putBounded(chartCardCache, key, it) { e -> e.atMs } }
-        }
-        // This caller fetches; concurrent callers for the same title wait for its result.
-        var lookup = ChartCardLookup(null, abandoned = true)
-        try {
-            val entry = runCatchingCancellable { fetchChartCardEntry(tmdbId, type, metaLang) }.getOrNull()
-                ?.also { putBounded(chartCardCache, key, it) { e -> e.atMs } }
-            lookup = ChartCardLookup(entry)
-            return entry
-        } finally {
-            chartCardInFlight.remove(key, mine)
-            mine.complete(lookup)
-        }
-    }
-
-    private suspend fun fetchChartCardEntry(tmdbId: Int, type: MediaType, lang: String): ChartCardCacheEntry {
-        val now = System.currentTimeMillis()
-        return if (type == MediaType.MOVIE) {
-            val d = seerrApi.getMovieDetails(tmdbId, language = lang)
-            ChartCardCacheEntry(
-                now,
-                SeerrMediaResultDto(
-                    id = d.id, mediaType = "movie", title = d.title, overview = d.overview,
-                    releaseDate = d.releaseDate, posterPath = d.posterPath, backdropPath = d.backdropPath,
-                    voteAverage = d.voteAverage, adult = d.adult, mediaInfo = d.mediaInfo
-                ),
-                d.certification(watchRegion),
-                d
-            )
-        } else {
-            val d = seerrApi.getTvDetails(tmdbId, language = lang)
-            ChartCardCacheEntry(
-                now,
-                SeerrMediaResultDto(
-                    id = d.id, mediaType = "tv", name = d.name, overview = d.overview,
-                    firstAirDate = d.firstAirDate, posterPath = d.posterPath, backdropPath = d.backdropPath,
-                    voteAverage = d.voteAverage, mediaInfo = d.mediaInfo
-                ),
-                d.certification(watchRegion)
-            )
-        }
-    }
-
     /**
      * The TTL is only checked on read, so these caches would otherwise grow for the life of the
      * process (curated keys include the date). Past [SEERR_CACHE_MAX_ENTRIES], expired entries
@@ -2039,14 +1966,14 @@ class UnifiedCatalogRepository @Inject constructor(
     }
 
     private suspend fun movieReleaseDetails(tmdbId: Int): SeerrMovieDetailsDto? =
-        chartCardEntry(tmdbId, MediaType.MOVIE)?.movieDetails
+        charts.card(tmdbId, MediaType.MOVIE, metaLang, watchRegion)?.movieDetails
 
     private suspend fun chartCardWithDetails(
         tmdbId: Int,
         type: MediaType,
         today: LocalDate
     ): Pair<UnifiedMediaItem, SeerrMovieDetailsDto?>? {
-        val entry = chartCardEntry(tmdbId, type) ?: return null
+        val entry = charts.card(tmdbId, type, metaLang, watchRegion) ?: return null
         val card = mapSeerrResult(entry.result, type, today)
         // Certification lets Kids / rating-limited profiles filter chart titles they don't own.
         val ratedCard = if (card.maturityRating == null && entry.rating != null) card.copy(maturityRating = entry.rating) else card
