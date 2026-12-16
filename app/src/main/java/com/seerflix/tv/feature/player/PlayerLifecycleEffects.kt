@@ -57,9 +57,27 @@ internal fun PlayerLifecycleEffects(
         onDispose { viewModel.onPlayerReleased(overlay.currentPosMs.longValue) }
     }
 
-    val itemId = state.session?.itemId
-    LaunchedEffect(player, itemId, foreground) {
-        if (!foreground) return@LaunchedEffect
+    if (foreground) PositionEffects(player, state.session?.itemId, overlay, viewModel, reportState)
+    PlaybackPolicyEffects(player, state, overlay, viewModel, foreground)
+    val number = overlay.channelNumberBuffer.value
+    LaunchedEffect(player, number, foreground) {
+        if (number.isEmpty() || !foreground) return@LaunchedEffect
+        delay(CHANNEL_INPUT_MS)
+        overlay.channelNumberBuffer.value = ""
+        viewModel.tuneChannelByNumber(number, player.currentPosition.coerceAtLeast(0L), report())
+    }
+}
+
+@Composable
+private fun PositionEffects(
+    player: Player,
+    itemId: String?,
+    overlay: PlayerOverlayState,
+    viewModel: PlayerViewModel,
+    reportState: () -> PlaybackReportState
+) {
+    val report by rememberUpdatedState(reportState)
+    LaunchedEffect(player, itemId) {
         var lastReport = SystemClock.elapsedRealtime()
         while (true) {
             overlay.isPlaying.value = player.isPlaying
@@ -73,7 +91,6 @@ internal fun PlayerLifecycleEffects(
             delay(if (overlay.osdVisible.value) VISIBLE_TICK_MS else HIDDEN_TICK_MS)
         }
     }
-    PlaybackPolicyEffects(player, state, overlay, viewModel, foreground, reportState)
 }
 
 @Composable
@@ -82,11 +99,9 @@ private fun PlaybackPolicyEffects(
     state: PlayerUiState,
     overlay: PlayerOverlayState,
     viewModel: PlayerViewModel,
-    foreground: Boolean,
-    reportState: () -> PlaybackReportState
+    foreground: Boolean
 ) {
     val playing = overlay.isPlaying.value
-    val report by rememberUpdatedState(reportState)
     LaunchedEffect(player, state.selectedSpeed) { player.setPlaybackSpeed(state.selectedSpeed) }
     LaunchedEffect(player, state.isLoading) {
         if (state.isLoading && player.playbackState != Player.STATE_IDLE) player.stop()
@@ -95,12 +110,5 @@ private fun PlaybackPolicyEffects(
     val blocked = !foreground || state.watchTimeBlocked || state.showStillWatchingPrompt
     LaunchedEffect(player, blocked, playing) {
         if (blocked && player.playWhenReady) player.pause()
-    }
-    val number = overlay.channelNumberBuffer.value
-    LaunchedEffect(player, number) {
-        if (number.isEmpty()) return@LaunchedEffect
-        delay(CHANNEL_INPUT_MS)
-        overlay.channelNumberBuffer.value = ""
-        viewModel.tuneChannelByNumber(number, player.currentPosition.coerceAtLeast(0L), report())
     }
 }

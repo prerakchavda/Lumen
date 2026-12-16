@@ -37,6 +37,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 
+private const val RECENT_CHANNEL_LIMIT = 12
+
 /** One prepared stream: [token] changes on every (re)load so the screen knows to prepare again. */
 @Immutable
 data class IptvStream(
@@ -354,7 +356,7 @@ class IptvPlayerViewModel @Inject constructor(
     }
 
     private suspend fun refreshRecentChannels(recentIds: List<Long>) {
-        val ids = recentIds.take(12)
+        val ids = recentIds.take(RECENT_CHANNEL_LIMIT)
         val queue = _state.value.queue
         val resolved = withContext(Dispatchers.Default) {
             val missing = ids.toMutableSet()

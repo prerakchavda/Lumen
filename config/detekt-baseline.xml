@@ -76,7 +76,6 @@
     <ID>CognitiveComplexMethod:IptvPlayerScreen.kt$@OptIn(UnstableApi::class) private fun extractStreamTechInfo(tracks: Tracks, current: StreamTechInfo): StreamTechInfo</ID>
     <ID>CognitiveComplexMethod:IptvPlayerViewModel.kt$IptvPlayerViewModel$fun onPlaybackError(message: String?, positionMs: Long, transient: Boolean = true)</ID>
     <ID>CognitiveComplexMethod:IptvPlayerViewModel.kt$IptvPlayerViewModel$private suspend fun refreshRecentChannels(recentIds: List&lt;Long&gt;)</ID>
-    <ID>CognitiveComplexMethod:IptvRepository.kt$IptvRepository$@Suppress("UNCHECKED_CAST") private suspend fun &lt;T : Any&gt; catalog( key: String, section: IptvSection, serializer: KSerializer&lt;T&gt;?, load: suspend (IptvAccount) -&gt; T ): T</ID>
     <ID>CognitiveComplexMethod:IptvRepository.kt$IptvRepository$private suspend fun listings(streamId: Long, timeline: Boolean): List&lt;IptvProgramme&gt;</ID>
     <ID>CognitiveComplexMethod:IptvScreen.kt$@Composable internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -&gt; Unit)</ID>
     <ID>CognitiveComplexMethod:IptvViewModel.kt$IptvViewModel$private fun refreshCounts()</ID>
@@ -184,7 +183,6 @@
     <ID>ComplexCondition:PlayerScreen.kt$&lt;no name provided&gt;$!activeSession.isHls &amp;&amp; audioGroups.isNotEmpty() &amp;&amp; audioGroups.none { it.isSelected } &amp;&amp; audioGroups.none { g -&gt; (0 until g.length).any { g.isTrackSupported(it) } }</ID>
     <ID>ComplexCondition:PlayerScreen.kt$&lt;no name provided&gt;$activeSession.isHls &amp;&amp; describedTrackIndex != null &amp;&amp; audioDescriptionAppliedForItem != activeSession.itemId &amp;&amp; describedTrackIndex != (state.selectedAudioStreamIndex ?: activeSession.activeAudioStreamIndex)</ID>
     <ID>ComplexCondition:PlayerScreen.kt$activeSession != null &amp;&amp; !activeSession.isTrailer &amp;&amp; !assOverlayActive &amp;&amp; textTrackSelected</ID>
-    <ID>ComplexCondition:PlayerScreen.kt$isPlayerForeground &amp;&amp; player.isPlaying &amp;&amp; now - lastReportAt &gt;= PROGRESS_REPORT_INTERVAL_MS &amp;&amp; state.session != null</ID>
     <ID>ComplexCondition:PlayerScreen.kt$isPlaying || state.isLoading || activeSheet != null || showEpisodesDrawer || state.showStillWatchingPrompt || playbackEnded || s == null || s.isTrailer || s.isCinemaIntro || s.isLiveTv || // Watch Together pauses while the group waits for everyone; that isn't the user's pause. viewModel.isSyncPlayActive()</ID>
     <ID>ComplexCondition:PlayerScreen.kt$osdVisible &amp;&amp; activeSheet == null &amp;&amp; !showEpisodesDrawer &amp;&amp; !isScrubbing &amp;&amp; isPlaying</ID>
     <ID>ComplexCondition:PlayerScreen.kt$state.burnInSubtitleIndex != null || state.preselectedSubtitleStreamIndex == PlayerTrackSelection.SUBTITLE_OFF || ( state.preselectedSubtitleStreamIndex == null &amp;&amp; (state.subtitleSelectionMode == SubtitleSelectionMode.NONE || state.preferredSubtitleLang == "off") )</ID>
@@ -253,7 +251,6 @@
     <ID>CyclomaticComplexMethod:JellyfinPlaybackManager.kt$JellyfinPlaybackManager$private fun buildSession( server: ServerSession, others: List&lt;ItemCopy&gt;, item: JellyfinItemDto, playback: JellyfinPlaybackInfoResponse?, mediaSourceId: String?, maxBitrateBps: Long?, stereoDownmixEnabled: Boolean, burnInSubtitleIndex: Int?, audioStreamIndex: Int?, forceHls: Boolean = false, hlsCodecs: HlsCodecs = HlsCodecs.DEFAULT ): Pair&lt;PlaybackSessionData, Float?&gt;</ID>
     <ID>CyclomaticComplexMethod:JellyfinPlaybackManager.kt$JellyfinPlaybackManager$private suspend fun prepareSession( extrasScope: CoroutineScope?, userId: String, itemId: String, maxBitrateBps: Long?, mediaSourceId: String?, audioPassthroughEnabled: Boolean, stereoDownmixEnabled: Boolean, assSubtitleMode: AssSubtitleMode, burnInSubtitleIndex: Int?, audioStreamIndex: Int?, subtitleStreamIndex: Int?, softwareAudioDecodingEnabled: Boolean, forceHls: Boolean, forceServerAudioTranscode: Boolean, onSessionBuilt: (playSessionId: String) -&gt; Unit ): Result&lt;PreparedPlayback&gt;</ID>
     <ID>CyclomaticComplexMethod:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$fun buildDeviceProfile( maxBitrateBps: Long? = null, audioPassthroughEnabled: Boolean = true, stereoDownmixEnabled: Boolean = false, assSubtitleMode: AssSubtitleMode = AssSubtitleMode.STYLED, burnInSubtitleIndex: Int? = null, capabilities: DeviceMediaCapabilities = DeviceMediaCapabilities.PERMISSIVE, softwareAudioDecodingEnabled: Boolean = false, forceServerAudioTranscode: Boolean = false ): JellyfinDeviceProfileDto</ID>
-    <ID>CyclomaticComplexMethod:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$fun mapMediaSourceOption(source: JellyfinMediaSourceDto): MediaSourceOption</ID>
     <ID>CyclomaticComplexMethod:JellyfinSocketClient.kt$JellyfinSocketClient$private fun handleMessage(text: String)</ID>
     <ID>CyclomaticComplexMethod:JellyfinStreamPolicy.kt$JellyfinStreamPolicy$fun buildStreamUrl( base: String, token: String, itemId: String, source: JellyfinMediaSourceDto, playSessionId: String, maxBitrateBps: Long?, stereoDownmix: Boolean = false, burnInSubtitleIndex: Int? = null, audioStreamIndex: Int? = null, forceHls: Boolean = false, hlsCodecs: HlsCodecs = HlsCodecs.DEFAULT, /** Live TV channel: the session (and its live stream) must be identifiable from the URL. */ isLiveTv: Boolean = false, /** Stable client DeviceId required by Jellyfin's HLS master playlist endpoint when no auth header is sent. */ deviceId: String = "" ): Pair&lt;String, Boolean&gt;</ID>
     <ID>CyclomaticComplexMethod:JellyfinStreamPolicy.kt$JellyfinStreamPolicy$fun resolvePlayMethodAndReasons( isHls: Boolean, source: JellyfinMediaSourceDto, streamUrl: String, maxBitrateBps: Long? = null, stereoDownmix: Boolean = false, burnInSubtitleIndex: Int? = null ): Pair&lt;PlayMethod, List&lt;String&gt;&gt;</ID>
@@ -736,9 +733,6 @@
     <ID>MagicNumber:HomeTopBar.kt$120</ID>
     <ID>MagicNumber:HomeTopBar.kt$99</ID>
     <ID>MagicNumber:HomeUpdateCoordinator.kt$HomeUpdateCoordinator$4_500L</ID>
-    <ID>MagicNumber:HomeViewModel.kt$HomeViewModel$12</ID>
-    <ID>MagicNumber:HomeViewModel.kt$HomeViewModel$1_800L</ID>
-    <ID>MagicNumber:HomeViewModel.kt$HomeViewModel$3500L</ID>
     <ID>MagicNumber:IptvAccountDialogs.kt$80</ID>
     <ID>MagicNumber:IptvCaches.kt$IptvCaches$12</ID>
     <ID>MagicNumber:IptvCaches.kt$IptvCaches$120L</ID>
@@ -751,7 +745,6 @@
     <ID>MagicNumber:IptvChannelPanel.kt$200</ID>
     <ID>MagicNumber:IptvChannelPanel.kt$30_000L</ID>
     <ID>MagicNumber:IptvChannelPanel.kt$50</ID>
-    <ID>MagicNumber:IptvDiscovery.kt$12</ID>
     <ID>MagicNumber:IptvDiskCache.kt$IptvDiskCache$10</ID>
     <ID>MagicNumber:IptvExtras.kt$250</ID>
     <ID>MagicNumber:IptvExtras.kt$30</ID>
@@ -799,7 +792,6 @@
     <ID>MagicNumber:IptvPlayerScreen.kt$6</ID>
     <ID>MagicNumber:IptvPlayerScreen.kt$700</ID>
     <ID>MagicNumber:IptvPlayerScreen.kt$8</ID>
-    <ID>MagicNumber:IptvPlayerViewModel.kt$IptvPlayerViewModel$12</ID>
     <ID>MagicNumber:IptvRepository.kt$IptvRepository$86_400L</ID>
     <ID>MagicNumber:IptvRepository.kt$IptvRepository$90</ID>
     <ID>MagicNumber:IptvScreen.kt$2_000</ID>
@@ -842,13 +834,7 @@
     <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.&lt;no name provided&gt;$0.75f</ID>
     <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.&lt;no name provided&gt;$256</ID>
     <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.&lt;no name provided&gt;$64</ID>
-    <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$1000</ID>
-    <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$1200</ID>
-    <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$1900</ID>
-    <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$2000</ID>
-    <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$3800</ID>
     <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$6</ID>
-    <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$700</ID>
     <ID>MagicNumber:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$8</ID>
     <ID>MagicNumber:JellyfinServer.kt$JellyfinServer.Companion$1_000_000L</ID>
     <ID>MagicNumber:JellyfinServers.kt$JellyfinServers$401</ID>
@@ -975,14 +961,11 @@
     <ID>MagicNumber:PlayerScreen.kt$1500L</ID>
     <ID>MagicNumber:PlayerScreen.kt$2200L</ID>
     <ID>MagicNumber:PlayerScreen.kt$2500L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$250L</ID>
     <ID>MagicNumber:PlayerScreen.kt$25_000L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$3500L</ID>
     <ID>MagicNumber:PlayerScreen.kt$4000L</ID>
     <ID>MagicNumber:PlayerScreen.kt$400L</ID>
     <ID>MagicNumber:PlayerScreen.kt$4500L</ID>
     <ID>MagicNumber:PlayerScreen.kt$5</ID>
-    <ID>MagicNumber:PlayerScreen.kt$500L</ID>
     <ID>MagicNumber:PlayerScreen.kt$5_000L</ID>
     <ID>MagicNumber:PlayerScreen.kt$800L</ID>
     <ID>MagicNumber:PlayerScreen.kt$&lt;no name provided&gt;$3</ID>
@@ -1018,13 +1001,6 @@
     <ID>MagicNumber:PlayerTrackSheets.kt$500L</ID>
     <ID>MagicNumber:PlayerTrackSheets.kt$50L</ID>
     <ID>MagicNumber:PlayerTuning.kt$PlayerTuning$3_000_000L</ID>
-    <ID>MagicNumber:PlayerViewModel.kt$PlayerViewModel$0.25f</ID>
-    <ID>MagicNumber:PlayerViewModel.kt$PlayerViewModel$3</ID>
-    <ID>MagicNumber:PlayerViewModel.kt$PlayerViewModel$4</ID>
-    <ID>MagicNumber:PlayerViewModel.kt$PlayerViewModel$4000L</ID>
-    <ID>MagicNumber:PlayerViewModel.kt$PlayerViewModel$4f</ID>
-    <ID>MagicNumber:PlayerViewModel.kt$PlayerViewModel$6_000L</ID>
-    <ID>MagicNumber:PlayerViewModel.kt$PlayerViewModel$8_000L</ID>
     <ID>MagicNumber:ProfilePickerScreen.kt$4</ID>
     <ID>MagicNumber:ProfilePickerScreen.kt$5</ID>
     <ID>MagicNumber:ProfilePickerViewModel.kt$ProfilePickerViewModel$2500L</ID>
@@ -1040,10 +1016,6 @@
     <ID>MagicNumber:ScreensaverOverlay.kt$15_000L</ID>
     <ID>MagicNumber:ScreensaverOverlay.kt$18_000L</ID>
     <ID>MagicNumber:SearchScreen.kt$55</ID>
-    <ID>MagicNumber:SearchViewModel.kt$SearchViewModel$12</ID>
-    <ID>MagicNumber:SearchViewModel.kt$SearchViewModel$120_000L</ID>
-    <ID>MagicNumber:SearchViewModel.kt$SearchViewModel$350L</ID>
-    <ID>MagicNumber:SearchViewModel.kt$SearchViewModel$400L</ID>
     <ID>MagicNumber:SeasonalCatalogEngine.kt$SeasonalCatalogEngine$100</ID>
     <ID>MagicNumber:SeasonalCatalogEngine.kt$SeasonalCatalogEngine$11</ID>
     <ID>MagicNumber:SeasonalCatalogEngine.kt$SeasonalCatalogEngine$114</ID>
@@ -1268,7 +1240,6 @@
     <ID>ReturnCount:JellyfinPlaybackManager.kt$JellyfinPlaybackManager$private suspend fun mergedSeriesEpisodes(homeUserId: String, scopedSeriesId: String): List&lt;JellyfinItemDto&gt;?</ID>
     <ID>ReturnCount:JellyfinPlaybackManager.kt$JellyfinPlaybackManager$private suspend fun report( session: PlaybackSessionData, positionTicks: Long, isPaused: Boolean, reportState: PlaybackReportState? = null, liveStreamId: String? = liveStreamIdOf(session.playSessionId), send: suspend (JellyfinApi, JellyfinPlaybackProgressRequest) -&gt; Unit ): Boolean</ID>
     <ID>ReturnCount:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$fun directPlaysUnsupportedAudio( playback: JellyfinPlaybackInfoResponse, mediaSourceId: String?, profile: JellyfinDeviceProfileDto, audioStreamIndex: Int? = null ): Boolean</ID>
-    <ID>ReturnCount:JellyfinPlaybackManager.kt$JellyfinPlaybackManager.Companion$fun isInBandTextSubtitle( container: String?, codec: String?, isExternal: Boolean, isHls: Boolean ): Boolean</ID>
     <ID>ReturnCount:JellyfinServers.kt$JellyfinServers$fun isAvailable(serverId: String): Boolean</ID>
     <ID>ReturnCount:JellyfinServers.kt$JellyfinServers$fun session(serverId: String, homeUserId: String): ServerSession?</ID>
     <ID>ReturnCount:JellyfinSocketClient.kt$JellyfinSocketClient$private fun handleMessage(text: String)</ID>

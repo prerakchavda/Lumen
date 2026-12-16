@@ -20,7 +20,6 @@ import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.SubtitleSelectionMode
 import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.model.TICKS_PER_SECOND
-import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.VideoResizeMode
 import com.seerflix.tv.core.model.WatchTimeRules
 import com.seerflix.tv.core.network.JellyfinSocketClient
@@ -558,42 +557,11 @@ class PlayerViewModel @Inject constructor(
             } else {
                 null
             }
-            _uiState.update {
-                it.copy(
-                    autoplayNextEpisode = profile.autoplayNextEpisode,
-                    bingeLimitEpisodes = profile.bingeLimitEpisodes,
-                    subtitleSelectionMode = profile.subtitleSelectionMode,
-                    subtitleFontScale = profile.subtitleFontScale,
-                    subtitleBackgroundAlpha = profile.subtitleBackgroundAlpha,
-                    subtitleTextColor = profile.subtitleTextColor,
-                    subtitleEdgeStyle = profile.subtitleEdgeStyle,
-                    subtitlePosition = profile.subtitlePosition,
-                    autoSkipIntro = profile.autoSkipIntro,
-                    autoSkipRecap = profile.autoSkipRecap,
-                    nightModeEnabled = if (isSameItem) {
-                        it.nightModeEnabled
-                    } else {
-                        settings.nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
-                            WatchTimeRules.isNightModeHour(LocalDateTime.now())
-                        profile.nightModeEnabled || settings.nightModeOnByClock
-                    },
-                    autoSkipCommercials = profile.autoSkipCommercials,
-                    preferAudioDescription = profile.preferAudioDescription,
-                    frameRateMatchMode = profile.frameRateMatchMode,
-                    audioPassthroughEnabled = profile.audioPassthroughEnabled,
-                    stereoDownmixEnabled = profile.stereoDownmixEnabled,
-                    assSubtitleMode = profile.assSubtitleMode,
-                    // A same-item reload keeps what this session already chose (e.g. a downloaded
-                    // subtitle's language); a different item starts from the profile again.
-                    preferredAudioLang = if (isSameItem) it.preferredAudioLang else profile.preferredAudioLang,
-                    preferredSubtitleLang = if (isSameItem) it.preferredSubtitleLang else profile.preferredSubtitleLang,
-                    screensaverTimeoutMinutes = profile.screensaverTimeoutMinutes,
-                    // This session's own list is newer than a profile read that may race its save.
-                    recentLiveChannelIds = it.recentLiveChannelIds.ifEmpty { profile.recentLiveChannelIds },
-                    hiddenLiveChannelIds = profile.hiddenLiveChannelIds,
-                    showLiveScores = profile.showLiveScores
-                )
+            if (!isSameItem) {
+                settings.nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
+                    WatchTimeRules.isNightModeHour(LocalDateTime.now())
             }
+            _uiState.update { it.withPlaybackProfile(profile, isSameItem, settings.nightModeOnByClock) }
             if (profile.screensaverTimeoutMinutes > 0 && _uiState.value.screensaverSlides.isEmpty()) {
                 launch(Dispatchers.IO) {
                     val slides = catalogRepository.loadScreensaverBackdrops(activeUserId, profile)
@@ -809,7 +777,7 @@ class PlayerViewModel @Inject constructor(
                         it.copy(
                             session = adjustedSession,
                             selectedQuality = quality,
-                            selectedSpeed = seriesChoice?.speed?.takeIf { s -> s in 0.25f..4f } ?: it.selectedSpeed,
+                            selectedSpeed = seriesChoice?.speed?.takeIf { s -> s in SPEED_RANGE } ?: it.selectedSpeed,
                             selectedMediaSourceId = adjustedSession.mediaSourceId,
                             selectedAudioStreamIndex = effectiveAudioIndex ?: adjustedSession.activeAudioStreamIndex,
                             requestedAudioStreamIndex = effectiveAudioIndex,
@@ -929,28 +897,6 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    /**
-     * The track of another version (file) of the same title that is the same as [wanted]: same
-     * language and forced flag, then the closest codec / title / channels. Null when there is none
-     * (the choice is then dropped instead of pointing at an unrelated stream).
-     */
-    private fun matchVersionTrack(wanted: TrackOption, candidates: List<TrackOption>): TrackOption? {
-        val wantedLang = SubtitleTrackSelector.normalizeLanguage(wanted.language)
-        return candidates
-            .filter {
-                SubtitleTrackSelector.normalizeLanguage(it.language) == wantedLang && it.isForced == wanted.isForced
-            }
-            .maxByOrNull { c ->
-                var score = 0
-                if (c.codec != null && c.codec.equals(wanted.codec, ignoreCase = true)) score += 4
-                if (c.label.equals(wanted.label, ignoreCase = true)) score += 3
-                if (c.channels != null && c.channels == wanted.channels) score += 2
-                if (c.isHearingImpaired == wanted.isHearingImpaired) score += 2
-                if (c.isExternal == wanted.isExternal) score += 1
-                score
-            }
-    }
-
     private fun isAssCodec(codec: String?): Boolean =
         codec.equals("ass", ignoreCase = true) || codec.equals("ssa", ignoreCase = true)
 
@@ -995,7 +941,8 @@ class PlayerViewModel @Inject constructor(
             if (_uiState.value.watchTimeBlocked) _uiState.update { it.copy(watchTimeBlocked = false) }
             val left = watchTime.minutesLeftToday
             if (announceTimeLeft && left != null) {
-                showFeedback(strings.watchTimeLeftToday.format(WatchTimeRules.formatDuration(left, strings)), 6_000L)
+                val remaining = WatchTimeRules.formatDuration(left, strings)
+                showFeedback(strings.watchTimeLeftToday.format(remaining), LIMIT_INFO_MS)
             }
             return false
         }
@@ -1037,7 +984,8 @@ class PlayerViewModel @Inject constructor(
         val block = watchTime.add(elapsedMs)
         if (block == null) {
             watchTime.takeEndingSoonWarning()?.let { left ->
-                showFeedback(strings.watchTimeEndingSoon.format(WatchTimeRules.formatDuration(left, strings)), 8_000L)
+                val remaining = WatchTimeRules.formatDuration(left, strings)
+                showFeedback(strings.watchTimeEndingSoon.format(remaining), LIMIT_WARNING_MS)
             }
             return
         }
@@ -1148,7 +1096,7 @@ class PlayerViewModel @Inject constructor(
                 qualityOverride = fallbackQuality,
                 resumeOverrideMs = currentPosMs.takeIf { it > 0L }
             )
-            showFeedback(strings.playerTranscodeFallback.format(fallbackQuality.label), 4000L)
+            showFeedback(strings.playerTranscodeFallback.format(fallbackQuality.label), FEEDBACK_MS)
         } else {
             val detail = errorDetail?.takeIf { it.isNotBlank() } ?: strings.playerStreamError
             _uiState.update {
@@ -1761,5 +1709,10 @@ class PlayerViewModel @Inject constructor(
         /** Sentinel: carry the current subtitle selection over (same item) / initial pick. */
         const val KEEP_SUBTITLE = Int.MIN_VALUE
         const val FEEDBACK_MS = 4_000L
+        const val LIMIT_INFO_MS = 6_000L
+        const val LIMIT_WARNING_MS = 8_000L
+        const val MIN_SPEED = 0.25f
+        const val MAX_SPEED = 4f
+        val SPEED_RANGE = MIN_SPEED..MAX_SPEED
     }
 }

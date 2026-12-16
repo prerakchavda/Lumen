@@ -3,8 +3,11 @@ package com.seerflix.tv.core.iptv
 import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.RowStyle
+import com.seerflix.tv.core.model.TICKS_PER_MS
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import kotlinx.coroutines.CancellationException
+
+internal const val SOURCE_HIT_LIMIT = 12
 
 internal suspend fun IptvRepository.lookup(section: IptvSection, query: String): List<SourceHit> {
     if (currentAccount() == null) return emptyList()
@@ -20,34 +23,40 @@ internal suspend fun IptvRepository.lookup(section: IptvSection, query: String):
             (category == null || (category !in adult && IptvRepository.categoryKey(section, category) !in hidden)) &&
             (!hideAdult.value || !isAdultCategoryName(name))
     return when (section) {
-        IptvSection.LIVE -> channels(null).asSequence().filter { matches(it.name, it.categoryId) }.take(12).map {
-            SourceHit(
-                it.name,
-                playable = IptvPlayable(
-                    section,
-                    it.streamId,
+        IptvSection.LIVE -> channels(null).asSequence()
+            .filter { matches(it.name, it.categoryId) }.take(SOURCE_HIT_LIMIT)
+            .map {
+                SourceHit(
                     it.name,
-                    imageUrl = it.logoUrl,
-                    channelNumber = it.number,
-                    hasArchive = it.hasArchive
+                    playable = IptvPlayable(
+                        section,
+                        it.streamId,
+                        it.name,
+                        imageUrl = it.logoUrl,
+                        channelNumber = it.number,
+                        hasArchive = it.hasArchive
+                    )
                 )
-            )
-        }
-        IptvSection.MOVIES -> movies(null).asSequence().filter { matches(it.name, it.categoryId) }.take(12).map {
-            SourceHit(
-                it.name,
-                playable = IptvPlayable(
-                    section,
-                    it.streamId,
+            }
+        IptvSection.MOVIES -> movies(null).asSequence()
+            .filter { matches(it.name, it.categoryId) }.take(SOURCE_HIT_LIMIT)
+            .map {
+                SourceHit(
                     it.name,
-                    imageUrl = it.posterUrl,
-                    containerExtension = it.containerExtension
+                    playable = IptvPlayable(
+                        section,
+                        it.streamId,
+                        it.name,
+                        imageUrl = it.posterUrl,
+                        containerExtension = it.containerExtension
+                    )
                 )
-            )
-        }
-        IptvSection.SERIES -> series(null).asSequence().filter { matches(it.name, it.categoryId) }.take(12).map {
-            SourceHit(it.name, seriesId = it.seriesId)
-        }
+            }
+        IptvSection.SERIES -> series(null).asSequence()
+            .filter { matches(it.name, it.categoryId) }.take(SOURCE_HIT_LIMIT)
+            .map {
+                SourceHit(it.name, seriesId = it.seriesId)
+            }
     }.toList()
 }
 
@@ -87,7 +96,7 @@ private fun resumeCards(entries: List<IptvResumeEntry>) =
                 id = IPTV_CARD + entry.key, title = "IPTV · " + entry.title,
                 mediaType = if (entry.seriesId == null) MediaType.MOVIE else MediaType.EPISODE,
                 episodeLabel = entry.subtitle, posterUrl = entry.imageUrl, backdropUrl = entry.imageUrl,
-                resumePositionTicks = entry.positionMs * 10_000L, runtimeTicks = entry.durationMs * 10_000L,
+                resumePositionTicks = entry.positionMs * TICKS_PER_MS, runtimeTicks = entry.durationMs * TICKS_PER_MS,
                 isNextUp = entry.positionMs == 0L, lastPlayedMs = entry.updatedAtMs
             )
         }

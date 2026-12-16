@@ -11,8 +11,6 @@ private const val FULL_HD_WIDTH = 1900
 private const val FULL_HD_HEIGHT = 1000
 private const val HD_WIDTH = 1200
 private const val HD_HEIGHT = 700
-private const val SURROUND_71 = 8
-private const val SURROUND_51 = 6
 
 private fun JellyfinMediaStreamDto.resolutionLabel(): String? = when {
     (width ?: 0) >= UHD_WIDTH || (height ?: 0) >= UHD_HEIGHT -> "4K"

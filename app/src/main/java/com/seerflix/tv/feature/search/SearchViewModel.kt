@@ -9,6 +9,7 @@ import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
+import com.seerflix.tv.core.iptv.SOURCE_HIT_LIMIT
 import com.seerflix.tv.core.iptv.SourceHit
 import com.seerflix.tv.core.iptv.lookup
 import com.seerflix.tv.core.model.GenreFilterOption
@@ -26,12 +27,14 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+private const val SEARCH_PAUSE_MS = 350L
+private const val SOURCES_PAUSE_MS = 400L
+private const val GUIDE_LIFETIME_MS = 120_000L
 
 enum class SearchMediaFilter { ALL, MOVIES, TV_SHOWS }
 
@@ -112,12 +115,12 @@ class SearchViewModel @Inject constructor(
     private fun searchSources(input: String) {
         val query = input.trim()
         sourceJob = viewModelScope.launch {
-            delay(400L)
+            delay(SOURCES_PAUSE_MS)
             val profile = authRepository.activeProfileFlow.first() ?: return@launch
             if (profile.isRestricted) return@launch
             val user = profile.jellyfinUserId
             val now = System.currentTimeMillis()
-            if (guideUser != user || guide == null || now - guideTime > 120_000L) {
+            if (guideUser != user || guide == null || now - guideTime > GUIDE_LIFETIME_MS) {
                 guide?.cancel()
                 guideUser = user
                 guideTime = now
@@ -146,7 +149,7 @@ class SearchViewModel @Inject constructor(
                         } else {
                             null
                         }
-                    }.take(12).toList()
+                    }.take(SOURCE_HIT_LIMIT).toList()
                 }
             }
             for (section in IptvSection.entries) launch(Dispatchers.IO) {
@@ -159,7 +162,7 @@ class SearchViewModel @Inject constructor(
 
     private var suggestionsJob: Job? = null
 
-    private fun resetForProfile() {
+    private fun resetForProfile(profile: UserProfile?) {
         searchJob?.cancel()
         suggestionsJob?.cancel()
         clearSources()
@@ -168,27 +171,23 @@ class SearchViewModel @Inject constructor(
         guideUser = null
         _uiState.value = SearchUiState(
             isSeerrConfigured = sessionPreferences.isSeerrConfigured,
-            recentSearches = _uiState.value.recentSearches
+            recentSearches = profile?.recentSearches.orEmpty()
         )
     }
 
     init {
         viewModelScope.launch {
-            var initialized = false
-            authRepository.activeProfileFlow
-                .map { Triple(it?.id, it?.jellyfinUserId, it?.isRestricted) }
-                .distinctUntilChanged()
-                .collect { identity ->
-                    if (initialized) resetForProfile()
-                    initialized = true
-                    if (identity.first != null) loadTrendingSuggestions()
+            var last: Triple<String?, String?, Boolean?>? = null
+            authRepository.activeProfileFlow.collect { profile ->
+                val identity = Triple(profile?.id, profile?.jellyfinUserId, profile?.isRestricted)
+                if (last != identity) {
+                    if (last != null) resetForProfile(profile)
+                    last = identity
+                    if (profile != null) loadTrendingSuggestions()
                 }
-        }
-        viewModelScope.launch {
-            authRepository.activeProfileFlow
-                .map { profile -> profile?.recentSearches.orEmpty() }
-                .distinctUntilChanged()
-                .collect { recent -> _uiState.update { it.copy(recentSearches = recent) } }
+                val recent = profile?.recentSearches.orEmpty()
+                _uiState.update { it.copy(recentSearches = recent) }
+            }
         }
         when {
             initialPersonId != null || initialJfPersonId != null -> selectPerson(
@@ -235,7 +234,7 @@ class SearchViewModel @Inject constructor(
         }
         searchSources(newQuery)
         searchJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(350L)
+            delay(SEARCH_PAUSE_MS)
             _uiState.update { it.copy(isSearching = true) }
             val profile = authRepository.activeProfileFlow.first()
             val userId = profile?.jellyfinUserId.orEmpty()
