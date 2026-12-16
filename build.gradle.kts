@@ -13,6 +13,10 @@ detekt {
     source.setFrom("app/src/main/java", "app/src/test/java", "app/src/androidTest/java")
     buildUponDefaultConfig = true
     config.setFrom("config/detekt.yml")
+    // The full scan stays available for reviewing the remaining legacy findings.
+    if (!providers.gradleProperty("fullDetekt").isPresent) {
+        baseline = file("config/detekt-baseline.xml")
+    }
     parallel = true
 }
 

@@ -565,52 +565,66 @@ class UnifiedCatalogRepository @Inject constructor(
             )
         }
 
-        val seerrActive = isSeerrEnabled
+        val requests = HomeRequests(this, userId, filterType, availabilityFilter, today, activeProfile)
+        ensureLibraryIndex(userId, indexPolicy)
+        requests.assemble()
+    }
+
+    /** Each Home load has its own jobs, all children of the calling coroutine. */
+    private inner class HomeRequests(
+        private val scope: CoroutineScope,
+        private val userId: String,
+        private val filterType: MediaType?,
+        private val availabilityFilter: AvailabilityFilter,
+        private val today: LocalDate,
+        private val activeProfile: UserProfile?
+    ) {
+        private val seerrActive = isSeerrEnabled
         // Raw fetches that don't read the library index start first, so a blocking index fetch
         // (first run / Refresh) overlaps them instead of delaying every request.
-        val resumeDeferred = async {
+        private val resumeDeferred = scope.async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
                 emptyList()
             } else {
-                runCatchingCancellable { gateway.resumeDtos(userId, limit = 15) }.getOrDefault(emptyList())
+                runCatchingCancellable { gateway.resumeDtos(userId, limit = CONTINUE_LIMIT) }.getOrDefault(emptyList())
             }
         }
-        val nextUpDeferred = async {
+        private val nextUpDeferred = scope.async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE || filterType == MediaType.MOVIE) {
                 emptyList()
             } else {
-                runCatchingCancellable { gateway.nextUpDtos(userId, limit = 15) }.getOrDefault(emptyList())
+                runCatchingCancellable { gateway.nextUpDtos(userId, limit = CONTINUE_LIMIT) }.getOrDefault(emptyList())
             }
         }
-        val latestIncludeTypes = when (filterType) {
+        private val latestIncludeTypes = when (filterType) {
             MediaType.MOVIE -> "Movie"
             MediaType.SERIES, MediaType.EPISODE -> "Series"
             null -> "Movie,Series"
         }
-        val latestDeferred = async {
+        private val latestDeferred = scope.async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
                 emptyList()
             } else {
                 runCatchingCancellable {
-                    gateway.latestDtos(userId, limit = 20, includeItemTypes = latestIncludeTypes)
+                    gateway.latestDtos(userId, limit = RECENT_LIMIT, includeItemTypes = latestIncludeTypes)
                 }.getOrDefault(emptyList())
             }
         }
-        val playedDeferred = async {
+        private val playedDeferred = scope.async {
             if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
                 emptyList()
             } else {
-                runCatchingCancellable { gateway.playedDtos(userId, limit = 20) }.getOrDefault(emptyList())
+                runCatchingCancellable { gateway.playedDtos(userId, limit = RECENT_LIMIT) }.getOrDefault(emptyList())
             }
         }
-        val trendingDeferred = async {
+        private val trendingDeferred = scope.async {
             if (!seerrActive) {
                 emptyList()
             } else {
                 runCatchingCancellable { seerrApi.getTrending(language = metaLang).results }.getOrDefault(emptyList())
             }
         }
-        val collectionsDeferred = async {
+        private val collectionsDeferred = scope.async {
             if ((filterType == null || filterType == MediaType.MOVIE) &&
                 availabilityFilter != AvailabilityFilter.REQUESTABLE
             ) {
@@ -619,14 +633,16 @@ class UnifiedCatalogRepository @Inject constructor(
                 emptyList()
             }
         }
-        val upcomingTvDeferred = async {
+        private val upcomingTvDeferred = scope.async {
             if (seerrActive && filterType != MediaType.MOVIE) {
                 runCatchingCancellable { seerrApi.getUpcomingTv(language = metaLang).results }.getOrDefault(emptyList())
             } else {
                 emptyList()
             }
         }
-        val pinnedLibraryRowsDeferred = async {
+        private val pinnedLibraryRowsDeferred = scope.async { pinnedRows() }
+
+        private suspend fun pinnedRows(): List<CatalogRow> = coroutineScope {
             val pinnedIds = activeProfile?.pinnedLibraryIds.orEmpty()
             if (pinnedIds.isEmpty() || availabilityFilter == AvailabilityFilter.REQUESTABLE) {
                 emptyList()
@@ -644,7 +660,7 @@ class UnifiedCatalogRepository @Inject constructor(
                                 userId = s.userId,
                                 parentId = s.raw(libId),
                                 includeItemTypes = includeTypes,
-                                limit = 30,
+                                limit = PINNED_LIMIT,
                                 maxOfficialRating = maxRating
                             ).items
                         }.orEmpty().scopedTo(session.id).map { mapJellyfinItem(it) }
@@ -666,841 +682,398 @@ class UnifiedCatalogRepository @Inject constructor(
             }
         }
 
-        ensureLibraryIndex(userId, indexPolicy)
+        suspend fun assemble(): List<CatalogRow> {
+            val taste = runCatchingCancellable { tasteFor(userId) }.getOrDefault(TasteData())
+            return IndexedRows(taste).build()
+        }
 
-        val myListDeferred = async {
-            runCatchingCancellable { loadMyList(userId) }.getOrDefault(emptyList())
-        }
-        val reconciledWatchingDeferred = async {
-            CrossServerMerge.reconcileContinueWatchingAndNextUp(
-                resumeItems = resumeDeferred.await(),
-                nextUpItems = nextUpDeferred.await(),
-                links = links
-            )
-        }
-        val resumeItemsDeferred = async {
-            val rawResume = reconciledWatchingDeferred.await().first
-            val mappedResume = rawResume
-                .map { mapJellyfinItem(it) }
-                .filter {
-                    (
-                        filterType == null ||
-                            (filterType == MediaType.MOVIE && it.mediaType == MediaType.MOVIE) ||
-                            (filterType == MediaType.SERIES && it.mediaType != MediaType.MOVIE)
-                        ) &&
-                        availabilityFilter.matches(it)
+        /** Work that reads the index starts only after the refresh policy has been applied. */
+        private inner class IndexedRows(private val taste: TasteData) {
+            private val myListDeferred = scope.async {
+                runCatchingCancellable { loadMyList(userId) }.getOrDefault(emptyList())
+            }
+            private val reconciledWatchingDeferred = scope.async {
+                CrossServerMerge.reconcileContinueWatchingAndNextUp(
+                    resumeItems = resumeDeferred.await(),
+                    nextUpItems = nextUpDeferred.await(),
+                    links = links
+                )
+            }
+            private val resumeItemsDeferred = scope.async {
+                val rawResume = reconciledWatchingDeferred.await().first
+                val mappedResume = rawResume
+                    .map { mapJellyfinItem(it) }
+                    .filter {
+                        (
+                            filterType == null ||
+                                (filterType == MediaType.MOVIE && it.mediaType == MediaType.MOVIE) ||
+                                (filterType == MediaType.SERIES && it.mediaType != MediaType.MOVIE)
+                            ) &&
+                            availabilityFilter.matches(it)
+                    }
+                mappedResume
+            }
+            private val nextUpItemsDeferred = scope.async {
+                if (filterType == MediaType.MOVIE) return@async emptyList<UnifiedMediaItem>()
+                val deduped = reconciledWatchingDeferred.await().second
+                deduped.map { mapJellyfinItem(it, isNextUp = true) }
+                    .filter { availabilityFilter.matches(it) }
+            }
+            // Personalized discovery: seeds from the whole recent history (not just the last title),
+            // merged into "Top Picks for <profile>", several "Because you watched" rows, library
+            // rows, a person row and the household row.
+            private val discoveryDeferred = scope.async {
+                runCatchingCancellable {
+                    buildPersonalDiscovery(
+                        userId = userId,
+                        watchingRaw = resumeDeferred.await() + nextUpDeferred.await(),
+                        playedRaw = playedDeferred.await(),
+                        favorites = myListDeferred.await(),
+                        taste = taste,
+                        activeProfile = activeProfile
+                    )
+                }.getOrNull()
+            }
+            private val becauseRowsDeferred = scope.async {
+                val discovery = discoveryDeferred.await() ?: return@async emptyList<CatalogRow>()
+                becauseYouWatchedRows(discovery, taste, filterType, availabilityFilter)
+            }
+            private val libraryDiscoveryDeferred = scope.async {
+                if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                    return@async emptyMap<String, List<UnifiedMediaItem>>()
                 }
-            mappedResume
-        }
-        val nextUpItemsDeferred = async {
-            if (filterType == MediaType.MOVIE) return@async emptyList<UnifiedMediaItem>()
-            val deduped = reconciledWatchingDeferred.await().second
-            deduped.map { mapJellyfinItem(it, isNextUp = true) }
-                .filter { availabilityFilter.matches(it) }
-        }
-        // Personalized discovery: seeds from the whole recent history (not just the last title),
-        // merged into "Top Picks for <profile>", several "Because you watched" rows, library
-        // rows, a person row and the household row.
-        val taste = runCatchingCancellable { tasteFor(userId) }.getOrDefault(TasteData())
-        val discoveryDeferred = async {
-            runCatchingCancellable {
-                buildPersonalDiscovery(
+                val affinity = discoveryDeferred.await()?.affinity.orEmpty()
+                runCatchingCancellable { libraryDiscoveryRows(userId, filterType, affinity, today, taste) }
+                    .getOrDefault(emptyMap())
+                    .mapValues { (_, items) -> items.filter(availabilityFilter::matches) }
+            }
+            private val personRowDeferred = scope.async {
+                if (filterType != null || availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async null
+                val discovery = discoveryDeferred.await() ?: return@async null
+                runCatchingCancellable { favoritePersonRow(userId, discovery, filterType, activeProfile) }.getOrNull()
+            }
+            private val traktRecsDeferred = scope.async {
+                runCatchingCancellable { traktRecommendedItems(userId, filterType, today) }.getOrDefault(emptyList())
+                    .filter { availabilityFilter.matches(it) && !it.isWatched }
+            }
+            private val householdDeferred = scope.async {
+                if (filterType != null || availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async emptyList()
+                val nowMs = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + DAY_MS
+                runCatchingCancellable { householdPopularItems(userId, activeProfile, nowMs) }.getOrDefault(emptyList())
+            }
+            private val topMoviesNowDeferred = scope.async {
+                if (seerrActive && (filterType == null || filterType == MediaType.MOVIE)) {
+                    fetchTop10MoviesOutNow(today, availabilityFilter)
+                } else {
+                    emptyList()
+                }
+            }
+            private val topTvAiringNowDeferred = scope.async {
+                if (seerrActive && (filterType == null || filterType == MediaType.SERIES)) {
+                    fetchTop10TvAiringNow(today, availabilityFilter)
+                } else {
+                    emptyList()
+                }
+            }
+            private val homeReleaseMoviesDeferred = scope.async {
+                if (seerrActive && (filterType == null || filterType == MediaType.MOVIE)) {
+                    loadHomeReleaseMovieRows(today, availabilityFilter)
+                } else {
+                    HomeReleaseMovieRows.EMPTY
+                }
+            }
+
+            // Home curated editorial rows
+            private val gemsForYouDeferred = scope.async {
+                if (filterType != null) {
+                    emptyList()
+                } else if (seerrActive) {
+                    fetchGemsForYou(today, availabilityFilter)
+                } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
+                    val topRated = allLibraryItems
+                        .filter { (it.communityRating ?: 0.0) >= LIBRARY_GEM_RATING && it.allowedFor(activeProfile) }
+                        .sortedByDescending { it.communityRating ?: 0.0 }
+                        .take(CURATED_ROW_SIZE)
+                    gateway.withOverviews(userId, topRated).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+                } else {
+                    emptyList()
+                }
+            }
+            private val awardWinningTvDeferred = scope.async {
+                if (seerrActive && filterType == null) {
+                    curatedTitles(
+                        MediaType.SERIES,
+                        today,
+                        availabilityFilter,
+                        DiscoveryFilters(
+                            sortBy = "vote_average.desc",
+                            voteCountGte = AWARD_VOTES,
+                            voteAverageGte = AWARD_RATING
+                        )
+                    )
+                } else {
+                    emptyList()
+                }
+            }
+            private val seasonalPlan = SeasonalCatalogEngine.activePlan(today, watchRegion)
+            private val seasonalRowsDeferred = scope.async {
+                val affinity = discoveryDeferred.await()?.affinity.orEmpty()
+                fetchSeasonalRows(
                     userId = userId,
-                    watchingRaw = resumeDeferred.await() + nextUpDeferred.await(),
-                    playedRaw = playedDeferred.await(),
-                    favorites = myListDeferred.await(),
-                    taste = taste,
-                    activeProfile = activeProfile
+                    plan = seasonalPlan,
+                    filterType = filterType,
+                    today = today,
+                    availabilityFilter = availabilityFilter,
+                    activeProfile = activeProfile,
+                    affinity = affinity,
+                    taste = taste
                 )
-            }.getOrNull()
-        }
-        val becauseRowsDeferred = async {
-            val discovery = discoveryDeferred.await() ?: return@async emptyList<CatalogRow>()
-            becauseYouWatchedRows(discovery, taste, filterType, availabilityFilter)
-        }
-        val libraryDiscoveryDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
-                return@async emptyMap<String, List<UnifiedMediaItem>>()
             }
-            val affinity = discoveryDeferred.await()?.affinity.orEmpty()
-            runCatchingCancellable { libraryDiscoveryRows(userId, filterType, affinity, today, taste) }
-                .getOrDefault(emptyMap())
-                .mapValues { (_, items) -> items.filter(availabilityFilter::matches) }
-        }
-        val personRowDeferred = async {
-            if (filterType != null || availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async null
-            val discovery = discoveryDeferred.await() ?: return@async null
-            runCatchingCancellable { favoritePersonRow(userId, discovery, filterType, activeProfile) }.getOrNull()
-        }
-        val traktRecsDeferred = async {
-            runCatchingCancellable { traktRecommendedItems(userId, filterType, today) }.getOrDefault(emptyList())
-                .filter { availabilityFilter.matches(it) && !it.isWatched }
-        }
-        val householdDeferred = async {
-            if (filterType != null || availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async emptyList()
-            val nowMs = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + DAY_MS
-            runCatchingCancellable { householdPopularItems(userId, activeProfile, nowMs) }.getOrDefault(emptyList())
-        }
-        val topMoviesNowDeferred = async {
-            if (seerrActive && (filterType == null || filterType == MediaType.MOVIE)) {
-                fetchTop10MoviesOutNow(today, availabilityFilter)
-            } else {
-                emptyList()
-            }
-        }
-        val topTvAiringNowDeferred = async {
-            if (seerrActive && (filterType == null || filterType == MediaType.SERIES)) {
-                fetchTop10TvAiringNow(today, availabilityFilter)
-            } else {
-                emptyList()
-            }
-        }
-        val homeReleaseMoviesDeferred = async {
-            if (seerrActive && (filterType == null || filterType == MediaType.MOVIE)) {
-                loadHomeReleaseMovieRows(today, availabilityFilter)
-            } else {
-                HomeReleaseMovieRows.EMPTY
-            }
-        }
 
-        // Home curated editorial rows
-        val gemsForYouDeferred = async {
-            if (filterType != null) {
-                emptyList()
-            } else if (seerrActive) {
-                fetchGemsForYou(today, availabilityFilter)
-            } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
-                val topRated = allLibraryItems
-                    .filter { (it.communityRating ?: 0.0) >= LIBRARY_GEM_RATING && it.allowedFor(activeProfile) }
-                    .sortedByDescending { it.communityRating ?: 0.0 }
+            private val thirtyMinuteHitsDeferred = scope.async {
+                if (filterType != MediaType.SERIES) {
+                    emptyList()
+                } else if (seerrActive) {
+                    curatedTitles(
+                        MediaType.SERIES,
+                        today,
+                        availabilityFilter,
+                        DiscoveryFilters(
+                            genre = "35",
+                            sortBy = "popularity.desc",
+                            voteCountGte = SHORT_SERIES_VOTES,
+                            withRuntimeLte = SHORT_EPISODE_MINUTES
+                        )
+                    )
+                } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
+                    val quickShows = allLibraryItems.filter { dto ->
+                        dto.type.equals("Series", ignoreCase = true) &&
+                            (dto.runTimeTicks ?: 0L) in 1L..(SHORT_EPISODE_MINUTES * TICKS_PER_MINUTE) &&
+                            dto.allowedFor(activeProfile)
+                    }.take(CURATED_ROW_SIZE)
+                    gateway.withOverviews(
+                        userId,
+                        quickShows
+                    ).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+                } else {
+                    emptyList()
+                }
+            }
+            private val readyToWatchDeferred = scope.async {
+                if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                    emptyList()
+                } else {
+                    loadReadyToWatchAlerts(userId)
+                }
+            }
+            private val airingThisWeekDeferred = scope.async {
+                if (filterType != MediaType.MOVIE && availabilityFilter != AvailabilityFilter.REQUESTABLE) {
+                    loadAiringThisWeek(userId, today)
+                } else {
+                    emptyList()
+                }
+            }
+            // In Jellyfin-Only Mode, surface Movies, TV Series, and genre rows from the library
+            private val jellyfinLibraryRowsDeferred = scope.async { jellyfinRows() }
+
+            private suspend fun jellyfinRows(): List<CatalogRow> {
+                if (seerrActive || availabilityFilter == AvailabilityFilter.REQUESTABLE) {
+                    return emptyList()
+                }
+                val wantMovies = filterType == null || filterType == MediaType.MOVIE
+                val wantSeries = filterType == null || filterType == MediaType.SERIES
+                val index = allLibraryItems
+                val movieDtos = if (wantMovies) {
+                    index.asSequence().filter {
+                        it.type.equals("Movie", ignoreCase = true) && it.allowedFor(activeProfile)
+                    }.take(LIBRARY_PREVIEW_SIZE).toList()
+                } else {
+                    emptyList()
+                }
+                val seriesDtos = if (wantSeries) {
+                    index.asSequence().filter {
+                        it.type.equals("Series", ignoreCase = true) && it.allowedFor(activeProfile)
+                    }.take(LIBRARY_PREVIEW_SIZE).toList()
+                } else {
+                    emptyList()
+                }
+                val genreRows = runCatchingCancellable {
+                    libraryGenreRows(userId, filterType, discoveryDeferred.await()?.affinity.orEmpty())
+                }.getOrDefault(emptyList())
+                val withText = gateway.withOverviews(userId, movieDtos + seriesDtos)
+                val movies = withText.take(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+                val series = withText.drop(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+                return buildList {
+                    if (movies.isNotEmpty()) {
+                        add(
+                            CatalogRow(
+                                id = "jellyfin_movies",
+                                title = "Movies in Your Library",
+                                style = RowStyle.POSTER,
+                                items = movies
+                            )
+                        )
+                    }
+                    if (series.isNotEmpty()) {
+                        add(
+                            CatalogRow(
+                                id = "jellyfin_series",
+                                title = "TV Shows in Your Library",
+                                style = RowStyle.POSTER,
+                                items = series
+                            )
+                        )
+                    }
+                    addAll(genreRows)
+                }
+            }
+
+            private val editorial = if (seerrActive && filterType != null) {
+                EditorialRows.forTab(filterType).associateWith { row ->
+                    scope.async { curatedTitles(filterType, today, availabilityFilter, row.filters) }
+                }
+            } else {
+                emptyMap()
+            }
+
+            private fun matches(item: UnifiedMediaItem) =
+                (filterType == null || item.mediaType == filterType) && availabilityFilter.matches(item)
+
+            private suspend fun watching(layout: HomeRowLayout) {
+                val resume = resumeItemsDeferred.await()
+                val next = nextUpItemsDeferred.await()
+                val merge = activeProfile?.mergeNextUpIntoContinueWatching ?: true
+                layout.put(
+                    "continue_watching",
+                    continueWatchingTitle(activeProfile),
+                    if (merge) resume + next else resume,
+                    RowStyle.CONTINUE_WATCHING
+                )
+                if (!merge) layout.put("next_up", "Next Up", next, RowStyle.CONTINUE_WATCHING)
+                layout.put("my_list", "My List", myListDeferred.await().filter(::matches))
+            }
+
+            private suspend fun recommendations(
+                layout: HomeRowLayout,
+                top10MoviesNow: List<UnifiedMediaItem>,
+                top10TvNow: List<UnifiedMediaItem>
+            ) {
+                val discovery = discoveryDeferred.await()
+                val trendingRaw = trendingDeferred.await()
+                    .mapNotNull { res ->
+                        val type = when (res.mediaType) {
+                            "movie" -> MediaType.MOVIE
+                            "tv" -> MediaType.SERIES
+                            else -> null
+                        } ?: return@mapNotNull null
+                        if (filterType != null && type != filterType) return@mapNotNull null
+                        mapSeerrResult(res, type, today)
+                    }
+                    .filter { isReleasedOnOrBefore(it.releaseDate, today) }
+                    .filter(availabilityFilter::matches)
+                val trending = filterMoviesAvailableAtHome(trendingRaw, today)
+
+                // "Top Picks for <profile>": the merged multi-title ranking first, topped up with what's
+                // trending when the history is still thin.
+                val personalPicks = discovery?.topPicks.orEmpty()
+                    .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
+                val todaysTopPicks = buildList {
+                    addAll(personalPicks.take(CURATED_ROW_SIZE))
+                    if (size < MIN_PERSONAL_PICKS) {
+                        addAll(trending)
+                        if (filterType == MediaType.MOVIE) addAll(top10MoviesNow)
+                        if (filterType == MediaType.SERIES) addAll(top10TvNow)
+                    }
+                }.filterNot { taste.isNotInterested(it) || taste.ratingFor(it) == TasteRating.DISLIKE }
+                    .distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
                     .take(CURATED_ROW_SIZE)
-                gateway.withOverviews(userId, topRated).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
-            } else {
-                emptyList()
-            }
-        }
-        val awardWinningTvDeferred = async {
-            if (seerrActive && filterType == null) {
-                curatedTitles(
-                    MediaType.SERIES,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(
-                        sortBy = "vote_average.desc",
-                        voteCountGte = 250,
-                        voteAverageGte = 7.6
-                    )
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val seasonalPlan = SeasonalCatalogEngine.activePlan(today, watchRegion)
-        val seasonalRowsDeferred = async {
-            val affinity = discoveryDeferred.await()?.affinity.orEmpty()
-            fetchSeasonalRows(
-                userId = userId,
-                plan = seasonalPlan,
-                filterType = filterType,
-                today = today,
-                availabilityFilter = availabilityFilter,
-                activeProfile = activeProfile,
-                affinity = affinity,
-                taste = taste
-            )
-        }
-
-        // Movies curated editorial & genre poster rows
-        val needAGoodLaughDeferred = async {
-            if (seerrActive && filterType == MediaType.MOVIE) {
-                curatedTitles(
-                    MediaType.MOVIE,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(
-                        genre = "35",
-                        sortBy = "vote_average.desc",
-                        voteCountGte = 300,
-                        voteAverageGte = 6.8
-                    )
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val animationCriticsDeferred = async {
-            if (seerrActive && filterType == MediaType.MOVIE) {
-                curatedTitles(
-                    MediaType.MOVIE,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(
-                        genre = "16",
-                        sortBy = "vote_average.desc",
-                        voteCountGte = 250,
-                        voteAverageGte = 7.4
-                    )
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val blockbusterMoviesDeferred = async {
-            if (seerrActive && filterType == MediaType.MOVIE) {
-                curatedTitles(
-                    MediaType.MOVIE,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(
-                        sortBy = "popularity.desc",
-                        voteCountGte = 1500
-                    )
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val movieComediesDeferred = async {
-            if (seerrActive && filterType == MediaType.MOVIE) {
-                curatedTitles(
-                    MediaType.MOVIE,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "35")
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val movieActionDeferred = async {
-            if (seerrActive && filterType == MediaType.MOVIE) {
-                curatedTitles(
-                    MediaType.MOVIE,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "28")
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val movieHorrorDeferred = async {
-            if (seerrActive && filterType == MediaType.MOVIE) {
-                curatedTitles(
-                    MediaType.MOVIE,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "27")
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val movieDramaDeferred = async {
-            if (seerrActive && filterType == MediaType.MOVIE) {
-                curatedTitles(
-                    MediaType.MOVIE,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "18")
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val movieFamilyAnimationDeferred = async {
-            if (seerrActive && filterType == MediaType.MOVIE) {
-                curatedTitles(
-                    MediaType.MOVIE,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "16,10751")
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val movieSciFiDeferred = async {
-            if (seerrActive && filterType == MediaType.MOVIE) {
-                curatedTitles(
-                    MediaType.MOVIE,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "878")
-                )
-            } else {
-                emptyList()
-            }
-        }
-
-        // TV Shows curated editorial & genre poster rows
-        val awardWinningTvDramasDeferred = async {
-            if (seerrActive && filterType == MediaType.SERIES) {
-                curatedTitles(
-                    MediaType.SERIES,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(
-                        genre = "18",
-                        sortBy = "vote_average.desc",
-                        voteCountGte = 200,
-                        voteAverageGte = 7.6
-                    )
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val thirtyMinuteHitsDeferred = async {
-            if (filterType != MediaType.SERIES) {
-                emptyList()
-            } else if (seerrActive) {
-                curatedTitles(
-                    MediaType.SERIES,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(
-                        genre = "35",
-                        sortBy = "popularity.desc",
-                        voteCountGte = 80,
-                        withRuntimeLte = SHORT_EPISODE_MINUTES
-                    )
-                )
-            } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
-                val quickShows = allLibraryItems.filter { dto ->
-                    dto.type.equals("Series", ignoreCase = true) &&
-                        (dto.runTimeTicks ?: 0L) in 1L..(SHORT_EPISODE_MINUTES * TICKS_PER_MINUTE) &&
-                        dto.allowedFor(activeProfile)
-                }.take(CURATED_ROW_SIZE)
-                gateway.withOverviews(
-                    userId,
-                    quickShows
-                ).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
-            } else {
-                emptyList()
-            }
-        }
-        val imaginativeTvDeferred = async {
-            if (seerrActive && filterType == MediaType.SERIES) {
-                curatedTitles(
-                    MediaType.SERIES,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "10765")
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val familiarTvFavoritesDeferred = async {
-            if (seerrActive && filterType == MediaType.SERIES) {
-                curatedTitles(
-                    MediaType.SERIES,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(
-                        sortBy = "popularity.desc",
-                        voteCountGte = 500
-                    )
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val tvComediesDeferred = async {
-            if (seerrActive && filterType == MediaType.SERIES) {
-                curatedTitles(
-                    MediaType.SERIES,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "35")
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val tvRealityDeferred = async {
-            if (seerrActive && filterType == MediaType.SERIES) {
-                curatedTitles(
-                    MediaType.SERIES,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "10764", voteCountGte = 5)
-                )
-            } else {
-                emptyList()
-            }
-        }
-        val tvCrimeDeferred = async {
-            if (seerrActive && filterType == MediaType.SERIES) {
-                curatedTitles(
-                    MediaType.SERIES,
-                    today,
-                    availabilityFilter,
-                    DiscoveryFilters(genre = "80")
-                )
-            } else {
-                emptyList()
-            }
-        }
-
-        val readyToWatchDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
-                emptyList()
-            } else {
-                loadReadyToWatchAlerts(userId)
-            }
-        }
-        val airingThisWeekDeferred = async {
-            if (filterType != MediaType.MOVIE && availabilityFilter != AvailabilityFilter.REQUESTABLE) {
-                loadAiringThisWeek(userId, today)
-            } else {
-                emptyList()
-            }
-        }
-        // In Jellyfin-Only Mode, surface Movies, TV Series, and genre rows from the library
-        val jellyfinLibraryRowsDeferred = async {
-            if (seerrActive || availabilityFilter == AvailabilityFilter.REQUESTABLE) {
-                return@async emptyList<CatalogRow>()
-            }
-            val wantMovies = filterType == null || filterType == MediaType.MOVIE
-            val wantSeries = filterType == null || filterType == MediaType.SERIES
-            val index = allLibraryItems
-            val movieDtos = if (wantMovies) {
-                index.asSequence().filter {
-                    it.type.equals("Movie", ignoreCase = true) && it.allowedFor(activeProfile)
-                }.take(LIBRARY_PREVIEW_SIZE).toList()
-            } else {
-                emptyList()
-            }
-            val seriesDtos = if (wantSeries) {
-                index.asSequence().filter {
-                    it.type.equals("Series", ignoreCase = true) && it.allowedFor(activeProfile)
-                }.take(LIBRARY_PREVIEW_SIZE).toList()
-            } else {
-                emptyList()
-            }
-            val genreRows = runCatchingCancellable {
-                libraryGenreRows(userId, filterType, discoveryDeferred.await()?.affinity.orEmpty())
-            }.getOrDefault(emptyList())
-            val withText = gateway.withOverviews(userId, movieDtos + seriesDtos)
-            val movies = withText.take(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
-            val series = withText.drop(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
-            buildList {
-                if (movies.isNotEmpty()) {
-                    add(
-                        CatalogRow(
-                            id = "jellyfin_movies",
-                            title = "Movies in Your Library",
-                            style = RowStyle.POSTER,
-                            items = movies
-                        )
-                    )
+                val profileFirstName = activeProfile?.name?.trim()?.takeIf { it.isNotEmpty() }
+                val topPicksTitle = if (personalPicks.size >= MIN_DISCOVERY_ROW_ITEMS && profileFirstName != null) {
+                    TOP_PICKS_FOR_PREFIX + profileFirstName
+                } else {
+                    "Today's Top Picks for You"
                 }
-                if (series.isNotEmpty()) {
-                    add(
-                        CatalogRow(
-                            id = "jellyfin_series",
-                            title = "TV Shows in Your Library",
-                            style = RowStyle.POSTER,
-                            items = series
-                        )
-                    )
+                layout.put("todays_top_picks", topPicksTitle, todaysTopPicks)
+                layout.because = becauseRowsDeferred.await()
+                layout.person = personRowDeferred.await()
+                val trakt = traktRecsDeferred.await()
+                if (trakt.size >= MIN_DISCOVERY_ROW_ITEMS) {
+                    layout.put("trakt_recommended", "Recommended for You on Trakt", trakt)
                 }
-                addAll(genreRows)
+                val household = householdDeferred.await()
+                if (household.size >= MIN_PERSON_ROW_ITEMS) {
+                    layout.put("popular_household", "Popular in Your Household", household)
+                }
             }
-        }
 
-        val rows = mutableListOf<CatalogRow>()
-        val regionSuffix = regionTodaySuffix(watchRegion)
-        val cwTitle = continueWatchingTitle(activeProfile)
-
-        val readyToWatch = readyToWatchDeferred.await()
-            .filter {
-                (filterType == null || it.mediaType == filterType) &&
-                    availabilityFilter.matches(it)
-            }
-        if (readyToWatch.isNotEmpty()) {
-            rows += CatalogRow(
-                id = "ready_to_watch",
-                title = "Ready to Watch • Your Reminders",
-                style = RowStyle.POSTER,
-                items = readyToWatch
-            )
-        }
-
-        val resumeItems = resumeItemsDeferred.await()
-        val nextUpItems = nextUpItemsDeferred.await()
-        val mergeNextUp = activeProfile?.mergeNextUpIntoContinueWatching ?: true
-        val continueWatchingItems = if (mergeNextUp) resumeItems + nextUpItems else resumeItems
-        val separateNextUpItems = if (mergeNextUp) emptyList() else nextUpItems
-        val myListItems = myListDeferred.await()
-            .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
-        val top10MoviesNow = topMoviesNowDeferred.await()
-        val top10TvNow = topTvAiringNowDeferred.await()
-        val homeReleaseMovies = homeReleaseMoviesDeferred.await()
-        val discovery = discoveryDeferred.await()
-        val becauseRows = becauseRowsDeferred.await()
-        val libraryRows = libraryDiscoveryDeferred.await()
-        val airingThisWeek = airingThisWeekDeferred.await().filter(availabilityFilter::matches)
-        val latest = latestDeferred.await()
-            .map { mapJellyfinItem(it) }
-            .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
-
-        val trendingRaw = trendingDeferred.await()
-            .mapNotNull { res ->
-                val type = when (res.mediaType) {
-                    "movie" -> MediaType.MOVIE
-                    "tv" -> MediaType.SERIES
-                    else -> null
-                } ?: return@mapNotNull null
-                if (filterType != null && type != filterType) return@mapNotNull null
-                mapSeerrResult(res, type, today)
-            }
-            .filter { isReleasedOnOrBefore(it.releaseDate, today) }
-            .filter(availabilityFilter::matches)
-        val trending = filterMoviesAvailableAtHome(trendingRaw, today)
-
-        // "Top Picks for <profile>": the merged multi-title ranking first, topped up with what's
-        // trending when the history is still thin.
-        val personalPicks = discovery?.topPicks.orEmpty()
-            .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
-        val todaysTopPicks = buildList {
-            addAll(personalPicks.take(CURATED_ROW_SIZE))
-            if (size < MIN_PERSONAL_PICKS) {
-                addAll(trending)
-                if (filterType == MediaType.MOVIE) addAll(top10MoviesNow)
-                if (filterType == MediaType.SERIES) addAll(top10TvNow)
-            }
-        }.filterNot { taste.isNotInterested(it) || taste.ratingFor(it) == TasteRating.DISLIKE }
-            .distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
-            .take(CURATED_ROW_SIZE)
-        val profileFirstName = activeProfile?.name?.trim()?.takeIf { it.isNotEmpty() }
-        val topPicksTitle = if (personalPicks.size >= MIN_DISCOVERY_ROW_ITEMS && profileFirstName != null) {
-            TOP_PICKS_FOR_PREFIX + profileFirstName
-        } else {
-            "Today's Top Picks for You"
-        }
-        fun libraryRow(id: String, title: String): CatalogRow? =
-            libraryRows[id]?.takeIf { it.isNotEmpty() }?.let { CatalogRow(id, title, RowStyle.POSTER, it) }
-
-        val seasonalRows = seasonalRowsDeferred.await()
-        val profileKey = activeProfile?.id ?: userId
-
-        when (filterType) {
-            null -> {
-                // ---- HOME TAB ----
-                if (continueWatchingItems.isNotEmpty()) {
-                    rows += CatalogRow("continue_watching", cwTitle, RowStyle.CONTINUE_WATCHING, continueWatchingItems)
-                }
-                if (separateNextUpItems.isNotEmpty()) {
-                    rows += CatalogRow("next_up", "Next Up", RowStyle.CONTINUE_WATCHING, separateNextUpItems)
-                }
-                if (todaysTopPicks.isNotEmpty()) {
-                    rows += CatalogRow("todays_top_picks", topPicksTitle, RowStyle.POSTER, todaysTopPicks)
-                }
-                // During active holiday seasons (Christmas, Halloween, Thanksgiving, Valentine's, etc.)
-                // promote the lead seasonal row right near the top just like Netflix's holiday takeover.
-                if (seasonalPlan.promoteNearTop) {
-                    seasonalRows.getOrNull(0)?.let { rows += it }
-                }
+            private suspend fun curated(layout: HomeRowLayout) {
+                layout.promoteSeason = seasonalPlan.promoteNearTop
+                layout.seasonal = seasonalRowsDeferred.await()
                 val gems = SeasonalCatalogEngine.applyDailyFreshness(
                     items = gemsForYouDeferred.await(),
                     today = today,
-                    profileId = profileKey,
+                    profileId = activeProfile?.id ?: userId,
                     rowId = "gems_for_you"
                 )
-                if (gems.isNotEmpty()) {
-                    rows += CatalogRow("gems_for_you", "Gems for You", RowStyle.POSTER, gems)
-                }
-                becauseRows.getOrNull(0)?.let { rows += it }
-                val traktRecs = traktRecsDeferred.await()
-                if (traktRecs.size >= MIN_DISCOVERY_ROW_ITEMS) {
-                    rows += CatalogRow("trakt_recommended", "Recommended for You on Trakt", RowStyle.POSTER, traktRecs)
-                }
-                val awardTv = awardWinningTvDeferred.await()
-                if (awardTv.isNotEmpty()) {
-                    rows += CatalogRow("award_winning_tv", "Award-Winning TV Shows", RowStyle.POSTER, awardTv)
-                }
-                if (top10TvNow.isNotEmpty()) {
-                    rows += CatalogRow("top10_tv_now", "Top 10 TV Shows $regionSuffix", RowStyle.TOP_10, top10TvNow)
-                }
-                if (top10MoviesNow.isNotEmpty()) {
-                    rows += CatalogRow(
-                        "top10_movies_now",
-                        "Top 10 Movies $regionSuffix",
-                        RowStyle.TOP_10,
-                        top10MoviesNow
-                    )
-                }
-                if (seasonalPlan.promoteNearTop) {
-                    seasonalRows.getOrNull(1)?.let { rows += it }
-                }
-                libraryRow("unwatched_in_library", "Unwatched in Your Library")?.let { rows += it }
-                if (myListItems.isNotEmpty()) {
-                    rows += CatalogRow("my_list", "My List", RowStyle.POSTER, myListItems)
-                }
-                rows += pinnedLibraryRowsDeferred.await()
-                becauseRows.getOrNull(1)?.let { rows += it }
-                val household = householdDeferred.await()
-                if (household.size >= MIN_PERSON_ROW_ITEMS) {
-                    rows += CatalogRow("popular_household", "Popular in Your Household", RowStyle.POSTER, household)
-                }
-                personRowDeferred.await()?.let { rows += it }
-                if (seasonalPlan.promoteNearTop) {
-                    seasonalRows.drop(2).forEach { rows += it }
-                } else {
-                    seasonalRows.forEach { rows += it }
-                }
-                libraryRow("hidden_gems", "Hidden Gems on Your Server")?.let { rows += it }
-                if (homeReleaseMovies.newOnDigital.isNotEmpty()) {
-                    rows += CatalogRow(
-                        "new_on_digital",
-                        "New on Digital & Streaming",
-                        RowStyle.POSTER,
-                        homeReleaseMovies.newOnDigital
-                    )
-                }
-                if (latest.isNotEmpty()) {
-                    rows += CatalogRow("recently_added", "Recently Added", RowStyle.POSTER, latest)
-                }
-                becauseRows.getOrNull(2)?.let { rows += it }
-                libraryRow("forgotten_in_library", "Added a While Ago, Never Started")?.let { rows += it }
-                libraryRow("short_tonight", "Short on Time? Movies Under 100 Minutes")?.let { rows += it }
-                rows += jellyfinLibraryRowsDeferred.await()
+                layout.put("gems_for_you", "Gems for You", gems)
+                layout.put("award_winning_tv", "Award-Winning TV Shows", awardWinningTvDeferred.await())
+                layout.put("thirty_minute_hits", "In a Hurry? Try These 30-Minute Hits", thirtyMinuteHitsDeferred.await())
+                for ((row, items) in editorial) layout.put(row.id, row.title, items.await())
             }
 
-            MediaType.MOVIE -> {
-                // ---- MOVIES TAB ----
-                if (todaysTopPicks.isNotEmpty()) {
-                    rows += CatalogRow("todays_top_picks", topPicksTitle, RowStyle.POSTER, todaysTopPicks)
-                }
-                if (seasonalPlan.promoteNearTop) {
-                    seasonalRows.getOrNull(0)?.let { rows += it }
-                }
-                if (top10MoviesNow.isNotEmpty()) {
-                    rows += CatalogRow(
-                        "top10_movies_now",
-                        "Top 10 Movies $regionSuffix",
-                        RowStyle.TOP_10,
-                        top10MoviesNow
-                    )
-                }
-                if (resumeItems.isNotEmpty()) {
-                    rows += CatalogRow("continue_watching", cwTitle, RowStyle.CONTINUE_WATCHING, resumeItems)
-                }
-                becauseRows.getOrNull(0)?.let { rows += it }
-                libraryRow("unwatched_in_library", "Unwatched in Your Library")?.let { rows += it }
-                traktRecsDeferred.await().takeIf { it.size >= MIN_DISCOVERY_ROW_ITEMS }?.let {
-                    rows += CatalogRow("trakt_recommended", "Recommended for You on Trakt", RowStyle.POSTER, it)
-                }
-                val goodLaugh = needAGoodLaughDeferred.await()
-                if (goodLaugh.isNotEmpty()) {
-                    rows += CatalogRow("need_a_good_laugh", "Need a Good Laugh?", RowStyle.POSTER, goodLaugh)
-                }
-                val animCritics = animationCriticsDeferred.await()
-                if (animCritics.isNotEmpty()) {
-                    rows += CatalogRow("animation_critics_love", "Animation Critics Love", RowStyle.POSTER, animCritics)
-                }
-                val blockbusters = blockbusterMoviesDeferred.await()
-                if (blockbusters.isNotEmpty()) {
-                    rows += CatalogRow("blockbuster_movies", "Blockbuster Movies", RowStyle.POSTER, blockbusters)
-                }
-                if (seasonalPlan.promoteNearTop) {
-                    seasonalRows.drop(1).forEach { rows += it }
-                } else {
-                    seasonalRows.forEach { rows += it }
-                }
-                val comedies = movieComediesDeferred.await()
-                if (comedies.isNotEmpty()) {
-                    rows += CatalogRow("movie_comedies", "Comedies", RowStyle.POSTER, comedies)
-                }
-                val action = movieActionDeferred.await()
-                if (action.isNotEmpty()) {
-                    rows += CatalogRow("movie_action_adventure", "Action & Adventure Movies", RowStyle.POSTER, action)
-                }
-                val horror = movieHorrorDeferred.await()
-                if (horror.isNotEmpty()) {
-                    rows += CatalogRow("movie_horror", "Horror Movies", RowStyle.POSTER, horror)
-                }
-                val drama = movieDramaDeferred.await()
-                if (drama.isNotEmpty()) {
-                    rows += CatalogRow("movie_drama", "Drama Movies", RowStyle.POSTER, drama)
-                }
-                val familyAnim = movieFamilyAnimationDeferred.await()
-                if (familyAnim.isNotEmpty()) {
-                    rows += CatalogRow("movie_family_animation", "Family Animation", RowStyle.POSTER, familyAnim)
-                }
-                val sciFi = movieSciFiDeferred.await()
-                if (sciFi.isNotEmpty()) {
-                    rows += CatalogRow("movie_scifi", "Sci-Fi Movies", RowStyle.POSTER, sciFi)
-                }
-                becauseRows.drop(1).forEach { rows += it }
-                libraryRow("short_tonight", "Short on Time? Movies Under 100 Minutes")?.let { rows += it }
-                libraryRow("hidden_gems", "Hidden Gems on Your Server")?.let { rows += it }
-                libraryRow("forgotten_in_library", "Added a While Ago, Never Started")?.let { rows += it }
-                if (myListItems.isNotEmpty()) {
-                    rows += CatalogRow("my_list", "My List", RowStyle.POSTER, myListItems)
-                }
-                rows += pinnedLibraryRowsDeferred.await()
-                if (homeReleaseMovies.newOnDigital.isNotEmpty()) {
-                    rows += CatalogRow(
-                        "new_on_digital",
-                        "New on Digital & Streaming",
-                        RowStyle.POSTER,
-                        homeReleaseMovies.newOnDigital
-                    )
-                }
-                if (latest.isNotEmpty()) {
-                    rows += CatalogRow("recently_added", "Recently Added", RowStyle.POSTER, latest)
-                }
-                rows += jellyfinLibraryRowsDeferred.await()
+            private suspend fun librarySections(layout: HomeRowLayout) {
+                layout.library = jellyfinLibraryRowsDeferred.await()
+                layout.pinned = pinnedLibraryRowsDeferred.await()
+                val rows = libraryDiscoveryDeferred.await()
+                layout.put("hidden_gems", "Hidden Gems on Your Server", rows["hidden_gems"].orEmpty())
+                layout.put("unwatched_in_library", "Unwatched in Your Library", rows["unwatched_in_library"].orEmpty())
+                layout.put("forgotten_in_library", "Added a While Ago, Never Started", rows["forgotten_in_library"].orEmpty())
+                layout.put("short_tonight", "Short on Time? Movies Under 100 Minutes", rows["short_tonight"].orEmpty())
+                layout.put("collections", "Collections", collectionsDeferred.await().map { it.toPosterCardItem() })
+                val watched = playedDeferred.await().map { mapJellyfinItem(it) }.filter(::matches)
+                layout.put("watch_it_again", "Watch It Again", watched)
             }
 
-            MediaType.SERIES, MediaType.EPISODE -> {
-                // ---- TV SHOWS TAB ----
-                if (todaysTopPicks.isNotEmpty()) {
-                    rows += CatalogRow("todays_top_picks", topPicksTitle, RowStyle.POSTER, todaysTopPicks)
+            private suspend fun upcoming(layout: HomeRowLayout) {
+                val releases = homeReleaseMoviesDeferred.await()
+                layout.put("new_on_digital", "New on Digital & Streaming", releases.newOnDigital)
+                layout.put("coming_to_streaming_dvd", "Coming Soon to Streaming & DVD", releases.comingToStreamingDvd)
+                if (filterType == null || filterType == MediaType.SERIES) {
+                    val tv = upcomingTvDeferred.await()
+                        .map { mapSeerrResult(it, MediaType.SERIES, today) }
+                        .distinctBy { "${it.mediaType}_${it.tmdbId}" }
+                        .filter(availabilityFilter::matches)
+                    layout.put("coming_soon_tv", "Coming Soon • TV Shows", tv)
                 }
-                if (seasonalPlan.promoteNearTop) {
-                    seasonalRows.getOrNull(0)?.let { rows += it }
+            }
+
+            suspend fun build(): List<CatalogRow> {
+                val layout = HomeRowLayout()
+                val ready = readyToWatchDeferred.await().filter(::matches)
+                layout.put("ready_to_watch", "Ready to Watch • Your Reminders", ready)
+                watching(layout)
+                val movies = topMoviesNowDeferred.await()
+                val tv = topTvAiringNowDeferred.await()
+                val suffix = regionTodaySuffix(watchRegion)
+                layout.put("top10_movies_now", "Top 10 Movies $suffix", movies, RowStyle.TOP_10)
+                layout.put("top10_tv_now", "Top 10 TV Shows $suffix", tv, RowStyle.TOP_10)
+                val latest = latestDeferred.await().map { mapJellyfinItem(it) }.filter(::matches)
+                val recentTitle = when (filterType) {
+                    MediaType.SERIES, MediaType.EPISODE -> "New on Lumen"
+                    else -> "Recently Added"
                 }
-                becauseRows.getOrNull(0)?.let { rows += it }
-                libraryRow("unwatched_in_library", "Unwatched in Your Library")?.let { rows += it }
-                traktRecsDeferred.await().takeIf { it.size >= MIN_DISCOVERY_ROW_ITEMS }?.let {
-                    rows += CatalogRow("trakt_recommended", "Recommended for You on Trakt", RowStyle.POSTER, it)
-                }
-                val awardDramas = awardWinningTvDramasDeferred.await()
-                if (awardDramas.isNotEmpty()) {
-                    rows += CatalogRow(
-                        "award_winning_tv_dramas",
-                        "Award-Winning TV Dramas",
-                        RowStyle.POSTER,
-                        awardDramas
-                    )
-                }
-                val quickHits = thirtyMinuteHitsDeferred.await()
-                if (quickHits.isNotEmpty()) {
-                    rows += CatalogRow(
-                        "thirty_minute_hits",
-                        "In a Hurry? Try These 30-Minute Hits",
-                        RowStyle.POSTER,
-                        quickHits
-                    )
-                }
-                val imaginative = imaginativeTvDeferred.await()
-                if (imaginative.isNotEmpty()) {
-                    rows += CatalogRow("imaginative_tv", "Imaginative TV Shows", RowStyle.POSTER, imaginative)
-                }
-                val familiar = familiarTvFavoritesDeferred.await()
-                if (familiar.isNotEmpty()) {
-                    rows += CatalogRow("familiar_tv_favorites", "Familiar TV Favorites", RowStyle.POSTER, familiar)
-                }
-                if (seasonalPlan.promoteNearTop) {
-                    seasonalRows.drop(1).forEach { rows += it }
-                } else {
-                    seasonalRows.forEach { rows += it }
-                }
-                if (continueWatchingItems.isNotEmpty()) {
-                    rows += CatalogRow("continue_watching", cwTitle, RowStyle.CONTINUE_WATCHING, continueWatchingItems)
-                }
-                if (separateNextUpItems.isNotEmpty()) {
-                    rows += CatalogRow("next_up", "Next Up", RowStyle.CONTINUE_WATCHING, separateNextUpItems)
-                }
-                if (top10TvNow.isNotEmpty()) {
-                    rows += CatalogRow("top10_tv_now", "Top 10 TV Shows $regionSuffix", RowStyle.TOP_10, top10TvNow)
-                }
-                val tvComedies = tvComediesDeferred.await()
-                if (tvComedies.isNotEmpty()) {
-                    rows += CatalogRow("tv_comedies", "TV Comedies", RowStyle.POSTER, tvComedies)
-                }
-                if (latest.isNotEmpty()) {
-                    rows += CatalogRow("recently_added", "New on Lumen", RowStyle.POSTER, latest)
-                }
-                val tvReality = tvRealityDeferred.await()
-                if (tvReality.isNotEmpty()) {
-                    rows += CatalogRow("tv_reality", "Reality TV", RowStyle.POSTER, tvReality)
-                }
-                val tvCrime = tvCrimeDeferred.await()
-                if (tvCrime.isNotEmpty()) {
-                    rows += CatalogRow("tv_crime", "Crime TV Shows", RowStyle.POSTER, tvCrime)
-                }
-                becauseRows.drop(1).forEach { rows += it }
-                libraryRow("hidden_gems", "Hidden Gems on Your Server")?.let { rows += it }
-                libraryRow("forgotten_in_library", "Added a While Ago, Never Started")?.let { rows += it }
-                if (myListItems.isNotEmpty()) {
-                    rows += CatalogRow("my_list", "My List", RowStyle.POSTER, myListItems)
-                }
-                rows += pinnedLibraryRowsDeferred.await()
-                rows += jellyfinLibraryRowsDeferred.await()
+                layout.put("recently_added", recentTitle, latest)
+                val airing = airingThisWeekDeferred.await().filter(availabilityFilter::matches)
+                layout.put("airing_this_week", "New Episodes Coming This Week", airing)
+                recommendations(layout, movies, tv)
+                curated(layout)
+                librarySections(layout)
+                upcoming(layout)
+                val decorated = CatalogBadges(movies, tv, latest, airing).decorate(layout.ordered(filterType))
+                val polished = DiscoveryEngine.dedupeAcrossRows(DiscoveryEngine.filterDisliked(decorated, taste))
+                return applyRowCustomizationAndParentalFilters(polished, activeProfile, taste.rowOpens)
             }
         }
-
-        val collections = collectionsDeferred.await()
-        if (collections.isNotEmpty()) {
-            rows += CatalogRow(
-                id = "collections",
-                title = "Collections",
-                style = RowStyle.POSTER,
-                items = collections.map { col -> col.toPosterCardItem() }
-            )
-        }
-
-        if (airingThisWeek.isNotEmpty()) {
-            rows += CatalogRow(
-                id = "airing_this_week",
-                title = "New Episodes Coming This Week",
-                style = RowStyle.POSTER,
-                items = airingThisWeek
-            )
-        }
-
-        if ((filterType == null || filterType == MediaType.MOVIE) &&
-            homeReleaseMovies.comingToStreamingDvd.isNotEmpty()
-        ) {
-            rows += CatalogRow(
-                id = "coming_to_streaming_dvd",
-                title = "Coming Soon to Streaming & DVD",
-                style = RowStyle.POSTER,
-                items = homeReleaseMovies.comingToStreamingDvd
-            )
-        }
-
-        if (filterType == null || filterType == MediaType.SERIES) {
-            val upcomingTv = upcomingTvDeferred.await()
-                .map { mapSeerrResult(it, MediaType.SERIES, today) }
-                .distinctBy { "${it.mediaType}_${it.tmdbId}" }
-                .filter(availabilityFilter::matches)
-            if (upcomingTv.isNotEmpty()) {
-                rows += CatalogRow(
-                    id = "coming_soon_tv",
-                    title = "Coming Soon • TV Shows",
-                    style = RowStyle.POSTER,
-                    items = upcomingTv
-                )
-            }
-        }
-
-        val watchAgain = playedDeferred.await()
-            .map { mapJellyfinItem(it) }
-            .filter { (filterType == null || it.mediaType == filterType) && availabilityFilter.matches(it) }
-        if (watchAgain.isNotEmpty()) {
-            rows += CatalogRow(
-                id = "watch_it_again",
-                title = "Watch It Again",
-                style = RowStyle.POSTER,
-                items = watchAgain
-            )
-        }
-
-        val decorated = CatalogBadges(
-            top10Movies = top10MoviesNow,
-            top10Tv = top10TvNow,
-            latestItems = latest,
-            airingThisWeek = airingThisWeek
-        ).decorate(rows)
-        val polished = DiscoveryEngine.dedupeAcrossRows(DiscoveryEngine.filterDisliked(decorated, taste))
-        applyRowCustomizationAndParentalFilters(polished, activeProfile, taste.rowOpens)
     }
 
     private fun applyRowCustomizationAndParentalFilters(
@@ -3534,6 +3107,12 @@ class UnifiedCatalogRepository @Inject constructor(
     }
 
     companion object {
+        private const val CONTINUE_LIMIT = 15
+        private const val RECENT_LIMIT = 20
+        private const val PINNED_LIMIT = 30
+        private const val AWARD_VOTES = 250
+        private const val AWARD_RATING = 7.6
+        private const val SHORT_SERIES_VOTES = 80
         private const val LIBRARY_ROWS_OVERVIEW_LIMIT = 90
         private const val SEEDS_TO_EXPAND = 6
         private const val MAX_BECAUSE_ROWS = 3

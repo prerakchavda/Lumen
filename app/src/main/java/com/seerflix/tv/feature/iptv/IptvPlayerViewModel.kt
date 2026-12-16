@@ -511,9 +511,8 @@ class IptvPlayerViewModel @Inject constructor(
     fun savePosition(positionMs: Long, durationMs: Long) {
         val s = _state.value
         val current = s.current ?: return
-        if (positionMs <= 0L || !s.acceptsCallback(s.stream?.token)) return
+        if (current.kind == IptvSection.LIVE || positionMs <= 0L || !s.acceptsCallback(s.stream?.token)) return
         lastPositionMs = positionMs
-        if (current.kind == IptvSection.LIVE) return
         val now = System.currentTimeMillis()
         val next = s.queue.getOrNull(s.index + 1)?.bookmark(0L, 0L, now)
         personal.saveResume(current.bookmark(positionMs, durationMs, now), next)

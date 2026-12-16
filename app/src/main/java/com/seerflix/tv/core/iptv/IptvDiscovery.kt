@@ -77,8 +77,8 @@ internal suspend fun IptvRepository.queueFor(entry: IptvResumeEntry): Pair<List<
 
 internal const val IPTV_CARD = "xtream:"
 
-internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry>, label: String): List<CatalogRow> {
-    val cards = entries.asSequence()
+private fun resumeCards(entries: List<IptvResumeEntry>) =
+    entries.asSequence()
         .filter { it.kind == IptvSection.MOVIES.name || it.kind == IptvSection.SERIES.name }
         .sortedByDescending { it.updatedAtMs }
         .distinctBy { it.seriesId?.let { id -> "show:$id" } ?: it.key }
@@ -92,6 +92,9 @@ internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry
             )
         }
         .toList()
+
+internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry>, label: String): List<CatalogRow> {
+    val cards = resumeCards(entries)
     val index = rows.indexOfFirst { it.id == "continue_watching" }
     return rows.toMutableList().apply {
         if (index < 0) {
