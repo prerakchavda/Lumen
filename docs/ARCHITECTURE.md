@@ -1,32 +1,54 @@
-# Architecture modernization — v0.9.31
+# Lumen TV architecture and verification
 
-Baseline: main at `069c94ec08c598af7628b5d4bdfd64a6488cfed7`.
+## Home and catalog
 
-The existing `UnifiedCatalogRepository.kt` contained 5,907 lines and `HomeViewModel.kt` 2,063 lines. They coordinate many independent concerns. Extract focused, testable collaborators incrementally while preserving old entry points and profile/storage semantics. Never treat a reduced line count as proof of functionality.
+- `core/model` holds immutable models and display helpers. Keep network, storage, player and UI implementation imports out of this package.
+- `core/network` owns provider transport. `JellyfinLibraryIndexRepository` manages index synchronization and persistence. `LibraryIndex` is a lookup snapshot.
+- `UnifiedCatalogRepository.loadHomeRows` starts independent network reads in a request-scoped `HomeRequests`, waits for the applicable library index policy and then assembles rows. Genre-specific loads keep a separate path. Canceling a load must cancel its children.
+- `EditorialRows` and `HomeRowLayout` hold editorial and ordering logic. Keep post-merge profile restrictions and user row choices intact when adding rows.
+- Home delegates tab loading, previews, updates, live TV and group playback to focused collaborators. `JellyfinLiveTvRepository` handles guide reads and `SeerrRequestRepository` manages requests and issues.
 
-## Dependencies
+## Playback and account boundaries
 
-- `core/model` must not import feature/UI or network/player/data implementation classes.
-- `core/network` owns provider transport details, while `core/data` owns composition of provider results.
-- `core/iptv` and `core/player` retain their provider-specific responsibilities.
-- `feature` translates state and actions for the UI rather than implementing provider transport.
+- `PlayerLifecycleEffects` observes the active player, pauses on background and scopes periodic position updates to the foreground. `PlayerRemoteEffects` handles remote commands and SyncPlay. `PlayerKeyHandler` leaves D-pad input with focused overlays.
+- `PlayerMediaSource.kt` binds media and track preferences. Check HLS, embedded subtitles, styled ASS and burn-in when changing it. `PostPlayCoordinator` manages post-play recommendations.
+- Treat every IPTV login or logout as a provider change. Capture the provider identity when work starts and validate it at write time. Discard stale progress and search replies. A late progress callback must never reopen a completed episode.
+- Keep provider tokens and credentials out of logs, fixtures and reports.
 
-## Gates
+## Pull request checks
 
-`python3 scripts/check_architecture.py` rejects growth in the two largest legacy classes and new oversized Kotlin files; it enforces model package boundaries. Existing CI also executes unit/Paparazzi screenshot tests, Android lint and an R8-minified debug-signed smoke release. Device playback, update compatibility and signing-key continuity require separate verification before a production tag.
+Run from the repository root with JDK 17 and the Android SDK.
 
-## Extracted boundaries
+```sh
+python3 scripts/check_architecture.py
+./gradlew detekt
+./gradlew detektBaseline -PfullDetekt
+python3 scripts/check_detekt_inventory.py
+./gradlew testDebugUnitTest lintRelease assembleRelease -PallowDebugReleaseSigning=true
+```
 
-- `JellyfinLibraryIndexRepository` owns library index synchronization and persistence; `LibraryIndex` is its immutable lookup snapshot.
-- `JellyfinLiveTvRepository` owns guide retrieval; `SeerrRequestRepository` owns requests, issues and ARR configuration.
-- `HomeHeroPreviewCoordinator` and `HomeUpdateCoordinator` own Home's scoped preview and update work.
-- `PlayerReportingCoordinator`, `PlayerEpisodeDrawerCoordinator`, and `PlayerRemoteSubtitleCoordinator` manage independent playback concerns; `DetailsScreen` delegates its header, media sections and dialogs to focused files.
-- Date formatting and release type reside in the model package, with source-compatible data-layer aliases.
+Architecture checks enforce model dependencies and file size limits for five large files and the rest of production Kotlin. Size limits help identify growth. Regression tests cover behavior.
 
-## Static analysis
+Detekt 1.23.8 scans main, unit and Android test sources. Compose functions follow Compose naming conventions. The ordinary check fails on findings outside `config/detekt-baseline.xml`. Run `./gradlew detekt -PfullDetekt` to include inherited findings. Expect this command to fail while debt remains. A fingerprint can represent several occurrences. Weighted issue counts and unique fingerprints measure different things.
 
-Run `./gradlew detekt`. The dedicated CI job scans production, JVM test and Android test sources with Detekt 1.23.8 and its ktlint-based formatting rules, without custom path exclusions, baseline suppression, or auto-correction. The analysis must pass before release; reports are retained even on failure. The complexity budgets in `config/detekt.yml` are explicit and existing violations remain visible.
+The inventory command writes a separate root-level XML file. Remove resolved IDs from the reviewed baseline. CI compares the inventory with the checked-in set and rejects new exceptions against the base revision when it has a baseline. Never copy a regenerated inventory over the reviewed file to silence a failure.
 
-## Remaining debt
+## TV verification
 
-Complete catalog search, recommendation and discovery decomposition; split the remaining large playback composable and ViewModel paths; resolve the outstanding architecture and static-analysis findings; validate full CI and physical-device regressions before releasing.
+The Android TV workflow uses an API 36 emulator. Run the following on a dedicated test device. Connected tests can remove installed test builds and their app data.
+
+```sh
+./gradlew connectedDebugAndroidTest
+./gradlew installDebug
+bash scripts/tv_smoke.sh
+```
+
+The suite exercises D-pad movement, selection and focus after recomposition, plus local PCM playback through the shared IPTV engine. The smoke script restarts the debug app three times and samples memory and frame timing during navigation. Use the same device image and account state for comparisons. An empty setup screen does not measure scrolling a populated catalog.
+
+On physical hardware, verify Home and search with large libraries, focus after Back, TalkBack labels and a profile switch while search is pending. Play live and on-demand streams, switch providers, seek, background and resume, change tracks, complete an episode and check Continue Watching after a restart. Check a real upgrade with saved settings and watch history.
+
+## Release
+
+Merge a green candidate before tagging it. The release workflow checks the tag, main ancestry, architecture, Detekt, tests, lint and signed build. It compares the previous and candidate checksums, package, signing certificate and increasing version fields. Use a dedicated test device for an actual upgrade. Debug-signed builds cannot update a production install.
+
+Further work includes catalog discovery, player listeners and the remaining large ViewModels. Keep reducing the inherited findings as these paths change.

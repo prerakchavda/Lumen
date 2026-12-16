@@ -179,13 +179,11 @@
     <ID>ComplexCondition:MultiviewViewModel.kt$MultiviewViewModel$session != null &amp;&amp; session.isDirectLive &amp;&amp; !everStarted &amp;&amp; directFallbackDone.add(slotId)</ID>
     <ID>ComplexCondition:NetworkModule.kt$a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255</ID>
     <ID>ComplexCondition:PlayerReportingCoordinator.kt$PlayerReportingCoordinator$session.isTrailer || session.isCinemaIntro || state.isLoading || state.errorMessage != null</ID>
-    <ID>ComplexCondition:PlayerScreen.kt$!hasQueueNext &amp;&amp; nextId != null &amp;&amp; state.autoplayNextEpisode &amp;&amp; !state.autoplayCancelled</ID>
     <ID>ComplexCondition:PlayerScreen.kt$&lt;no name provided&gt;$!activeSession.isHls &amp;&amp; audioGroups.isNotEmpty() &amp;&amp; audioGroups.none { it.isSelected } &amp;&amp; audioGroups.none { g -&gt; (0 until g.length).any { g.isTrackSupported(it) } }</ID>
     <ID>ComplexCondition:PlayerScreen.kt$&lt;no name provided&gt;$activeSession.isHls &amp;&amp; describedTrackIndex != null &amp;&amp; audioDescriptionAppliedForItem != activeSession.itemId &amp;&amp; describedTrackIndex != (state.selectedAudioStreamIndex ?: activeSession.activeAudioStreamIndex)</ID>
     <ID>ComplexCondition:PlayerScreen.kt$activeSession != null &amp;&amp; !activeSession.isTrailer &amp;&amp; !assOverlayActive &amp;&amp; textTrackSelected</ID>
     <ID>ComplexCondition:PlayerScreen.kt$isPlaying || state.isLoading || activeSheet != null || showEpisodesDrawer || state.showStillWatchingPrompt || playbackEnded || s == null || s.isTrailer || s.isCinemaIntro || s.isLiveTv || // Watch Together pauses while the group waits for everyone; that isn't the user's pause. viewModel.isSyncPlayActive()</ID>
     <ID>ComplexCondition:PlayerScreen.kt$osdVisible &amp;&amp; activeSheet == null &amp;&amp; !showEpisodesDrawer &amp;&amp; !isScrubbing &amp;&amp; isPlaying</ID>
-    <ID>ComplexCondition:PlayerScreen.kt$state.burnInSubtitleIndex != null || state.preselectedSubtitleStreamIndex == PlayerTrackSelection.SUBTITLE_OFF || ( state.preselectedSubtitleStreamIndex == null &amp;&amp; (state.subtitleSelectionMode == SubtitleSelectionMode.NONE || state.preferredSubtitleLang == "off") )</ID>
     <ID>ComplexCondition:PlayerScreenContent.kt$showNextEpisode &amp;&amp; session != null &amp;&amp; !showEpisodesDrawer &amp;&amp; activeSheet == null &amp;&amp; !state.showStillWatchingPrompt</ID>
     <ID>ComplexCondition:PlayerViewModel.kt$PlayerViewModel$!isSameItem &amp;&amp; !fromSyncPlay &amp;&amp; !isCinemaIntroClip &amp;&amp; syncPlayManager.isActive &amp;&amp; onHomeServer</ID>
     <ID>ComplexCondition:PlayerViewModel.kt$PlayerViewModel$!isSameItem &amp;&amp; profile.resumeRewindSeconds &gt; 0 &amp;&amp; !prepared.session.isLiveTv &amp;&amp; !prepared.session.isTrailer &amp;&amp; // Not back to 0: that would count as starting over (cinema intros, etc.). prepared.session.resumeTicks &gt; rewindTicks</ID>
@@ -956,19 +954,6 @@
     <ID>MagicNumber:PlayerOverlays.kt$1_000_000.0</ID>
     <ID>MagicNumber:PlayerReportingCoordinator.kt$PlayerReportingCoordinator$100.0</ID>
     <ID>MagicNumber:PlayerReportingCoordinator.kt$PlayerReportingCoordinator$100f</ID>
-    <ID>MagicNumber:PlayerScreen.kt$100</ID>
-    <ID>MagicNumber:PlayerScreen.kt$100f</ID>
-    <ID>MagicNumber:PlayerScreen.kt$1500L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$2200L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$2500L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$25_000L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$4000L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$400L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$4500L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$5</ID>
-    <ID>MagicNumber:PlayerScreen.kt$5_000L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$800L</ID>
-    <ID>MagicNumber:PlayerScreen.kt$&lt;no name provided&gt;$3</ID>
     <ID>MagicNumber:PlayerScreenContent.kt$200</ID>
     <ID>MagicNumber:PlayerScreenContent.kt$250</ID>
     <ID>MagicNumber:PlayerScreenContent.kt$255</ID>

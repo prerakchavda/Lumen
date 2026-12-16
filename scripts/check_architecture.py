@@ -10,7 +10,7 @@ LEGACY_BUDGETS = {
     "com/seerflix/tv/core/data/UnifiedCatalogRepository.kt": 3228,
     "com/seerflix/tv/feature/home/HomeViewModel.kt": 1516,
     "com/seerflix/tv/feature/player/PlayerViewModel.kt": 1718,
-    "com/seerflix/tv/feature/player/PlayerScreen.kt": 1601,
+    "com/seerflix/tv/feature/player/PlayerScreen.kt": 1288,
     "com/seerflix/tv/core/player/JellyfinPlaybackManager.kt": 1659,
 }
 DEFAULT_FILE_BUDGET = 1800
