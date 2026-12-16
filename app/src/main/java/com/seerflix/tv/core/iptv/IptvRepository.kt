@@ -55,7 +55,7 @@ class IptvRepository internal constructor(
         XtreamClient(
             http.newBuilder()
                 // Full VOD lists can be tens of MB on slow panels.
-                .readTimeout(90, TimeUnit.SECONDS)
+                .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
                 .build()
         ),
         IptvStore(context),
@@ -101,7 +101,9 @@ class IptvRepository internal constructor(
     private val backgroundRefreshes = ConcurrentHashMap.newKeySet<String>()
 
     /** Bumped when caches are dropped (sign-in / sign-out / refresh): older downloads are then ignored. */
-    @Volatile private var generation = 0
+    private val revision = MutableStateFlow(0)
+    internal val catalogRevision = revision.asStateFlow()
+    private val generation get() = revision.value
 
     /** Deleting the saved lists (Refresh / sign-out); loads wait for it so they can't read the old copy. */
     @Volatile private var diskClear: Job? = null
@@ -156,13 +158,19 @@ class IptvRepository internal constructor(
 
     /** Re-reads subscription status (expiry, connections, allowed formats). */
     suspend fun refreshAccountInfo(): Result<IptvAccountInfo> {
+        val expected = generation
         val account = currentAccount() ?: return Result.failure(IllegalStateException("Not signed in"))
-        return runCatching { client.authenticate(account) }.onSuccess { _accountInfo.value = it }
+        return runCatching { client.authenticate(account) }.onSuccess { info ->
+            synchronized(inFlight) {
+                requireGeneration(expected)
+                _accountInfo.value = info
+            }
+        }
     }
 
     /** Drops cached lists; with [includeDisk] the next load comes from the provider, not the saved copy. */
     fun clearCaches(includeDisk: Boolean = false): Unit = synchronized(inFlight) {
-        generation++
+        revision.value++
         memory.clear()
         inFlight.values.forEach { it.cancel() }
         inFlight.clear()
@@ -355,15 +363,23 @@ class IptvRepository internal constructor(
     }
 
     suspend fun movieDetail(movie: IptvMovie): IptvMovieDetail {
+        val expected = generation
         val movieDetailCache = caches.movies
         movieDetailCache[movie.streamId]?.let { return it }
-        return client.vodInfo(requireAccount(), movie).also { movieDetailCache[movie.streamId] = it }
+        return client.vodInfo(requireAccount(), movie).also {
+            requireGeneration(expected)
+            movieDetailCache[movie.streamId] = it
+        }
     }
 
     suspend fun seriesDetail(series: IptvSeries): IptvSeriesDetail {
+        val expected = generation
         val seriesDetailCache = caches.series
         seriesDetailCache[series.seriesId]?.let { return it }
-        return client.seriesInfo(requireAccount(), series).also { seriesDetailCache[series.seriesId] = it }
+        return client.seriesInfo(requireAccount(), series).also {
+            requireGeneration(expected)
+            seriesDetailCache[series.seriesId] = it
+        }
     }
 
     // ---- Links from Lumen's details pages ------------------------------------------------------
@@ -472,14 +488,16 @@ class IptvRepository internal constructor(
      */
     suspend fun catchup(channel: IptvChannel): List<IptvProgramme> {
         val nowSec = System.currentTimeMillis() / MS_PER_SECOND
+        val expected = generation
         val archive = caches.archive
         val all = archive.fresh(channel.streamId, nowSec) ?: run {
             val account = requireAccount()
             val list = client.fullEpg(account, channel.streamId)
+            requireGeneration(expected)
             archive.put(channel.streamId, nowSec, list)
             list
         }
-        val oldest = nowSec - channel.archiveDays.coerceAtLeast(1) * 86_400L
+        val oldest = nowSec - TimeUnit.DAYS.toSeconds(channel.archiveDays.coerceAtLeast(1).toLong())
         return all.filter { it.startEpochSec in oldest..nowSec }.sortedByDescending { it.startEpochSec }
     }
 
@@ -563,6 +581,7 @@ class IptvRepository internal constructor(
         /** v2: lists saved before TMDB ids were read are downloaded again once. */
         private fun fullKey(section: IptvSection): String = "all2_${section.name}"
 
+        private const val READ_TIMEOUT_SEC = 90L
         private const val GUIDE_LIMIT = 40
         private const val GUIDE_PAST_SEC = 3 * 60 * 60L
 

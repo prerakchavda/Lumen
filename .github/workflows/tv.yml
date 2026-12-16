@@ -64,6 +64,8 @@ jobs:
         run: ./gradlew connectedDebugAndroidTest
       - name: Sample startup, memory and frame timings
         run: |
+          mkdir -p build/tv-metrics
+          adb logcat -d -s LumenPerf:I | tee build/tv-metrics/catalog.txt
           ./gradlew installDebug
           bash scripts/tv_smoke.sh
       - uses: actions/upload-artifact@v4

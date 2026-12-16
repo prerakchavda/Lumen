@@ -25,7 +25,7 @@ def audit():
             errors.append(f"{relative}: {len(lines)} lines exceeds budget {limit}")
         if "/core/model/" in f"/{relative}":
             code = "\n".join(line for line in lines if not line.lstrip().startswith("//"))
-            forbidden = r"^import\s+com\.seerflix\.tv\.(?:feature|ui|core\.(?:network|player|iptv|data))\."
+            forbidden = r"\bcom\.seerflix\.tv\.(?:feature|ui|core\.(?:network|player|iptv|data))\."
             if re.search(forbidden, code, re.MULTILINE):
                 errors.append(f"{relative}: model layer depends on UI or implementation")
     return errors

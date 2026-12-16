@@ -1,28 +1,11 @@
 package com.seerflix.tv.core.player
 
-import androidx.compose.runtime.Immutable
 import com.seerflix.tv.core.model.PlaybackSessionData
 
-enum class SkipSegmentType(val label: String) {
-    RECAP("Recap"),
-    INTRO("Intro"),
-    CREDITS("Credits"),
-    COMMERCIAL("Commercial"),
-    PREVIEW("Preview")
-}
+typealias SkipSegmentType = com.seerflix.tv.core.model.SkipSegmentType
+typealias SkipSegment = com.seerflix.tv.core.model.SkipSegment
 
-/** One skippable stretch of a video, in Jellyfin ticks (100 ns). */
-@Immutable
-data class SkipSegment(
-    val type: SkipSegmentType,
-    val startTicks: Long,
-    val endTicks: Long
-) {
-    /** Stable per item, so a segment that was auto-skipped once is never auto-skipped again. */
-    fun key(itemId: String): String = "$itemId:${type.name}:$startTicks"
-
-    operator fun contains(ticks: Long): Boolean = ticks in startTicks until endTicks
-}
+private const val BUILT_IN_SEGMENTS = 3
 
 object AutoSkipHelper {
     /**
@@ -40,9 +23,8 @@ object AutoSkipHelper {
         alreadySkippedItemId: String?
     ): Boolean {
         if (!enabled || isTrailer || itemId.isNullOrBlank()) return false
-        if (alreadySkippedItemId == itemId) return false
-        if (startTicks == null || endTicks == null || endTicks <= startTicks) return false
-        return currentTicks in startTicks until endTicks
+        if (startTicks == null || endTicks == null) return false
+        return alreadySkippedItemId != itemId && currentTicks in startTicks until endTicks
     }
 
     /**
@@ -51,7 +33,7 @@ object AutoSkipHelper {
      */
     fun segmentsOf(session: PlaybackSessionData): List<SkipSegment> {
         if (session.isTrailer || session.isCinemaIntro || session.isLiveTv) return emptyList()
-        val list = ArrayList<SkipSegment>(4 + session.extraSkipSegments.size)
+        val list = ArrayList<SkipSegment>(BUILT_IN_SEGMENTS + session.extraSkipSegments.size)
         fun add(type: SkipSegmentType, start: Long?, end: Long?) {
             if (start != null && end != null && end > start) list += SkipSegment(type, start, end)
         }

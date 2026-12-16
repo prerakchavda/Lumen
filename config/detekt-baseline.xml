@@ -132,7 +132,6 @@
     <ID>CognitiveComplexMethod:RequestsViewModel.kt$RequestsViewModel$fun refresh(silent: Boolean = false, force: Boolean = !silent)</ID>
     <ID>CognitiveComplexMethod:ScreensaverOverlay.kt$@Composable fun ScreensaverOverlay( slides: List&lt;ScreensaverSlide&gt;, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CognitiveComplexMethod:SearchScreen.kt$@Composable fun SearchContent( state: SearchUiState, onBack: () -&gt; Unit, onQueryChange: (String) -&gt; Unit, onVoiceSearch: () -&gt; Unit, onSelectGenre: (GenreFilterOption) -&gt; Unit, onSelectPerson: (PersonSearchResult) -&gt; Unit, onClearFilter: () -&gt; Unit, onOpenDetails: (UnifiedMediaItem) -&gt; Unit, onSource: (SourceHit) -&gt; Unit = {}, onRecentSearch: (String) -&gt; Unit = {}, onClearRecentSearches: () -&gt; Unit = {}, voiceSearchAvailable: Boolean = true, onSelectMediaFilter: (SearchMediaFilter) -&gt; Unit = {}, onSelectAvailabilityFilter: (SearchAvailabilityFilter) -&gt; Unit = {} )</ID>
-    <ID>CognitiveComplexMethod:SearchViewModel.kt$SearchViewModel$private fun searchSources(input: String)</ID>
     <ID>CognitiveComplexMethod:SeerrRequestRepository.kt$SeerrRequestRepository$suspend fun loadRequestsHub( onlyRequestIds: Set&lt;Int&gt;? = null, take: Int = 50, skip: Int = 0 ): Result&lt;List&lt;MediaRequestSummary&gt;&gt;</ID>
     <ID>CognitiveComplexMethod:SeerrRequestRepository.kt$SeerrRequestRepository$suspend fun loadSeerrIssues( take: Int = 50, skip: Int = 0 ): Result&lt;List&lt;SeerrIssueSummary&gt;&gt;</ID>
     <ID>CognitiveComplexMethod:SessionPreferences.kt$SessionPreferences$suspend fun upsertAndActivateProfile(profile: UserProfile): UserProfile</ID>
@@ -274,7 +273,6 @@
     <ID>CyclomaticComplexMethod:RequestsScreen.kt$@Composable private fun RequestItemCard( req: MediaRequestSummary, isAdmin: Boolean, canCancel: Boolean, isBusy: Boolean, onApprove: () -&gt; Unit, onDecline: () -&gt; Unit, onCancel: () -&gt; Unit, onClick: () -&gt; Unit, onRemovedAfterAction: () -&gt; Unit = {} )</ID>
     <ID>CyclomaticComplexMethod:ScreenshotGeneratorTest.kt$ScreenshotGeneratorTest$private fun renderSyntheticArtwork(uri: String): Bitmap</ID>
     <ID>CyclomaticComplexMethod:SearchScreen.kt$@Composable fun SearchContent( state: SearchUiState, onBack: () -&gt; Unit, onQueryChange: (String) -&gt; Unit, onVoiceSearch: () -&gt; Unit, onSelectGenre: (GenreFilterOption) -&gt; Unit, onSelectPerson: (PersonSearchResult) -&gt; Unit, onClearFilter: () -&gt; Unit, onOpenDetails: (UnifiedMediaItem) -&gt; Unit, onSource: (SourceHit) -&gt; Unit = {}, onRecentSearch: (String) -&gt; Unit = {}, onClearRecentSearches: () -&gt; Unit = {}, voiceSearchAvailable: Boolean = true, onSelectMediaFilter: (SearchMediaFilter) -&gt; Unit = {}, onSelectAvailabilityFilter: (SearchAvailabilityFilter) -&gt; Unit = {} )</ID>
-    <ID>CyclomaticComplexMethod:SearchViewModel.kt$SearchViewModel$private fun searchSources(input: String)</ID>
     <ID>CyclomaticComplexMethod:SeerrRequestRepository.kt$SeerrRequestRepository$suspend fun loadRequestsHub( onlyRequestIds: Set&lt;Int&gt;? = null, take: Int = 50, skip: Int = 0 ): Result&lt;List&lt;MediaRequestSummary&gt;&gt;</ID>
     <ID>CyclomaticComplexMethod:SettingsScreen.kt$@Composable fun SettingsScreen( onBack: () -&gt; Unit, onOpenServerSettings: () -&gt; Unit, onAddServer: () -&gt; Unit = {}, onSignInToServer: (serverId: String) -&gt; Unit = {}, viewModel: SettingsViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:SubtitleTrackSelector.kt$SubtitleTrackSelector$fun selectSubtitleTrack( mode: SubtitleSelectionMode, preferredSubtitleLang: String?, preferredAudioLang: String?, activeAudioLang: String?, subtitleTracks: List&lt;TrackOption&gt; ): TrackOption?</ID>
@@ -618,7 +616,6 @@
     <ID>MagicNumber:AuthRepository.kt$AuthRepository$0xFF9B51E0L</ID>
     <ID>MagicNumber:AuthRepository.kt$AuthRepository$0xFFE50914L</ID>
     <ID>MagicNumber:AuthRepository.kt$AuthRepository$0xFFE87C03L</ID>
-    <ID>MagicNumber:AutoSkipHelper.kt$AutoSkipHelper$4</ID>
     <ID>MagicNumber:BoundedCache.kt$BoundedCache$0.75f</ID>
     <ID>MagicNumber:BoundedCache.kt$BoundedCache$16</ID>
     <ID>MagicNumber:CatalogDetailsCache.kt$CatalogDetailsCache.&lt;no name provided&gt;$0.75f</ID>
@@ -732,14 +729,6 @@
     <ID>MagicNumber:HomeTopBar.kt$99</ID>
     <ID>MagicNumber:HomeUpdateCoordinator.kt$HomeUpdateCoordinator$4_500L</ID>
     <ID>MagicNumber:IptvAccountDialogs.kt$80</ID>
-    <ID>MagicNumber:IptvCaches.kt$IptvCaches$12</ID>
-    <ID>MagicNumber:IptvCaches.kt$IptvCaches$120L</ID>
-    <ID>MagicNumber:IptvCaches.kt$IptvCaches$128</ID>
-    <ID>MagicNumber:IptvCaches.kt$IptvCaches$15</ID>
-    <ID>MagicNumber:IptvCaches.kt$IptvCaches$16</ID>
-    <ID>MagicNumber:IptvCaches.kt$IptvCaches$256</ID>
-    <ID>MagicNumber:IptvCaches.kt$IptvCaches$32</ID>
-    <ID>MagicNumber:IptvCaches.kt$IptvCaches$5</ID>
     <ID>MagicNumber:IptvChannelPanel.kt$200</ID>
     <ID>MagicNumber:IptvChannelPanel.kt$30_000L</ID>
     <ID>MagicNumber:IptvChannelPanel.kt$50</ID>
@@ -790,8 +779,6 @@
     <ID>MagicNumber:IptvPlayerScreen.kt$6</ID>
     <ID>MagicNumber:IptvPlayerScreen.kt$700</ID>
     <ID>MagicNumber:IptvPlayerScreen.kt$8</ID>
-    <ID>MagicNumber:IptvRepository.kt$IptvRepository$86_400L</ID>
-    <ID>MagicNumber:IptvRepository.kt$IptvRepository$90</ID>
     <ID>MagicNumber:IptvScreen.kt$2_000</ID>
     <ID>MagicNumber:IptvScreen.kt$5</ID>
     <ID>MagicNumber:IptvScreen.kt$80</ID>
@@ -1197,7 +1184,6 @@
     <ID>ReturnCount:HomeViewModel.kt$HomeViewModel$fun onTabFocused(tab: HomeTab)</ID>
     <ID>ReturnCount:HomeViewModel.kt$HomeViewModel$fun quickRequestItem(item: UnifiedMediaItem, is4k: Boolean)</ID>
     <ID>ReturnCount:HomeViewModel.kt$HomeViewModel$fun refreshContinueWatching()</ID>
-    <ID>ReturnCount:IptvCaches.kt$ProgrammeCache$fun fresh(id: Long, now: Long): List&lt;IptvProgramme&gt;?</ID>
     <ID>ReturnCount:IptvLinkIndex.kt$IptvLinkIndex$fun find(tmdbId: Int?, titles: List&lt;String&gt;, year: Int?, requireYear: Boolean): List&lt;T&gt;</ID>
     <ID>ReturnCount:IptvMetadataRepository.kt$IptvMetadataRepository$private suspend fun poster(key: String, path: suspend () -&gt; String?): String?</ID>
     <ID>ReturnCount:IptvMetadataRepository.kt$IptvMetadataRepository$private suspend fun searchId(name: String, knownYear: Int?, isTv: Boolean): Int?</ID>
@@ -1272,7 +1258,6 @@
     <ID>ReturnCount:ProfilePickerViewModel.kt$ProfilePickerViewModel$fun selectProfile(profile: UserProfile, onSignedIn: () -&gt; Unit)</ID>
     <ID>ReturnCount:ProfilePickerViewModel.kt$ProfilePickerViewModel$fun submitPinChallenge(onSignedIn: () -&gt; Unit)</ID>
     <ID>ReturnCount:RequestReadyWorker.kt$RequestReadyWorker$override suspend fun doWork(): Result</ID>
-    <ID>ReturnCount:SearchViewModel.kt$SearchViewModel$suspend fun publish(key: String, loader: suspend () -&gt; List&lt;SourceHit&gt;)</ID>
     <ID>ReturnCount:SeasonalCatalogEngine.kt$SeasonalCatalogEngine$fun applyDailyFreshness( items: List&lt;UnifiedMediaItem&gt;, today: LocalDate, profileId: String, rowId: String, pinnedPrefix: Int = 3 ): List&lt;UnifiedMediaItem&gt;</ID>
     <ID>ReturnCount:SecretCipher.kt$SecretCipher$fun decrypt(stored: String?): String</ID>
     <ID>ReturnCount:SecretCipher.kt$SecretCipher$fun encrypt(plainText: String): String</ID>

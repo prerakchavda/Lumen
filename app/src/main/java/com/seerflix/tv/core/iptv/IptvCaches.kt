@@ -3,14 +3,24 @@ package com.seerflix.tv.core.iptv
 import com.seerflix.tv.core.data.BoundedCache
 import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 
+private const val CATEGORY_CAPACITY = 12
+private const val MOVIE_CAPACITY = 128
+private const val SERIES_CAPACITY = 32
+private const val NOW_NEXT_CHANNELS = 256
+private const val NOW_NEXT_TTL_SEC = 120L
+private const val GUIDE_CHANNELS = 128
+private const val GUIDE_TTL_SEC = 15 * SECONDS_PER_MINUTE
+private const val ARCHIVE_CHANNELS = 16
+private const val ARCHIVE_TTL_SEC = 5 * SECONDS_PER_MINUTE
+
 /** Each account/refresh gets new caches so late responses only write to the retired instance. */
 internal class IptvCaches {
-    val categories = BoundedCache<String, Any>(12)
-    val movies = BoundedCache<Long, IptvMovieDetail>(128)
-    val series = BoundedCache<Long, IptvSeriesDetail>(32)
-    val nowNext = ProgrammeCache(256, 120L, expireAtProgrammeEnd = true)
-    val guide = ProgrammeCache(128, 15 * SECONDS_PER_MINUTE)
-    val archive = ProgrammeCache(16, 5 * SECONDS_PER_MINUTE)
+    val categories = BoundedCache<String, Any>(CATEGORY_CAPACITY)
+    val movies = BoundedCache<Long, IptvMovieDetail>(MOVIE_CAPACITY)
+    val series = BoundedCache<Long, IptvSeriesDetail>(SERIES_CAPACITY)
+    val nowNext = ProgrammeCache(NOW_NEXT_CHANNELS, NOW_NEXT_TTL_SEC, expireAtProgrammeEnd = true)
+    val guide = ProgrammeCache(GUIDE_CHANNELS, GUIDE_TTL_SEC)
+    val archive = ProgrammeCache(ARCHIVE_CHANNELS, ARCHIVE_TTL_SEC)
 }
 
 internal class ProgrammeCache(
@@ -27,9 +37,9 @@ internal class ProgrammeCache(
 
     fun fresh(id: Long, now: Long): List<IptvProgramme>? {
         val entry = entries[id] ?: return null
-        if (now - entry.fetched !in 0L until ttlSec) return null
-        if (expireAtProgrammeEnd && (entry.shows.firstOrNull()?.endEpochSec ?: Long.MAX_VALUE) <= now) return null
-        return entry.shows
+        val fresh = now - entry.fetched in 0L until ttlSec
+        val ended = expireAtProgrammeEnd && (entry.shows.firstOrNull()?.endEpochSec ?: Long.MAX_VALUE) <= now
+        return entry.shows.takeIf { fresh && !ended }
     }
 }
 

@@ -12,7 +12,7 @@
 
 - `PlayerLifecycleEffects` observes the active player, pauses on background and scopes periodic position updates to the foreground. `PlayerRemoteEffects` handles remote commands and SyncPlay. `PlayerKeyHandler` leaves D-pad input with focused overlays.
 - `PlayerMediaSource.kt` binds media and track preferences. Check HLS, embedded subtitles, styled ASS and burn-in when changing it. `PostPlayCoordinator` manages post-play recommendations.
-- Treat every IPTV login or logout as a provider change. Capture the provider identity when work starts and validate it at write time. Discard stale progress and search replies. A late progress callback must never reopen a completed episode.
+- Switching IPTV providers or signing out invalidates the previous writer. Capture the provider identity when work starts and validate it at write time. Discard stale progress and search replies. A late progress callback must never reopen a completed episode.
 - Keep provider tokens and credentials out of logs, fixtures and reports.
 
 ## Pull request checks
@@ -43,7 +43,7 @@ The Android TV workflow uses an API 36 emulator. Run the following on a dedicate
 bash scripts/tv_smoke.sh
 ```
 
-The suite exercises D-pad movement, selection and focus after recomposition, plus local PCM playback through the shared IPTV engine. The smoke script restarts the debug app three times and samples memory and frame timing during navigation. Use the same device image and account state for comparisons. An empty setup screen does not measure scrolling a populated catalog.
+The suite exercises D-pad movement, selection and focus after recomposition, plus local PCM playback through the shared IPTV engine. A Home test navigates past the first screen of a synthetic 100-title catalog, including a duplicate key, and verifies the selected title. It logs the 95th percentile frame duration from the debug window when the device supplies frame metrics. There is no provider artwork in this fixture. The smoke script restarts the debug app three times and samples memory and frame timing during navigation. Use the same device image and account state for comparisons. An empty setup screen does not measure scrolling a populated catalog.
 
 On physical hardware, verify Home and search with large libraries, focus after Back, TalkBack labels and a profile switch while search is pending. Play live and on-demand streams, switch providers, seek, background and resume, change tracks, complete an episode and check Continue Watching after a restart. Check a real upgrade with saved settings and watch history.
 

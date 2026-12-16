@@ -8,20 +8,15 @@ import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.iptv.IptvRepository
-import com.seerflix.tv.core.iptv.IptvSection
-import com.seerflix.tv.core.iptv.SOURCE_HIT_LIMIT
 import com.seerflix.tv.core.iptv.SourceHit
-import com.seerflix.tv.core.iptv.lookup
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.PersonSearchResult
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.SessionPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,8 +28,6 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 private const val SEARCH_PAUSE_MS = 350L
-private const val SOURCES_PAUSE_MS = 400L
-private const val GUIDE_LIFETIME_MS = 120_000L
 
 enum class SearchMediaFilter { ALL, MOVIES, TV_SHOWS }
 
@@ -77,7 +70,7 @@ class SearchViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val authRepository: AuthRepository,
     private val catalogRepository: UnifiedCatalogRepository,
-    private val iptv: IptvRepository,
+    iptv: IptvRepository,
     private val sessionPreferences: SessionPreferences
 ) : ViewModel() {
 
@@ -102,61 +95,7 @@ class SearchViewModel @Inject constructor(
         _uiState.update { it.copy(availabilityFilter = filter) }
     }
 
-    private var sourceJob: Job? = null
-    private var guide: kotlinx.coroutines.Deferred<List<com.seerflix.tv.core.model.LiveTvChannel>>? = null
-    private var guideUser: String? = null
-    private var guideTime = 0L
-
-    private fun clearSources() {
-        sourceJob?.cancel()
-        _uiState.update { it.copy(sources = emptyMap()) }
-    }
-
-    private fun searchSources(input: String) {
-        val query = input.trim()
-        sourceJob = viewModelScope.launch {
-            delay(SOURCES_PAUSE_MS)
-            val profile = authRepository.activeProfileFlow.first() ?: return@launch
-            if (profile.isRestricted) return@launch
-            val user = profile.jellyfinUserId
-            val now = System.currentTimeMillis()
-            if (guideUser != user || guide == null || now - guideTime > GUIDE_LIFETIME_MS) {
-                guide?.cancel()
-                guideUser = user
-                guideTime = now
-                guide = viewModelScope.async(Dispatchers.IO) { catalogRepository.loadLiveTvChannelsAndPrograms(user) }
-            }
-            val currentGuide = guide
-            suspend fun publish(key: String, loader: suspend () -> List<SourceHit>) {
-                val hits = try { loader() } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
-                ensureActive()
-                if (hits.isEmpty()) return
-                val active = authRepository.activeProfileFlow.first()
-                if (active == null || active.id != profile.id || active.isRestricted) return
-                _uiState.update { if (it.query == input) it.copy(sources = it.sources + (key to hits)) else it }
-            }
-            launch(Dispatchers.IO) {
-                publish("Jellyfin") {
-                    val time = System.currentTimeMillis()
-                    currentGuide?.await().orEmpty().asSequence().mapNotNull { channel ->
-                        val program = channel.programs.firstOrNull { it.startMs <= time && time < it.endMs }
-                            ?: channel.currentProgram?.takeIf { it.endMs == 0L || it.endMs > time }
-                        if (channel.name.contains(query, true) || program?.title?.contains(query, true) == true) {
-                            SourceHit(
-                                listOfNotNull(channel.name, program?.title).joinToString(" · "),
-                                channelId = channel.id
-                            )
-                        } else {
-                            null
-                        }
-                    }.take(SOURCE_HIT_LIMIT).toList()
-                }
-            }
-            for (section in IptvSection.entries) launch(Dispatchers.IO) {
-                publish(section.name) { iptv.lookup(section, query) }
-            }
-        }
-    }
+    private val sources = SourceSearch(viewModelScope, authRepository, catalogRepository, iptv, _uiState)
 
     private var searchJob: Job? = null
 
@@ -165,10 +104,7 @@ class SearchViewModel @Inject constructor(
     private fun resetForProfile(profile: UserProfile?) {
         searchJob?.cancel()
         suggestionsJob?.cancel()
-        clearSources()
-        guide?.cancel()
-        guide = null
-        guideUser = null
+        sources.clear(resetGuide = true)
         _uiState.value = SearchUiState(
             isSeerrConfigured = sessionPreferences.isSeerrConfigured,
             recentSearches = profile?.recentSearches.orEmpty()
@@ -177,12 +113,13 @@ class SearchViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            var last: Triple<String?, String?, Boolean?>? = null
+            var last: UserProfile? = null
+            var initialized = false
             authRepository.activeProfileFlow.collect { profile ->
-                val identity = Triple(profile?.id, profile?.jellyfinUserId, profile?.isRestricted)
-                if (last != identity) {
-                    if (last != null) resetForProfile(profile)
-                    last = identity
+                if (!initialized || !sameSearchProfile(last, profile)) {
+                    if (initialized) resetForProfile(profile)
+                    initialized = true
+                    last = profile
                     if (profile != null) loadTrendingSuggestions()
                 }
                 val recent = profile?.recentSearches.orEmpty()
@@ -227,12 +164,12 @@ class SearchViewModel @Inject constructor(
             )
         }
         searchJob?.cancel()
-        clearSources()
+        sources.clear()
         if (newQuery.trim().length < 2) {
             _uiState.update { it.copy(results = emptyList(), personResults = emptyList(), isSearching = false) }
             return
         }
-        searchSources(newQuery)
+        sources.search(newQuery)
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             delay(SEARCH_PAUSE_MS)
             _uiState.update { it.copy(isSearching = true) }
@@ -244,7 +181,7 @@ class SearchViewModel @Inject constructor(
                 activeProfile = profile
             )
             val active = authRepository.activeProfileFlow.first()
-            if (active?.id != profile?.id || active?.isRestricted != profile?.isRestricted) return@launch
+            if (!sameSearchProfile(profile, active)) return@launch
             // A newer keystroke may have superseded this search while it was in flight; never let
             // stale results land on top of the current query.
             ensureActive()
@@ -296,7 +233,7 @@ class SearchViewModel @Inject constructor(
             return
         }
         searchJob?.cancel()
-        clearSources()
+        sources.clear()
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             _uiState.update {
                 it.copy(
@@ -329,7 +266,7 @@ class SearchViewModel @Inject constructor(
         name: String
     ) {
         searchJob?.cancel()
-        clearSources()
+        sources.clear()
         // Set synchronously (not inside the IO coroutine) so the very first frame already knows a
         // filmography is shown — the screen uses that to decide where initial focus goes.
         _uiState.update {
@@ -357,7 +294,7 @@ class SearchViewModel @Inject constructor(
 
     fun clearFilter() {
         searchJob?.cancel()
-        clearSources()
+        sources.clear()
         _uiState.update {
             it.copy(
                 query = "",
