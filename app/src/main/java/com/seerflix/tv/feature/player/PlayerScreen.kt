@@ -32,9 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -76,13 +73,10 @@ import com.seerflix.tv.core.player.PlayerTuning
 import com.seerflix.tv.core.player.SEEK_STEP_MS
 import com.seerflix.tv.core.player.StablePlaybackEffect
 import com.seerflix.tv.core.player.SubtitleTrackSelector
-import com.seerflix.tv.core.player.SyncPlayAction
 import com.seerflix.tv.core.player.TrickplayThumbnailLoader
-import com.seerflix.tv.core.player.WatchTimeEffect
 import com.seerflix.tv.feature.settings.localized
 import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -136,7 +130,6 @@ fun PlayerScreen(
     var subtitleOffsetHudText by overlay.subtitleOffsetHudText
     var audioOffsetHudText by overlay.audioOffsetHudText
     var sleepTimerHudText by overlay.sleepTimerHudText
-    var syncPlayNotice by overlay.syncPlayNotice
     var channelNumberBuffer by overlay.channelNumberBuffer
     var behindLiveWindowRetries by remember { mutableIntStateOf(0) }
 
@@ -292,43 +285,11 @@ fun PlayerScreen(
         }
     }
 
-    // Leaving the app (Home / input switch / TV sleep) must not keep playing in the background,
-    // and must flush a stop report so other devices immediately see the latest position instead of
-    // leaving a stale paused session open on Jellyfin.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var isPlayerForeground by remember { mutableStateOf(true) }
-    DisposableEffect(lifecycleOwner, player) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> isPlayerForeground = true
-                Lifecycle.Event.ON_STOP -> {
-                    isPlayerForeground = false
-                    if (player.playWhenReady) {
-                        player.pause()
-                        osdVisible = true
-                    }
-                    viewModel.reportBackgroundStopped(
-                        player.currentPosition.coerceAtLeast(0L),
-                        buildLiveReportState()
-                    )
-                }
-                else -> {}
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    PlayerLifecycleEffects(player, state, overlay, viewModel, ::buildLiveReportState)
 
     // True once the current item has played to its end (STATE_ENDED); cleared as soon as the
     // player leaves that state (next item buffering, seek back, retry).
     var playbackEnded by overlay.playbackEnded
-
-    // The screen itself leaving composition (not the player being rebuilt for a passthrough
-    // change): remember where we were in case this ViewModel's screen comes back.
-    val latestPositionMs by rememberUpdatedState(currentPosMs)
-    DisposableEffect(Unit) {
-        onDispose { viewModel.onPlayerReleased(latestPositionMs) }
-    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -1021,64 +982,6 @@ fun PlayerScreen(
         viewModel.reportStart(resumeMs, buildLiveReportState())
     }
 
-    LaunchedEffect(player, state.selectedSpeed) {
-        player.setPlaybackSpeed(state.selectedSpeed)
-    }
-
-    // Track position & report progress to Jellyfin every 10s while actively playing in the
-    // foreground. Pause/resume transitions report immediately in onPlayWhenReadyChanged, and
-    // backgrounding sends a stop report — never keep pinging paused progress from an idle TV,
-    // which would keep bumping an older episode's LastPlayedDate over another device's progress.
-    LaunchedEffect(player, state.session?.itemId) {
-        var lastReportAt = System.currentTimeMillis()
-        while (true) {
-            isPlaying = player.isPlaying
-            currentPosMs = player.currentPosition.coerceAtLeast(0L)
-            durationMs = player.duration.coerceAtLeast(0L)
-            val now = System.currentTimeMillis()
-            if (isPlayerForeground && player.isPlaying &&
-                now - lastReportAt >= PROGRESS_REPORT_INTERVAL_MS && state.session != null
-            ) {
-                lastReportAt = now
-                viewModel.reportProgress(currentPosMs, isPaused = false, buildLiveReportState())
-            }
-            // 4 Hz while the OSD (time label / seek bar) is on screen, 2 Hz otherwise.
-            delay(if (osdVisible) 250L else 500L)
-        }
-    }
-
-    // Stop the previous stream while the next one is resolved (next episode, version / quality /
-    // audio switch, retry) so it doesn't keep downloading and decoding in the background,
-    // competing with the new PlaybackInfo request and start-up buffering.
-    LaunchedEffect(player, state.isLoading) {
-        if (state.isLoading && player.playbackState != Player.STATE_IDLE) {
-            player.stop()
-        }
-    }
-
-    // Watch-time limit / bedtime: count time while playing; stop when the VM says time is up.
-    WatchTimeEffect(isPlaying, viewModel::addWatchTime)
-    // Keyed on isPlaying too: a Play key / Assistant "play" behind the message is paused again.
-    LaunchedEffect(player, state.watchTimeBlocked, isPlaying) {
-        if (state.watchTimeBlocked && player.playWhenReady) player.pause()
-    }
-
-    // Pause playback if the "Are you still watching?" binge prompt opens.
-    LaunchedEffect(player, state.showStillWatchingPrompt) {
-        if (state.showStillWatchingPrompt && player.playWhenReady) {
-            player.pause()
-        }
-    }
-
-    // Live TV numeric remote entry (0-9): commit buffered channel number after 1.5 s.
-    LaunchedEffect(player, channelNumberBuffer) {
-        if (channelNumberBuffer.isEmpty()) return@LaunchedEffect
-        delay(1500L)
-        val number = channelNumberBuffer
-        channelNumberBuffer = ""
-        viewModel.tuneChannelByNumber(number, player.currentPosition.coerceAtLeast(0L), buildLiveReportState())
-    }
-
     val useAssOverlay = state.assSubtitleMode == AssSubtitleMode.STYLED && state.activeAssCues.isNotEmpty()
 
     // Auto-hide Netflix OSD after 4.5s of no remote interaction
@@ -1369,74 +1272,6 @@ fun PlayerScreen(
         if (!player.playWhenReady) togglePlayPause()
     }
 
-    // SyncPlay: the server's timed commands, applied at the same monotonic instant on every TV.
-    LaunchedEffect(player) {
-        // Only the latest timed command may run: a stale "Unpause" must not fire after a newer
-        // "Seek"/"Pause" (this TV would play while the group waits for everyone to be ready).
-        var pendingCommand: Job? = null
-        viewModel.syncPlayActions.collect { action ->
-            pendingCommand?.cancel()
-            when (action) {
-                is SyncPlayAction.LoadItem -> {
-                    val startMs = action.startPositionTicks / TICKS_PER_MS
-                    if (viewModel.isCurrentItem(action.itemId)) {
-                        player.pause()
-                        seekExact(startMs)
-                        if (player.playbackState == Player.STATE_READY) {
-                            viewModel.reportSyncPlayState(ready = true, positionMs = startMs, isPlaying = false)
-                        }
-                    } else {
-                        viewModel.reportStopped(player.currentPosition.coerceAtLeast(0L))
-                        viewModel.loadItem(action.itemId, resumeOverrideMs = startMs, fromSyncPlay = true)
-                    }
-                }
-                is SyncPlayAction.Command -> pendingCommand = launch {
-                    val positionMs = action.positionTicks / TICKS_PER_MS
-                    val waitMs = action.atLocalMs - android.os.SystemClock.elapsedRealtime()
-                    when (action.command) {
-                        "Unpause" -> {
-                            if (waitMs > 0) delay(waitMs)
-                            // Late (network delay): start where the group already is.
-                            val lateMs = (android.os.SystemClock.elapsedRealtime() - action.atLocalMs).coerceAtLeast(0L)
-                            val target = positionMs + lateMs
-                            if (kotlin.math.abs(player.currentPosition - target) > SYNCPLAY_DRIFT_TOLERANCE_MS) {
-                                seekExact(target)
-                            }
-                            player.play()
-                        }
-                        "Pause" -> {
-                            if (waitMs > 0) delay(waitMs)
-                            player.pause()
-                            if (kotlin.math.abs(player.currentPosition - positionMs) > SYNCPLAY_DRIFT_TOLERANCE_MS) {
-                                seekExact(positionMs)
-                            }
-                        }
-                        "Seek" -> {
-                            player.pause()
-                            seekExact(positionMs)
-                            currentPosMs = positionMs
-                        }
-                        "Stop" -> {
-                            player.pause()
-                            exitPlayer()
-                        }
-                    }
-                    osdVisible = true
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.syncPlayNotices.collect { notice -> syncPlayNotice = notice }
-    }
-    LaunchedEffect(syncPlayNotice) {
-        if (syncPlayNotice != null) {
-            delay(3500L)
-            syncPlayNotice = null
-        }
-    }
-
     // Next item in the queue, or the next episode. Shared by the remote's Next key and Jellyfin remote control.
     fun skipToNextItem() {
         viewModel.playNextInQueueOrEpisode(
@@ -1459,28 +1294,12 @@ fun PlayerScreen(
         }
     }
 
-    // Remote control from another Jellyfin app (phone, web) while this TV is playing.
-    LaunchedEffect(player) {
-        viewModel.remotePlaystate.collect { cmd ->
-            when (cmd.command) {
-                "Pause" -> if (player.playWhenReady) togglePlayPause()
-                "Unpause" -> if (!player.playWhenReady) togglePlayPause()
-                "PlayPause" -> togglePlayPause()
-                "Stop" -> exitPlayer()
-                "Seek" -> cmd.seekPositionTicks?.let { ticks ->
-                    val target = ticks / TICKS_PER_MS
-                    seekExact(target)
-                    viewModel.notifySyncPlaySeek(target)
-                    currentPosMs = target
-                }
-                "Rewind" -> seekBy(-SEEK_STEP_MS)
-                "FastForward" -> seekBy(SEEK_STEP_MS)
-                "NextTrack" -> skipToNextItem()
-                "PreviousTrack" -> skipToPreviousItem()
-            }
-            osdVisible = true
-        }
-    }
+    PlayerRemoteEffects(
+        player,
+        overlay,
+        viewModel,
+        RemoteControls(seekExact, seekBy, togglePlayPause, exitPlayer, ::skipToNextItem, ::skipToPreviousItem)
+    )
 
     // OK with the controls hidden goes to the floating button on screen (Skip Intro / Recap /
     // pre-roll, Up Next "Play now", auto-skip Undo). Those buttons never hold focus while the

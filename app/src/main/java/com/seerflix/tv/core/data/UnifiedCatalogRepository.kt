@@ -580,6 +580,7 @@ class UnifiedCatalogRepository @Inject constructor(
         private val activeProfile: UserProfile?
     ) {
         private val seerrActive = isSeerrEnabled
+
         // Raw fetches that don't read the library index start first, so a blocking index fetch
         // (first run / Refresh) overlaps them instead of delaying every request.
         private val resumeDeferred = scope.async {
@@ -719,6 +720,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 deduped.map { mapJellyfinItem(it, isNextUp = true) }
                     .filter { availabilityFilter.matches(it) }
             }
+
             // Personalized discovery: seeds from the whole recent history (not just the last title),
             // merged into "Top Picks for <profile>", several "Because you watched" rows, library
             // rows, a person row and the household row.
@@ -794,7 +796,8 @@ class UnifiedCatalogRepository @Inject constructor(
                         .filter { (it.communityRating ?: 0.0) >= LIBRARY_GEM_RATING && it.allowedFor(activeProfile) }
                         .sortedByDescending { it.communityRating ?: 0.0 }
                         .take(CURATED_ROW_SIZE)
-                    gateway.withOverviews(userId, topRated).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+                    gateway.withOverviews(userId, topRated)
+                        .map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
                 } else {
                     emptyList()
                 }
@@ -873,6 +876,7 @@ class UnifiedCatalogRepository @Inject constructor(
                     emptyList()
                 }
             }
+
             // In Jellyfin-Only Mode, surface Movies, TV Series, and genre rows from the library
             private val jellyfinLibraryRowsDeferred = scope.async { jellyfinRows() }
 
@@ -901,8 +905,10 @@ class UnifiedCatalogRepository @Inject constructor(
                     libraryGenreRows(userId, filterType, discoveryDeferred.await()?.affinity.orEmpty())
                 }.getOrDefault(emptyList())
                 val withText = gateway.withOverviews(userId, movieDtos + seriesDtos)
-                val movies = withText.take(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
-                val series = withText.drop(movieDtos.size).map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+                val movies = withText.take(movieDtos.size)
+                    .map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
+                val series = withText.drop(movieDtos.size)
+                    .map { mapJellyfinItem(it) }.filter(availabilityFilter::matches)
                 return buildList {
                     if (movies.isNotEmpty()) {
                         add(
@@ -953,12 +959,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 layout.put("my_list", "My List", myListDeferred.await().filter(::matches))
             }
 
-            private suspend fun recommendations(
-                layout: HomeRowLayout,
-                top10MoviesNow: List<UnifiedMediaItem>,
-                top10TvNow: List<UnifiedMediaItem>
-            ) {
-                val discovery = discoveryDeferred.await()
+            private suspend fun trendingItems(): List<UnifiedMediaItem> {
                 val trendingRaw = trendingDeferred.await()
                     .mapNotNull { res ->
                         val type = when (res.mediaType) {
@@ -971,7 +972,16 @@ class UnifiedCatalogRepository @Inject constructor(
                     }
                     .filter { isReleasedOnOrBefore(it.releaseDate, today) }
                     .filter(availabilityFilter::matches)
-                val trending = filterMoviesAvailableAtHome(trendingRaw, today)
+                return filterMoviesAvailableAtHome(trendingRaw, today)
+            }
+
+            private suspend fun recommendations(
+                layout: HomeRowLayout,
+                top10MoviesNow: List<UnifiedMediaItem>,
+                top10TvNow: List<UnifiedMediaItem>
+            ) {
+                val discovery = discoveryDeferred.await()
+                val trending = trendingItems()
 
                 // "Top Picks for <profile>": the merged multi-title ranking first, topped up with what's
                 // trending when the history is still thin.
@@ -1017,7 +1027,11 @@ class UnifiedCatalogRepository @Inject constructor(
                 )
                 layout.put("gems_for_you", "Gems for You", gems)
                 layout.put("award_winning_tv", "Award-Winning TV Shows", awardWinningTvDeferred.await())
-                layout.put("thirty_minute_hits", "In a Hurry? Try These 30-Minute Hits", thirtyMinuteHitsDeferred.await())
+                layout.put(
+                    "thirty_minute_hits",
+                    "In a Hurry? Try These 30-Minute Hits",
+                    thirtyMinuteHitsDeferred.await()
+                )
                 for ((row, items) in editorial) layout.put(row.id, row.title, items.await())
             }
 
@@ -1027,7 +1041,11 @@ class UnifiedCatalogRepository @Inject constructor(
                 val rows = libraryDiscoveryDeferred.await()
                 layout.put("hidden_gems", "Hidden Gems on Your Server", rows["hidden_gems"].orEmpty())
                 layout.put("unwatched_in_library", "Unwatched in Your Library", rows["unwatched_in_library"].orEmpty())
-                layout.put("forgotten_in_library", "Added a While Ago, Never Started", rows["forgotten_in_library"].orEmpty())
+                layout.put(
+                    "forgotten_in_library",
+                    "Added a While Ago, Never Started",
+                    rows["forgotten_in_library"].orEmpty()
+                )
                 layout.put("short_tonight", "Short on Time? Movies Under 100 Minutes", rows["short_tonight"].orEmpty())
                 layout.put("collections", "Collections", collectionsDeferred.await().map { it.toPosterCardItem() })
                 val watched = playedDeferred.await().map { mapJellyfinItem(it) }.filter(::matches)

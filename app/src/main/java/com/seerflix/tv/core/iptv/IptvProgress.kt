@@ -68,7 +68,10 @@ internal data class IptvProgress(
             entry.seriesId != null && n.seriesId == entry.seriesId &&
                 others.none { it.seriesId == n.seriesId } && past.none { it.key == n.key }
         }
-        return IptvProgress((listOfNotNull(upcoming) + others).take(RESUME_LIMIT), (listOf(entry) + past).take(HISTORY_LIMIT))
+        return IptvProgress(
+            (listOfNotNull(upcoming) + others).take(RESUME_LIMIT),
+            (listOf(entry) + past).take(HISTORY_LIMIT)
+        )
     }
 
     private fun resumeAt(saved: IptvResumeEntry, others: List<IptvResumeEntry>): IptvProgress {

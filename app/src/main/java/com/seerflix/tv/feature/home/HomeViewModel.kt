@@ -109,6 +109,17 @@ class HomeViewModel @Inject constructor(
 
     private var feedbackJob: Job? = null
     private var catalogJob: Job? = null
+    private val syncPlay =
+        HomeSyncPlayCoordinator(viewModelScope, _uiState, syncPlayManager, { strings }, ::showActionFeedback)
+    private val liveActions = HomeLiveActions(
+        viewModelScope,
+        _uiState,
+        authRepository,
+        catalogRepository,
+        { strings },
+        ::showActionFeedback
+    )
+
     private val collections = HomeCollectionCoordinator(
         viewModelScope,
         _uiState,
@@ -326,16 +337,7 @@ class HomeViewModel @Inject constructor(
                 _uiState.update { it.copy(readyAlerts = if (it.profile?.isRestricted == true) emptyList() else alerts) }
             }
         }
-        viewModelScope.launch {
-            syncPlayManager.availableGroups.collect { groups ->
-                _uiState.update { it.copy(syncPlayGroups = groups) }
-            }
-        }
-        viewModelScope.launch {
-            syncPlayManager.activeGroup.collect { active ->
-                _uiState.update { it.copy(activeSyncPlayGroup = active) }
-            }
-        }
+        syncPlay.observe()
         viewModelScope.launch(Dispatchers.IO) {
             val initialProfile = authRepository.activeProfileFlow.first()
             val initialConfig = prefs.serverConfigFlow.first()
@@ -511,59 +513,12 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun openSyncPlayDialog() {
-        _uiState.update { it.copy(showSyncPlayDialog = true) }
-        refreshSyncPlayGroups()
-    }
-
-    fun dismissSyncPlayDialog() {
-        _uiState.update { it.copy(showSyncPlayDialog = false) }
-    }
-
-    fun refreshSyncPlayGroups() {
-        viewModelScope.launch(Dispatchers.IO) {
-            syncPlayManager.refreshGroups()
-        }
-    }
-
-    fun createSyncPlayGroup(name: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            syncPlayManager.createGroup(name)
-                .onSuccess { grp ->
-                    showActionFeedback(strings.syncPlayStarted.format(grp?.groupName ?: name))
-                }
-                .onFailure { err ->
-                    val s = strings
-                    showActionFeedback(s.syncPlayUnavailable.format(err.message ?: s.syncPlayCheckJellyfin))
-                }
-        }
-    }
-
-    fun joinSyncPlayGroup(groupId: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            syncPlayManager.joinGroup(groupId)
-                .onSuccess { grp ->
-                    val s = strings
-                    showActionFeedback(s.syncPlayJoined.format(grp?.groupName ?: s.syncPlayRoomFallback))
-                }
-                .onFailure { err ->
-                    val s = strings
-                    showActionFeedback(s.syncPlayJoinFailed.format(err.message ?: s.commonError))
-                }
-        }
-    }
-
-    fun leaveSyncPlayGroup() {
-        viewModelScope.launch(Dispatchers.IO) {
-            syncPlayManager.leaveGroup()
-                .onSuccess { showActionFeedback(strings.syncPlayLeft) }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    val s = strings
-                    showActionFeedback(s.syncPlayLeaveFailed.format(err.message ?: s.commonError))
-                }
-        }
-    }
+    fun openSyncPlayDialog() = syncPlay.openSyncPlayDialog()
+    fun dismissSyncPlayDialog() = syncPlay.dismissSyncPlayDialog()
+    fun refreshSyncPlayGroups() = syncPlay.refreshSyncPlayGroups()
+    fun createSyncPlayGroup(name: String) = syncPlay.createSyncPlayGroup(name)
+    fun joinSyncPlayGroup(groupId: String) = syncPlay.joinSyncPlayGroup(groupId)
+    fun leaveSyncPlayGroup() = syncPlay.leaveSyncPlayGroup()
 
     fun setAutoUpdateEnabled(enabled: Boolean) = updates.setAutoUpdateEnabled(enabled)
     fun openUpdateDialog() = updates.openUpdateDialog()
@@ -635,98 +590,13 @@ class HomeViewModel @Inject constructor(
 
     // ---- Live TV ----
 
-    fun openLiveTvMenu(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram? = null) {
-        _uiState.update { it.copy(liveTvMenuChannel = channel, liveTvMenuProgram = program) }
-    }
-
-    fun dismissLiveTvMenu() {
-        _uiState.update { it.copy(liveTvMenuChannel = null, liveTvMenuProgram = null) }
-    }
-
-    /** Hides [channel] from the guide, On Now and surfing for this profile (or shows it again). */
-    fun toggleLiveTvChannelHidden(channel: LiveTvChannel) {
-        val profile = _uiState.value.profile ?: return
-        val hide = channel.id !in profile.hiddenLiveChannelIds
-        val transform: (UserProfile) -> UserProfile = { p ->
-            p.copy(
-                hiddenLiveChannelIds = if (hide) {
-                    (p.hiddenLiveChannelIds - channel.id) + channel.id
-                } else {
-                    p.hiddenLiveChannelIds - channel.id
-                }
-            )
-        }
-        _uiState.update {
-            it.copy(
-                profile = it.profile?.let(transform),
-                liveTvMenuChannel = null,
-                liveTvMenuProgram = null
-            )
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            com.seerflix.tv.core.player.runCatchingCancellable { authRepository.updateProfile(profile.id, transform) }
-        }
-    }
-
-    /** Sets (or clears) a reminder for an upcoming [program] on [channel]. */
-    fun toggleLiveTvReminder(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram) {
-        val profile = _uiState.value.profile ?: return
-        val now = System.currentTimeMillis()
-        val exists = profile.liveTvReminders.any { it.programId == program.id }
-        if (!exists && program.startMs <= now) return
-        val reminder = com.seerflix.tv.core.model.LiveTvReminder(
-            programId = program.id,
-            channelId = channel.id,
-            title = program.title,
-            channelName = channel.name,
-            channelNumber = channel.number,
-            startMs = program.startMs,
-            endMs = program.endMs
-        )
-        val transform: (UserProfile) -> UserProfile = { p ->
-            p.copy(
-                liveTvReminders = if (exists) {
-                    p.liveTvReminders.filterNot { it.programId == program.id }
-                } else {
-                    UserProfile.withReminder(p.liveTvReminders, reminder, now)
-                }
-            )
-        }
-        _uiState.update { it.copy(profile = it.profile?.let(transform)) }
-        if (!exists) {
-            val locale = java.util.Locale.forLanguageTag(strings.languageCode)
-            val zone = java.time.ZoneId.systemDefault()
-            val at = java.time.Instant.ofEpochMilli(program.startMs)
-            val day = java.time.format.DateTimeFormatter.ofPattern("EEE", locale).withZone(zone).format(at)
-            val time = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
-                .withLocale(locale).withZone(zone).format(at)
-            showActionFeedback(strings.liveReminderSet.format("$day $time"))
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            com.seerflix.tv.core.player.runCatchingCancellable { authRepository.updateProfile(profile.id, transform) }
-        }
-    }
-
-    fun toggleLiveTvChannelFavorite(channel: LiveTvChannel) {
-        val userId = _uiState.value.profile?.jellyfinUserId?.takeIf { it.isNotBlank() } ?: return
-        val newFav = !channel.isFavorite
-        fun applyFavorite(favorite: Boolean) = _uiState.update { state ->
-            // Not re-sorted here: the focused row would jump elsewhere in the guide. The server's
-            // favourites-first order applies on the next load.
-            val updatedChannels = state.liveTvChannels.map {
-                if (it.id == channel.id) it.copy(isFavorite = favorite) else it
-            }
-            val updatedMenu = state.liveTvMenuChannel?.let {
-                if (it.id == channel.id) it.copy(isFavorite = favorite) else it
-            }
-            state.copy(liveTvChannels = updatedChannels, liveTvMenuChannel = updatedMenu)
-        }
-        applyFavorite(newFav)
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.toggleLiveTvChannelFavorite(userId, channel.id, newFav)
-                .onFailure { applyFavorite(!newFav) }
-        }
-    }
+    fun openLiveTvMenu(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram? = null) =
+        liveActions.openLiveTvMenu(channel, program)
+    fun dismissLiveTvMenu() = liveActions.dismissLiveTvMenu()
+    fun toggleLiveTvChannelHidden(channel: LiveTvChannel) = liveActions.toggleLiveTvChannelHidden(channel)
+    fun toggleLiveTvReminder(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram) =
+        liveActions.toggleLiveTvReminder(channel, program)
+    fun toggleLiveTvChannelFavorite(channel: LiveTvChannel) = liveActions.toggleLiveTvChannelFavorite(channel)
 
     fun onScreenResumed() {
         isScreenVisible = true

@@ -13,7 +13,6 @@ import com.seerflix.tv.core.model.AssSubtitleMode
 import com.seerflix.tv.core.model.ExternalSubtitleFile
 import com.seerflix.tv.core.model.FrameRateMatchMode
 import com.seerflix.tv.core.model.MS_PER_MINUTE
-import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.SeriesTrackChoice
@@ -190,6 +189,8 @@ class PlayerViewModel @Inject constructor(
     /** The "now playing" entry this ViewModel published (a newer player may have replaced it). */
     private var ownNowPlaying: QueueEntry? = null
 
+    private val postPlay =
+        PostPlayCoordinator(viewModelScope, _uiState, authRepository, catalogRepository) { activeUserId }
     private val drawer = PlayerEpisodeDrawerCoordinator(viewModelScope, _uiState, catalogRepository) { activeUserId }
     private val reporting = PlayerReportingCoordinator(
         _uiState,
@@ -1561,40 +1562,7 @@ class PlayerViewModel @Inject constructor(
     fun resetSubtitleOffset() = offsets.resetSubtitleOffset()
     fun toggleAutoSkipIntro() = settings.toggleAutoSkipIntro()
 
-    private var postPlayJob: Job? = null
-
-    /**
-     * Loads playable "More Like This" titles for the movie playing now, once per item. Only titles
-     * the server has (and this profile may play) are offered; unwatched ones first.
-     */
-    fun loadPostPlay() {
-        val session = _uiState.value.session ?: return
-        if (_uiState.value.postPlayForItemId == session.itemId || postPlayJob?.isActive == true) return
-        val itemId = session.itemId
-        postPlayJob = viewModelScope.launch {
-            val profile = authRepository.activeProfileFlow.first()
-            val recommendations = com.seerflix.tv.core.player.runCatchingCancellable {
-                catalogRepository.loadRecommendations(
-                    userId = activeUserId,
-                    tmdbId = null,
-                    jellyfinId = itemId,
-                    mediaType = MediaType.MOVIE,
-                    activeProfile = profile
-                )
-            }.getOrDefault(emptyList())
-            val playable = recommendations
-                .filter {
-                    it.jellyfinId != null && it.jellyfinId != itemId && it.mediaType == MediaType.MOVIE &&
-                        it.userLikes != false
-                }
-                .distinctBy { it.jellyfinId }
-                .sortedBy { it.isWatched }
-                .take(POST_PLAY_MAX_ITEMS)
-            _uiState.update {
-                if (it.session?.itemId == itemId) it.copy(postPlayItems = playable, postPlayForItemId = itemId) else it
-            }
-        }
-    }
+    fun loadPostPlay() = postPlay.loadPostPlay()
 
     /** Starts a "More Like This" title from the post-play screen. */
     fun playPostPlayItem(
@@ -1795,5 +1763,3 @@ class PlayerViewModel @Inject constructor(
         const val FEEDBACK_MS = 4_000L
     }
 }
-
-private const val POST_PLAY_MAX_ITEMS = 8

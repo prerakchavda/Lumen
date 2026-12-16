@@ -78,6 +78,7 @@ import com.seerflix.tv.core.model.PersonSearchResult
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.components.SizedAsyncImage
+import com.seerflix.tv.ui.components.TvIconButton
 import com.seerflix.tv.ui.components.TvTextFieldContainer
 import com.seerflix.tv.ui.theme.CardPresentationStyle
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -220,7 +221,7 @@ fun SearchContent(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            SearchIconCircleButton(
+            TvIconButton(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = strings.commonBack,
                 onClick = onBack
@@ -269,7 +270,7 @@ fun SearchContent(
             }
 
             if (state.query.isNotEmpty()) {
-                SearchIconCircleButton(
+                TvIconButton(
                     icon = Icons.Filled.Close,
                     contentDescription = strings.searchClearText,
                     onClick = {
@@ -280,7 +281,7 @@ fun SearchContent(
             }
 
             if (voiceSearchAvailable) {
-                SearchIconCircleButton(
+                TvIconButton(
                     icon = Icons.Filled.Mic,
                     contentDescription = strings.searchVoice,
                     onClick = onVoiceSearch
@@ -719,38 +720,6 @@ fun SearchContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SearchIconCircleButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    val colors = SeerflixTokens.colors
-    var focused by remember { mutableStateOf(false) }
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(
-                if (focused) {
-                    Modifier.border(
-                        focusRing(2.dp),
-                        colors.focusBorder,
-                        RoundedCornerShape(22.dp)
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = colors.white)
     }
 }
 

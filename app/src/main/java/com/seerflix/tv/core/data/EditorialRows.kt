@@ -19,11 +19,13 @@ internal data class EditorialRow(val id: String, val title: String, val filters:
 internal object EditorialRows {
     private val movies = listOf(
         EditorialRow(
-            "need_a_good_laugh", "Need a Good Laugh?",
+            "need_a_good_laugh",
+            "Need a Good Laugh?",
             DiscoveryFilters("35", RATED_SORT, LAUGH_VOTES, LAUGH_SCORE)
         ),
         EditorialRow(
-            "animation_critics_love", "Animation Critics Love",
+            "animation_critics_love",
+            "Animation Critics Love",
             DiscoveryFilters("16", RATED_SORT, CRITICS_VOTES, CRITICS_SCORE)
         ),
         EditorialRow("blockbuster_movies", "Blockbuster Movies", DiscoveryFilters(voteCountGte = BLOCKBUSTER_VOTES)),
@@ -37,7 +39,8 @@ internal object EditorialRows {
 
     private val series = listOf(
         EditorialRow(
-            "award_winning_tv_dramas", "Award-Winning TV Dramas",
+            "award_winning_tv_dramas",
+            "Award-Winning TV Dramas",
             DiscoveryFilters("18", RATED_SORT, DRAMA_VOTES, DRAMA_SCORE)
         ),
         EditorialRow("imaginative_tv", "Imaginative TV Shows", DiscoveryFilters("10765")),

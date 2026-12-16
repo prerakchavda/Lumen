@@ -96,19 +96,18 @@ private fun resumeCards(entries: List<IptvResumeEntry>) =
 internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry>, label: String): List<CatalogRow> {
     val cards = resumeCards(entries)
     val index = rows.indexOfFirst { it.id == "continue_watching" }
-    return rows.toMutableList().apply {
-        if (index < 0) {
-            if (cards.isEmpty()) return@apply
-            add(
-                if (firstOrNull()?.id == "ready_to_watch") 1 else 0,
-                CatalogRow("continue_watching", label, RowStyle.CONTINUE_WATCHING, cards)
-            )
-        } else {
-            val original = get(index)
-            val local = original.items.filterNot { it.id.startsWith(IPTV_CARD) }
-            if (cards.isEmpty() && local.size == original.items.size) return@apply
-            val combined = (local + cards).sortedByDescending { it.lastPlayedMs ?: 0L }
-            if (combined.isEmpty()) removeAt(index) else set(index, original.copy(items = combined))
+    val result = rows.toMutableList()
+    if (index < 0) {
+        if (cards.isNotEmpty()) {
+            val position = if (rows.firstOrNull()?.id == "ready_to_watch") 1 else 0
+            result.add(position, CatalogRow("continue_watching", label, RowStyle.CONTINUE_WATCHING, cards))
         }
+    } else {
+        val original = rows[index]
+        val local = original.items.filterNot { it.id.startsWith(IPTV_CARD) }
+        if (cards.isEmpty() && local.size == original.items.size) return rows
+        val combined = (local + cards).sortedByDescending { it.lastPlayedMs ?: 0L }
+        if (combined.isEmpty()) result.removeAt(index) else result[index] = original.copy(items = combined)
     }
+    return result
 }
