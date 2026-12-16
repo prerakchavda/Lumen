@@ -13,6 +13,17 @@ class IptvBrowserTest {
     private val news = IptvPlayable(IptvSection.LIVE, 1, "News")
     private val sport = IptvPlayable(IptvSection.LIVE, 2, "Sport")
 
+    @Test fun callbacksBelongToThePreparedStreamOnly() {
+        val stream = IptvStream(news, "https://example.org", false, "test", 0L, token = 1)
+        val playing = IptvPlayerState(queue = listOf(news), stream = stream)
+        assertEquals(true, playing.acceptsCallback(1))
+        assertEquals(false, playing.acceptsCallback(null))
+        assertEquals(false, playing.acceptsCallback(2))
+        assertEquals(false, playing.copy(queue = listOf(sport)).acceptsCallback(1))
+        assertEquals(false, playing.copy(error = "failed").acceptsCallback(1))
+        assertEquals(false, playing.copy(watchTimeBlockedMessage = "limit").acceptsCallback(1))
+    }
+
     @Test fun unrelatedGroupDoesNotReplaceOrHighlightThePlayingStream() {
         val state = IptvPlayerState(queue = listOf(news), browsedChannels = listOf(sport))
         val browser = state.forChannelBrowser()

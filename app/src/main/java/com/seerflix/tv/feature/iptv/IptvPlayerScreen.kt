@@ -172,7 +172,12 @@ fun IptvPlayerScreen(
         viewModel.refreshEpgIfStale()
     }
 
+    var preparedToken by remember(player) { mutableStateOf<Int?>(null) }
+
+    fun acceptsCallback() = viewModel.state.value.acceptsCallback(preparedToken)
+
     fun saveNow() {
+        if (!acceptsCallback()) return
         if (!currentState.isLive && player.playbackState == Player.STATE_READY && player.currentPosition > 0) {
             viewModel.savePosition(
                 player.currentPosition,
@@ -187,7 +192,7 @@ fun IptvPlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
                 if (playbackState == Player.STATE_READY) durationMs = player.duration.coerceAtLeast(0)
-                if (playbackState == Player.STATE_ENDED) {
+                if (playbackState == Player.STATE_ENDED && acceptsCallback()) {
                     if (currentState.isLive) {
                         viewModel.onPlaybackError(null, 0L)
                     } else {
@@ -198,6 +203,7 @@ fun IptvPlayerScreen(
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                if (!acceptsCallback()) return
                 val cause = error.cause?.message ?: error.errorCodeName
                 viewModel.onPlaybackError(
                     cause,
@@ -238,6 +244,7 @@ fun IptvPlayerScreen(
         } else {
             null
         }
+        preparedToken = stream.token
         val reloaded = sharedPlayer.prepareStream(
             url = stream.url,
             isHls = stream.isHls,

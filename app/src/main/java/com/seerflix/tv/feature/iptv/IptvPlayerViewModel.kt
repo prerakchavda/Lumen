@@ -83,6 +83,10 @@ data class IptvPlayerState(
 
     val current: IptvPlayable? get() = queue.getOrNull(index)
 
+    internal fun acceptsCallback(preparedToken: Int?): Boolean =
+        stream != null && stream.token == preparedToken && stream.playable == current &&
+            error == null && watchTimeBlockedMessage == null
+
     /** A live channel as it airs (zapping, no seeking). Catch-up of a past show plays like a recording. */
     val isLive: Boolean get() = current?.let { it.kind == IptvSection.LIVE && !it.isCatchup } == true
 }
@@ -202,7 +206,7 @@ class IptvPlayerViewModel @Inject constructor(
         triedAlternateFormat = false
         triedCatchupFallback = false
         val live = playable.kind == IptvSection.LIVE && !playable.isCatchup
-        _state.update { it.copy(index = index, error = null, programmes = emptyList()) }
+        _state.update { it.copy(index = index, stream = null, error = null, programmes = emptyList()) }
         prepare(playable, startPositionMs)
         if (live) {
             personal.markChannelWatched(playable.id)
@@ -505,11 +509,12 @@ class IptvPlayerViewModel @Inject constructor(
 
     /** Movies / episodes: remember where we are (cleared by the store once nearly finished). */
     fun savePosition(positionMs: Long, durationMs: Long) {
+        val s = _state.value
+        val current = s.current ?: return
+        if (positionMs <= 0L || !s.acceptsCallback(s.stream?.token)) return
         lastPositionMs = positionMs
-        val current = _state.value.current ?: return
         if (current.kind == IptvSection.LIVE) return
         val now = System.currentTimeMillis()
-        val s = _state.value
         val next = s.queue.getOrNull(s.index + 1)?.bookmark(0L, 0L, now)
         personal.saveResume(current.bookmark(positionMs, durationMs, now), next)
     }

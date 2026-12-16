@@ -78,10 +78,10 @@ internal suspend fun IptvRepository.queueFor(entry: IptvResumeEntry): Pair<List<
 internal const val IPTV_CARD = "xtream:"
 
 internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry>, label: String): List<CatalogRow> {
-    if (entries.isEmpty()) return rows
-    val cards = entries.sortedByDescending { it.updatedAtMs }.distinctBy {
-        it.seriesId?.let { id -> "show:$id" } ?: it.key
-    }
+    val cards = entries.asSequence()
+        .filter { it.kind == IptvSection.MOVIES.name || it.kind == IptvSection.SERIES.name }
+        .sortedByDescending { it.updatedAtMs }
+        .distinctBy { it.seriesId?.let { id -> "show:$id" } ?: it.key }
         .map { entry ->
             UnifiedMediaItem(
                 id = IPTV_CARD + entry.key, title = "IPTV · " + entry.title,
@@ -91,17 +91,21 @@ internal fun mergeContinue(rows: List<CatalogRow>, entries: List<IptvResumeEntry
                 isNextUp = entry.positionMs == 0L, lastPlayedMs = entry.updatedAtMs
             )
         }
+        .toList()
     val index = rows.indexOfFirst { it.id == "continue_watching" }
     return rows.toMutableList().apply {
         if (index < 0) {
+            if (cards.isEmpty()) return@apply
             add(
                 if (firstOrNull()?.id == "ready_to_watch") 1 else 0,
                 CatalogRow("continue_watching", label, RowStyle.CONTINUE_WATCHING, cards)
             )
         } else {
             val original = get(index)
-            val combined = (original.items + cards).sortedByDescending { it.lastPlayedMs ?: 0L }
-            set(index, original.copy(items = combined))
+            val local = original.items.filterNot { it.id.startsWith(IPTV_CARD) }
+            if (cards.isEmpty() && local.size == original.items.size) return@apply
+            val combined = (local + cards).sortedByDescending { it.lastPlayedMs ?: 0L }
+            if (combined.isEmpty()) removeAt(index) else set(index, original.copy(items = combined))
         }
     }
 }

@@ -25,8 +25,17 @@ internal data class IptvProgress(
     val resume: List<IptvResumeEntry>,
     val history: List<IptvResumeEntry>
 ) {
+    private fun isStale(
+        entry: IptvResumeEntry,
+        previous: IptvResumeEntry?,
+        completed: IptvResumeEntry?
+    ) = (previous != null && previous.updatedAtMs > entry.updatedAtMs) ||
+        (completed != null && completed.updatedAtMs >= entry.updatedAtMs)
+
     fun record(entry: IptvResumeEntry, next: IptvResumeEntry? = null, manual: Boolean? = null): IptvProgress {
         val previous = resume.firstOrNull { it.key == entry.key }
+        val completed = history.firstOrNull { it.key == entry.key }
+        if (manual == null && isStale(entry, previous, completed)) return this
         val saved = if (entry.durationMs > 0) entry else entry.copy(durationMs = previous?.durationMs ?: 0L)
         val finished = manual ?: (saved.durationMs > 0 && saved.progress >= 0.92f)
         val others = resume.filterNot { it.key == entry.key }

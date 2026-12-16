@@ -343,6 +343,7 @@ class IptvViewModel @Inject constructor(
         viewModelScope.launch {
             val result = repository.signIn(s.formServer, s.formUsername, s.formPassword, s.formUserAgent)
             result.onSuccess {
+                personal.rebindProvider()
                 clearGuideRows()
                 _state.update { it.copy(signingIn = false, signedIn = true, showAccount = false, formPassword = "") }
                 loadSection(IptvSection.LIVE)

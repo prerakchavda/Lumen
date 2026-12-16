@@ -157,12 +157,32 @@ class SearchViewModel @Inject constructor(
 
     private var searchJob: Job? = null
 
+    private var suggestionsJob: Job? = null
+
+    private fun resetForProfile() {
+        searchJob?.cancel()
+        suggestionsJob?.cancel()
+        clearSources()
+        guide?.cancel()
+        guide = null
+        guideUser = null
+        _uiState.value = SearchUiState(
+            isSeerrConfigured = sessionPreferences.isSeerrConfigured,
+            recentSearches = _uiState.value.recentSearches
+        )
+    }
+
     init {
-        loadTrendingSuggestions()
         viewModelScope.launch {
-            authRepository.activeProfileFlow.map { it?.id to it?.isRestricted }.distinctUntilChanged().collect {
-                if (it.second != false) clearSources()
-            }
+            var initialized = false
+            authRepository.activeProfileFlow
+                .map { Triple(it?.id, it?.jellyfinUserId, it?.isRestricted) }
+                .distinctUntilChanged()
+                .collect { identity ->
+                    if (initialized) resetForProfile()
+                    initialized = true
+                    if (identity.first != null) loadTrendingSuggestions()
+                }
         }
         viewModelScope.launch {
             authRepository.activeProfileFlow
@@ -183,7 +203,7 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun loadTrendingSuggestions() {
-        viewModelScope.launch(Dispatchers.IO) {
+        suggestionsJob = viewModelScope.launch(Dispatchers.IO) {
             _uiState.update {
                 it.copy(
                     isLoadingSuggestions = true,
@@ -193,6 +213,7 @@ class SearchViewModel @Inject constructor(
             val profile = authRepository.activeProfileFlow.first()
             val userId = profile?.jellyfinUserId.orEmpty()
             val trending = catalogRepository.loadTrendingTitles(userId, activeProfile = profile)
+            ensureActive()
             // Grid keys are derived from item ids; duplicates would crash the LazyVerticalGrid.
             _uiState.update { it.copy(trendingItems = trending.distinctBy { t -> t.id }, isLoadingSuggestions = false) }
         }
@@ -223,6 +244,8 @@ class SearchViewModel @Inject constructor(
                 query = newQuery.trim(),
                 activeProfile = profile
             )
+            val active = authRepository.activeProfileFlow.first()
+            if (active?.id != profile?.id || active?.isRestricted != profile?.isRestricted) return@launch
             // A newer keystroke may have superseded this search while it was in flight; never let
             // stale results land on top of the current query.
             ensureActive()
