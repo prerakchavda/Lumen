@@ -4,6 +4,7 @@ import android.content.Context
 import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.network.MediaClient
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,7 @@ class IptvRepository internal constructor(
         XtreamClient(
             http.newBuilder()
                 // Full VOD lists can be tens of MB on slow panels.
-                .readTimeout(90, TimeUnit.SECONDS)
+                .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
                 .build()
         ),
         IptvStore(context),
@@ -100,7 +101,9 @@ class IptvRepository internal constructor(
     private val backgroundRefreshes = ConcurrentHashMap.newKeySet<String>()
 
     /** Bumped when caches are dropped (sign-in / sign-out / refresh): older downloads are then ignored. */
-    @Volatile private var generation = 0
+    private val revision = MutableStateFlow(0)
+    internal val catalogRevision = revision.asStateFlow()
+    private val generation get() = revision.value
 
     /** Deleting the saved lists (Refresh / sign-out); loads wait for it so they can't read the old copy. */
     @Volatile private var diskClear: Job? = null
@@ -136,28 +139,40 @@ class IptvRepository internal constructor(
         }
         val account = IptvAccount(server, user, pass, userAgent.trim())
         return runCatching { client.authenticate(account) }.onSuccess { info ->
-            clearCaches()
-            _accountInfo.value = info
             store.setAccount(account)
+            invalidateProvider()
+            _accountInfo.value = info
         }
     }
 
     suspend fun signOut() {
-        clearCaches(includeDisk = true)
-        _accountInfo.value = null
         store.setAccount(null)
+        invalidateProvider()
+        _accountInfo.value = null
+    }
+
+    private fun invalidateProvider() {
+        clearCaches(includeDisk = true)
+        setQueue(emptyList(), 0)
     }
 
     /** Re-reads subscription status (expiry, connections, allowed formats). */
     suspend fun refreshAccountInfo(): Result<IptvAccountInfo> {
+        val expected = generation
         val account = currentAccount() ?: return Result.failure(IllegalStateException("Not signed in"))
-        return runCatching { client.authenticate(account) }.onSuccess { _accountInfo.value = it }
+        return runCatching { client.authenticate(account) }.onSuccess { info ->
+            synchronized(inFlight) {
+                requireGeneration(expected)
+                _accountInfo.value = info
+            }
+        }
     }
 
     /** Drops cached lists; with [includeDisk] the next load comes from the provider, not the saved copy. */
-    fun clearCaches(includeDisk: Boolean = false) {
-        generation++
+    fun clearCaches(includeDisk: Boolean = false): Unit = synchronized(inFlight) {
+        revision.value++
         memory.clear()
+        inFlight.values.forEach { it.cancel() }
         inFlight.clear()
         backgroundRefreshes.clear()
         caches = IptvCaches()
@@ -257,6 +272,15 @@ class IptvRepository internal constructor(
         return catalog("${section.name}:$categoryId", section, serializer = null) { load(it, categoryId) }
     }
 
+    private fun requireGeneration(expected: Int) {
+        if (expected != generation) throw CancellationException("IPTV catalogue changed")
+    }
+
+    private fun publish(expected: Int, key: String, value: Any) = synchronized(inFlight) {
+        requireGeneration(expected)
+        memory[key] = value
+    }
+
     /**
      * Returns the list for [key]: from memory, else the disk copy (refreshed in the background when
      * older than [DISK_FRESH_MS]), else downloaded once however many callers ask at the same time.
@@ -269,16 +293,20 @@ class IptvRepository internal constructor(
         load: suspend (IptvAccount) -> T
     ): T {
         // Full lists and category definitions have six fixed keys. Per-category results do not.
-        val partial = caches.categories
-        (if (serializer == null) partial[key] else memory[key])?.let { return it as T }
-        val account = requireAccount()
         val gen = generation
-        val job = inFlight[key]?.takeIf { it.isActive } ?: synchronized(inFlight) {
+        val partial = caches.categories
+        (if (serializer == null) partial[key] else memory[key])?.let {
+            requireGeneration(gen)
+            return it as T
+        }
+        val account = requireAccount()
+        val job = synchronized(inFlight) {
+            requireGeneration(gen)
             inFlight[key]?.takeIf { it.isActive } ?: scope.async {
                 diskClear?.join()
                 if (serializer != null) {
                     disk.read(account, key, serializer)?.let { (savedAt, data) ->
-                        if (generation == gen) memory[key] = data
+                        publish(gen, key, data)
                         if (System.currentTimeMillis() - savedAt > DISK_FRESH_MS) {
                             refreshInBackground(account, key, section, serializer, gen, load)
                         }
@@ -290,7 +318,7 @@ class IptvRepository internal constructor(
                     if (serializer == null) {
                         partial[key] = data
                     } else {
-                        memory[key] = data
+                        publish(gen, key, data)
                         disk.write(account, key, serializer, data)
                     }
                 }
@@ -300,7 +328,9 @@ class IptvRepository internal constructor(
                 d.invokeOnCompletion { inFlight.remove(key, d) }
             }
         }
-        return job.await() as T
+        val result = job.await() as T
+        requireGeneration(gen)
+        return result
     }
 
     private fun <T : Any> refreshInBackground(
@@ -311,33 +341,45 @@ class IptvRepository internal constructor(
         gen: Int,
         load: suspend (IptvAccount) -> T
     ) {
-        if (!backgroundRefreshes.add(key)) return
+        val request = "$gen:$key"
+        if (!backgroundRefreshes.add(request)) return
         scope.launch {
             try {
                 val fresh = load(account)
                 if (generation == gen) {
-                    memory[key] = fresh
+                    publish(gen, key, fresh)
                     disk.write(account, key, serializer, fresh)
+                    requireGeneration(gen)
                     _catalogUpdates.emit(section)
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // Keep showing the saved copy; the next open tries again.
             } finally {
-                backgroundRefreshes.remove(key)
+                backgroundRefreshes.remove(request)
             }
         }
     }
 
     suspend fun movieDetail(movie: IptvMovie): IptvMovieDetail {
+        val expected = generation
         val movieDetailCache = caches.movies
         movieDetailCache[movie.streamId]?.let { return it }
-        return client.vodInfo(requireAccount(), movie).also { movieDetailCache[movie.streamId] = it }
+        return client.vodInfo(requireAccount(), movie).also {
+            requireGeneration(expected)
+            movieDetailCache[movie.streamId] = it
+        }
     }
 
     suspend fun seriesDetail(series: IptvSeries): IptvSeriesDetail {
+        val expected = generation
         val seriesDetailCache = caches.series
         seriesDetailCache[series.seriesId]?.let { return it }
-        return client.seriesInfo(requireAccount(), series).also { seriesDetailCache[series.seriesId] = it }
+        return client.seriesInfo(requireAccount(), series).also {
+            requireGeneration(expected)
+            seriesDetailCache[series.seriesId] = it
+        }
     }
 
     // ---- Links from Lumen's details pages ------------------------------------------------------
@@ -446,14 +488,16 @@ class IptvRepository internal constructor(
      */
     suspend fun catchup(channel: IptvChannel): List<IptvProgramme> {
         val nowSec = System.currentTimeMillis() / MS_PER_SECOND
+        val expected = generation
         val archive = caches.archive
         val all = archive.fresh(channel.streamId, nowSec) ?: run {
             val account = requireAccount()
             val list = client.fullEpg(account, channel.streamId)
+            requireGeneration(expected)
             archive.put(channel.streamId, nowSec, list)
             list
         }
-        val oldest = nowSec - channel.archiveDays.coerceAtLeast(1) * 86_400L
+        val oldest = nowSec - TimeUnit.DAYS.toSeconds(channel.archiveDays.coerceAtLeast(1).toLong())
         return all.filter { it.startEpochSec in oldest..nowSec }.sortedByDescending { it.startEpochSec }
     }
 
@@ -537,6 +581,7 @@ class IptvRepository internal constructor(
         /** v2: lists saved before TMDB ids were read are downloaded again once. */
         private fun fullKey(section: IptvSection): String = "all2_${section.name}"
 
+        private const val READ_TIMEOUT_SEC = 90L
         private const val GUIDE_LIMIT = 40
         private const val GUIDE_PAST_SEC = 3 * 60 * 60L
 

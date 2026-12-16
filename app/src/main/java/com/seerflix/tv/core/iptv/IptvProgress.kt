@@ -1,5 +1,14 @@
 package com.seerflix.tv.core.iptv
 
+private const val FINISHED_FRACTION = 0.92f
+private const val RESUME_LIMIT = 40
+private const val HISTORY_LIMIT = 1000
+private const val MIN_BOOKMARK_MS = 60_000L
+private const val FIRST_RETRY_MS = 1_000L
+private const val SECOND_RETRY_MS = 3_000L
+private const val LAST_RETRY_MS = 7_000L
+private val retryDelaysMs = longArrayOf(FIRST_RETRY_MS, SECOND_RETRY_MS, LAST_RETRY_MS)
+
 /** A provider may send seasons out of order or leave gaps in the numbering. */
 internal fun IptvSeriesDetail.orderedEpisodes(): List<IptvEpisode> =
     seasons.flatMap { episodesBySeason[it].orEmpty().sortedBy { ep -> ep.episodeNumber } }
@@ -25,36 +34,55 @@ internal data class IptvProgress(
     val resume: List<IptvResumeEntry>,
     val history: List<IptvResumeEntry>
 ) {
+    private fun isStale(
+        entry: IptvResumeEntry,
+        previous: IptvResumeEntry?,
+        completed: IptvResumeEntry?
+    ) = (previous != null && previous.updatedAtMs > entry.updatedAtMs) ||
+        (completed != null && completed.updatedAtMs >= entry.updatedAtMs)
+
     fun record(entry: IptvResumeEntry, next: IptvResumeEntry? = null, manual: Boolean? = null): IptvProgress {
         val previous = resume.firstOrNull { it.key == entry.key }
+        val completed = history.firstOrNull { it.key == entry.key }
+        if (manual == null && isStale(entry, previous, completed)) return this
         val saved = if (entry.durationMs > 0) entry else entry.copy(durationMs = previous?.durationMs ?: 0L)
-        val finished = manual ?: (saved.durationMs > 0 && saved.progress >= 0.92f)
+        val finished = manual ?: (saved.durationMs > 0 && saved.progress >= FINISHED_FRACTION)
         val others = resume.filterNot { it.key == entry.key }
         val past = history.filterNot { it.key == entry.key }
-        if (manual == false) return copy(history = past)
-        if (finished) {
-            // Never overwrite a real bookmark in the following episode.
-            val upcoming = next?.takeIf { n ->
-                entry.seriesId != null && n.seriesId == entry.seriesId &&
-                    others.none { it.seriesId == n.seriesId } && past.none { it.key == n.key }
-            }
-            return IptvProgress((listOfNotNull(upcoming) + others).take(40), (listOf(saved) + past).take(1000))
+        return when {
+            manual == false -> copy(history = past)
+            finished -> complete(saved, next, others, past)
+            saved.positionMs < MIN_BOOKMARK_MS -> this
+            else -> resumeAt(saved, others)
         }
-        // A transient failure during startup must not erase a saved position or Next Up.
-        if (saved.positionMs < 60_000L) return this
+    }
+
+    private fun complete(
+        entry: IptvResumeEntry,
+        next: IptvResumeEntry?,
+        others: List<IptvResumeEntry>,
+        past: List<IptvResumeEntry>
+    ): IptvProgress {
+        // Never overwrite a real bookmark in the following episode.
+        val upcoming = next?.takeIf { n ->
+            entry.seriesId != null && n.seriesId == entry.seriesId &&
+                others.none { it.seriesId == n.seriesId } && past.none { it.key == n.key }
+        }
+        return IptvProgress(
+            (listOfNotNull(upcoming) + others).take(RESUME_LIMIT),
+            (listOf(entry) + past).take(HISTORY_LIMIT)
+        )
+    }
+
+    private fun resumeAt(saved: IptvResumeEntry, others: List<IptvResumeEntry>): IptvProgress {
         return copy(
             resume = (
                 listOf(saved) + others.filterNot {
                     saved.seriesId != null && it.seriesId == saved.seriesId && it.positionMs == 0L
                 }
-                ).take(40)
+                ).take(RESUME_LIMIT)
         )
     }
 }
 
-internal fun recoveryDelayMs(attempt: Int): Long? = when (attempt) {
-    0 -> 1000L
-    1 -> 3000L
-    2 -> 7000L
-    else -> null
-}
+internal fun recoveryDelayMs(attempt: Int): Long? = retryDelaysMs.getOrNull(attempt)

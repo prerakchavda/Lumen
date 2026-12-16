@@ -813,7 +813,7 @@ data class PlaybackSessionData(
     /** End of the credits / outro segment, when the server knows it (a post-credits scene may follow). */
     val creditsEndTicks: Long? = null,
     /** Commercial and preview segments (Jellyfin 10.10 media segments) besides intro/recap/credits. */
-    val extraSkipSegments: List<com.seerflix.tv.core.player.SkipSegment> = emptyList(),
+    val extraSkipSegments: List<SkipSegment> = emptyList(),
     val nextEpisodeId: String? = null,
     val nextEpisodeTitle: String? = null,
     val trickplayInfo: TrickplayInfo? = null,

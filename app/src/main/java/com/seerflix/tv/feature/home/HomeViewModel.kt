@@ -19,7 +19,6 @@ import com.seerflix.tv.core.model.LiveTvChannel
 import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.ReadyRequestAlert
-import com.seerflix.tv.core.model.RowStyle
 import com.seerflix.tv.core.model.ServerConfig
 import com.seerflix.tv.core.model.UiPreset
 import com.seerflix.tv.core.model.UnifiedMediaItem
@@ -109,6 +108,18 @@ class HomeViewModel @Inject constructor(
 
     private var feedbackJob: Job? = null
     private var catalogJob: Job? = null
+    private val tabLoader = HomeTabLoader(catalogRepository) { it.withoutDeleted() }
+    private val syncPlay =
+        HomeSyncPlayCoordinator(viewModelScope, _uiState, syncPlayManager, { strings }, ::showActionFeedback)
+    private val liveActions = HomeLiveActions(
+        viewModelScope,
+        _uiState,
+        authRepository,
+        catalogRepository,
+        { strings },
+        ::showActionFeedback
+    )
+
     private val collections = HomeCollectionCoordinator(
         viewModelScope,
         _uiState,
@@ -141,7 +152,7 @@ class HomeViewModel @Inject constructor(
      * switching between tabs is a 0 ms same-frame swap with zero spinner flash and zero redundant
      * network re-fetches while data is still fresh.
      */
-    private val tabSnapshots = com.seerflix.tv.core.data.BoundedCache<TabViewKey, TabSnapshot>(12)
+    private val tabSnapshots = com.seerflix.tv.core.data.BoundedCache<TabViewKey, TabSnapshot>(SNAPSHOT_LIMIT)
 
     /**
      * Cache key of the row content currently in [HomeUiState.rows] plus the rows as they were
@@ -326,16 +337,7 @@ class HomeViewModel @Inject constructor(
                 _uiState.update { it.copy(readyAlerts = if (it.profile?.isRestricted == true) emptyList() else alerts) }
             }
         }
-        viewModelScope.launch {
-            syncPlayManager.availableGroups.collect { groups ->
-                _uiState.update { it.copy(syncPlayGroups = groups) }
-            }
-        }
-        viewModelScope.launch {
-            syncPlayManager.activeGroup.collect { active ->
-                _uiState.update { it.copy(activeSyncPlayGroup = active) }
-            }
-        }
+        syncPlay.observe()
         viewModelScope.launch(Dispatchers.IO) {
             val initialProfile = authRepository.activeProfileFlow.first()
             val initialConfig = prefs.serverConfigFlow.first()
@@ -511,59 +513,12 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun openSyncPlayDialog() {
-        _uiState.update { it.copy(showSyncPlayDialog = true) }
-        refreshSyncPlayGroups()
-    }
-
-    fun dismissSyncPlayDialog() {
-        _uiState.update { it.copy(showSyncPlayDialog = false) }
-    }
-
-    fun refreshSyncPlayGroups() {
-        viewModelScope.launch(Dispatchers.IO) {
-            syncPlayManager.refreshGroups()
-        }
-    }
-
-    fun createSyncPlayGroup(name: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            syncPlayManager.createGroup(name)
-                .onSuccess { grp ->
-                    showActionFeedback(strings.syncPlayStarted.format(grp?.groupName ?: name))
-                }
-                .onFailure { err ->
-                    val s = strings
-                    showActionFeedback(s.syncPlayUnavailable.format(err.message ?: s.syncPlayCheckJellyfin))
-                }
-        }
-    }
-
-    fun joinSyncPlayGroup(groupId: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            syncPlayManager.joinGroup(groupId)
-                .onSuccess { grp ->
-                    val s = strings
-                    showActionFeedback(s.syncPlayJoined.format(grp?.groupName ?: s.syncPlayRoomFallback))
-                }
-                .onFailure { err ->
-                    val s = strings
-                    showActionFeedback(s.syncPlayJoinFailed.format(err.message ?: s.commonError))
-                }
-        }
-    }
-
-    fun leaveSyncPlayGroup() {
-        viewModelScope.launch(Dispatchers.IO) {
-            syncPlayManager.leaveGroup()
-                .onSuccess { showActionFeedback(strings.syncPlayLeft) }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    val s = strings
-                    showActionFeedback(s.syncPlayLeaveFailed.format(err.message ?: s.commonError))
-                }
-        }
-    }
+    fun openSyncPlayDialog() = syncPlay.openSyncPlayDialog()
+    fun dismissSyncPlayDialog() = syncPlay.dismissSyncPlayDialog()
+    fun refreshSyncPlayGroups() = syncPlay.refreshSyncPlayGroups()
+    fun createSyncPlayGroup(name: String) = syncPlay.createSyncPlayGroup(name)
+    fun joinSyncPlayGroup(groupId: String) = syncPlay.joinSyncPlayGroup(groupId)
+    fun leaveSyncPlayGroup() = syncPlay.leaveSyncPlayGroup()
 
     fun setAutoUpdateEnabled(enabled: Boolean) = updates.setAutoUpdateEnabled(enabled)
     fun openUpdateDialog() = updates.openUpdateDialog()
@@ -635,98 +590,13 @@ class HomeViewModel @Inject constructor(
 
     // ---- Live TV ----
 
-    fun openLiveTvMenu(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram? = null) {
-        _uiState.update { it.copy(liveTvMenuChannel = channel, liveTvMenuProgram = program) }
-    }
-
-    fun dismissLiveTvMenu() {
-        _uiState.update { it.copy(liveTvMenuChannel = null, liveTvMenuProgram = null) }
-    }
-
-    /** Hides [channel] from the guide, On Now and surfing for this profile (or shows it again). */
-    fun toggleLiveTvChannelHidden(channel: LiveTvChannel) {
-        val profile = _uiState.value.profile ?: return
-        val hide = channel.id !in profile.hiddenLiveChannelIds
-        val transform: (UserProfile) -> UserProfile = { p ->
-            p.copy(
-                hiddenLiveChannelIds = if (hide) {
-                    (p.hiddenLiveChannelIds - channel.id) + channel.id
-                } else {
-                    p.hiddenLiveChannelIds - channel.id
-                }
-            )
-        }
-        _uiState.update {
-            it.copy(
-                profile = it.profile?.let(transform),
-                liveTvMenuChannel = null,
-                liveTvMenuProgram = null
-            )
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            com.seerflix.tv.core.player.runCatchingCancellable { authRepository.updateProfile(profile.id, transform) }
-        }
-    }
-
-    /** Sets (or clears) a reminder for an upcoming [program] on [channel]. */
-    fun toggleLiveTvReminder(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram) {
-        val profile = _uiState.value.profile ?: return
-        val now = System.currentTimeMillis()
-        val exists = profile.liveTvReminders.any { it.programId == program.id }
-        if (!exists && program.startMs <= now) return
-        val reminder = com.seerflix.tv.core.model.LiveTvReminder(
-            programId = program.id,
-            channelId = channel.id,
-            title = program.title,
-            channelName = channel.name,
-            channelNumber = channel.number,
-            startMs = program.startMs,
-            endMs = program.endMs
-        )
-        val transform: (UserProfile) -> UserProfile = { p ->
-            p.copy(
-                liveTvReminders = if (exists) {
-                    p.liveTvReminders.filterNot { it.programId == program.id }
-                } else {
-                    UserProfile.withReminder(p.liveTvReminders, reminder, now)
-                }
-            )
-        }
-        _uiState.update { it.copy(profile = it.profile?.let(transform)) }
-        if (!exists) {
-            val locale = java.util.Locale.forLanguageTag(strings.languageCode)
-            val zone = java.time.ZoneId.systemDefault()
-            val at = java.time.Instant.ofEpochMilli(program.startMs)
-            val day = java.time.format.DateTimeFormatter.ofPattern("EEE", locale).withZone(zone).format(at)
-            val time = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
-                .withLocale(locale).withZone(zone).format(at)
-            showActionFeedback(strings.liveReminderSet.format("$day $time"))
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            com.seerflix.tv.core.player.runCatchingCancellable { authRepository.updateProfile(profile.id, transform) }
-        }
-    }
-
-    fun toggleLiveTvChannelFavorite(channel: LiveTvChannel) {
-        val userId = _uiState.value.profile?.jellyfinUserId?.takeIf { it.isNotBlank() } ?: return
-        val newFav = !channel.isFavorite
-        fun applyFavorite(favorite: Boolean) = _uiState.update { state ->
-            // Not re-sorted here: the focused row would jump elsewhere in the guide. The server's
-            // favourites-first order applies on the next load.
-            val updatedChannels = state.liveTvChannels.map {
-                if (it.id == channel.id) it.copy(isFavorite = favorite) else it
-            }
-            val updatedMenu = state.liveTvMenuChannel?.let {
-                if (it.id == channel.id) it.copy(isFavorite = favorite) else it
-            }
-            state.copy(liveTvChannels = updatedChannels, liveTvMenuChannel = updatedMenu)
-        }
-        applyFavorite(newFav)
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.toggleLiveTvChannelFavorite(userId, channel.id, newFav)
-                .onFailure { applyFavorite(!newFav) }
-        }
-    }
+    fun openLiveTvMenu(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram? = null) =
+        liveActions.openLiveTvMenu(channel, program)
+    fun dismissLiveTvMenu() = liveActions.dismissLiveTvMenu()
+    fun toggleLiveTvChannelHidden(channel: LiveTvChannel) = liveActions.toggleLiveTvChannelHidden(channel)
+    fun toggleLiveTvReminder(channel: LiveTvChannel, program: com.seerflix.tv.core.model.LiveTvProgram) =
+        liveActions.toggleLiveTvReminder(channel, program)
+    fun toggleLiveTvChannelFavorite(channel: LiveTvChannel) = liveActions.toggleLiveTvChannelFavorite(channel)
 
     fun onScreenResumed() {
         isScreenVisible = true
@@ -1147,7 +1017,7 @@ class HomeViewModel @Inject constructor(
         feedbackJob?.cancel()
         _uiState.update { it.copy(actionFeedbackMessage = message) }
         feedbackJob = viewModelScope.launch {
-            delay(3500L)
+            delay(ACTION_BANNER_MS)
             _uiState.update { it.copy(actionFeedbackMessage = null) }
         }
     }
@@ -1215,7 +1085,7 @@ class HomeViewModel @Inject constructor(
     private fun scheduleWarmOtherTabs(profile: UserProfile, config: ServerConfig, excludeTab: HomeTab) {
         warmTabsJob?.cancel()
         warmTabsJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(1_800L)
+            delay(WARM_TABS_DELAY_MS)
             val defaultGenre = GenreFilterOption.ALL_GENRES.first()
             val tabsToWarm = listOf(
                 HomeTab.HOME,
@@ -1461,108 +1331,7 @@ class HomeViewModel @Inject constructor(
             }
 
             val result: Result<CatalogLoadBundle> = try {
-                Result.success(
-                    coroutineScope {
-                        val collectionsDeferred = async {
-                            // Collections carry no rating of their own, so restricted profiles don't get
-                            // the hub at all (an adult saga's poster and name would otherwise show).
-                            if (tab == HomeTab.COLLECTIONS && !profile.isRestricted) {
-                                catalogRepository.loadBoxSetCollections(profile.jellyfinUserId)
-                            } else {
-                                emptyList()
-                            }
-                        }
-                        val liveTvChannelsDeferred = async {
-                            if (tab == HomeTab.LIVE_TV && !profile.isRestricted) {
-                                catalogRepository.loadLiveTvChannelsAndPrograms(profile.jellyfinUserId)
-                            } else {
-                                emptyList()
-                            }
-                        }
-                        val playlistsDeferred = async {
-                            if (tab == HomeTab.MY_LIST) {
-                                catalogRepository.loadPlaylists(profile.jellyfinUserId)
-                            } else {
-                                emptyList()
-                            }
-                        }
-                        val rowsDeferred = async {
-                            when (tab) {
-                                HomeTab.COLLECTIONS, HomeTab.LIVE_TV -> emptyList()
-                                HomeTab.NEW_AND_POPULAR -> catalogRepository.loadNewAndPopular(
-                                    userId = profile.jellyfinUserId,
-                                    availabilityFilter = availabilityFilter,
-                                    activeProfile = profile,
-                                    forceRefresh = forceRefresh
-                                )
-                                HomeTab.MY_LIST -> {
-                                    val listItems = catalogRepository.loadMyList(profile.jellyfinUserId)
-                                    if (listItems.isEmpty()) {
-                                        emptyList()
-                                    } else {
-                                        val movies = listItems.filter { it.mediaType == MediaType.MOVIE }
-                                        val shows = listItems.filter { it.mediaType != MediaType.MOVIE }
-                                        buildList {
-                                            add(
-                                                CatalogRow(
-                                                    id = "my_list_page",
-                                                    title = "My List",
-                                                    style = RowStyle.POSTER,
-                                                    items = listItems
-                                                )
-                                            )
-                                            if (shows.isNotEmpty() && movies.isNotEmpty()) {
-                                                add(
-                                                    CatalogRow(
-                                                        "my_list_shows",
-                                                        "Saved TV Shows",
-                                                        RowStyle.POSTER,
-                                                        shows
-                                                    )
-                                                )
-                                                add(
-                                                    CatalogRow(
-                                                        "my_list_movies",
-                                                        "Saved Movies",
-                                                        RowStyle.POSTER,
-                                                        movies
-                                                    )
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                HomeTab.HOME, HomeTab.SHOWS, HomeTab.MOVIES -> {
-                                    val activeGenre = if (genre.movieGenreId == null &&
-                                        genre.tvGenreId == null
-                                    ) {
-                                        null
-                                    } else {
-                                        genre
-                                    }
-                                    catalogRepository.loadHomeRows(
-                                        userId = profile.jellyfinUserId,
-                                        filterType = tab.filter,
-                                        genreFilter = activeGenre,
-                                        availabilityFilter = availabilityFilter,
-                                        activeProfile = profile,
-                                        forceRefresh = forceRefresh
-                                    )
-                                }
-                            }
-                        }
-
-                        // The library index can lag a deletion: never bring a deleted title back.
-                        val rows = rowsDeferred.await().withoutDeleted()
-                        CatalogLoadBundle(
-                            rows = rows,
-                            collections = collectionsDeferred.await(),
-                            playlists = playlistsDeferred.await(),
-                            liveChannels = liveTvChannelsDeferred.await(),
-                            featured = pickInitialFeatured(rows)
-                        )
-                    }
-                )
+                Result.success(tabLoader.load(tab, profile, genre, availabilityFilter, forceRefresh))
             } catch (e: CancellationException) {
                 // Superseded by a newer load (or ViewModel cleared): rethrow, never surface as an
                 // error. A stray CancellationException from a child (e.g. a timeout) while this job
@@ -1738,6 +1507,9 @@ class HomeViewModel @Inject constructor(
         prefs.cachedResolvedJellyfinUrl.ifBlank { prefs.cachedJellyfinUrl }
 }
 
+private const val SNAPSHOT_LIMIT = 12
+private const val ACTION_BANNER_MS = 3_500L
+private const val WARM_TABS_DELAY_MS = 1_800L
 private const val LIBRARY_CHANGE_DEBOUNCE_MS = 8_000L
 private const val USER_DATA_DEBOUNCE_MS = 3_000L
 private const val LIVE_TV_STALE_MS = 5 * MS_PER_MINUTE

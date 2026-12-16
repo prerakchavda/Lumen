@@ -1,4 +1,7 @@
-# No custom baselines or path exclusions: existing debt is visible in CI.
+# Compose UI functions use PascalCase. Keep ordinary Kotlin naming checks enabled.
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
 build:
   maxIssues: 0
 complexity:

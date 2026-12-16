@@ -43,8 +43,8 @@ class IptvPersonalStoreTest {
     )
 
     @Test fun sameTitleCanBeCompleteForOneViewerAndInProgressForAnother() = withStore { store ->
-        val a = store.Personal(IptvProfileKeys("a"))
-        val b = store.Personal(IptvProfileKeys("b"))
+        val a = store.Personal(IptvProfileKeys("a")).bindWriter()
+        val b = store.Personal(IptvProfileKeys("b")).bindWriter()
         a.saveResume(movie, null, null)
         b.saveResume(movie, null, true)
         a.toggleFavorite(movie.key)
@@ -59,9 +59,37 @@ class IptvPersonalStoreTest {
         assertEquals(listOf(4L), b.recentChannels.first())
     }
 
+    @Test fun queuedWritesCannotCrossProviderSwitch() = runBlocking {
+        val owner = SupervisorJob()
+        try {
+            val prefs = PreferenceDataStoreFactory.create(scope = CoroutineScope(owner + Dispatchers.IO)) {
+                folder.root.resolve("provider.preferences_pb")
+            }
+            val account = stringPreferencesKey("account")
+            prefs.edit { it[account] = "A" }
+            val store = IptvStore(prefs)
+            val viewer = store.Personal(IptvProfileKeys("viewer"))
+            val old = viewer.bindWriter()
+            store.setAccount(null)
+            prefs.edit { it[account] = "B" }
+            val current = viewer.bindWriter()
+            current.saveResume(movie, null, null)
+            old.removeResume(movie.key)
+            old.toggleFavorite(movie.key)
+            old.markChannelWatched(4)
+            old.saveResume(movie, null, true)
+            assertEquals(listOf(movie), current.resume.first())
+            assertTrue(current.history.first().isEmpty())
+            assertTrue(current.recentChannels.first().isEmpty())
+            assertTrue(current.favorites.first().isEmpty())
+        } finally {
+            owner.cancelAndJoin()
+        }
+    }
+
     @Test fun lateSaveAfterSignOutCannotRecreateHistory() = withStore { store ->
-        val a = store.Personal(IptvProfileKeys("a"))
-        val b = store.Personal(IptvProfileKeys("b"))
+        val a = store.Personal(IptvProfileKeys("a")).bindWriter()
+        val b = store.Personal(IptvProfileKeys("b")).bindWriter()
         a.saveResume(movie, null, true)
         b.toggleFavorite(movie.key)
         store.setAccount(null)

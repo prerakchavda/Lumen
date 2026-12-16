@@ -11,6 +11,20 @@ import com.seerflix.tv.core.model.SleepTimerOption
 import com.seerflix.tv.core.model.VideoResizeMode
 import com.seerflix.tv.core.model.formatPlaybackTime
 
+internal const val VOLUME_PERCENT_MAX = 100
+internal const val MAX_LIVE_WINDOW_RETRIES = 3
+internal const val QUICK_HUD_MS = 2_500L
+internal const val SLEEP_CANCEL_HUD_MS = 2_200L
+internal const val SLEEP_REACHED_HUD_MS = 4_000L
+internal const val AUTO_SKIP_UNDO_MS = 4_000L
+internal const val OSD_TIMEOUT_MS = 4_500L
+internal const val RESUME_SNAP_THRESHOLD_MS = 5_000L
+internal const val UP_NEXT_WINDOW_MS = 25_000L
+internal const val UP_NEXT_DURATION_DIVISOR = 5
+internal const val AUTOPLAY_GRACE_MS = 400L
+internal const val TRAILER_EXIT_DELAY_MS = 800L
+internal const val END_EXIT_DELAY_MS = 1_500L
+
 /** A playing live stream stuck buffering this long is reopened. */
 internal const val LIVE_STALL_MS = 8_000L
 

@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flowOf
@@ -29,11 +30,20 @@ internal class IptvPersonalData(
     val resume = read(data?.resume, emptyList())
         .stateIn(reader, SharingStarted.Eagerly, emptyList())
 
+    private fun binding() = writer.async(start = CoroutineStart.UNDISPATCHED) { data?.bindWriter() }
+
+    private var provider = binding()
+
+    // Only the account browser survives an explicit sign-in. Outstanding saves retain their old binding.
+    fun rebindProvider() {
+        provider = binding()
+    }
+
     private fun write(action: suspend IptvStore.Personal.() -> Unit) {
-        val owner = data ?: return
+        val owner = provider
         writer.launch(start = CoroutineStart.UNDISPATCHED) {
             migration.await()
-            owner.action()
+            owner.await()?.action()
         }
     }
 

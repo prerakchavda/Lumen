@@ -34,6 +34,22 @@ class IptvProgressTest {
         assertTrue(progress.record(done, manual = false).history.isEmpty())
     }
 
+    @Test fun delayedProgressCannotUndoNewerCompletionOrResume() {
+        val partial = done.copy(positionMs = 70000L, updatedAtMs = 99L)
+        val completed = start.record(done.copy(updatedAtMs = 100L), next)
+        val resumed = start.record(partial.copy(updatedAtMs = 100L))
+        assertEquals(completed, completed.record(partial))
+        assertEquals(resumed, resumed.record(done))
+        assertEquals(completed, completed.record(partial.copy(updatedAtMs = 100L)))
+    }
+
+    @Test fun repeatedHomeMergesReplaceAndRemoveProviderCards() {
+        val merged = mergeContinue(emptyList(), listOf(next), "Continue")
+        assertEquals(merged, mergeContinue(merged, listOf(next), "Continue"))
+        assertTrue(mergeContinue(merged, emptyList(), "Continue").isEmpty())
+        assertTrue(mergeContinue(merged, listOf(next.copy(kind = "LIVE")), "Continue").isEmpty())
+    }
+
     @Test fun retryPreservesDurationAndEarlierBookmark() {
         val partial = done.copy(positionMs = 70000L)
         val saved = start.record(partial)

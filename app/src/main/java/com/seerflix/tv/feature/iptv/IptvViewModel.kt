@@ -343,7 +343,8 @@ class IptvViewModel @Inject constructor(
         viewModelScope.launch {
             val result = repository.signIn(s.formServer, s.formUsername, s.formPassword, s.formUserAgent)
             result.onSuccess {
-                clearGuideRows()
+                resetProvider()
+                personal.rebindProvider()
                 _state.update { it.copy(signingIn = false, signedIn = true, showAccount = false, formPassword = "") }
                 loadSection(IptvSection.LIVE)
             }.onFailure { e ->
@@ -354,7 +355,7 @@ class IptvViewModel @Inject constructor(
 
     fun signOut() {
         viewModelScope.launch {
-            clearGuideRows()
+            resetProvider()
             repository.signOut()
             _state.update { IptvUiState(accountChecked = true) }
         }
@@ -364,6 +365,13 @@ class IptvViewModel @Inject constructor(
 
     fun setHideAdult(hide: Boolean) {
         viewModelScope.launch { repository.setHideAdult(hide) }
+    }
+
+    private fun resetProvider() {
+        loadJob?.cancel()
+        countsJob?.cancel()
+        stopPreview()
+        clearGuideRows()
     }
 
     private fun clearGuideRows() {

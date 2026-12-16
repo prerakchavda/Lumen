@@ -8,12 +8,15 @@ import com.seerflix.tv.core.network.JellyfinItemDto
 import kotlinx.serialization.Serializable
 import kotlin.math.ln
 
+private const val LIKE_WEIGHT = 2.0
+private const val LOVE_WEIGHT = 3.5
+
 /** How a profile rated a title: Netflix's "Not for me" / "I like this" / "Love this!". */
 @Serializable
 enum class TasteRating(val weight: Double) {
-    DISLIKE(-2.0),
-    LIKE(2.0),
-    LOVE(3.5)
+    DISLIKE(-LIKE_WEIGHT),
+    LIKE(LIKE_WEIGHT),
+    LOVE(LOVE_WEIGHT)
 }
 
 /**
@@ -116,6 +119,28 @@ data class TasteData(
  * a profile's watch history, ratings and candidate titles; it decides what each row shows.
  */
 object DiscoveryEngine {
+    private const val LOVE_BOOST = 2.5
+    private const val LIKE_BOOST = 1.5
+    private const val WATCHING_WEIGHT = 1.6
+    private const val WATCHED_WEIGHT = 1.3
+    private const val FAVORITE_WEIGHT = 1.2
+    private const val FAVORITE_DECAY = 0.96
+    private const val RATED_WEIGHT = 0.8
+    private const val RATED_SEED_LIMIT = 10
+    private const val DISLIKE_PENALTY = 0.6
+    private const val STRONGEST_GENRE_WEIGHT = 0.7
+    private const val AVERAGE_GENRE_WEIGHT = 0.3
+    private const val LAST_FEATURED_CAST_INDEX = 6
+    private const val DIRECTOR_WEIGHT = 1.4
+    private const val MIN_ROWS_FOR_REORDER = 3
+    private const val OPEN_COUNT_WEIGHT = 2.0
+    private const val OPEN_SHARE_WEIGHT = 4.0
+    private const val MIN_FEATURE_MINUTES = 60L
+    private const val MIN_GEM_RATING = 7.2
+    private const val MIN_GEM_AGE_YEARS = 4
+    private const val GEM_AFFINITY_WEIGHT = 1.5
+    private const val FRESHNESS_WINDOW_DAYS = 180
+    private const val FRESHNESS_BONUS = 0.5
 
     /** Series and episodes rate as the series. */
     fun titleType(type: MediaType): MediaType = if (type == MediaType.EPISODE) MediaType.SERIES else type
@@ -167,8 +192,8 @@ object DiscoveryEngine {
             val rating = taste.ratingFor(item)
             if (rating == TasteRating.DISLIKE || taste.isNotInterested(item)) return
             val boosted = when (rating) {
-                TasteRating.LOVE -> weight + 2.5
-                TasteRating.LIKE -> weight + 1.5
+                TasteRating.LOVE -> weight + LOVE_BOOST
+                TasteRating.LIKE -> weight + LIKE_BOOST
                 else -> weight
             }
             val effReason = when (rating) {
@@ -184,13 +209,15 @@ object DiscoveryEngine {
                 prev.copy(weight = prev.weight + boosted * 0.5, reason = minOf(prev.reason, effReason))
             }
         }
-        resume.forEachIndexed { i, item -> add(item, 1.6 * decay(i), SeedReason.WATCHING) }
-        played.forEachIndexed { i, item -> add(item, 1.3 * decay(i), SeedReason.WATCHED) }
-        favorites.forEachIndexed { i, item -> add(item, 1.2 * decay(i, 0.96), SeedReason.FAVORITE) }
+        resume.forEachIndexed { i, item -> add(item, WATCHING_WEIGHT * decay(i), SeedReason.WATCHING) }
+        played.forEachIndexed { i, item -> add(item, WATCHED_WEIGHT * decay(i), SeedReason.WATCHED) }
+        favorites.forEachIndexed { i, item ->
+            add(item, FAVORITE_WEIGHT * decay(i, FAVORITE_DECAY), SeedReason.FAVORITE)
+        }
         // Rated titles that aren't in recent history still steer recommendations.
         taste.ratings.asReversed()
             .filter { it.rating == TasteRating.LIKE || it.rating == TasteRating.LOVE }
-            .take(10)
+            .take(RATED_SEED_LIMIT)
             .forEachIndexed { i, e ->
                 add(
                     UnifiedMediaItem(
@@ -201,7 +228,7 @@ object DiscoveryEngine {
                         title = e.title,
                         genres = e.genres
                     ),
-                    0.8 * decay(i),
+                    RATED_WEIGHT * decay(i),
                     SeedReason.LIKED
                 )
             }
@@ -227,7 +254,7 @@ object DiscoveryEngine {
             genres.forEach { g -> raw[g] = (raw[g] ?: 0.0) + share }
         }
         taste.ratings.filter { it.rating == TasteRating.DISLIKE }.forEach { e ->
-            e.genres.map { normalizeGenre(it) }.distinct().forEach { g -> raw[g] = (raw[g] ?: 0.0) - 0.6 }
+            e.genres.map { normalizeGenre(it) }.distinct().forEach { g -> raw[g] = (raw[g] ?: 0.0) - DISLIKE_PENALTY }
         }
         val max = raw.values.maxOrNull()?.takeIf { it > 0 } ?: return emptyMap()
         return raw.mapValues { (it.value / max).coerceIn(-1.0, 1.0) }
@@ -250,7 +277,7 @@ object DiscoveryEngine {
         if (genres.isEmpty() || affinity.isEmpty()) return 0.0
         val scores = genres.map { affinity[normalizeGenre(it)] ?: 0.0 }
         // The best-matching genre matters most; the rest temper it.
-        return scores.max() * 0.7 + scores.average() * 0.3
+        return scores.max() * STRONGEST_GENRE_WEIGHT + scores.average() * AVERAGE_GENRE_WEIGHT
     }
 
     // ---------------------------------------------------------------------------------------
@@ -276,7 +303,7 @@ object DiscoveryEngine {
             recs.forEachIndexed { rank, rec ->
                 val id = identity(rec)
                 if (id in seedIds || id in exclude) return@forEachIndexed
-                val contribution = seed.weight / (1.0 + rank * 0.12)
+                val contribution = RecommendationScore.contribution(seed.weight, rank)
                 val cur = acc[id]
                 if (cur == null) {
                     acc[id] = Acc(rec, contribution, 1)
@@ -293,11 +320,7 @@ object DiscoveryEngine {
             .filterNot { taste.isNotInterested(it.item) || taste.ratingFor(it.item) == TasteRating.DISLIKE }
             .map { a ->
                 val item = a.item
-                val score = a.score +
-                    (a.hits - 1) * 0.6 +
-                    affinityOf(item.genres, affinity) * 1.2 +
-                    ((item.voteAverage ?: 6.0) - 6.0) * 0.15 +
-                    (if (item.jellyfinId != null) 0.5 else 0.0)
+                val score = RecommendationScore.combine(item, a.score, a.hits, affinityOf(item.genres, affinity))
                 item to score
             }
             .sortedByDescending { it.second }
@@ -332,7 +355,7 @@ object DiscoveryEngine {
         limit: Int = 25
     ): List<JellyfinItemDto> = index.asSequence()
         .filter { it.isTitle() && it.untouched() && it.matches(typeFilter) }
-        .map { it to (it.affinity(affinity) * 2.0 + ((it.communityRating ?: 6.0) - 6.0) * 0.5) }
+        .map { it to LibraryScore.UNWATCHED.rank(it, it.affinity(affinity)) }
         .sortedByDescending { it.second }
         .map { it.first }
         .take(limit)
@@ -351,9 +374,9 @@ object DiscoveryEngine {
     ): List<JellyfinItemDto> = index.asSequence()
         .filter { it.isTitle() && it.untouched() && it.matches(typeFilter) }
         .filter { it.userData?.isFavorite != true }
-        .filter { (it.communityRating ?: 0.0) >= 7.2 }
-        .filter { (it.productionYear ?: currentYear) <= currentYear - 4 }
-        .map { it to ((it.communityRating ?: 0.0) + it.affinity(affinity) * 1.5) }
+        .filter { (it.communityRating ?: 0.0) >= MIN_GEM_RATING }
+        .filter { (it.productionYear ?: currentYear) <= currentYear - MIN_GEM_AGE_YEARS }
+        .map { it to ((it.communityRating ?: 0.0) + it.affinity(affinity) * GEM_AFFINITY_WEIGHT) }
         .sortedByDescending { it.second }
         .map { it.first }
         .take(limit)
@@ -379,8 +402,8 @@ object DiscoveryEngine {
             .map { (dto, created) ->
                 // Gentle preference for things added recently-ish (1-6 months) and that fit the taste.
                 val ageDays = (nowMs - created) / DAY_MS
-                val freshness = if (ageDays <= 180) 0.5 else 0.0
-                dto to (dto.affinity(affinity) * 2.0 + ((dto.communityRating ?: 6.0) - 6.0) * 0.3 + freshness)
+                val freshness = if (ageDays <= FRESHNESS_WINDOW_DAYS) FRESHNESS_BONUS else 0.0
+                dto to (LibraryScore.FORGOTTEN.rank(dto, dto.affinity(affinity)) + freshness)
             }
             .sortedByDescending { it.second }
             .map { it.first }
@@ -396,8 +419,8 @@ object DiscoveryEngine {
         limit: Int = 20
     ): List<JellyfinItemDto> = index.asSequence()
         .filter { it.type.equals("Movie", ignoreCase = true) && it.untouched() }
-        .filter { (it.runTimeTicks ?: 0L) in (60L * TICKS_PER_MINUTE)..(maxMinutes * TICKS_PER_MINUTE) }
-        .map { it to (it.affinity(affinity) * 2.0 + ((it.communityRating ?: 6.0) - 6.0) * 0.4) }
+        .filter { (it.runTimeTicks ?: 0L) in (MIN_FEATURE_MINUTES * TICKS_PER_MINUTE)..(maxMinutes * TICKS_PER_MINUTE) }
+        .map { it to LibraryScore.SHORT_FEATURE.rank(it, it.affinity(affinity)) }
         .sortedByDescending { it.second }
         .map { it.first }
         .take(limit)
@@ -476,9 +499,9 @@ object DiscoveryEngine {
                 .forEachIndexed { billing, p ->
                     val isDirector = p.type.equals("Director", true)
                     // Only the top of the cast list says much about taste.
-                    if (!isDirector && billing > 6) return@forEachIndexed
+                    if (!isDirector && billing > LAST_FEATURED_CAST_INDEX) return@forEachIndexed
                     val t = tally.getOrPut(p.id!!) { Tally(p.name, 0.0, 0, isDirector) }
-                    t.score += weight * (if (isDirector) 1.4 else 1.0)
+                    t.score += weight * (if (isDirector) DIRECTOR_WEIGHT else 1.0)
                     t.titles += 1
                     t.director = t.director || isDirector
                 }
@@ -538,6 +561,8 @@ object DiscoveryEngine {
         "collections"
     )
 
+    private val ROWS_EXEMPT_FROM_DEDUPLICATION = PERSONAL_STATE_ROWS + setOf("recently_added", "np_latest")
+
     /** Rows that keep their position at the top of the page. */
     private val PINNED_TOP_ROWS = listOf("ready_to_watch", "continue_watching", "next_up")
 
@@ -566,13 +591,7 @@ object DiscoveryEngine {
     fun dedupeAcrossRows(rows: List<CatalogRow>, minItems: Int = 6): List<CatalogRow> {
         val seen = HashSet<String>()
         return rows.map { row ->
-            if (
-                row.id in PERSONAL_STATE_ROWS ||
-                isChartRow(row.id) ||
-                row.id == "recently_added" ||
-                row.id == "np_latest" ||
-                row.id.startsWith("lib_")
-            ) {
+            if (row.id in ROWS_EXEMPT_FROM_DEDUPLICATION || isChartRow(row.id) || row.id.startsWith("lib_")) {
                 return@map row
             }
             val fresh = row.items.filterNot { identity(it) in seen }
@@ -600,14 +619,14 @@ object DiscoveryEngine {
      * order; everything else keeps the catalog order when there's no history.
      */
     fun orderByEngagement(rows: List<CatalogRow>, rowOpens: Map<String, Int>): List<CatalogRow> {
-        if (rowOpens.isEmpty() || rows.size < 3) return rows
+        if (rowOpens.isEmpty() || rows.size < MIN_ROWS_FOR_REORDER) return rows
         val pinned = PINNED_TOP_ROWS.mapNotNull { id -> rows.firstOrNull { it.id == id } }
         val rest = rows.filterNot { it.id in PINNED_TOP_ROWS }
         val total = rowOpens.values.sum().coerceAtLeast(1)
         val ranked = rest.mapIndexed { index, row ->
             val opens = engagementRowKey(row.id)?.let { rowOpens[it] } ?: 0
             val share = opens.toDouble() / total
-            row to (index - 2.0 * ln(1.0 + opens) - 4.0 * share)
+            row to (index - OPEN_COUNT_WEIGHT * ln(1.0 + opens) - OPEN_SHARE_WEIGHT * share)
         }.sortedBy { it.second }.map { it.first }
         return pinned + ranked
     }

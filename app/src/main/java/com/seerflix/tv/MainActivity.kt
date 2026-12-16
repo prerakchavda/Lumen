@@ -415,7 +415,7 @@ private fun SeerflixNavGraph(
     val navController = rememberNavController()
     val iptvAccount by iptvRepository.account.collectAsStateWithLifecycle(initialValue = null)
     val ownerId = activeProfile?.takeUnless { it.isRestricted }?.id
-    val iptvData = androidx.compose.runtime.key(ownerId) {
+    val iptvData = androidx.compose.runtime.key(ownerId, iptvAccount?.serverUrl, iptvAccount?.username) {
         val reader = androidx.compose.runtime.rememberCoroutineScope()
         remember(iptvRepository) { iptvRepository.personal(ownerId, reader) }
     }

@@ -35,9 +35,24 @@ jobs:
 
       # Unit tests (incl. Paparazzi screenshot rendering), lint, and an R8-minified release build,
       # so shrinker-only crashes surface before a tag is cut.
-      - name: Unit tests, lint & minified release build
+      - name: Unit and screenshot tests
+        run: ./gradlew testDebugUnitTest
+      - name: Summarize JVM test results
         if: ${{ !cancelled() }}
-        run: ./gradlew testDebugUnitTest lintRelease assembleRelease -PallowDebugReleaseSigning=true
+        run: |
+          python3 - <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          suites = [ET.parse(p).getroot() for p in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
+          if not suites:
+              raise SystemExit("No JVM test results were produced")
+          print("### JVM test results")
+          for field in ("tests", "failures", "errors", "skipped"):
+              print(f"- {field.capitalize()} {sum(int(s.get(field, '0')) for s in suites)}")
+          PYTHON
+      - name: Lint and minified release build
+        if: ${{ !cancelled() }}
+        run: ./gradlew lintRelease assembleRelease -PallowDebugReleaseSigning=true
 
       - name: Upload reports on failure
         if: failure()
@@ -61,6 +76,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Detekt and Kotlin formatting checks
         run: ./gradlew detekt
+      - name: Reject new or stale Detekt baseline entries
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          ./gradlew detektBaseline -PfullDetekt
+          args=()
+          if [[ -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            if git cat-file -e "$BASE_SHA:config/detekt-baseline.xml" 2>/dev/null; then
+              git show "$BASE_SHA:config/detekt-baseline.xml" > "$RUNNER_TEMP/base.xml"
+              args+=(--previous "$RUNNER_TEMP/base.xml")
+            fi
+          fi
+          python3 scripts/check_detekt_inventory.py "${args[@]}"
       - name: Upload static analysis reports
         if: always()
         uses: actions/upload-artifact@v4

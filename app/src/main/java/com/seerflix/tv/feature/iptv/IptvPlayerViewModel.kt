@@ -37,6 +37,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 
+private const val RECENT_CHANNEL_LIMIT = 12
+
 /** One prepared stream: [token] changes on every (re)load so the screen knows to prepare again. */
 @Immutable
 data class IptvStream(
@@ -82,6 +84,10 @@ data class IptvPlayerState(
     }
 
     val current: IptvPlayable? get() = queue.getOrNull(index)
+
+    internal fun acceptsCallback(preparedToken: Int?): Boolean =
+        stream != null && stream.token == preparedToken && stream.playable == current &&
+            error == null && watchTimeBlockedMessage == null
 
     /** A live channel as it airs (zapping, no seeking). Catch-up of a past show plays like a recording. */
     val isLive: Boolean get() = current?.let { it.kind == IptvSection.LIVE && !it.isCatchup } == true
@@ -202,7 +208,7 @@ class IptvPlayerViewModel @Inject constructor(
         triedAlternateFormat = false
         triedCatchupFallback = false
         val live = playable.kind == IptvSection.LIVE && !playable.isCatchup
-        _state.update { it.copy(index = index, error = null, programmes = emptyList()) }
+        _state.update { it.copy(index = index, stream = null, error = null, programmes = emptyList()) }
         prepare(playable, startPositionMs)
         if (live) {
             personal.markChannelWatched(playable.id)
@@ -350,7 +356,7 @@ class IptvPlayerViewModel @Inject constructor(
     }
 
     private suspend fun refreshRecentChannels(recentIds: List<Long>) {
-        val ids = recentIds.take(12)
+        val ids = recentIds.take(RECENT_CHANNEL_LIMIT)
         val queue = _state.value.queue
         val resolved = withContext(Dispatchers.Default) {
             val missing = ids.toMutableSet()
@@ -505,11 +511,11 @@ class IptvPlayerViewModel @Inject constructor(
 
     /** Movies / episodes: remember where we are (cleared by the store once nearly finished). */
     fun savePosition(positionMs: Long, durationMs: Long) {
-        lastPositionMs = positionMs
-        val current = _state.value.current ?: return
-        if (current.kind == IptvSection.LIVE) return
-        val now = System.currentTimeMillis()
         val s = _state.value
+        val current = s.current ?: return
+        if (current.kind == IptvSection.LIVE || positionMs <= 0L || !s.acceptsCallback(s.stream?.token)) return
+        lastPositionMs = positionMs
+        val now = System.currentTimeMillis()
         val next = s.queue.getOrNull(s.index + 1)?.bookmark(0L, 0L, now)
         personal.saveResume(current.bookmark(positionMs, durationMs, now), next)
     }

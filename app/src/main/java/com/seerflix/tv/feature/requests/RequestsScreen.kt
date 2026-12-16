@@ -55,8 +55,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +79,7 @@ import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.SeerrIssueSummary
 import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.components.SizedAsyncImage
+import com.seerflix.tv.ui.components.TvIconButton
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
 
@@ -144,7 +147,7 @@ fun RequestsContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                FocusIconButton(Icons.AutoMirrored.Filled.ArrowBack, strings.commonBack, onBack)
+                TvIconButton(Icons.AutoMirrored.Filled.ArrowBack, strings.commonBack, onBack)
                 Column {
                     Text(
                         text = strings.requestsTitle,
@@ -165,7 +168,7 @@ fun RequestsContent(
                 }
             }
 
-            FocusIconButton(Icons.Filled.Refresh, strings.commonRefresh, onRefresh)
+            TvIconButton(Icons.Filled.Refresh, strings.commonRefresh, onRefresh)
         }
 
         state.actionMessage?.let { msg ->
@@ -175,6 +178,7 @@ fun RequestsContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
                     .clip(RoundedCornerShape(8.dp))
                     .background(bannerColor.copy(alpha = 0.14f))
                     .border(1.dp, bannerColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
@@ -799,38 +803,6 @@ private fun FilterChip(
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
-    }
-}
-
-@Composable
-private fun FocusIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    onClick: () -> Unit
-) {
-    val colors = SeerflixTokens.colors
-    var focused by remember { mutableStateOf(false) }
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(
-                if (focused) {
-                    Modifier.border(
-                        focusRing(2.dp),
-                        colors.focusBorder,
-                        RoundedCornerShape(22.dp)
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = description, tint = colors.white)
     }
 }
 

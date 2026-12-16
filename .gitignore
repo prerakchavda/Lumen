@@ -14,3 +14,5 @@ app/src/test/snapshots/
 *.jks
 *.keystore
 keystore.properties
+
+/detekt-baseline.xml
