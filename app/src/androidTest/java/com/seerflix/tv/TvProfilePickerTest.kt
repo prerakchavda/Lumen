@@ -124,17 +124,15 @@ class TvProfilePickerTest {
         composeRule.waitForIdle()
         // Connect is at the bottom of a scrolling column and the error sits just above it: both
         // have to be on screen, or a failed connection looks like nothing happened.
+        press(listOf(Key.DirectionCenter))
+        composeRule.runOnIdle { assertEquals("Connect did not have focus", 1, connects) }
         val error = composeRule.onNodeWithText("Server unreachable").fetchSemanticsNode()
         val connect = composeRule.onNodeWithText("Connect & Continue").fetchSemanticsNode()
         val root = composeRule.onRoot().fetchSemanticsNode().size
-        val where = "error ${error.boundsInRoot} / ${error.boundsInWindow}, " +
-            "connect ${connect.boundsInRoot} / ${connect.boundsInWindow}, root $root"
+        val where = "error at ${error.positionInRoot} size ${error.size}, " +
+            "connect at ${connect.positionInRoot} size ${connect.size}, root $root"
         assertFalse("Connect is off screen: $where", connect.boundsInWindow.isEmpty)
         assertFalse("The error is off screen: $where", error.boundsInWindow.isEmpty)
-
-        press(listOf(Key.DirectionCenter))
-
-        composeRule.runOnIdle { assertEquals(1, connects) }
     }
 
     private fun profile(id: String, name: String) =
