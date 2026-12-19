@@ -434,7 +434,7 @@ internal fun HomeMainCanvas(
                     CircularProgressIndicator(color = colors.accent)
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = strings.homeLoadingHub.format(spec.preset.displayName),
+                        text = strings.homeLoadingHub,
                         color = colors.textSecondary,
                         fontSize = 14.sp
                     )

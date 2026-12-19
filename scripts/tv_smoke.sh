@@ -4,20 +4,46 @@ set -euo pipefail
 out=${1:-build/tv-metrics}
 mkdir -p "$out"
 app=com.seerflix.tv
+
+# A busy emulator can drop an adb shell ("error: closed") or hang it during a cold start. That is
+# the transport, not the app: reconnect and ask again. A command that ran and failed still fails.
+adb_shell() {
+  local attempt out status
+  for attempt in 1 2 3 4; do
+    status=0
+    out=$(timeout 30 adb shell "$@" 2>&1) || status=$?
+    case "$out" in
+      *"error: closed"*|*"device offline"*|*"no devices/emulators found"*) ;;
+      *)
+        if [[ $status -ne 124 ]]; then
+          printf '%s\n' "$out"
+          return "$status"
+        fi
+        ;;
+    esac
+    echo "adb transport dropped (attempt $attempt); reconnecting" >&2
+    adb reconnect offline > /dev/null 2>&1 || true
+    timeout 60 adb wait-for-device || true
+    sleep 3
+  done
+  printf '%s\n' "$out" >&2
+  return 1
+}
+
 adb get-state
-adb shell getprop ro.build.version.sdk > "$out/api.txt"
+adb_shell getprop ro.build.version.sdk > "$out/api.txt"
 for run in 1 2 3; do
-  adb shell am start -W -S -n "$app/.MainActivity" | tee "$out/start-$run.txt"
+  adb_shell am start -W -S -n "$app/.MainActivity" | tee "$out/start-$run.txt"
   grep -q 'Status: ok' "$out/start-$run.txt"
   sleep 5
-  adb shell pidof "$app"
+  adb_shell pidof "$app"
 done
-adb shell dumpsys gfxinfo "$app" reset > /dev/null
+adb_shell dumpsys gfxinfo "$app" reset > /dev/null
 for key in RIGHT RIGHT DOWN LEFT UP LEFT DOWN RIGHT; do
-  adb shell input keyevent "KEYCODE_DPAD_$key"
+  adb_shell input keyevent "KEYCODE_DPAD_$key"
   sleep 0.3
 done
-adb shell dumpsys meminfo "$app" > "$out/memory.txt"
-adb shell dumpsys gfxinfo "$app" framestats > "$out/frames.txt"
-adb shell pidof "$app"
+adb_shell dumpsys meminfo "$app" > "$out/memory.txt"
+adb_shell dumpsys gfxinfo "$app" framestats > "$out/frames.txt"
+adb_shell pidof "$app"
 grep -E 'TotalTime|TOTAL PSS|Total frames rendered|Janky frames' "$out"/*.txt

@@ -70,6 +70,13 @@ jobs:
           adb logcat -d -s LumenPerf:I | tee build/tv-metrics/catalog.txt
           ./gradlew installDebug
           bash scripts/tv_smoke.sh
+      - name: Show why the emulator stopped
+        if: failure()
+        run: |
+          adb devices || true
+          free -m || true
+          sudo dmesg | grep -iE 'out of memory|killed process' | tail -20 || true
+          tail -40 "$RUNNER_TEMP/boot.log" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
