@@ -122,7 +122,15 @@ class TvProfilePickerTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Server unreachable").assertIsDisplayed()
+        // Connect is at the bottom of a scrolling column and the error sits just above it: both
+        // have to be on screen, or a failed connection looks like nothing happened.
+        val error = composeRule.onNodeWithText("Server unreachable").fetchSemanticsNode()
+        val connect = composeRule.onNodeWithText("Connect & Continue").fetchSemanticsNode()
+        val root = composeRule.onRoot().fetchSemanticsNode().size
+        val where = "error ${error.boundsInRoot} / ${error.boundsInWindow}, " +
+            "connect ${connect.boundsInRoot} / ${connect.boundsInWindow}, root $root"
+        assertFalse("Connect is off screen: $where", connect.boundsInWindow.isEmpty)
+        assertFalse("The error is off screen: $where", error.boundsInWindow.isEmpty)
 
         press(listOf(Key.DirectionCenter))
 
