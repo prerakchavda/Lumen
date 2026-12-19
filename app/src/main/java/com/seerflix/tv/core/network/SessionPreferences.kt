@@ -63,12 +63,17 @@ data class LocalMyListEntry(
     )
 }
 
-/** Wrong-PIN state of one profile; [lockedUntilMs] is wall-clock time. */
+/**
+ * Wrong-PIN state of one profile. [lockedUntilElapsedMs] is on the time-since-boot clock and
+ * [lockoutMs] is how long that lockout was; [lockedUntilMs] is a date, written only by older versions.
+ */
 @Serializable
 data class PinThrottleEntry(
     val failures: Int = 0,
     val strikes: Int = 0,
-    val lockedUntilMs: Long = 0L
+    val lockedUntilMs: Long = 0L,
+    val lockedUntilElapsedMs: Long = 0L,
+    val lockoutMs: Long = 0L
 )
 
 @Singleton

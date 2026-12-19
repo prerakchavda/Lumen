@@ -1,13 +1,22 @@
 name: Android TV checks
 on:
   workflow_dispatch:
+  # Every screen has on-device tests or is started by the smoke run, so any app change runs them.
   pull_request:
     paths:
       - 'app/src/androidTest/**'
-      - 'app/src/main/java/**/feature/player/**'
-      - 'app/src/main/java/**/feature/iptv/**'
-      - 'app/src/main/java/**/feature/home/**'
-      - 'app/src/main/java/**/ui/components/**'
+      - 'app/src/main/**'
+      - 'app/build.gradle.kts'
+      - 'gradle/**'
+      - 'scripts/tv_smoke.sh'
+      - '.github/workflows/tv.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/src/androidTest/**'
+      - 'app/src/main/**'
+      - 'app/build.gradle.kts'
+      - 'gradle/**'
       - 'scripts/tv_smoke.sh'
       - '.github/workflows/tv.yml'
 concurrency:
@@ -62,12 +71,15 @@ jobs:
           timeout 10 adb shell getprop sys.boot_completed | grep -q 1
           # adbd restarts once right after boot completes (USB config change), which takes the
           # device offline for a moment: wait for it to come back instead of failing the job.
+          awake=0
           for attempt in {1..10}; do
             if timeout 10 adb shell input keyevent KEYCODE_WAKEUP && timeout 10 adb shell wm dismiss-keyguard; then
+              awake=1
               break
             fi
             sleep 3
           done
+          test "$awake" = 1
           timeout 10 adb shell getprop sys.boot_completed | grep -q 1
       - name: Verify remote navigation and Media3 playback
         run: ./gradlew connectedDebugAndroidTest

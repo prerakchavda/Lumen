@@ -131,8 +131,35 @@ class TvProfilePickerTest {
         val root = composeRule.onRoot().fetchSemanticsNode().size
         val where = "error at ${error.positionInRoot} size ${error.size}, " +
             "connect at ${connect.positionInRoot} size ${connect.size}, root $root"
-        assertFalse("Connect is off screen: $where", connect.boundsInWindow.isEmpty)
-        assertFalse("The error is off screen: $where", error.boundsInWindow.isEmpty)
+        // Fully on screen: a clipped node reports a visible height smaller than its own.
+        assertTrue("Connect is cut off: $where", connect.boundsInWindow.height >= connect.size.height - 1f)
+        assertTrue("The error is cut off: $where", error.boundsInWindow.height >= error.size.height - 1f)
+    }
+
+    @Test fun connectStaysOnScreenWhenAnErrorAppearsAboveIt() {
+        var state by mutableStateOf(SetupUiState())
+        composeRule.setContent {
+            SeerflixTheme {
+                SetupContent(
+                    state = state,
+                    onJellyfinUrlChange = {},
+                    onSeerrUrlChange = {},
+                    onConnectClick = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        // A failed connection inserts its message above Connect and pushes the button down.
+        composeRule.runOnIdle {
+            state = state.copy(
+                errorMessage = "Connection failed: Unable to resolve host \"jellyfin.example.invalid\": " +
+                    "No address associated with hostname"
+            )
+        }
+        composeRule.waitForIdle()
+        val connect = composeRule.onNodeWithText("Connect & Continue").fetchSemanticsNode()
+        val where = "connect at ${connect.positionInRoot} size ${connect.size}, visible ${connect.boundsInWindow}"
+        assertTrue("Connect is cut off: $where", connect.boundsInWindow.height >= connect.size.height - 1f)
     }
 
     private fun profile(id: String, name: String) =

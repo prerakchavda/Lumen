@@ -5,20 +5,30 @@ out=${1:-build/tv-metrics}
 mkdir -p "$out"
 app=com.seerflix.tv
 
-# A busy emulator can drop an adb shell ("error: closed") or hang it during a cold start. That is
-# the transport, not the app: reconnect and ask again. A command that ran and failed still fails.
+# adbd can drop a shell ("error: closed") while the device is busy. That is the transport, not the
+# app: reconnect and ask again. Anything else is reported as it is:
+# - a command that ran and failed still fails;
+# - a command that hangs for 30 s fails as a hang (it may be the app not starting) and is not
+#   sent again, so a key press or a launch is never repeated behind a timeout;
+# - an emulator that is gone fails at once instead of being waited for.
 adb_shell() {
   local attempt out status
-  for attempt in 1 2 3 4; do
+  for attempt in 1 2 3; do
     status=0
     out=$(timeout 30 adb shell "$@" 2>&1) || status=$?
+    if [[ $status -eq 124 ]]; then
+      echo "adb shell $* did not answer within 30 s" >&2
+      return 124
+    fi
     case "$out" in
-      *"error: closed"*|*"device offline"*|*"no devices/emulators found"*) ;;
+      *"error: closed"*|*"device offline"*) ;;
+      *"no devices/emulators found"*)
+        echo "the emulator is gone: $out" >&2
+        return 1
+        ;;
       *)
-        if [[ $status -ne 124 ]]; then
-          printf '%s\n' "$out"
-          return "$status"
-        fi
+        printf '%s\n' "$out"
+        return "$status"
         ;;
     esac
     echo "adb transport dropped (attempt $attempt); reconnecting" >&2

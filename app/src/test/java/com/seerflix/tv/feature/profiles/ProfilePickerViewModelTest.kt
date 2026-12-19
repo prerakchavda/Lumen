@@ -237,7 +237,22 @@ class ProfilePickerViewModelTest {
     }
 
     @Test
-    fun `PIN entry stops at four digits and backspace removes one`() = runBlocking {
+    fun `Servers pressed before the profiles are read still waits for the parent's PIN`() = runBlocking {
+        val parent = profile("parent", pin = PARENT_PIN)
+        start(parent, profile("teen"), awaitLoaded = false)
+        var opened = 0
+
+        // Pressed twice: the second press must not queue a second run of the action.
+        viewModel.openServers { opened++ }
+        viewModel.openServers { opened++ }
+
+        val state = awaitState { it.pinChallengeProfile != null }
+        assertEquals(parent.id, state.pinChallengeProfile?.id)
+        assertEquals(0, opened)
+    }
+
+    @Test
+    fun `backspace and clear edit the PIN being typed`() = runBlocking {
         val locked = profile("locked", pin = PARENT_PIN)
         start(locked)
         viewModel.selectProfile(locked) {}
@@ -264,19 +279,27 @@ class ProfilePickerViewModelTest {
         assertFalse(viewModel.uiState.value.isAuthenticating)
     }
 
-    private suspend fun start(vararg profiles: UserProfile) {
+    private suspend fun start(vararg profiles: UserProfile, awaitLoaded: Boolean = true) {
         profiles.forEach { prefs.upsertAndActivateProfile(it) }
         viewModel = ProfilePickerViewModel(
             AuthRepository(prefs, unusedApi(), unusedApi()),
             prefs,
             PinAttemptThrottle(prefs) { now }
         )
-        awaitState { it.profiles.size == profiles.size }
+        if (awaitLoaded) awaitState { it.profiles.size == profiles.size }
     }
 
     private suspend fun enterPin(pin: String, onSignedIn: () -> Unit) {
         awaitState { it.pinEntryInput.isEmpty() }
-        pin.forEach { viewModel.appendPinDigit(it.toString(), onSignedIn) }
+        // Digits are ignored while the previous PIN is still being checked, and that check is
+        // still finishing for an instant after its result shows: type the first digit until it lands.
+        withTimeout(TIMEOUT_MS) {
+            while (viewModel.uiState.value.pinEntryInput.isEmpty()) {
+                viewModel.appendPinDigit(pin.take(1), onSignedIn)
+                if (viewModel.uiState.value.pinEntryInput.isEmpty()) kotlinx.coroutines.delay(2)
+            }
+        }
+        pin.drop(1).forEach { viewModel.appendPinDigit(it.toString(), onSignedIn) }
     }
 
     private suspend fun awaitState(predicate: (ProfilePickerUiState) -> Boolean): ProfilePickerUiState =

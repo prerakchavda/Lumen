@@ -660,7 +660,7 @@ fun SettingsScreen(
                         description = "${server.remoteUrl.ifBlank { server.localUrl }}\n$statusText",
                         onClick = {
                             if (needsSignIn) {
-                                onSignInToServer(server.id)
+                                viewModel.requestServerAccess { onSignInToServer(server.id) }
                             } else {
                                 viewModel.resyncSecondaryServers()
                             }

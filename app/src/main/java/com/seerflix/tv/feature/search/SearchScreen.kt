@@ -122,7 +122,10 @@ fun SearchScreen(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PROMPT, strings.searchVoicePrompt)
             }
-            runCatching { voiceLauncher.launch(intent) }
+            runCatching {
+                com.seerflix.tv.core.data.AppRelock.expectReturn()
+                voiceLauncher.launch(intent)
+            }
         },
         onSource = {
             viewModel.rememberCurrentQuery()

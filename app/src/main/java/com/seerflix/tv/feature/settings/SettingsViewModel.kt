@@ -94,6 +94,7 @@ class SettingsViewModel @Inject constructor(
     private var profiles: List<UserProfile>? = null
     private var serverAccessUnlocked = false
     private var pendingServerAction: (() -> Unit)? = null
+    private var serverAccessWaitJob: Job? = null
 
     private val strings: com.seerflix.tv.core.i18n.UiStrings
         get() = com.seerflix.tv.core.i18n.stringsForLanguage(prefs.cachedUiLanguage)
@@ -108,14 +109,7 @@ class SettingsViewModel @Inject constructor(
      * profile without a PIN (a teenager's) could get there from Home.
      */
     fun requestServerAccess(action: () -> Unit) {
-        if (profiles == null) {
-            // Asked before the profiles were read: "no parent PIN" is not known yet, so wait for it.
-            viewModelScope.launch {
-                profiles = authRepository.profilesFlow.first()
-                requestServerAccess(action)
-            }
-            return
-        }
+        if (retriesOnceProfilesLoad(action)) return
         val active = _uiState.value.profile
         val guardians = guardians()
         if (serverAccessUnlocked || guardians.isEmpty() || guardians.any { it.id == active?.id }) {
@@ -124,6 +118,26 @@ class SettingsViewModel @Inject constructor(
         }
         pendingServerAction = action
         _uiState.update { it.copy(serverPinInput = "", serverPinError = null) }
+    }
+
+    /**
+     * Asked before the profiles were read: "no parent PIN" is not known yet, so wait for it and ask
+     * again. Further presses while waiting are dropped so the action cannot run twice.
+     */
+    private fun retriesOnceProfilesLoad(action: () -> Unit): Boolean {
+        // Decided before the wait starts: it can finish at once, and has then already asked again.
+        val mustWait = profiles == null
+        if (mustWait && serverAccessWaitJob?.isActive != true) {
+            serverAccessWaitJob = viewModelScope.launch {
+                val loaded = authRepository.profilesFlow.first()
+                // Read together with the profiles, so a parent who is signed in is not asked again.
+                val active = authRepository.activeProfileFlow.first()
+                _uiState.update { if (it.profile == null) it.copy(profile = active) else it }
+                profiles = loaded
+                requestServerAccess(action)
+            }
+        }
+        return mustWait
     }
 
     private var serverPinJob: kotlinx.coroutines.Job? = null

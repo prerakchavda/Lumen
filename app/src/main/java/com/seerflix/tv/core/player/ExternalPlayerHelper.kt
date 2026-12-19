@@ -116,6 +116,7 @@ object ExternalPlayerHelper {
         chooserTitle: String = "Open with External Player"
     ): Boolean {
         return runCatching {
+            com.seerflix.tv.core.data.AppRelock.expectReturn()
             context.startActivity(
                 buildLaunchIntent(context, streamUrl, title, positionMs, externalSubtitles, chooserTitle)
             )
