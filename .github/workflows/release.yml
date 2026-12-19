@@ -41,7 +41,7 @@ jobs:
             fi
           fi
           if git ls-remote --exit-code --refs origin "refs/tags/$REQUESTED_TAG" >/dev/null; then
-            git fetch origin "refs/tags/$REQUESTED_TAG:refs/tags/$REQUESTED_TAG"
+            git fetch --no-tags origin "+refs/tags/$REQUESTED_TAG:refs/tags/$REQUESTED_TAG"
             if [[ "$(git rev-parse "refs/tags/$REQUESTED_TAG^{commit}")" != "$(git rev-parse HEAD)" ]]; then
               echo '::error::The requested tag points to a different commit than the build.'
               exit 1
