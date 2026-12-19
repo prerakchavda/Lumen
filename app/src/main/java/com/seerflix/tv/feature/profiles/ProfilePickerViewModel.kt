@@ -16,6 +16,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -64,6 +65,7 @@ class ProfilePickerViewModel @Inject constructor(
         viewModelScope.launch {
             authRepository.profilesFlow.collect { list ->
                 _uiState.update { it.copy(profiles = list) }
+                profilesLoaded = true
             }
         }
     }
@@ -87,7 +89,30 @@ class ProfilePickerViewModel @Inject constructor(
         requireGuardianPin(onOpen)
     }
 
+    /** False until the saved profiles have been read: "no parent PIN" is not known before that. */
+    private var profilesLoaded = false
+    private var guardianGateJob: Job? = null
+
+    /**
+     * Pressed before the profiles were read: waits for them, then asks again, instead of running
+     * unguarded. Further presses while waiting are dropped so the action cannot run twice.
+     */
+    private fun retriesOnceProfilesLoad(action: () -> Unit): Boolean {
+        // Decided before the wait starts: it can finish at once, and has then already asked again.
+        val mustWait = !profilesLoaded
+        if (mustWait && guardianGateJob?.isActive != true) {
+            guardianGateJob = viewModelScope.launch {
+                val list = authRepository.profilesFlow.first()
+                _uiState.update { it.copy(profiles = list) }
+                profilesLoaded = true
+                requireGuardianPin(action)
+            }
+        }
+        return mustWait
+    }
+
     private fun requireGuardianPin(action: () -> Unit) {
+        if (retriesOnceProfilesLoad(action)) return
         val guardian = guardians().firstOrNull()
         if (guardian == null) {
             action()
