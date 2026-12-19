@@ -228,7 +228,7 @@ internal val UI_STRINGS_JA: UiStrings by lazy {
 
         // Home screen (0.8)
         homeProfileFallback = "プロフィール"
-        homeLoadingHub = "%s スタイルのホームを読み込み中…"
+        homeLoadingHub = "ライブラリを読み込み中…"
         homeMyListEmpty = "マイリストは空です"
         homeMyListEmptyHint = "トップのバナーや詳細画面から映画・番組を追加すると、ここに表示されます。"
         homeNoTitlesMatch = "「%s」に一致する作品はありません"

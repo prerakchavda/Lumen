@@ -239,7 +239,7 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
 
         // Home screen (0.8)
         homeProfileFallback = "Profil"
-        homeLoadingHub = "Startseite im %s-Stil wird geladen…"
+        homeLoadingHub = "Mediathek wird geladen…"
         homeMyListEmpty = "Deine Liste ist leer"
         homeMyListEmptyHint = "Füge Filme und Serien über das Banner oder die Detailseite hinzu, um sie hier zu finden."
         homeNoTitlesMatch = "Keine Titel für „%s“"
