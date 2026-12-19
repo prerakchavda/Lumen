@@ -651,18 +651,22 @@ fun HomeContent(
     state.liveTvMenuChannel?.let { channel ->
         LiveTvProgramDialog(
             channel = channel,
-            selectedProgram = state.liveTvMenuProgram,
-            onWatch = {
-                extraActions.onDismissLiveTvMenu()
-                onPlayDirect(channel.id)
-            },
-            onToggleFavorite = { extraActions.onToggleLiveTvFavorite(channel) },
-            isHidden = channel.id in state.profile?.hiddenLiveChannelIds.orEmpty(),
-            onToggleHidden = { extraActions.onToggleLiveTvHidden(channel) },
-            reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },
-            onToggleReminder = { program -> extraActions.onToggleLiveTvReminder(channel, program) },
-            liveScores = state.liveScores,
-            onDismiss = extraActions.onDismissLiveTvMenu
+            options = LiveTvProgramDialogOptions(
+                selectedProgram = state.liveTvMenuProgram,
+                isHidden = channel.id in state.profile?.hiddenLiveChannelIds.orEmpty(),
+                reminderProgramIds = state.profile?.liveTvReminders.orEmpty().mapTo(HashSet()) { it.programId },
+                liveScores = state.liveScores
+            ),
+            actions = LiveTvProgramDialogActions(
+                onWatch = {
+                    extraActions.onDismissLiveTvMenu()
+                    onPlayDirect(channel.id)
+                },
+                onToggleFavorite = { extraActions.onToggleLiveTvFavorite(channel) },
+                onToggleHidden = { extraActions.onToggleLiveTvHidden(channel) },
+                onToggleReminder = { program -> extraActions.onToggleLiveTvReminder(channel, program) },
+                onDismiss = extraActions.onDismissLiveTvMenu
+            )
         )
     }
 

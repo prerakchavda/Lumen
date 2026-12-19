@@ -17,18 +17,13 @@ import com.seerflix.tv.core.model.ServerScopedId
 import com.seerflix.tv.core.model.TrackOption
 import com.seerflix.tv.core.model.TrickplayInfo
 import com.seerflix.tv.core.network.JellyfinApi
-import com.seerflix.tv.core.network.JellyfinCodecProfileDto
 import com.seerflix.tv.core.network.JellyfinDeviceProfileDto
-import com.seerflix.tv.core.network.JellyfinDirectPlayProfileDto
 import com.seerflix.tv.core.network.JellyfinItemDto
 import com.seerflix.tv.core.network.JellyfinMediaSourceDto
 import com.seerflix.tv.core.network.JellyfinPlaybackInfoRequest
 import com.seerflix.tv.core.network.JellyfinPlaybackInfoResponse
 import com.seerflix.tv.core.network.JellyfinPlaybackProgressRequest
-import com.seerflix.tv.core.network.JellyfinProfileConditionDto
 import com.seerflix.tv.core.network.JellyfinServers
-import com.seerflix.tv.core.network.JellyfinSubtitleProfileDto
-import com.seerflix.tv.core.network.JellyfinTranscodingProfileDto
 import com.seerflix.tv.core.network.ServerSession
 import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.network.scopedTo
@@ -50,7 +45,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -142,8 +136,13 @@ class JellyfinPlaybackManager @Inject constructor(
     /** Play sessions already reported stopped: later progress for them is dropped (bounded LRU). */
     private val stoppedPlaySessionIds = java.util.Collections.synchronizedSet(
         java.util.Collections.newSetFromMap(
-            object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
-                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 256
+            object : LinkedHashMap<String, Boolean>(
+                STOPPED_SESSIONS_INITIAL_CAPACITY,
+                STOPPED_SESSIONS_LOAD_FACTOR,
+                true
+            ) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+                    size > STOPPED_SESSIONS_MAX
             }
         )
     )
@@ -949,9 +948,9 @@ class JellyfinPlaybackManager @Inject constructor(
 
         val resolutionLabel = primaryVideo?.let { v ->
             when {
-                (v.width ?: 0) >= 3800 || (v.height ?: 0) >= 2000 -> "4K UHD"
-                (v.width ?: 0) >= 1900 || (v.height ?: 0) >= 1000 -> "1080p"
-                (v.width ?: 0) >= 1200 || (v.height ?: 0) >= 700 -> "720p"
+                (v.width ?: 0) >= UHD_MIN_WIDTH || (v.height ?: 0) >= UHD_MIN_HEIGHT -> "4K UHD"
+                (v.width ?: 0) >= FULL_HD_MIN_WIDTH || (v.height ?: 0) >= FULL_HD_MIN_HEIGHT -> "1080p"
+                (v.width ?: 0) >= HD_MIN_WIDTH || (v.height ?: 0) >= HD_MIN_HEIGHT -> "720p"
                 v.height != null -> "${v.height}p"
                 else -> null
             }
@@ -969,16 +968,16 @@ class JellyfinPlaybackManager @Inject constructor(
         val audioSummary = primaryAudio?.let { a ->
             val codec = a.codec?.uppercase()
             val ch = when (a.channels) {
-                8 -> "7.1"
-                6 -> "5.1"
-                2 -> "2.0"
+                CHANNELS_7_1 -> "7.1"
+                CHANNELS_5_1 -> "5.1"
+                CHANNELS_2_0 -> "2.0"
                 else -> null
             }
             val atmos = if (a.audioSpatialFormat.orEmpty().contains("Atmos", ignoreCase = true)) "Atmos" else null
             listOfNotNull(codec, ch, atmos).joinToString(" ").ifBlank { null }
         }
         val videoFrameRate = (primaryVideo?.realFrameRate ?: primaryVideo?.averageFrameRate)
-            ?.takeIf { it > 1f && it < 400f }
+            ?.takeIf { it > 1f && it < MAX_VALID_FPS }
 
         val (playMethod, transcodeReasons) = resolvePlayMethodAndReasons(
             isHls = isHls,
@@ -1239,6 +1238,20 @@ class JellyfinPlaybackManager @Inject constructor(
 
         const val PENDING_STOP_TIMEOUT_MS = 4_000L
 
+        private const val STOPPED_SESSIONS_INITIAL_CAPACITY = 64
+        private const val STOPPED_SESSIONS_LOAD_FACTOR = 0.75f
+        private const val STOPPED_SESSIONS_MAX = 256
+        private const val UHD_MIN_WIDTH = 3_800
+        private const val UHD_MIN_HEIGHT = 2_000
+        private const val FULL_HD_MIN_WIDTH = 1_900
+        private const val FULL_HD_MIN_HEIGHT = 1_000
+        private const val HD_MIN_WIDTH = 1_200
+        private const val HD_MIN_HEIGHT = 700
+        private const val CHANNELS_7_1 = 8
+        private const val CHANNELS_5_1 = 6
+        private const val CHANNELS_2_0 = 2
+        private const val MAX_VALID_FPS = 400f
+
         private fun normalizeStopId(id: String): String = id.replace("-", "").lowercase()
 
         /**
@@ -1261,22 +1274,8 @@ class JellyfinPlaybackManager @Inject constructor(
         ): Boolean = PlaybackSubtitles.isInBandTextSubtitle(container, codec, isExternal, isHls)
 
         /**
-         * The profile Jellyfin uses to decide between direct play, remux and transcode.
-         * Built from what the device reports ([capabilities]) so the server converts anything the
-         * box, screen or receiver can't handle instead of the stream failing or looking wrong.
-         */
-        private fun transcodeAudioCodecs(stereoDownmixEnabled: Boolean, surroundAudio: List<String>): String =
-            if (stereoDownmixEnabled) {
-                "aac,mp3"
-            } else {
-                (listOf("aac") + surroundAudio.filter { it == "ac3" || it == "eac3" } + "mp3").joinToString(",")
-            }
-
-        /**
          * Codecs for the HLS URLs the app builds itself (burn-in, quality cap, downmix, the error
-         * fallback). They used to hard-code h264,hevc + ac3/eac3, so the server could stream-copy
-         * a 10-bit HEVC or AC3 track the box can't decode — often the very stream that had just
-         * failed. Same rules as the device profile's transcoding target.
+         * fallback). Same rules as the device profile's transcoding target.
          */
         fun hlsTranscodeCodecs(
             caps: DeviceMediaCapabilities,
@@ -1284,28 +1283,20 @@ class JellyfinPlaybackManager @Inject constructor(
             stereoDownmixEnabled: Boolean,
             softwareAudioDecodingEnabled: Boolean,
             forceServerAudioTranscode: Boolean = false
-        ): HlsCodecs {
-            fun swSupports(codec: String): Boolean {
-                if (!softwareAudioDecodingEnabled || forceServerAudioTranscode) return false
-                return if (FfmpegAudioSupport.isAvailable()) {
-                    FfmpegAudioSupport.supportsCodec(codec)
-                } else {
-                    caps.softwareAudioDecoderAvailable && codec in FfmpegAudioSupport.SOFTWARE_DECODABLE_CODECS
-                }
-            }
-            fun audioOk(codec: String, passthrough: Boolean, decoder: Boolean) =
-                !forceServerAudioTranscode && ((audioPassthroughEnabled && passthrough) || decoder || swSupports(codec))
-            val surround = buildList {
-                if (audioOk("ac3", caps.passthroughAc3, caps.ac3Decoder)) add("ac3")
-                if (audioOk("eac3", caps.passthroughEac3, caps.eac3Decoder)) add("eac3")
-            }
-            return HlsCodecs(
-                video = if (caps.hevc) "h264,hevc" else "h264",
-                audio = transcodeAudioCodecs(stereoDownmixEnabled || forceServerAudioTranscode, surround),
-                hevcMaxBitDepth = if (caps.hevc && !caps.hevcMain10) 8 else null
+        ): HlsCodecs = JellyfinDeviceProfileBuilder.hlsTranscodeCodecs(
+            caps = caps,
+            audio = AudioProfileOptions(
+                passthroughEnabled = audioPassthroughEnabled,
+                stereoDownmixEnabled = stereoDownmixEnabled,
+                softwareDecodingEnabled = softwareAudioDecodingEnabled,
+                forceServerTranscode = forceServerAudioTranscode
             )
-        }
+        )
 
+        /**
+         * The profile Jellyfin uses to decide between direct play, remux and transcode.
+         * Built from what the device reports ([capabilities]).
+         */
         fun buildDeviceProfile(
             maxBitrateBps: Long? = null,
             audioPassthroughEnabled: Boolean = true,
@@ -1315,193 +1306,20 @@ class JellyfinPlaybackManager @Inject constructor(
             capabilities: DeviceMediaCapabilities = DeviceMediaCapabilities.PERMISSIVE,
             softwareAudioDecodingEnabled: Boolean = false,
             forceServerAudioTranscode: Boolean = false
-        ): JellyfinDeviceProfileDto {
-            val caps = capabilities
-            val baseAudio = listOf("aac", "mp3", "opus", "flac", "vorbis")
-            fun swSupports(codec: String): Boolean {
-                if (!softwareAudioDecodingEnabled || forceServerAudioTranscode) return false
-                return if (FfmpegAudioSupport.isAvailable()) {
-                    FfmpegAudioSupport.supportsCodec(codec)
-                } else {
-                    caps.softwareAudioDecoderAvailable && codec in FfmpegAudioSupport.SOFTWARE_DECODABLE_CODECS
-                }
-            }
-            val swAnyActive = softwareAudioDecodingEnabled && !forceServerAudioTranscode &&
-                (caps.softwareAudioDecoderAvailable || FfmpegAudioSupport.isAvailable())
-
-            // Passthrough needs both the user's toggle and a sink (TV / AVR) that accepts the format;
-            // otherwise the box has to decode it, via platform MediaCodec or bundled FFmpeg PCM.
-            fun audioOk(codec: String, passthrough: Boolean, decoder: Boolean) =
-                !forceServerAudioTranscode && ((audioPassthroughEnabled && passthrough) || decoder || swSupports(codec))
-            val surroundAudio = buildList {
-                if (audioOk("ac3", caps.passthroughAc3, caps.ac3Decoder)) add("ac3")
-                if (audioOk("eac3", caps.passthroughEac3, caps.eac3Decoder)) add("eac3")
-                if (audioOk("dts", caps.passthroughDts, caps.dtsDecoder)) {
-                    add("dts")
-                    add("dca")
-                }
-                if (audioOk("truehd", caps.passthroughTrueHd, caps.trueHdDecoder)) add("truehd")
-            }
-            val directAudioCodecs = if (stereoDownmixEnabled || forceServerAudioTranscode) {
-                baseAudio.joinToString(",")
-            } else {
-                (baseAudio + surroundAudio).joinToString(",")
-            }
-            val transcodeAudioCodecs = transcodeAudioCodecs(
-                stereoDownmixEnabled = stereoDownmixEnabled || forceServerAudioTranscode,
-                surroundAudio = surroundAudio
+        ): JellyfinDeviceProfileDto = JellyfinDeviceProfileBuilder.buildDeviceProfile(
+            DeviceProfileRequest(
+                maxBitrateBps = maxBitrateBps,
+                audio = AudioProfileOptions(
+                    passthroughEnabled = audioPassthroughEnabled,
+                    stereoDownmixEnabled = stereoDownmixEnabled,
+                    softwareDecodingEnabled = softwareAudioDecodingEnabled,
+                    forceServerTranscode = forceServerAudioTranscode
+                ),
+                assSubtitleMode = assSubtitleMode,
+                burnInSubtitleIndex = burnInSubtitleIndex,
+                capabilities = capabilities
             )
-            // Cap audio channels in the profile whenever Stereo Downmix is enabled, when falling
-            // back to a server audio transcode, or when neither passthrough nor local FFmpeg PCM
-            // downmixing is active and the HDMI sink supports fewer than 8 PCM channels.
-            val maxAudioChannels: Int? = when {
-                stereoDownmixEnabled -> 2
-                forceServerAudioTranscode -> caps.maxPcmChannels.coerceIn(2, 6)
-                !swAnyActive && !audioPassthroughEnabled && caps.maxPcmChannels < 8 ->
-                    caps.maxPcmChannels.coerceAtLeast(2)
-                else -> null
-            }
-
-            val directVideo = buildList {
-                add("h264")
-                if (caps.hevc) add("hevc")
-                if (caps.vp9) add("vp9")
-                if (caps.av1) add("av1")
-            }
-            val transcodeVideo = if (caps.hevc) "h264,hevc" else "h264"
-
-            val ranges = DeviceMediaCapabilities.allowedVideoRanges(caps)
-            fun rangeCondition(allowed: List<String>) =
-                JellyfinProfileConditionDto("EqualsAny", "VideoRangeType", allowed.joinToString("|"))
-            fun sizeConditions(codec: String) = caps.maxResolution[codec]?.let { (w, h) ->
-                listOf(
-                    JellyfinProfileConditionDto("LessThanEqual", "Width", w.toString()),
-                    JellyfinProfileConditionDto("LessThanEqual", "Height", h.toString())
-                )
-            }.orEmpty()
-            fun bitDepthCondition(tenBit: Boolean) = if (tenBit) {
-                emptyList()
-            } else {
-                listOf(JellyfinProfileConditionDto("LessThanEqual", "VideoBitDepth", "8"))
-            }
-
-            val codecProfiles = buildList {
-                add(
-                    JellyfinCodecProfileDto(
-                        type = "Video",
-                        codec = "h264",
-                        conditions = listOf(rangeCondition(listOf("SDR"))) +
-                            bitDepthCondition(caps.h264High10) + sizeConditions("h264")
-                    )
-                )
-                if (caps.hevc) {
-                    add(
-                        JellyfinCodecProfileDto(
-                            type = "Video",
-                            codec = "hevc",
-                            // An 8-bit-only HEVC decoder can't take HDR (always 10-bit) either.
-                            conditions = listOf(
-                                rangeCondition(if (caps.hevcMain10) ranges else listOf("SDR", "DOVIWithSDR"))
-                            ) + bitDepthCondition(caps.hevcMain10) + sizeConditions("hevc")
-                        )
-                    )
-                }
-                if (caps.vp9) {
-                    add(
-                        JellyfinCodecProfileDto(
-                            type = "Video",
-                            codec = "vp9",
-                            conditions = listOf(
-                                rangeCondition(
-                                    if (caps.vp9Profile2) ranges.filterNot { it.startsWith("DOVI") } else listOf("SDR")
-                                )
-                            ) + bitDepthCondition(caps.vp9Profile2) + sizeConditions("vp9")
-                        )
-                    )
-                }
-                if (caps.av1) {
-                    add(
-                        JellyfinCodecProfileDto(
-                            type = "Video",
-                            codec = "av1",
-                            conditions = listOf(
-                                rangeCondition(if (caps.av1Main10) ranges else listOf("SDR", "DOVIWithSDR"))
-                            ) + bitDepthCondition(caps.av1Main10) + sizeConditions("av1")
-                        )
-                    )
-                }
-                if (maxAudioChannels != null) {
-                    add(
-                        JellyfinCodecProfileDto(
-                            type = "Audio",
-                            codec = null,
-                            conditions = listOf(
-                                JellyfinProfileConditionDto(
-                                    condition = "LessThanEqual",
-                                    property = "AudioChannels",
-                                    value = maxAudioChannels.toString()
-                                )
-                            )
-                        )
-                    )
-                }
-            }
-
-            val assMethod = if (assSubtitleMode == AssSubtitleMode.BURN_IN && burnInSubtitleIndex != null) {
-                "Encode"
-            } else {
-                "External"
-            }
-            val bitmapSubMethod = if (burnInSubtitleIndex != null) "Encode" else "Embed"
-            val fmp4Video = listOfNotNull(
-                "hevc".takeIf { capabilities.hevc },
-                "av1".takeIf { capabilities.av1 },
-                "h264"
-            ).joinToString(",")
-            return JellyfinDeviceProfileDto(
-                maxStreamingBitrate = maxBitrateBps ?: 120_000_000L,
-                directPlayProfiles = listOf(
-                    JellyfinDirectPlayProfileDto(
-                        type = "Video",
-                        container = "mp4,m4v,mkv,webm,mov,ts",
-                        videoCodec = directVideo.joinToString(","),
-                        audioCodec = directAudioCodecs
-                    )
-                ),
-                transcodingProfiles = listOf(
-                    JellyfinTranscodingProfileDto(
-                        container = "ts",
-                        type = "Video",
-                        videoCodec = transcodeVideo,
-                        audioCodec = transcodeAudioCodecs,
-                        protocol = "hls",
-                        maxAudioChannels = maxAudioChannels?.toString()
-                    ),
-                    // fMP4 HLS enables Jellyfin 10.9+ to DirectStream/transcode HEVC HDR10/DV and AV1.
-                    JellyfinTranscodingProfileDto(
-                        container = "mp4",
-                        type = "Video",
-                        videoCodec = fmp4Video,
-                        audioCodec = transcodeAudioCodecs,
-                        protocol = "hls",
-                        maxAudioChannels = maxAudioChannels?.toString()
-                    )
-                ),
-                subtitleProfiles = listOf(
-                    JellyfinSubtitleProfileDto("ass", assMethod),
-                    JellyfinSubtitleProfileDto("ssa", assMethod),
-                    JellyfinSubtitleProfileDto("srt", "External"),
-                    JellyfinSubtitleProfileDto("vtt", "External"),
-                    JellyfinSubtitleProfileDto("subrip", "External"),
-                    JellyfinSubtitleProfileDto("pgssub", bitmapSubMethod),
-                    JellyfinSubtitleProfileDto("pgs", bitmapSubMethod),
-                    JellyfinSubtitleProfileDto("dvdsub", bitmapSubMethod),
-                    JellyfinSubtitleProfileDto("vobsub", bitmapSubMethod),
-                    JellyfinSubtitleProfileDto("dvbsub", bitmapSubMethod)
-                ),
-                codecProfiles = codecProfiles
-            )
-        }
+        )
 
         /** How long a channel whose provider URL failed keeps going through Jellyfin. */
         const val DIRECT_LIVE_FAILURE_TTL_MS = 24L * 60L * 60L * 1000L
@@ -1519,36 +1337,13 @@ class JellyfinPlaybackManager @Inject constructor(
 
         /**
          * The provider / tuner URL of a Live TV channel (M3U playlist entry, HDHomeRun stream),
-         * from a PlaybackInfo answer that did *not* open the stream. Null when the server doesn't
-         * expose an http(s) URL, so the channel has to be streamed through Jellyfin.
+         * from a PlaybackInfo answer that did *not* open the stream.
          */
-        fun pickDirectLiveSource(playback: JellyfinPlaybackInfoResponse, sourceId: String?): DirectLiveSource? {
-            val ordered = if (sourceId != null) {
-                playback.mediaSources.sortedByDescending { it.id == sourceId }
-            } else {
-                playback.mediaSources
-            }
-            for (src in ordered) {
-                val raw = src.path?.trim().orEmpty()
-                val url = raw.toHttpUrlOrNull() ?: continue
-                if (src.protocol != null && !src.protocol.equals("Http", ignoreCase = true)) continue
-                val lowerPath = url.encodedPath.lowercase()
-                // A stream the server already opened / shares is served by Jellyfin itself.
-                if (lowerPath.contains("/livetv/livestreamfiles/") || lowerPath.contains("/videos/")) continue
-                val isHls = lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".m3u") ||
-                    src.container.equals("hls", ignoreCase = true)
-                return DirectLiveSource(
-                    url = raw,
-                    isHls = isHls,
-                    headers = src.requiredHttpHeaders.filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
-                )
-            }
-            return null
-        }
+        fun pickDirectLiveSource(playback: JellyfinPlaybackInfoResponse, sourceId: String?): DirectLiveSource? =
+            JellyfinDeviceProfileBuilder.pickDirectLiveSource(playback, sourceId)
 
         /**
-         * True when the server approved direct play although the source's audio ([audioStreamIndex]
-         * if explicitly requested, else the default track, else the first) is not in the profile's
+         * True when the server approved direct play although the source's audio is not in the profile's
          * direct-play audio codecs or exceeds an `AudioChannels` cap in `CodecProfiles`.
          */
         fun directPlaysUnsupportedAudio(
@@ -1556,39 +1351,12 @@ class JellyfinPlaybackManager @Inject constructor(
             mediaSourceId: String?,
             profile: JellyfinDeviceProfileDto,
             audioStreamIndex: Int? = null
-        ): Boolean {
-            val source = playback.mediaSources.firstOrNull { it.id == mediaSourceId }
-                ?: playback.mediaSources.firstOrNull() ?: return false
-            if (!source.supportsDirectPlay) return false
-            val allowed = profile.directPlayProfiles
-                .flatMap { it.audioCodec.split(',') }
-                .map { it.trim().lowercase() }
-                .filter { it.isNotEmpty() }
-                .toSet()
-            if (allowed.isEmpty()) return false
-            val audio = source.mediaStreams.filter { it.type.equals("Audio", ignoreCase = true) }
-            val chosen = audioStreamIndex?.let { idx -> audio.firstOrNull { it.index == idx } }
-                ?: audio.firstOrNull { it.isDefault }
-                ?: audio.firstOrNull()
-                ?: return false
-            val codec = chosen.codec?.trim()?.lowercase() ?: return false
-            if (codec !in allowed) return true
-            val channels = chosen.channels ?: return false
-            val maxChannels = profile.codecProfiles
-                .filter { it.type.equals("Audio", ignoreCase = true) }
-                .filter {
-                    it.codec.isNullOrBlank() ||
-                        it.codec.split(',').any { c -> c.trim().equals(codec, ignoreCase = true) }
-                }
-                .flatMap { it.conditions }
-                .filter {
-                    it.property.equals("AudioChannels", ignoreCase = true) &&
-                        it.condition.equals("LessThanEqual", ignoreCase = true)
-                }
-                .mapNotNull { it.value.toIntOrNull() }
-                .minOrNull()
-            return maxChannels != null && channels > maxChannels
-        }
+        ): Boolean = JellyfinDeviceProfileBuilder.directPlaysUnsupportedAudio(
+            playback = playback,
+            mediaSourceId = mediaSourceId,
+            profile = profile,
+            audioStreamIndex = audioStreamIndex
+        )
 
         fun mapMediaSourceOption(source: JellyfinMediaSourceDto): MediaSourceOption = source.asMediaSourceOption()
 
