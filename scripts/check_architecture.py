@@ -9,7 +9,7 @@ SOURCE_ROOT = ROOT / "app/src/main/java"
 LEGACY_BUDGETS = {
     "com/seerflix/tv/core/data/UnifiedCatalogRepository.kt": 2195,
     "com/seerflix/tv/feature/home/HomeViewModel.kt": 1165,
-    "com/seerflix/tv/feature/player/PlayerViewModel.kt": 1324,
+    "com/seerflix/tv/feature/player/PlayerViewModel.kt": 1260,
     "com/seerflix/tv/feature/player/PlayerScreen.kt": 1288,
     "com/seerflix/tv/core/player/JellyfinPlaybackManager.kt": 1427,
 }
