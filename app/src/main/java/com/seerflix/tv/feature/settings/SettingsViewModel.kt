@@ -30,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,7 +90,8 @@ class SettingsViewModel @Inject constructor(
     private val appUpdateInstaller: AppUpdateInstaller
 ) : ViewModel() {
 
-    private var profiles: List<UserProfile> = emptyList()
+    /** Null until the saved profiles have been read: the PIN gate must not decide before that. */
+    private var profiles: List<UserProfile>? = null
     private var serverAccessUnlocked = false
     private var pendingServerAction: (() -> Unit)? = null
 
@@ -97,7 +99,8 @@ class SettingsViewModel @Inject constructor(
         get() = com.seerflix.tv.core.i18n.stringsForLanguage(prefs.cachedUiLanguage)
 
     /** Unrestricted profiles protected by a PIN: one of their PINs unlocks server settings. */
-    private fun guardians(): List<UserProfile> = profiles.filter { it.hasPin && !it.needsGuardianToEdit }
+    private fun guardians(): List<UserProfile> =
+        profiles.orEmpty().filter { it.hasPin && !it.needsGuardianToEdit }
 
     /**
      * Server settings show the Seerr API key and can repoint, add or remove servers. The profile
@@ -105,6 +108,14 @@ class SettingsViewModel @Inject constructor(
      * profile without a PIN (a teenager's) could get there from Home.
      */
     fun requestServerAccess(action: () -> Unit) {
+        if (profiles == null) {
+            // Asked before the profiles were read: "no parent PIN" is not known yet, so wait for it.
+            viewModelScope.launch {
+                profiles = authRepository.profilesFlow.first()
+                requestServerAccess(action)
+            }
+            return
+        }
         val active = _uiState.value.profile
         val guardians = guardians()
         if (serverAccessUnlocked || guardians.isEmpty() || guardians.any { it.id == active?.id }) {

@@ -17,22 +17,24 @@ import com.seerflix.tv.core.model.PlaybackSessionData
 import com.seerflix.tv.core.model.QualityPreset
 import com.seerflix.tv.core.model.SeriesTrackChoice
 import com.seerflix.tv.core.model.SleepTimerOption
+import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.model.VideoResizeMode
 import com.seerflix.tv.core.model.WatchTimeRules
 import com.seerflix.tv.core.network.JellyfinSocketClient
 import com.seerflix.tv.core.network.ServerEvent
 import com.seerflix.tv.core.network.SessionPreferences
+import com.seerflix.tv.core.player.CinemaIntroQueue
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
-import com.seerflix.tv.core.player.NextEpisodeInfo
 import com.seerflix.tv.core.player.PlaybackQueueManager
 import com.seerflix.tv.core.player.PlaybackReportState
 import com.seerflix.tv.core.player.PlaybackSegments
+import com.seerflix.tv.core.player.PreparedPlayback
 import com.seerflix.tv.core.player.QueueEntry
 import com.seerflix.tv.core.player.SyncPlayAction
 import com.seerflix.tv.core.player.SyncPlayManager
 import com.seerflix.tv.core.player.YouTubeTrailerResolver
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -239,6 +241,13 @@ class PlayerViewModel @Inject constructor(
             skipCinemaIntros = true
         )
     }
+    private val startedSession = PlayerStartedSessionCoordinator(
+        _uiState,
+        catalogRepository,
+        syncPlayManager,
+        liveChannels,
+        assSubtitles
+    ) { activeUserId }
 
     init {
         viewModelScope.launchLiveScores(_uiState, liveScoresRepository)
@@ -351,41 +360,20 @@ class PlayerViewModel @Inject constructor(
             cinemaIntroQueue.clear()
         }
         val isSameItem = _uiState.value.session?.itemId == itemId
-        if (!isSameItem) {
-            audioTranscodeFallbackKey = null
-            // The "Still watching?" limit itself is checked before the queue / session move on
-            // (playNextInQueueOrEpisode), so declining it leaves both as they were.
-            if (isAutoplayAdvance) consecutiveAutoplayedEpisodes++ else consecutiveAutoplayedEpisodes = 0
-        }
-        requestedItemId = itemId
+        val flags = PlayerLoadFlags(isSameItem, isCinemaIntroClip, isInitialItem = itemId == initialItemId)
         requestedSkipCinemaIntros = skipCinemaIntros
-        requestedIsCinemaIntroClip = isCinemaIntroClip
-        if (!isSameItem) {
-            assSubtitles.cancel()
-            // A late search result / download must not act on the next item.
-            remoteSubtitles.cancel()
-            if (!isCinemaIntroClip) playbackQueueManager.syncToItem(itemId)
-        }
+        beginRequest(itemId, flags, isAutoplayAdvance)
         // Captured now: once the old stream is stopped its (empty) tracks no longer say what was on.
         val stateAtRequest = _uiState.value
-        val keepAssOverlay = isSameItem && subtitleSelection == KEEP_SUBTITLE &&
-            preselectNewSubtitleExcluding == null &&
-            stateAtRequest.activeAssSubtitleIndex != null && stateAtRequest.burnInSubtitleIndex == null
-        val subtitleChoice: Int? = when {
-            subtitleSelection != KEEP_SUBTITLE -> subtitleSelection
-            isCinemaIntroClip -> null
-            // The styled overlay stays; ExoPlayer's own text renderer stays off underneath it.
-            keepAssOverlay -> PlayerTrackSelection.SUBTITLE_OFF
-            isSameItem -> when {
-                stateAtRequest.burnInSubtitleIndex != null -> null
-                // Reloaded before the first pick was applied (e.g. a Direct Play error before any
-                // tracks were reported): keep the pending pick / automatic choice, not "off".
-                !subtitlePickApplied -> stateAtRequest.preselectedSubtitleStreamIndex
-                else -> stateAtRequest.selectedSubtitleStreamIndex ?: PlayerTrackSelection.SUBTITLE_OFF
-            }
-            itemId == initialItemId -> initialSubtitleSelection
-            else -> null
-        }
+        val keepAssOverlay =
+            keepsAssOverlay(isSameItem, subtitleSelection, preselectNewSubtitleExcluding, stateAtRequest)
+        val subtitleChoice = requestedSubtitleChoice(
+            subtitleSelection,
+            flags,
+            keepAssOverlay,
+            carriedSubtitleChoice(stateAtRequest, subtitlePickApplied),
+            initialSubtitleSelection
+        )
         // A quality forced by a playback error applies to that item only.
         val quality = if (!isSameItem && qualityPinnedByError && qualityOverride == _uiState.value.selectedQuality) {
             qualityPinnedByError = false
@@ -393,65 +381,41 @@ class PlayerViewModel @Inject constructor(
         } else {
             qualityOverride
         }
+        val overrides = PlayerStreamRequest(mediaSourceIdOverride, burnInSubtitleOverride, audioStreamIndexOverride)
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update { it.startingLoad(isSameItem, keepAssOverlay, isCinemaIntroClip) }
             if (!keepAssOverlay) assSubtitles.cancel()
-            val profile = authRepository.activeProfileFlow.first()
-            if (profile == null || profile.jellyfinUserId.isBlank()) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = strings.playerNoProfile) }
-                return@launch
-            }
-            activeUserId = profile.jellyfinUserId
-            if (watchTime.blocksPlayback(profile, announceTimeLeft = !isSameItem && !isCinemaIntroClip)) return@launch
-            // Restricted profiles: check the rating before anything plays, whatever opened the player.
-            if (!isCinemaIntroClip && !catalogRepository.isPlayableForProfile(itemId, profile)) {
-                _uiState.update {
-                    it.copy(isLoading = false, errorMessage = strings.detailsBlockedForProfile)
-                }
-                return@launch
-            }
-            val keptSource = _uiState.value.selectedMediaSourceId
-            val resolvedSourceId = when {
-                mediaSourceIdOverride !== KEEP_SOURCE -> mediaSourceIdOverride
-                isSameItem -> keptSource
-                else -> initialMediaSourceId?.takeIf { itemId == initialItemId }
-            }
-            val resolvedBurnIn = when {
-                burnInSubtitleOverride != KEEP_BURN_IN -> burnInSubtitleOverride
-                isSameItem -> _uiState.value.burnInSubtitleIndex
-                else -> null
-            }
-            val resolvedAudioIndex = when {
-                audioStreamIndexOverride != KEEP_AUDIO_INDEX -> audioStreamIndexOverride
-                isSameItem -> _uiState.value.selectedAudioStreamIndex
-                else -> initialAudioStreamIndex?.takeIf { itemId == initialItemId }
-            }
-            // Only the picker's choice for the item the player was opened with goes to PlaybackInfo.
-            val resolvedInitialSubIndex = if (!isSameItem && itemId == initialItemId) {
-                initialSubtitleSelection?.takeIf { it >= 0 }
-            } else {
-                null
-            }
-            if (!isSameItem) {
-                settings.nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
-                    WatchTimeRules.isNightModeHour(LocalDateTime.now())
-            }
-            _uiState.update { it.withPlaybackProfile(profile, isSameItem, settings.nightModeOnByClock) }
-            if (profile.screensaverTimeoutMinutes > 0 && _uiState.value.screensaverSlides.isEmpty()) {
-                launch(Dispatchers.IO) {
-                    val slides = catalogRepository.loadScreensaverBackdrops(activeUserId, profile)
-                    if (slides.isNotEmpty()) _uiState.update { it.copy(screensaverSlides = slides) }
-                }
-            }
+            val profile = playableProfileFor(itemId, flags) ?: return@launch
+            val streams = resolveStreamRequest(
+                overrides,
+                flags,
+                _uiState.value,
+                PlayerInitialPicks(initialMediaSourceId, initialAudioStreamIndex, initialSubtitleSelection)
+            )
+            val plan = PlayerLoadPlan(
+                itemId = itemId,
+                flags = flags,
+                profile = profile,
+                streams = streams,
+                quality = quality,
+                resumeOverrideMs = resumeOverrideMs,
+                forceHls = forceHls,
+                fromSyncPlay = fromSyncPlay,
+                skipCinemaIntros = skipCinemaIntros,
+                subtitleChoice = subtitleChoice,
+                keepAssOverlay = keepAssOverlay,
+                versionTrackMatch = versionTrackMatch,
+                preselectNewSubtitleExcluding = preselectNewSubtitleExcluding
+            )
+            applyPlaybackProfile(this, profile, isSameItem)
 
             // A prepared play session that never becomes the playing one (a newer load cancelled
             // this one, e.g. channel surfing, or it was replaced by intros / a re-request) is
             // released, so a live stream the server opened for it doesn't keep its tuner.
-            var preparedPlaySessionId: String? = null
-            var preparedAdopted = false
+            val pending = PendingPlaySession()
             coroutineContext[Job]?.invokeOnCompletion {
-                if (!preparedAdopted) preparedPlaySessionId?.let(playbackManager::releaseUnusedPlaySession)
+                if (!pending.adopted) pending.id?.let(playbackManager::releaseUnusedPlaySession)
             }
             // Returns as soon as PlaybackInfo is known; segments (skip intro/recap, credits) and the
             // next episode are fetched in this job and merged in when they arrive. Until then the
@@ -465,286 +429,276 @@ class PlayerViewModel @Inject constructor(
                 userId = activeUserId,
                 itemId = itemId,
                 maxBitrateBps = quality.maxBitrateBps,
-                mediaSourceId = resolvedSourceId,
+                mediaSourceId = streams.sourceId,
                 audioPassthroughEnabled = profile.audioPassthroughEnabled,
                 stereoDownmixEnabled = profile.stereoDownmixEnabled,
                 assSubtitleMode = profile.assSubtitleMode,
-                burnInSubtitleIndex = resolvedBurnIn,
-                audioStreamIndex = resolvedAudioIndex,
-                subtitleStreamIndex = resolvedInitialSubIndex,
+                burnInSubtitleIndex = streams.burnInSubtitle,
+                audioStreamIndex = streams.audioIndex,
+                subtitleStreamIndex = streams.initialSubtitleIndex,
                 softwareAudioDecodingEnabled = prefs.cachedSoftwareAudioDecoding,
                 forceHls = forceHls,
                 forceServerAudioTranscode = forceServerAudioTranscode
             )
-                .onSuccess { prepared ->
-                    preparedPlaySessionId = prepared.session.playSessionId
-                    val previousSession = _uiState.value.session
-                    var adjustedSession = sessionWithStartPosition(
-                        prepared.session,
-                        resumeOverrideMs,
-                        isSameItem,
-                        profile.resumeRewindSeconds,
-                        isCinemaIntroClip
-                    )
+                .onSuccess { prepared -> adoptPrepared(this, plan, prepared, pending) }
+                .onFailure { err -> onPrepareFailed(flags, err) }
+        }
+    }
 
-                    // Optional Jellyfin Cinema Intros: when starting a movie from the beginning,
-                    // query /Users/{userId}/Items/{itemId}/Intros and play pre-rolls first.
-                    // Not while watching together: the group plays one shared queue.
-                    if (!isSameItem && !syncPlayManager.isActive && cinemaIntroQueue.shouldQueryIntros(
-                            cinemaIntrosEnabled = profile.cinemaIntrosEnabled,
-                            session = adjustedSession,
-                            resumeOverrideMs = resumeOverrideMs,
-                            fromSyncPlay = fromSyncPlay,
-                            skipCinemaIntros = skipCinemaIntros,
-                            isCinemaIntroClip = isCinemaIntroClip
-                        )
-                    ) {
-                        // Pre-rolls follow the same rating restriction as everything else.
-                        val introIds = playbackManager.loadCinemaIntros(activeUserId, itemId)
-                            .filter { introId -> catalogRepository.isPlayableForProfile(introId, profile) }
-                        if (introIds.isNotEmpty()) {
-                            val step = cinemaIntroQueue.arm(
-                                introIds = introIds,
-                                main = com.seerflix.tv.core.player.CinemaIntroQueue.PendingMainItem(
-                                    itemId = itemId,
-                                    mediaSourceId = resolvedSourceId,
-                                    audioStreamIndex = resolvedAudioIndex,
-                                    subtitleStreamIndex = subtitleChoice,
-                                    fromSyncPlay = fromSyncPlay
-                                )
-                            )
-                            if (step is com.seerflix.tv.core.player.CinemaIntroQueue.NextStep.PlayIntro) {
-                                val entry = QueueEntry(
-                                    itemId = itemId,
-                                    title = adjustedSession.title,
-                                    mediaSourceId = resolvedSourceId
-                                )
-                                ownNowPlaying = entry
-                                playbackQueueManager.nowPlaying = entry
-                                _uiState.update {
-                                    it.copy(
-                                        cinemaIntroIndex = step.index,
-                                        cinemaIntroTotal = step.total
-                                    )
-                                }
-                                loadItem(
-                                    itemId = step.introItemId,
-                                    mediaSourceIdOverride = null,
-                                    burnInSubtitleOverride = null,
-                                    audioStreamIndexOverride = null,
-                                    resumeOverrideMs = 0L,
-                                    skipCinemaIntros = true,
-                                    isCinemaIntroClip = true
-                                )
-                                return@onSuccess
-                            }
-                        }
-                    }
+    /** Bookkeeping for a load that was just asked for, before anything is fetched. */
+    private fun beginRequest(itemId: String, flags: PlayerLoadFlags, isAutoplayAdvance: Boolean) {
+        requestedItemId = itemId
+        requestedIsCinemaIntroClip = flags.isCinemaIntroClip
+        if (flags.isSameItem) return
+        audioTranscodeFallbackKey = null
+        // The "Still watching?" limit itself is checked before the queue / session move on
+        // (playNextInQueueOrEpisode), so declining it leaves both as they were.
+        if (isAutoplayAdvance) consecutiveAutoplayedEpisodes++ else consecutiveAutoplayedEpisodes = 0
+        assSubtitles.cancel()
+        // A late search result / download must not act on the next item.
+        remoteSubtitles.cancel()
+        if (!flags.isCinemaIntroClip) playbackQueueManager.syncToItem(itemId)
+    }
 
-                    // Version switch: stream indexes are per file, so the previous version's audio /
-                    // subtitle is looked up again on this one by language, forced flag, codec, title.
-                    val mappedAudio = versionTrackMatch?.audio?.let {
-                        matchVersionTrack(it, adjustedSession.audioTracks)
-                    }
-                    val mappedSubtitle =
-                        versionTrackMatch?.subtitle?.let { matchVersionTrack(it, adjustedSession.subtitleTracks) }
-                    if (versionTrackMatch != null) {
-                        val burnIn = mappedSubtitle?.index?.takeIf { versionTrackMatch.burnIn }
-                        val serverAudio = mappedAudio?.index?.takeIf {
-                            adjustedSession.isHls && it != adjustedSession.activeAudioStreamIndex
-                        }
-                        // A burned-in subtitle and a server-converted audio track are part of the
-                        // stream itself: ask for this version again with its own stream indexes.
-                        if (burnIn != null || serverAudio != null) {
-                            loadItem(
-                                itemId = adjustedSession.itemId,
-                                qualityOverride = quality,
-                                resumeOverrideMs = resumeOverrideMs,
-                                mediaSourceIdOverride = adjustedSession.mediaSourceId,
-                                burnInSubtitleOverride = burnIn,
-                                audioStreamIndexOverride = mappedAudio?.index,
-                                forceHls = forceHls || serverAudio != null,
-                                skipCinemaIntros = true,
-                                subtitleSelection = if (burnIn != null) {
-                                    null
-                                } else {
-                                    mappedSubtitle?.index
-                                        ?: subtitleChoice
-                                }
-                            )
-                            return@onSuccess
-                        }
-                    }
-                    // Another episode of a series: start with the audio / subtitle language last
-                    // picked for that series, unless something was asked for explicitly.
-                    val seriesChoice = if (!isSameItem && versionTrackMatch == null && !isCinemaIntroClip &&
-                        !adjustedSession.isTrailer && !adjustedSession.isLiveTv
-                    ) {
-                        adjustedSession.seriesId?.takeIf { it.isNotBlank() }?.let { sid ->
-                            profile.seriesTrackChoices.firstOrNull { it.seriesId == sid }
-                        }
-                    } else {
-                        null
-                    }
-                    val seriesAudioIndex = if (resolvedAudioIndex == null && mappedAudio == null) {
-                        seriesChoice?.audioLang?.let { lang -> seriesAudioTrackIndex(adjustedSession, lang) }
-                    } else {
-                        null
-                    }
-                    if (adjustedSession.isHls && seriesAudioIndex != null &&
-                        seriesAudioIndex != adjustedSession.activeAudioStreamIndex
-                    ) {
-                        // The server mixes the audio into the stream: ask for that track instead.
-                        val autoplayCount = consecutiveAutoplayedEpisodes
-                        loadItem(
-                            itemId = adjustedSession.itemId,
-                            qualityOverride = quality,
-                            resumeOverrideMs = resumeOverrideMs,
-                            mediaSourceIdOverride = adjustedSession.mediaSourceId,
-                            burnInSubtitleOverride = resolvedBurnIn,
-                            audioStreamIndexOverride = seriesAudioIndex,
-                            forceHls = true,
-                            skipCinemaIntros = true,
-                            subtitleSelection = subtitleChoice
-                        )
-                        // Still the same episode as far as the "Still watching?" count goes.
-                        consecutiveAutoplayedEpisodes = autoplayCount
-                        return@onSuccess
-                    }
-                    // Explicit / carried-over audio pick, applied to Direct Play once its tracks are known.
-                    val effectiveAudioIndex = resolvedAudioIndex ?: mappedAudio?.index ?: seriesAudioIndex
+    /** The active profile when it may play [itemId]; otherwise shows why not and returns null. */
+    private suspend fun playableProfileFor(itemId: String, flags: PlayerLoadFlags): UserProfile? {
+        val profile = authRepository.activeProfileFlow.first()?.takeIf { it.jellyfinUserId.isNotBlank() }
+        if (profile == null) {
+            _uiState.update { it.copy(isLoading = false, errorMessage = strings.playerNoProfile) }
+            return null
+        }
+        activeUserId = profile.jellyfinUserId
+        val announceTimeLeft = !flags.isSameItem && !flags.isCinemaIntroClip
+        val allowed = !watchTime.blocksPlayback(profile, announceTimeLeft) && isRatingAllowed(itemId, profile, flags)
+        return profile.takeIf { allowed }
+    }
 
-                    // Reloading the same item (quality / version / audio switch): keep the markers we
-                    // already had until the fresh lookups complete.
-                    if (previousSession != null && !previousSession.isTrailer &&
-                        previousSession.itemId == adjustedSession.itemId
-                    ) {
-                        adjustedSession = PlaybackSegments.of(previousSession).applyTo(adjustedSession).copy(
-                            nextEpisodeId = previousSession.nextEpisodeId,
-                            nextEpisodeTitle = previousSession.nextEpisodeTitle
-                        )
-                    }
-                    // After a remote subtitle download: select the stream that was just added.
-                    val downloadedSubtitle = preselectNewSubtitleExcluding?.let { before ->
-                        val added = adjustedSession.subtitleTracks.filter { it.index !in before }
-                        added.firstOrNull { it.isExternal } ?: added.firstOrNull()
-                    }
-                    val effectiveSubtitleChoice = downloadedSubtitle?.index ?: mappedSubtitle?.index ?: subtitleChoice
-                        ?: seriesChoice?.subtitleLang?.takeIf { resolvedBurnIn == null }
-                            ?.let { lang -> seriesSubtitleSelection(adjustedSession, lang) }
-                    // The episodes drawer belongs to the previous series: drop it before it can be opened.
-                    if (!isSameItem && previousSession?.seriesId != adjustedSession.seriesId) {
-                        drawer.reset()
-                    }
-                    _uiState.update {
-                        val seriesChanged = !isSameItem && previousSession?.seriesId != adjustedSession.seriesId
-                        it.copy(
-                            session = adjustedSession,
-                            selectedQuality = quality,
-                            selectedSpeed = seriesChoice?.speed?.takeIf { s -> s in SPEED_RANGE } ?: it.selectedSpeed,
-                            selectedMediaSourceId = adjustedSession.mediaSourceId,
-                            selectedAudioStreamIndex = effectiveAudioIndex ?: adjustedSession.activeAudioStreamIndex,
-                            requestedAudioStreamIndex = effectiveAudioIndex,
-                            selectedSubtitleStreamIndex = resolvedBurnIn
-                                ?: effectiveSubtitleChoice?.takeIf { idx -> idx >= 0 },
-                            preselectedSubtitleStreamIndex = effectiveSubtitleChoice,
-                            burnInSubtitleIndex = resolvedBurnIn,
-                            videoFrameRateHint = prepared.videoFrameRate,
-                            sinkMaxPcmChannels = prepared.maxPcmChannels,
-                            drawerSeasons = if (seriesChanged) emptyList() else it.drawerSeasons,
-                            drawerEpisodes = if (seriesChanged) emptyList() else it.drawerEpisodes,
-                            drawerEpisodesLoading = if (seriesChanged) false else it.drawerEpisodesLoading,
-                            isLoading = false
-                        )
-                    }
-                    preparedAdopted = true
-                    // A new play session: its subtitle pick hasn't been applied to the tracks yet.
-                    subtitlePickApplied = false
-                    if (!isCinemaIntroClip) {
-                        val entry = QueueEntry(
-                            itemId = adjustedSession.itemId,
-                            title = adjustedSession.title,
-                            mediaSourceId = adjustedSession.mediaSourceId
-                        )
-                        ownNowPlaying = entry
-                        playbackQueueManager.nowPlaying = entry
-                    }
-                    if (adjustedSession.isLiveTv && !isSameItem) {
-                        // TiviMate-style info banner whenever a channel starts, and remember it.
-                        showChannelBanner(adjustedSession.itemId)
-                        liveChannels.rememberRecentChannel(profile.id, adjustedSession.itemId)
-                    }
-                    if (adjustedSession.isLiveTv && _uiState.value.liveTvChannels.isEmpty()) {
-                        launch(Dispatchers.IO) {
-                            val channels = catalogRepository.loadLiveTvChannelsAndPrograms(activeUserId)
-                            if (channels.isNotEmpty()) {
-                                _uiState.update { it.copy(liveTvChannels = channels) }
-                            }
-                        }
-                    }
-                    val playSessionId = adjustedSession.playSessionId
-                    syncPlayManager.localPlayingItemId = SyncPlayManager.normalizeId(adjustedSession.itemId)
-                    // Watch Together runs on the home server, which only knows its own items.
-                    val onHomeServer = com.seerflix.tv.core.model.ServerScopedId.isHome(adjustedSession.itemId)
-                    if (!isSameItem && !fromSyncPlay && !isCinemaIntroClip && syncPlayManager.isActive &&
-                        onHomeServer
-                    ) {
-                        // Watching together: make this the group's item; the server then tells every
-                        // member (us included) to load it and starts playback once all are ready.
-                        launch {
-                            syncPlayManager.startQueue(adjustedSession.itemId, adjustedSession.resumeTicks)
-                        }
-                    }
-                    prepared.segments?.let { deferred ->
-                        launch {
-                            val segments = deferred.await() ?: return@launch
-                            updateSessionIfCurrent(playSessionId) { segments.applyTo(it) }
-                        }
-                    }
-                    prepared.nextEpisode?.let { deferred ->
-                        launch {
-                            val lookup = deferred.await() ?: return@launch
-                            updateSessionIfCurrent(playSessionId) { it.withNextEpisode(lookup.next) }
-                        }
-                    }
-                    if (!adjustedSession.seriesId.isNullOrBlank()) {
-                        drawer.scheduleDrawerLoad(adjustedSession.seriesId, adjustedSession.seasonId)
-                    }
-                    if (profile.assSubtitleMode == AssSubtitleMode.STYLED && resolvedBurnIn == null &&
-                        !keepAssOverlay
-                    ) {
-                        val selectedSub = startingSubtitleTrack(
-                            adjustedSession,
-                            profile,
-                            _uiState.value,
-                            effectiveSubtitleChoice,
-                            effectiveAudioIndex
-                        )
-                        // Only the selected track itself goes to the styled overlay: an ASS overlay
-                        // loaded for a different (e.g. SRT) selection would hide that subtitle.
-                        if (selectedSub != null && isAssCodec(selectedSub.codec)) {
-                            adjustedSession.externalSubtitleFiles
-                                .firstOrNull { it.index == selectedSub.index }?.let { ext ->
-                                    assSubtitles.loadAssSubtitleFile(ext)
-                                }
-                        }
-                    }
-                }
-                .onFailure { err ->
-                    if (isCinemaIntroClip && executeCinemaIntroStep(cinemaIntroQueue.advance())) {
-                        // A pre-roll that can't be played is skipped, not shown as an error.
-                        return@onFailure
-                    }
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            // A different item failed: drop the previous episode's session so the
-                            // External Player button and Retry don't act on the old episode.
-                            session = if (isSameItem) it.session else null,
-                            errorMessage = UnifiedCatalogRepository.formatHttpError(err, strings.playerInitFailed)
-                        )
-                    }
-                }
+    /** Restricted profiles: check the rating before anything plays, whatever opened the player. */
+    private suspend fun isRatingAllowed(itemId: String, profile: UserProfile, flags: PlayerLoadFlags): Boolean {
+        val allowed = flags.isCinemaIntroClip || catalogRepository.isPlayableForProfile(itemId, profile)
+        if (!allowed) {
+            _uiState.update { it.copy(isLoading = false, errorMessage = strings.detailsBlockedForProfile) }
+        }
+        return allowed
+    }
+
+    /** Night mode, the profile's playback preferences and the screensaver slides for this load. */
+    private fun applyPlaybackProfile(scope: CoroutineScope, profile: UserProfile, isSameItem: Boolean) {
+        if (!isSameItem) {
+            settings.nightModeOnByClock = profile.nightModeAuto && !profile.nightModeEnabled &&
+                WatchTimeRules.isNightModeHour(LocalDateTime.now())
+        }
+        _uiState.update { it.withPlaybackProfile(profile, isSameItem, settings.nightModeOnByClock) }
+        startedSession.loadScreensaverSlides(scope, profile)
+    }
+
+    /**
+     * Makes [prepared] the playing session, unless cinema intros play first or the stream has to be
+     * asked for again with different tracks (version switch, remembered series audio).
+     */
+    private suspend fun adoptPrepared(
+        scope: CoroutineScope,
+        plan: PlayerLoadPlan,
+        prepared: PreparedPlayback,
+        pending: PendingPlaySession
+    ) {
+        pending.id = prepared.session.playSessionId
+        val previousSession = _uiState.value.session
+        val isSameItem = plan.flags.isSameItem
+        val started = sessionWithStartPosition(
+            prepared.session,
+            plan.resumeOverrideMs,
+            isSameItem,
+            plan.profile.resumeRewindSeconds,
+            plan.flags.isCinemaIntroClip
+        )
+        val mapped = plan.versionTrackMatch.mappedOnto(started)
+        val seriesChoice = seriesTrackChoiceFor(started, plan.profile, plan.flags, plan.versionTrackMatch != null)
+        // Another episode of a series: start with the audio / subtitle language last picked for
+        // that series, unless something was asked for explicitly.
+        val seriesAudioIndex = if (plan.streams.audioIndex == null && mapped.audio == null) {
+            seriesChoice?.audioLang?.let { lang -> seriesAudioTrackIndex(started, lang) }
+        } else {
+            null
+        }
+        if (playsCinemaIntrosFirst(plan, started) || reloadsForVersionTracks(plan, started, mapped) ||
+            reloadsForSeriesAudio(plan, started, seriesAudioIndex)
+        ) {
+            return
+        }
+        // Explicit / carried-over audio pick, applied to Direct Play once its tracks are known.
+        val audioIndex = plan.streams.audioIndex ?: mapped.audio?.index ?: seriesAudioIndex
+        val session = started.keepingMarkersOf(previousSession)
+        val burnIn = plan.streams.burnInSubtitle
+        val subtitleChoice = downloadedSubtitleTrack(session, plan.preselectNewSubtitleExcluding)?.index
+            ?: mapped.subtitle?.index ?: plan.subtitleChoice
+            ?: seriesChoice?.subtitleLang?.takeIf { burnIn == null }
+                ?.let { lang -> seriesSubtitleSelection(session, lang) }
+        // The episodes drawer belongs to the previous series: drop it before it can be opened.
+        val seriesChanged = !isSameItem && previousSession?.seriesId != session.seriesId
+        if (seriesChanged) drawer.reset()
+        val selection = AdoptedSelection(
+            quality = plan.quality,
+            audioIndex = audioIndex,
+            subtitleChoice = subtitleChoice,
+            burnInSubtitle = burnIn,
+            speed = seriesChoice?.speed?.takeIf { s -> s in SPEED_RANGE }
+        )
+        _uiState.update {
+            it.withAdoptedSession(session, selection, seriesChanged, prepared.videoFrameRate, prepared.maxPcmChannels)
+        }
+        pending.adopted = true
+        // A new play session: its subtitle pick hasn't been applied to the tracks yet.
+        subtitlePickApplied = false
+        if (!plan.flags.isCinemaIntroClip) publishNowPlaying(session.itemId, session.title, session.mediaSourceId)
+        if (!session.seriesId.isNullOrBlank()) drawer.scheduleDrawerLoad(session.seriesId, session.seasonId)
+        startedSession.start(scope, plan, session, prepared, selection)
+    }
+
+    /**
+     * Reloading the same item (quality / version / audio switch): keep the markers we already had
+     * until the fresh lookups complete.
+     */
+    private fun PlaybackSessionData.keepingMarkersOf(previous: PlaybackSessionData?): PlaybackSessionData =
+        if (previous != null && !previous.isTrailer && previous.itemId == itemId) {
+            PlaybackSegments.of(previous).applyTo(this).copy(
+                nextEpisodeId = previous.nextEpisodeId,
+                nextEpisodeTitle = previous.nextEpisodeTitle
+            )
+        } else {
+            this
+        }
+
+    private fun publishNowPlaying(itemId: String, title: String?, mediaSourceId: String?) {
+        val entry = QueueEntry(itemId = itemId, title = title, mediaSourceId = mediaSourceId)
+        ownNowPlaying = entry
+        playbackQueueManager.nowPlaying = entry
+    }
+
+    /**
+     * Optional Jellyfin Cinema Intros: when starting a movie from the beginning, query
+     * /Users/{userId}/Items/{itemId}/Intros and play pre-rolls first. Not while watching together:
+     * the group plays one shared queue. True when an intro was started instead of [session].
+     */
+    private suspend fun playsCinemaIntrosFirst(plan: PlayerLoadPlan, session: PlaybackSessionData): Boolean {
+        val asksForIntros = !plan.flags.isSameItem && !syncPlayManager.isActive && cinemaIntroQueue.shouldQueryIntros(
+            cinemaIntrosEnabled = plan.profile.cinemaIntrosEnabled,
+            session = session,
+            resumeOverrideMs = plan.resumeOverrideMs,
+            fromSyncPlay = plan.fromSyncPlay,
+            skipCinemaIntros = plan.skipCinemaIntros,
+            isCinemaIntroClip = plan.flags.isCinemaIntroClip
+        )
+        // Pre-rolls follow the same rating restriction as everything else.
+        val introIds = if (asksForIntros) {
+            playbackManager.loadCinemaIntros(activeUserId, plan.itemId)
+                .filter { introId -> catalogRepository.isPlayableForProfile(introId, plan.profile) }
+        } else {
+            emptyList()
+        }
+        val step = if (introIds.isEmpty()) {
+            null
+        } else {
+            cinemaIntroQueue.arm(
+                introIds = introIds,
+                main = CinemaIntroQueue.PendingMainItem(
+                    itemId = plan.itemId,
+                    mediaSourceId = plan.streams.sourceId,
+                    audioStreamIndex = plan.streams.audioIndex,
+                    subtitleStreamIndex = plan.subtitleChoice,
+                    fromSyncPlay = plan.fromSyncPlay
+                )
+            ) as? CinemaIntroQueue.NextStep.PlayIntro
+        }
+        if (step != null) {
+            publishNowPlaying(plan.itemId, session.title, plan.streams.sourceId)
+            _uiState.update { it.copy(cinemaIntroIndex = step.index, cinemaIntroTotal = step.total) }
+            loadItem(
+                itemId = step.introItemId,
+                mediaSourceIdOverride = null,
+                burnInSubtitleOverride = null,
+                audioStreamIndexOverride = null,
+                resumeOverrideMs = 0L,
+                skipCinemaIntros = true,
+                isCinemaIntroClip = true
+            )
+        }
+        return step != null
+    }
+
+    /**
+     * Version switch: a burned-in subtitle and a server-converted audio track are part of the
+     * stream itself, so this version is asked for again with its own stream indexes. True when
+     * that re-request was made.
+     */
+    private fun reloadsForVersionTracks(
+        plan: PlayerLoadPlan,
+        session: PlaybackSessionData,
+        mapped: MappedVersionTracks
+    ): Boolean {
+        val match = plan.versionTrackMatch
+        val burnIn = mapped.subtitle?.index?.takeIf { match?.burnIn == true }
+        val serverAudio = mapped.audio?.index?.takeIf { session.isHls && it != session.activeAudioStreamIndex }
+        val reloads = match != null && (burnIn != null || serverAudio != null)
+        if (reloads) {
+            loadItem(
+                itemId = session.itemId,
+                qualityOverride = plan.quality,
+                resumeOverrideMs = plan.resumeOverrideMs,
+                mediaSourceIdOverride = session.mediaSourceId,
+                burnInSubtitleOverride = burnIn,
+                audioStreamIndexOverride = mapped.audio?.index,
+                forceHls = plan.forceHls || serverAudio != null,
+                skipCinemaIntros = true,
+                subtitleSelection = if (burnIn != null) null else mapped.subtitle?.index ?: plan.subtitleChoice
+            )
+        }
+        return reloads
+    }
+
+    /**
+     * A converted stream has its audio mixed in by the server: when the series' remembered
+     * language is another track, ask for that track instead. True when that re-request was made.
+     */
+    private fun reloadsForSeriesAudio(
+        plan: PlayerLoadPlan,
+        session: PlaybackSessionData,
+        seriesAudioIndex: Int?
+    ): Boolean {
+        val reloads = session.isHls && seriesAudioIndex != null &&
+            seriesAudioIndex != session.activeAudioStreamIndex
+        if (reloads) {
+            val autoplayCount = consecutiveAutoplayedEpisodes
+            loadItem(
+                itemId = session.itemId,
+                qualityOverride = plan.quality,
+                resumeOverrideMs = plan.resumeOverrideMs,
+                mediaSourceIdOverride = session.mediaSourceId,
+                burnInSubtitleOverride = plan.streams.burnInSubtitle,
+                audioStreamIndexOverride = seriesAudioIndex,
+                forceHls = true,
+                skipCinemaIntros = true,
+                subtitleSelection = plan.subtitleChoice
+            )
+            // Still the same episode as far as the "Still watching?" count goes.
+            consecutiveAutoplayedEpisodes = autoplayCount
+        }
+        return reloads
+    }
+
+    private fun onPrepareFailed(flags: PlayerLoadFlags, err: Throwable) {
+        if (flags.isCinemaIntroClip && executeCinemaIntroStep(cinemaIntroQueue.advance())) {
+            // A pre-roll that can't be played is skipped, not shown as an error.
+            return
+        }
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                // A different item failed: drop the previous episode's session so the
+                // External Player button and Retry don't act on the old episode.
+                session = if (flags.isSameItem) it.session else null,
+                errorMessage = UnifiedCatalogRepository.formatHttpError(err, strings.playerInitFailed)
+            )
         }
     }
 
@@ -757,24 +711,6 @@ class PlayerViewModel @Inject constructor(
             _uiState.update { if (it.feedbackMessage == message) it.copy(feedbackMessage = null) else it }
         }
     }
-
-    /** Applies late-arriving playback data only if [playSessionId] is still the active session. */
-    private fun updateSessionIfCurrent(
-        playSessionId: String,
-        transform: (PlaybackSessionData) -> PlaybackSessionData
-    ) {
-        _uiState.update { state ->
-            val current = state.session
-            if (current != null && current.playSessionId == playSessionId) {
-                state.copy(session = transform(current))
-            } else {
-                state
-            }
-        }
-    }
-
-    private fun PlaybackSessionData.withNextEpisode(next: NextEpisodeInfo?): PlaybackSessionData =
-        copy(nextEpisodeId = next?.id, nextEpisodeTitle = next?.title)
 
     /** A parent's PIN on the time's-up screen: [minutes] more, then playback picks up again. */
     suspend fun grantMoreWatchTime(
