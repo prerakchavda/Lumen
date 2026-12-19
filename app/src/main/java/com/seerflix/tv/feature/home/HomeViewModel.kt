@@ -31,6 +31,7 @@ import com.seerflix.tv.core.player.YouTubeTrailerResolver
 import com.seerflix.tv.core.tv.TvChannelSyncManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -166,6 +167,23 @@ class HomeViewModel @Inject constructor(
      * switching between tabs is a 0 ms same-frame swap with zero spinner flash and zero redundant
      * network re-fetches while data is still fresh.
      */
+    /** A load in flight: its request plus what was on screen when it was asked for. */
+    private data class CatalogLoad(
+        val request: CatalogRequest,
+        val generation: Int,
+        val stateAtRequest: HomeUiState,
+        val editedContent: Pair<HomeContentCache.Key, List<CatalogRow>>?,
+        val showingCachedOnEntry: Boolean
+    )
+
+    /** What the network returned for a load, and whether cached content is already on screen. */
+    private data class LoadedCatalog(
+        val bundle: CatalogLoadBundle,
+        val cacheKey: HomeContentCache.Key?,
+        val profile: UserProfile,
+        val overCachedContent: Boolean
+    )
+
     private val tabSnapshots = com.seerflix.tv.core.data.BoundedCache<TabViewKey, TabSnapshot>(SNAPSHOT_LIMIT)
 
     /**
@@ -775,15 +793,31 @@ class HomeViewModel @Inject constructor(
         continueWatchingJob?.cancel()
         val generation = ++catalogGeneration
         val currentState = _uiState.value
-        val currentProfile = currentState.profile
-        val currentSignature = currentProfile?.homeContentSignature()
+        val request = CatalogRequest(tab, genre, availabilityFilter, forceRefresh, background)
+        val editedContent = snapshotEdits(currentState)
+        if (forceRefresh) tabSnapshots.remove(request.viewKey())
 
-        // Snapshot in-place edits (My List, watched, removed CW) of the page being left NOW so
-        // switching away and back preserves every edit instantaneously.
+        val entry = showCachedOnEntry(request, currentState.profile, editedContent)
+        // Freshly loaded from the network recently: zero network churn, zero post-switch row jump.
+        if (entry == CachedEntry.FRESH) return
+        val showingCachedOnEntry = entry == CachedEntry.SHOWN
+        val deferClearForDiskCache = announceTab(request, showingCachedOnEntry)
+        val load = CatalogLoad(request, generation, currentState, editedContent, showingCachedOnEntry)
+        catalogJob = viewModelScope.launch(Dispatchers.IO) { fetchCatalog(this, load, deferClearForDiskCache) }
+    }
+
+    private fun CatalogRequest.viewKey() = TabViewKey(tab, genre.id, availabilityFilter)
+
+    /**
+     * Snapshot in-place edits (My List, watched, removed CW) of the page being left NOW so
+     * switching away and back preserves every edit instantaneously.
+     */
+    private fun snapshotEdits(currentState: HomeUiState): Pair<HomeContentCache.Key, List<CatalogRow>>? {
         val editedContent = displayedContent?.let { (key, original) ->
             currentState.rows.takeIf { it !== original && it.isNotEmpty() }?.let { key to it }
         }
-        if (editedContent != null && lastLoadedTab != null && currentSignature != null) {
+        val signature = currentState.profile?.homeContentSignature()
+        if (editedContent != null && lastLoadedTab != null && signature != null) {
             val prevKey =
                 TabViewKey(currentState.activeTab, currentState.selectedGenre.id, currentState.availabilityFilter)
             tabSnapshots[prevKey]?.let { prevSnap ->
@@ -792,301 +826,250 @@ class HomeViewModel @Inject constructor(
                 )
             }
         }
+        return editedContent
+    }
 
-        val viewKey = TabViewKey(tab, genre.id, availabilityFilter)
-        if (forceRefresh) {
-            tabSnapshots.remove(viewKey)
+    /** Fast paths (0 ms on Main): the tab's in-memory snapshot, else rows held by the content cache. */
+    private fun showCachedOnEntry(
+        request: CatalogRequest,
+        profile: UserProfile?,
+        editedContent: Pair<HomeContentCache.Key, List<CatalogRow>>?
+    ): CachedEntry {
+        val signature = profile?.homeContentSignature()
+        val usesCache = !request.forceRefresh && !request.background
+        if (!usesCache || profile == null || signature == null) return CachedEntry.NONE
+        val snapshot = tabSnapshots[request.viewKey()]
+            ?.takeIf { it.profileSignature == signature && it.bundle.hasContentFor(request.tab) }
+        return if (snapshot != null) {
+            showSnapshot(request, snapshot, editedContent)
+        } else {
+            showMemoryCache(request, profile)
         }
+    }
 
-        // Fast Path 1 (0 ms on Main): in-memory per-tab snapshot for the active profile.
-        var showingCachedOnEntry = false
-        val nowMs = android.os.SystemClock.elapsedRealtime()
-        if (!forceRefresh && !background && currentProfile != null && currentSignature != null) {
-            val snapshot = tabSnapshots[viewKey]?.takeIf { it.profileSignature == currentSignature }
-            if (snapshot != null && snapshot.bundle.hasContentFor(tab)) {
-                val filteredRows = snapshot.bundle.rows.withoutDeleted()
-                val featured = snapshot.bundle.featured?.takeUnless {
-                    it.isDeletedBy(catalogRepository.deletedItemIds.value)
-                }
-                    ?: pickInitialFeatured(filteredRows)
-                lastLoadedTab = tab
-                displayedContent = snapshot.cacheKey?.let { it to filteredRows }
-                _featuredState.update { it.copy(featuredItem = featured, previewStream = null) }
-                _uiState.update {
-                    it.copy(
-                        activeTab = tab,
-                        selectedGenre = genre,
-                        availabilityFilter = availabilityFilter,
-                        rows = filteredRows,
-                        collections = snapshot.bundle.collections,
-                        playlists = if (tab == HomeTab.MY_LIST) snapshot.bundle.playlists else it.playlists,
-                        liveTvChannels = snapshot.bundle.liveChannels,
-                        featuredItem = featured,
-                        isLoading = false,
-                        errorMessage = null,
-                        previewStream = null
-                    )
-                }
-                if (featured != null) onItemFocused(featured, force = true)
-                showingCachedOnEntry = true
+    /** Fast Path 1: in-memory per-tab snapshot for the active profile. */
+    private fun showSnapshot(
+        request: CatalogRequest,
+        snapshot: TabSnapshot,
+        editedContent: Pair<HomeContentCache.Key, List<CatalogRow>>?
+    ): CachedEntry {
+        val tab = request.tab
+        val filteredRows = snapshot.bundle.rows.withoutDeleted()
+        val featured = snapshot.bundle.featured?.takeUnless {
+            it.isDeletedBy(catalogRepository.deletedItemIds.value)
+        }
+            ?: pickInitialFeatured(filteredRows)
+        lastLoadedTab = tab
+        displayedContent = snapshot.cacheKey?.let { it to filteredRows }
+        _featuredState.update { it.copy(featuredItem = featured, previewStream = null) }
+        _uiState.update { it.showingCached(request, filteredRows, featured, snapshot.bundle) }
+        if (featured != null) onItemFocused(featured, force = true)
 
-                // Persist edits from the previous tab asynchronously.
-                if (editedContent != null) {
-                    viewModelScope.launch(Dispatchers.IO) {
-                        runCatching {
-                            homeContentCache.write(
-                                editedContent.first,
-                                editedContent.second,
-                                currentJellyfinBase()
-                            )
-                        }
-                    }
-                }
-
-                // If this tab was freshly loaded from the network recently, we're done!
-                // Zero network churn, zero post-switch row jump.
-                val freshTtlMs = if (tab == HomeTab.LIVE_TV) LIVE_TV_STALE_MS else TAB_FRESH_TTL_MS
-                if (snapshot.networkLoadedAtMs > 0L && (nowMs - snapshot.networkLoadedAtMs) in 0 until freshTtlMs) {
-                    lastNetworkLoadAtMs = snapshot.networkLoadedAtMs
-                    return
-                }
-            } else {
-                // Fast Path 2 (0 ms on Main): RAM-only lookup in HomeContentCache (e.g. warmed
-                // during startup or when focusing the tab in the top bar).
-                val cfg = latestServerConfig
-                val ramKey = if (cfg != null) {
-                    prefs.homeCacheKeyFor(
-                        currentProfile,
-                        tab,
-                        genre,
-                        availabilityFilter,
-                        cfg
-                    )
-                } else {
-                    null
-                }
-                val ramRows = ramKey?.let { homeContentCache.peekMemory(it, currentJellyfinBase()) }
-                    ?.withoutDeleted()
-                    ?.takeIf { it.isNotEmpty() }
-                if (ramRows != null) {
-                    val ramFeatured = pickInitialFeatured(ramRows)
-                    lastLoadedTab = tab
-                    displayedContent = ramKey to ramRows
-                    _featuredState.update { it.copy(featuredItem = ramFeatured, previewStream = null) }
-                    _uiState.update {
-                        it.copy(
-                            activeTab = tab,
-                            selectedGenre = genre,
-                            availabilityFilter = availabilityFilter,
-                            rows = ramRows,
-                            featuredItem = ramFeatured,
-                            isLoading = false,
-                            errorMessage = null,
-                            previewStream = null
-                        )
-                    }
-                    if (ramFeatured != null) onItemFocused(ramFeatured, force = true)
-                    showingCachedOnEntry = true
+        // Persist edits from the previous tab asynchronously.
+        if (editedContent != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    homeContentCache.write(editedContent.first, editedContent.second, currentJellyfinBase())
                 }
             }
         }
 
-        // Switching tabs without a RAM hit: update activeTab immediately so the top bar responds
-        // on Frame 0. For row-based tabs we check disk cache (~15 ms) BEFORE flashing a spinner;
-        // only Collections/Live TV or true cache misses clear the previous tab and show a spinner.
+        val freshTtlMs = if (tab == HomeTab.LIVE_TV) LIVE_TV_STALE_MS else TAB_FRESH_TTL_MS
+        val ageMs = android.os.SystemClock.elapsedRealtime() - snapshot.networkLoadedAtMs
+        val isFresh = snapshot.networkLoadedAtMs > 0L && ageMs in 0 until freshTtlMs
+        if (isFresh) lastNetworkLoadAtMs = snapshot.networkLoadedAtMs
+        return if (isFresh) CachedEntry.FRESH else CachedEntry.SHOWN
+    }
+
+    /**
+     * Fast Path 2: RAM-only lookup in HomeContentCache (e.g. warmed during startup or when
+     * focusing the tab in the top bar).
+     */
+    private fun showMemoryCache(request: CatalogRequest, profile: UserProfile): CachedEntry {
+        val ramKey = latestServerConfig?.let { cfg ->
+            prefs.homeCacheKeyFor(profile, request.tab, request.genre, request.availabilityFilter, cfg)
+        }
+        val ramRows = ramKey?.let { homeContentCache.peekMemory(it, currentJellyfinBase()) }
+            ?.withoutDeleted()
+            ?.takeIf { it.isNotEmpty() }
+        if (ramKey == null || ramRows == null) return CachedEntry.NONE
+        val ramFeatured = pickInitialFeatured(ramRows)
+        lastLoadedTab = request.tab
+        displayedContent = ramKey to ramRows
+        _featuredState.update { it.copy(featuredItem = ramFeatured, previewStream = null) }
+        _uiState.update { it.showingCached(request, ramRows, ramFeatured) }
+        if (ramFeatured != null) onItemFocused(ramFeatured, force = true)
+        return CachedEntry.SHOWN
+    }
+
+    /**
+     * Switching tabs without a RAM hit: update activeTab immediately so the top bar responds on
+     * Frame 0. For row-based tabs we check disk cache (~15 ms) BEFORE flashing a spinner; only
+     * Collections/Live TV or true cache misses clear the previous tab and show a spinner.
+     * Returns true when clearing the previous tab waits for that disk cache check.
+     */
+    private fun announceTab(request: CatalogRequest, showingCachedOnEntry: Boolean): Boolean {
+        val tab = request.tab
+        val entersUncached = !showingCachedOnEntry && !request.background
         val isRowTab = tab != HomeTab.COLLECTIONS && tab != HomeTab.LIVE_TV
-        val deferClearForDiskCache = !showingCachedOnEntry && !background && !forceRefresh && isRowTab
-        val clearPreviousTab = !showingCachedOnEntry && !background && !deferClearForDiskCache &&
+        val deferClearForDiskCache = entersUncached && !request.forceRefresh && isRowTab
+        val clearPreviousTab = entersUncached && !deferClearForDiskCache &&
             lastLoadedTab != null && lastLoadedTab != tab
         if (clearPreviousTab) lastLoadedTab = null
-
-        if (!showingCachedOnEntry && !background) {
-            if (clearPreviousTab) {
-                _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
-            } else {
-                _featuredState.update { it.copy(previewStream = null) }
+        if (entersUncached) {
+            _featuredState.update {
+                it.copy(featuredItem = if (clearPreviousTab) null else it.featuredItem, previewStream = null)
             }
+            _uiState.update { it.enteringTab(request, clearPreviousTab, deferClearForDiskCache) }
+        }
+        return deferClearForDiskCache
+    }
+
+    private suspend fun fetchCatalog(scope: CoroutineScope, load: CatalogLoad, deferClearForDiskCache: Boolean) {
+        val request = load.request
+        val stateAtRequest = load.stateAtRequest
+        val profile = stateAtRequest.profile ?: authRepository.activeProfileFlow.first()
+        if (profile == null) {
+            _uiState.update { it.copy(isLoading = false, errorMessage = strings.commonNoActiveProfile) }
+            return
+        }
+        val serverConfig = latestServerConfig ?: prefs.serverConfigFlow.first().also { latestServerConfig = it }
+        if (stateAtRequest.profile != profile || stateAtRequest.isSeerrConfigured != prefs.isSeerrConfigured) {
+            _uiState.update { it.copy(profile = profile, isSeerrConfigured = prefs.isSeerrConfigured) }
+        }
+
+        // Download badge / 4K capability / library views: never block the rows on them.
+        refreshAuxiliaryState(profile)
+
+        // Stale-while-revalidate: paint the last good content for this exact view right away
+        // (no spinner), then swap in the fresh rows below. A user-initiated Refresh skips it.
+        val cacheKey =
+            prefs.homeCacheKeyFor(profile, request.tab, request.genre, request.availabilityFilter, serverConfig)
+        load.editedContent?.let { (key, rows) ->
+            if (displayedContent?.first == key) displayedContent = key to rows
+            runCatching { homeContentCache.write(key, rows, currentJellyfinBase()) }
+        }
+        val showingCachedContent = load.showingCachedOnEntry ||
+            showDiskCache(scope, load, cacheKey, deferClearForDiskCache)
+
+        val result: Result<CatalogLoadBundle> = try {
+            Result.success(
+                tabLoader.load(request.tab, profile, request.genre, request.availabilityFilter, request.forceRefresh)
+            )
+        } catch (e: CancellationException) {
+            // Superseded by a newer load (or ViewModel cleared): rethrow, never surface as an
+            // error. A stray CancellationException from a child (e.g. a timeout) while this job
+            // is still active is a real failure and must not leave isLoading stuck at true.
+            scope.ensureActive()
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        scope.ensureActive()
+        if (load.generation != catalogGeneration) return
+
+        result.onSuccess { bundle ->
+            showFreshBundle(scope, request, LoadedCatalog(bundle, cacheKey, profile, showingCachedContent))
+        }.onFailure { err -> showLoadFailure(request, err) }
+    }
+
+    /** Paints the disk cache's rows for this view, or the spinner when it has none. True when rows were shown. */
+    private suspend fun showDiskCache(
+        scope: CoroutineScope,
+        load: CatalogLoad,
+        cacheKey: HomeContentCache.Key?,
+        deferClearForDiskCache: Boolean
+    ): Boolean {
+        val request = load.request
+        if (cacheKey == null || request.forceRefresh || request.background) return false
+        val cachedRows = try {
+            homeContentCache.read(cacheKey, currentJellyfinBase())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+            ?.withoutDeleted()
+        scope.ensureActive()
+        val isCurrent = load.generation == catalogGeneration
+        val shows = !cachedRows.isNullOrEmpty() && isCurrent
+        if (shows) {
+            val cachedFeatured = pickInitialFeatured(cachedRows.orEmpty())
+            lastLoadedTab = request.tab
+            displayedContent = cacheKey to cachedRows.orEmpty()
+            _featuredState.update { it.copy(featuredItem = cachedFeatured, previewStream = null) }
             _uiState.update {
-                it.copy(
-                    activeTab = tab,
-                    selectedGenre = genre,
-                    availabilityFilter = availabilityFilter,
-                    rows = if (clearPreviousTab) emptyList() else it.rows,
-                    featuredItem = if (clearPreviousTab) null else it.featuredItem,
-                    isLoading = if (deferClearForDiskCache) it.isLoading else true,
-                    errorMessage = null,
-                    previewStream = null
+                it.copy(rows = cachedRows.orEmpty(), featuredItem = cachedFeatured, isLoading = false)
+            }
+            if (cachedFeatured != null) onItemFocused(cachedFeatured, force = true)
+        } else if (deferClearForDiskCache && isCurrent) {
+            // Disk cache also missed: now clear the previous tab's content and show spinner.
+            val switchingFromOther = lastLoadedTab != null && lastLoadedTab != request.tab
+            if (switchingFromOther) {
+                lastLoadedTab = null
+                _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
+            }
+            _uiState.update { it.awaitingNetwork(switchingFromOther) }
+        }
+        return shows
+    }
+
+    private fun showFreshBundle(scope: CoroutineScope, request: CatalogRequest, loaded: LoadedCatalog) {
+        val tab = request.tab
+        val bundle = loaded.bundle
+        val cacheKey = loaded.cacheKey
+        val completedAtMs = android.os.SystemClock.elapsedRealtime()
+        lastLoadedTab = tab
+        lastNetworkLoadAtMs = completedAtMs
+        tabSnapshots[request.viewKey()] = TabSnapshot(
+            bundle = bundle,
+            cacheKey = cacheKey,
+            profileSignature = loaded.profile.homeContentSignature(),
+            networkLoadedAtMs = completedAtMs
+        )
+        // Background swap over cached content: keep the hero (and its enrichment / preview)
+        // when the title the user is looking at is still on the page, so nothing jumps.
+        val currentFeaturedId = _featuredState.value.featuredItem?.id ?: _uiState.value.featuredItem?.id
+        val keepFeatured =
+            keepsFeaturedOnSwap(loaded.overCachedContent || request.background, currentFeaturedId, bundle)
+        if (!keepFeatured) {
+            _featuredState.update { it.copy(featuredItem = bundle.featured, previewStream = null) }
+        }
+        _uiState.update { it.withFreshBundle(tab, bundle, keepFeatured) }
+        displayedContent = cacheKey?.let { it to bundle.rows }
+        if (!keepFeatured && bundle.featured != null) {
+            onItemFocused(bundle.featured, force = true)
+        }
+        if (cacheKey != null && bundle.rows.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { homeContentCache.write(cacheKey, bundle.rows, currentJellyfinBase()) }
+            }
+        }
+        if (tab == HomeTab.HOME && request.availabilityFilter == AvailabilityFilter.ALL) {
+            scope.launch(Dispatchers.IO) {
+                val (continueItems, channelItems) = homeChannelItems(bundle.rows)
+                tvChannelSyncManager.syncHomeChannels(
+                    continueItems,
+                    channelItems,
+                    profileLocked = _uiState.value.profile?.hasPin == true,
+                    keepReadyPromotion = readyPromotionFilter()
                 )
             }
         }
+    }
 
-        catalogJob = viewModelScope.launch(Dispatchers.IO) {
-            val profile = currentProfile ?: authRepository.activeProfileFlow.first()
-            if (profile == null) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = strings.commonNoActiveProfile) }
-                return@launch
-            }
-            val serverConfig = latestServerConfig ?: prefs.serverConfigFlow.first().also { latestServerConfig = it }
-            if (currentState.profile != profile || currentState.isSeerrConfigured != prefs.isSeerrConfigured) {
-                _uiState.update { it.copy(profile = profile, isSeerrConfigured = prefs.isSeerrConfigured) }
-            }
-
-            // Download badge / 4K capability / library views: never block the rows on them.
-            refreshAuxiliaryState(profile)
-
-            // Stale-while-revalidate: paint the last good content for this exact view right away
-            // (no spinner), then swap in the fresh rows below. A user-initiated Refresh skips it.
-            val cacheKey = prefs.homeCacheKeyFor(profile, tab, genre, availabilityFilter, serverConfig)
-            editedContent?.let { (key, rows) ->
-                if (displayedContent?.first == key) displayedContent = key to rows
-                runCatching { homeContentCache.write(key, rows, currentJellyfinBase()) }
-            }
-            var showingCachedContent = showingCachedOnEntry
-            if (!showingCachedContent && cacheKey != null && !forceRefresh && !background) {
-                val cachedRows = try {
-                    homeContentCache.read(cacheKey, currentJellyfinBase())
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null
-                }
-                    ?.withoutDeleted()
-                ensureActive()
-                if (!cachedRows.isNullOrEmpty() && generation == catalogGeneration) {
-                    val cachedFeatured = pickInitialFeatured(cachedRows)
-                    lastLoadedTab = tab
-                    displayedContent = cacheKey to cachedRows
-                    _featuredState.update { it.copy(featuredItem = cachedFeatured, previewStream = null) }
-                    _uiState.update {
-                        it.copy(rows = cachedRows, featuredItem = cachedFeatured, isLoading = false)
-                    }
-                    showingCachedContent = true
-                    if (cachedFeatured != null) onItemFocused(cachedFeatured, force = true)
-                } else if (deferClearForDiskCache && generation == catalogGeneration) {
-                    // Disk cache also missed: now clear the previous tab's content and show spinner.
-                    val switchingFromOther = lastLoadedTab != null && lastLoadedTab != tab
-                    if (switchingFromOther) lastLoadedTab = null
-                    if (switchingFromOther) {
-                        _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
-                    }
-                    _uiState.update {
-                        it.copy(
-                            rows = if (switchingFromOther) emptyList() else it.rows,
-                            featuredItem = if (switchingFromOther) null else it.featuredItem,
-                            isLoading = true
-                        )
-                    }
-                }
-            }
-
-            val result: Result<CatalogLoadBundle> = try {
-                Result.success(tabLoader.load(tab, profile, genre, availabilityFilter, forceRefresh))
-            } catch (e: CancellationException) {
-                // Superseded by a newer load (or ViewModel cleared): rethrow, never surface as an
-                // error. A stray CancellationException from a child (e.g. a timeout) while this job
-                // is still active is a real failure and must not leave isLoading stuck at true.
-                ensureActive()
-                Result.failure(e)
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-            ensureActive()
-            if (generation != catalogGeneration) return@launch
-
-            result.onSuccess { bundle ->
-                val completedAtMs = android.os.SystemClock.elapsedRealtime()
-                lastLoadedTab = tab
-                lastNetworkLoadAtMs = completedAtMs
-                tabSnapshots[viewKey] = TabSnapshot(
-                    bundle = bundle,
-                    cacheKey = cacheKey,
-                    profileSignature = profile.homeContentSignature(),
-                    networkLoadedAtMs = completedAtMs
-                )
-                // Background swap over cached content: keep the hero (and its enrichment / preview)
-                // when the title the user is looking at is still on the page, so nothing jumps.
-                val currentFeaturedId = _featuredState.value.featuredItem?.id ?: _uiState.value.featuredItem?.id
-                val keepFeatured = (showingCachedContent || background) && currentFeaturedId != null &&
-                    bundle.rows.any { row -> row.items.any { it.id == currentFeaturedId } }
-                if (!keepFeatured) {
-                    _featuredState.update { it.copy(featuredItem = bundle.featured, previewStream = null) }
-                }
-                _uiState.update { state ->
-                    val nextPlaylists = if (tab == HomeTab.MY_LIST) bundle.playlists else state.playlists
-                    val nextFeatured = if (keepFeatured) state.featuredItem else bundle.featured
-                    // Avoid triggering a full UI recomposition when revalidation returned identical data.
-                    if (!state.isLoading &&
-                        state.rows == bundle.rows &&
-                        state.collections == bundle.collections &&
-                        state.playlists == nextPlaylists &&
-                        state.liveTvChannels == bundle.liveChannels &&
-                        state.featuredItem == nextFeatured
-                    ) {
-                        state
-                    } else {
-                        state.copy(
-                            rows = bundle.rows,
-                            collections = bundle.collections,
-                            playlists = nextPlaylists,
-                            liveTvChannels = bundle.liveChannels,
-                            featuredItem = nextFeatured,
-                            isLoading = false
-                        )
-                    }
-                }
-                displayedContent = cacheKey?.let { it to bundle.rows }
-                if (!keepFeatured && bundle.featured != null) {
-                    onItemFocused(bundle.featured, force = true)
-                }
-                if (cacheKey != null && bundle.rows.isNotEmpty()) {
-                    launch(Dispatchers.IO) {
-                        runCatching { homeContentCache.write(cacheKey, bundle.rows, currentJellyfinBase()) }
-                    }
-                }
-                if (tab == HomeTab.HOME && availabilityFilter == AvailabilityFilter.ALL) {
-                    launch(Dispatchers.IO) {
-                        val continueItems = bundle.rows.firstOrNull { it.id == "continue_watching" }?.items.orEmpty()
-                        val channelItems = bundle.rows.firstOrNull { it.id == "trending_now" }?.items
-                            ?: bundle.rows.firstOrNull { it.id != "continue_watching" }?.items.orEmpty()
-                        tvChannelSyncManager.syncHomeChannels(
-                            continueItems,
-                            channelItems,
-                            profileLocked = _uiState.value.profile?.hasPin == true,
-                            keepReadyPromotion = readyPromotionFilter()
-                        )
-                    }
-                }
-            }.onFailure { err ->
-                val message = UnifiedCatalogRepository.formatHttpError(err, strings.homeLoadFailed)
-                val keepsCurrentContent = lastLoadedTab == tab
-                if (!keepsCurrentContent) {
-                    _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
-                }
-                _uiState.update {
-                    if (keepsCurrentContent) {
-                        // Refresh of the visible tab failed: keep what's on screen.
-                        it.copy(isLoading = false, errorMessage = message)
-                    } else {
-                        // The content on screen belongs to another tab; clear it so the
-                        // error + Retry state is shown instead of mislabelled stale rows.
-                        displayedContent = null
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = message,
-                            rows = emptyList(),
-                            collections = emptyList(),
-                            liveTvChannels = emptyList(),
-                            featuredItem = null,
-                            previewStream = null
-                        )
-                    }
-                }
-                if (keepsCurrentContent && !background) {
-                    // The full-screen error UI only appears when nothing is loaded, so tell the
-                    // user a background refresh failed instead of failing silently.
-                    showActionFeedback(message)
-                }
-            }
+    private fun showLoadFailure(request: CatalogRequest, err: Throwable) {
+        val message = UnifiedCatalogRepository.formatHttpError(err, strings.homeLoadFailed)
+        val keepsCurrentContent = lastLoadedTab == request.tab
+        if (!keepsCurrentContent) {
+            _featuredState.update { it.copy(featuredItem = null, previewStream = null) }
+            displayedContent = null
+        }
+        _uiState.update { it.withLoadFailure(message, keepsCurrentContent) }
+        if (keepsCurrentContent && !request.background) {
+            // The full-screen error UI only appears when nothing is loaded, so tell the
+            // user a background refresh failed instead of failing silently.
+            showActionFeedback(message)
         }
     }
 
