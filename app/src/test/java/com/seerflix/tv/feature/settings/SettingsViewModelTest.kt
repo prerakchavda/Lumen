@@ -229,6 +229,17 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `server settings asked for before the profiles are read still wait for the parent's PIN`() = runBlocking {
+        start(profile("parent", pin = PARENT_PIN), profile("teen"), awaitLoaded = false)
+        var opened = 0
+
+        viewModel.requestServerAccess { opened++ }
+
+        awaitState { it.serverPinInput == "" }
+        assertEquals(0, opened)
+    }
+
+    @Test
     fun `another profile needs a parent's PIN for server settings, then stays unlocked`() = runBlocking {
         start(profile("parent", pin = PARENT_PIN), profile("kid", pin = KID_PIN, kidsMode = true), profile("teen"))
         val opened = CompletableDeferred<Unit>()
@@ -504,7 +515,7 @@ class SettingsViewModelTest {
     }
 
     /** Stores [profiles] (the last one ends up signed in) and opens Settings. */
-    private suspend fun start(vararg profiles: UserProfile) {
+    private suspend fun start(vararg profiles: UserProfile, awaitLoaded: Boolean = true) {
         profiles.forEach { prefs.upsertAndActivateProfile(it) }
         val servers = JellyfinServers(prefs, unusedApi(), { unusedApi() })
         val traktAccount = TraktAccount(
@@ -529,6 +540,7 @@ class SettingsViewModelTest {
             appUpdateChecker = AppUpdateChecker(gitHub(), json),
             appUpdateInstaller = AppUpdateInstaller(context, OkHttpClient())
         )
+        if (!awaitLoaded) return
         val active = profiles.lastOrNull()
         if (active != null) awaitState { it.profile?.id == active.id }
         awaitProfilesLoaded(prefs.profilesFlow.first().size)
@@ -541,7 +553,7 @@ class SettingsViewModelTest {
     private suspend fun awaitProfilesLoaded(count: Int) {
         val field = SettingsViewModel::class.java.getDeclaredField("profiles").apply { isAccessible = true }
         withTimeout(TIMEOUT_MS) {
-            while ((field.get(viewModel) as List<*>).size != count) delay(POLL_MS)
+            while ((field.get(viewModel) as List<*>?)?.size != count) delay(POLL_MS)
         }
     }
 
