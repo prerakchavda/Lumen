@@ -5,12 +5,14 @@
 - `core/model` holds immutable models and display helpers. Keep network, storage, player and UI implementation imports out of this package.
 - `core/network` owns provider transport. `JellyfinLibraryIndexRepository` manages index synchronization and persistence. `LibraryIndex` is a lookup snapshot.
 - `UnifiedCatalogRepository.loadHomeRows` starts independent network reads in a request-scoped `HomeRequests`, waits for the applicable library index policy and then assembles rows. Genre-specific loads keep a separate path. Canceling a load must cancel its children.
+- `CatalogDiscoveryChartsRepository`, `CatalogHomeReleases`, and `CatalogSeasonalRepository` own charts, streaming rows, home release windows, and seasonal/holiday rows. `ProfileTasteRepository` handles ratings and taste persistence; `PersonalDiscoveryRepository` builds personal recommendations, library discovery rows, favorite-person rows, Trakt recommendations, and household rows.
 - `EditorialRows` and `HomeRowLayout` hold editorial and ordering logic. Keep post-merge profile restrictions and user row choices intact when adding rows.
-- Home delegates tab loading, previews, updates, live TV and group playback to focused collaborators. `JellyfinLiveTvRepository` handles guide reads and `SeerrRequestRepository` manages requests and issues.
+- Home delegates tab loading, previews, updates, live TV and group playback to focused collaborators. `HomeLiveTvSection` delegates the EPG grid, On Now hub, and dialogs to `LiveTvGuideGrid`, `LiveTvOnNowHub`, and `LiveTvDialogs`. `JellyfinLiveTvRepository` handles guide reads and `SeerrRequestRepository` manages requests and issues.
 
 ## Playback and account boundaries
 
 - `PlayerLifecycleEffects` observes the active player, pauses on background and scopes periodic position updates to the foreground. `PlayerRemoteEffects` handles remote commands and SyncPlay. `PlayerKeyHandler` leaves D-pad input with focused overlays.
+- `JellyfinDeviceProfileBuilder` builds Jellyfin device profiles, HLS codec lists, direct live source selection, and direct-play audio checks.
 - `PlayerMediaSource.kt` binds media and track preferences. Check HLS, embedded subtitles, styled ASS and burn-in when changing it. `PostPlayCoordinator` manages post-play recommendations.
 - Switching IPTV providers or signing out invalidates the previous writer. Capture the provider identity when work starts and validate it at write time. Discard stale progress and search replies. A late progress callback must never reopen a completed episode.
 - Keep provider tokens and credentials out of logs, fixtures and reports.

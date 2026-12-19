@@ -960,9 +960,13 @@ class ScreenshotGeneratorTest {
             Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
                 com.seerflix.tv.feature.home.LiveTvProgramDialog(
                     channel = espn,
-                    selectedProgram = espn.currentProgram,
-                    onWatch = {},
-                    onDismiss = {}
+                    options = com.seerflix.tv.feature.home.LiveTvProgramDialogOptions(
+                        selectedProgram = espn.currentProgram
+                    ),
+                    actions = com.seerflix.tv.feature.home.LiveTvProgramDialogActions(
+                        onWatch = {},
+                        onDismiss = {}
+                    )
                 )
             }
         }
@@ -993,12 +997,16 @@ class ScreenshotGeneratorTest {
             Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
                 com.seerflix.tv.feature.home.LiveTvProgramDialog(
                     channel = hbo,
-                    selectedProgram = hbo.programs.first { it.id == "h2" },
-                    onWatch = {},
-                    onToggleHidden = {},
-                    reminderProgramIds = emptySet(),
-                    onToggleReminder = {},
-                    onDismiss = {}
+                    options = com.seerflix.tv.feature.home.LiveTvProgramDialogOptions(
+                        selectedProgram = hbo.programs.first { it.id == "h2" },
+                        reminderProgramIds = emptySet()
+                    ),
+                    actions = com.seerflix.tv.feature.home.LiveTvProgramDialogActions(
+                        onWatch = {},
+                        onToggleHidden = {},
+                        onToggleReminder = {},
+                        onDismiss = {}
+                    )
                 )
             }
         }

@@ -48,7 +48,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import java.net.HttpURLConnection
 import java.time.LocalDate
@@ -93,6 +92,34 @@ class UnifiedCatalogRepository @Inject constructor(
     private val queries = CatalogSearchRepository(jellyfinApi, seerrApi, prefs, servers, gateway, library, itemMapper)
     private val seasons = SeasonEpisodes(gateway, seerrApi, prefs, itemMapper)
     private val browser = JellyfinLibraryBrowser(jellyfinApi, servers, gateway, library, itemMapper)
+    private val bridge = CatalogLibraryBridge(jellyfinApi, gateway, library, itemMapper, prefs)
+    private val discoveryCharts = CatalogDiscoveryChartsRepository(
+        DiscoveryChartsContext(seerrApi, charts, traktCharts, bridge)
+    )
+    private val seasonalRepo = CatalogSeasonalRepository(bridge, discoveryCharts)
+    private val tasteRepo = ProfileTasteRepository(bridge)
+    private val personalDiscovery = PersonalDiscoveryRepository(
+        bridge = bridge,
+        charts = discoveryCharts,
+        traktAccount = traktAccount,
+        loadRecommendations = { lookup ->
+            loadRecommendations(
+                userId = lookup.userId,
+                tmdbId = lookup.tmdbId,
+                jellyfinId = lookup.jellyfinId,
+                mediaType = lookup.mediaType,
+                activeProfile = lookup.activeProfile
+            )
+        },
+        loadPersonCredits = { lookup ->
+            loadPersonCredits(
+                userId = lookup.userId,
+                jellyfinPersonId = lookup.jellyfinPersonId,
+                personName = lookup.personName,
+                activeProfile = lookup.activeProfile
+            )
+        }
+    )
 
     private fun primaryImage(homeBase: String, scopedId: String, maxWidth: Int = 340): String? =
         itemMapper.primaryImage(homeBase, scopedId, maxWidth)
@@ -726,60 +753,69 @@ class UnifiedCatalogRepository @Inject constructor(
             // rows, a person row and the household row.
             private val discoveryDeferred = scope.async {
                 runCatchingCancellable {
-                    buildPersonalDiscovery(
-                        userId = userId,
-                        watchingRaw = resumeDeferred.await() + nextUpDeferred.await(),
-                        playedRaw = playedDeferred.await(),
-                        favorites = myListDeferred.await(),
-                        taste = taste,
-                        activeProfile = activeProfile
+                    personalDiscovery.buildPersonalDiscovery(
+                        PersonalDiscoveryRequest(
+                            userId = userId,
+                            watchingRaw = resumeDeferred.await() + nextUpDeferred.await(),
+                            playedRaw = playedDeferred.await(),
+                            favorites = myListDeferred.await(),
+                            taste = taste,
+                            activeProfile = activeProfile
+                        )
                     )
                 }.getOrNull()
             }
             private val becauseRowsDeferred = scope.async {
                 val discovery = discoveryDeferred.await() ?: return@async emptyList<CatalogRow>()
-                becauseYouWatchedRows(discovery, taste, filterType, availabilityFilter)
+                personalDiscovery.becauseYouWatchedRows(discovery, taste, filterType, availabilityFilter)
             }
             private val libraryDiscoveryDeferred = scope.async {
                 if (availabilityFilter == AvailabilityFilter.REQUESTABLE) {
                     return@async emptyMap<String, List<UnifiedMediaItem>>()
                 }
                 val affinity = discoveryDeferred.await()?.affinity.orEmpty()
-                runCatchingCancellable { libraryDiscoveryRows(userId, filterType, affinity, today, taste) }
-                    .getOrDefault(emptyMap())
+                runCatchingCancellable {
+                    personalDiscovery.libraryDiscoveryRows(
+                        LibraryDiscoveryRequest(userId, filterType, affinity, today, taste)
+                    )
+                }.getOrDefault(emptyMap())
                     .mapValues { (_, items) -> items.filter(availabilityFilter::matches) }
             }
             private val personRowDeferred = scope.async {
                 if (filterType != null || availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async null
                 val discovery = discoveryDeferred.await() ?: return@async null
-                runCatchingCancellable { favoritePersonRow(userId, discovery, filterType, activeProfile) }.getOrNull()
+                runCatchingCancellable {
+                    personalDiscovery.favoritePersonRow(userId, discovery, filterType, activeProfile)
+                }.getOrNull()
             }
             private val traktRecsDeferred = scope.async {
-                runCatchingCancellable { traktRecommendedItems(userId, filterType, today) }.getOrDefault(emptyList())
+                runCatchingCancellable { personalDiscovery.traktRecommendedItems(userId, filterType, today) }
+                    .getOrDefault(emptyList())
                     .filter { availabilityFilter.matches(it) && !it.isWatched }
             }
             private val householdDeferred = scope.async {
                 if (filterType != null || availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async emptyList()
                 val nowMs = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + DAY_MS
-                runCatchingCancellable { householdPopularItems(userId, activeProfile, nowMs) }.getOrDefault(emptyList())
+                runCatchingCancellable { personalDiscovery.householdPopularItems(userId, activeProfile, nowMs) }
+                    .getOrDefault(emptyList())
             }
             private val topMoviesNowDeferred = scope.async {
                 if (seerrActive && (filterType == null || filterType == MediaType.MOVIE)) {
-                    fetchTop10MoviesOutNow(today, availabilityFilter)
+                    discoveryCharts.fetchTop10MoviesOutNow(today, availabilityFilter)
                 } else {
                     emptyList()
                 }
             }
             private val topTvAiringNowDeferred = scope.async {
                 if (seerrActive && (filterType == null || filterType == MediaType.SERIES)) {
-                    fetchTop10TvAiringNow(today, availabilityFilter)
+                    discoveryCharts.fetchTop10TvAiringNow(today, availabilityFilter)
                 } else {
                     emptyList()
                 }
             }
             private val homeReleaseMoviesDeferred = scope.async {
                 if (seerrActive && (filterType == null || filterType == MediaType.MOVIE)) {
-                    loadHomeReleaseMovieRows(today, availabilityFilter)
+                    discoveryCharts.homeReleases.loadHomeReleaseMovieRows(today, availabilityFilter)
                 } else {
                     HomeReleaseMovieRows.EMPTY
                 }
@@ -790,7 +826,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 if (filterType != null) {
                     emptyList()
                 } else if (seerrActive) {
-                    fetchGemsForYou(today, availabilityFilter)
+                    discoveryCharts.fetchGemsForYou(today, availabilityFilter)
                 } else if (availabilityFilter != AvailabilityFilter.REQUESTABLE) {
                     val topRated = allLibraryItems
                         .filter { (it.communityRating ?: 0.0) >= LIBRARY_GEM_RATING && it.allowedFor(activeProfile) }
@@ -804,7 +840,7 @@ class UnifiedCatalogRepository @Inject constructor(
             }
             private val awardWinningTvDeferred = scope.async {
                 if (seerrActive && filterType == null) {
-                    curatedTitles(
+                    discoveryCharts.curatedTitles(
                         MediaType.SERIES,
                         today,
                         availabilityFilter,
@@ -821,15 +857,9 @@ class UnifiedCatalogRepository @Inject constructor(
             private val seasonalPlan = SeasonalCatalogEngine.activePlan(today, watchRegion)
             private val seasonalRowsDeferred = scope.async {
                 val affinity = discoveryDeferred.await()?.affinity.orEmpty()
-                fetchSeasonalRows(
-                    userId = userId,
-                    plan = seasonalPlan,
-                    filterType = filterType,
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    activeProfile = activeProfile,
-                    affinity = affinity,
-                    taste = taste
+                seasonalRepo.fetchSeasonalRows(
+                    request = SeasonalRequest(userId, seasonalPlan, filterType, today, availabilityFilter),
+                    profile = SeasonalProfileContext(activeProfile, affinity, taste)
                 )
             }
 
@@ -837,7 +867,7 @@ class UnifiedCatalogRepository @Inject constructor(
                 if (filterType != MediaType.SERIES) {
                     emptyList()
                 } else if (seerrActive) {
-                    curatedTitles(
+                    discoveryCharts.curatedTitles(
                         MediaType.SERIES,
                         today,
                         availabilityFilter,
@@ -902,7 +932,11 @@ class UnifiedCatalogRepository @Inject constructor(
                     emptyList()
                 }
                 val genreRows = runCatchingCancellable {
-                    libraryGenreRows(userId, filterType, discoveryDeferred.await()?.affinity.orEmpty())
+                    personalDiscovery.libraryGenreRows(
+                        userId,
+                        filterType,
+                        discoveryDeferred.await()?.affinity.orEmpty()
+                    )
                 }.getOrDefault(emptyList())
                 val withText = gateway.withOverviews(userId, movieDtos + seriesDtos)
                 val movies = withText.take(movieDtos.size)
@@ -936,7 +970,7 @@ class UnifiedCatalogRepository @Inject constructor(
 
             private val editorial = if (seerrActive && filterType != null) {
                 EditorialRows.forTab(filterType).associateWith { row ->
-                    scope.async { curatedTitles(filterType, today, availabilityFilter, row.filters) }
+                    scope.async { discoveryCharts.curatedTitles(filterType, today, availabilityFilter, row.filters) }
                 }
             } else {
                 emptyMap()
@@ -972,7 +1006,7 @@ class UnifiedCatalogRepository @Inject constructor(
                     }
                     .filter { isReleasedOnOrBefore(it.releaseDate, today) }
                     .filter(availabilityFilter::matches)
-                return filterMoviesAvailableAtHome(trendingRaw, today)
+                return discoveryCharts.homeReleases.filterMoviesAvailableAtHome(trendingRaw, today)
             }
 
             private suspend fun recommendations(
@@ -1133,7 +1167,7 @@ class UnifiedCatalogRepository @Inject constructor(
         val movieGenreDeferred = async {
             if (seerrActive && filterType != MediaType.SERIES && genre.movieGenreId != null) {
                 fetchGenrePool(availabilityFilter) { page ->
-                    discoverReleasedByGenre(MediaType.MOVIE, genre.movieGenreId, page, today)
+                    discoveryCharts.discoverReleasedByGenre(MediaType.MOVIE, genre.movieGenreId, page, today)
                 }
             } else {
                 emptyList()
@@ -1142,7 +1176,7 @@ class UnifiedCatalogRepository @Inject constructor(
         val tvGenreDeferred = async {
             if (seerrActive && filterType != MediaType.MOVIE && genre.tvGenreId != null) {
                 fetchGenrePool(availabilityFilter) { page ->
-                    discoverReleasedByGenre(MediaType.SERIES, genre.tvGenreId, page, today)
+                    discoveryCharts.discoverReleasedByGenre(MediaType.SERIES, genre.tvGenreId, page, today)
                 }
             } else {
                 emptyList()
@@ -1258,18 +1292,22 @@ class UnifiedCatalogRepository @Inject constructor(
         ensureLibraryIndex(userId, if (forceRefresh) IndexPolicy.FORCE else IndexPolicy.STALE_WHILE_REVALIDATE)
 
         val moviesNowDeferred = async {
-            if (seerrActive) fetchTop10MoviesOutNow(today, availabilityFilter) else emptyList()
+            if (seerrActive) discoveryCharts.fetchTop10MoviesOutNow(today, availabilityFilter) else emptyList()
         }
         val tvNowDeferred = async {
-            if (seerrActive) fetchTop10TvAiringNow(today, availabilityFilter) else emptyList()
+            if (seerrActive) discoveryCharts.fetchTop10TvAiringNow(today, availabilityFilter) else emptyList()
         }
         val homeReleaseMoviesDeferred = async {
-            if (seerrActive) loadHomeReleaseMovieRows(today, availabilityFilter) else HomeReleaseMovieRows.EMPTY
+            if (seerrActive) {
+                discoveryCharts.homeReleases.loadHomeReleaseMovieRows(today, availabilityFilter)
+            } else {
+                HomeReleaseMovieRows.EMPTY
+            }
         }
         val streamingRowsDeferred = StreamingService.entries.map { service ->
             service to async {
                 if (seerrActive) {
-                    fetchTop10ForStreamingService(service, null, today, availabilityFilter)
+                    discoveryCharts.fetchTop10ForStreamingService(service, null, today, availabilityFilter)
                 } else {
                     emptyList()
                 }
@@ -1325,7 +1363,7 @@ class UnifiedCatalogRepository @Inject constructor(
             }
                 .filter { isReleasedOnOrBefore(it.releaseDate, today) }
                 .filter(availabilityFilter::matches)
-            val trending = filterMoviesAvailableAtHome(trendingRaw, today)
+            val trending = discoveryCharts.homeReleases.filterMoviesAvailableAtHome(trendingRaw, today)
             // Unreleased / theater-only titles stay out of the numbered Trending chart.
             if (trending.isNotEmpty()) {
                 add(CatalogRow("np_trending", "Trending Now", RowStyle.TOP_10, trending.take(TOP_N)))
@@ -1362,665 +1400,13 @@ class UnifiedCatalogRepository @Inject constructor(
         applyRowCustomizationAndParentalFilters(decorated, activeProfile)
     }
 
-    /**
-     * "Top 10 Movies Out Right Now": Trakt's most-watched movies this week when a Trakt client id is
-     * built in, otherwise (or to fill gaps) TMDB popularity among movies released in the last 90 days.
-     * Unreleased and theater-only titles (no Digital/Physical release yet) are filtered out.
-     */
-    private suspend fun fetchTop10MoviesOutNow(
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter
-    ): List<UnifiedMediaItem> {
-        val chart = traktCharts?.movies(today)
-        if (!chart.isNullOrEmpty()) {
-            val fromChart = resolveChart(chart, MediaType.MOVIE, today, availabilityFilter)
-            if (fromChart.size >= TOP_N) return fromChart
-            return (fromChart + seerrMoviesOutNow(today, availabilityFilter))
-                .distinctBy { "${it.mediaType}_${it.tmdbId}" }
-                .take(TOP_N)
-        }
-        return seerrMoviesOutNow(today, availabilityFilter)
-    }
-
-    private suspend fun seerrMoviesOutNow(
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter
-    ): List<UnifiedMediaItem> {
-        val windowStart = today.minusDays(MOVIE_CHART_DAYS).toString()
-        val windowEnd = today.toString()
-        val windowed = fetchTop10Matching(availabilityFilter) { page ->
-            val raw = runCatchingCancellable {
-                seerrApi.getDiscoverMovies(
-                    page = page,
-                    language = metaLang,
-                    sortBy = "popularity.desc",
-                    primaryReleaseDateGte = windowStart,
-                    primaryReleaseDateLte = windowEnd,
-                    voteCountGte = 10
-                ).results
-            }.getOrDefault(emptyList())
-                .filter { isReleasedOnOrBefore(it.releaseDate, today) }
-                .map { mapSeerrResult(it, MediaType.MOVIE, today) }
-            filterMoviesAvailableAtHome(raw, today)
-        }
-        if (windowed.isNotEmpty()) return windowed
-
-        // Fallback if Seerr server ignores date bounds
-        return fetchTop10Matching(availabilityFilter) { page ->
-            val raw = runCatchingCancellable { seerrApi.getDiscoverMovies(page = page, language = metaLang).results }
-                .getOrDefault(emptyList())
-                .filter { isReleasedOnOrBefore(it.releaseDate, today) }
-                .map { mapSeerrResult(it, MediaType.MOVIE, today) }
-            filterMoviesAvailableAtHome(raw, today)
-        }
-    }
-
-    /**
-     * "Top 10 TV Shows Airing Now": Trakt's most-watched still-running shows this week, otherwise
-     * (or to fill gaps) TMDB popularity among shows TMDB marks "Returning Series".
-     */
-    private suspend fun fetchTop10TvAiringNow(
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter
-    ): List<UnifiedMediaItem> {
-        val chart = traktCharts?.shows()
-        if (!chart.isNullOrEmpty()) {
-            val fromChart = resolveChart(chart, MediaType.SERIES, today, availabilityFilter)
-            if (fromChart.size >= TOP_N) return fromChart
-            return (fromChart + seerrTvAiringNow(today, availabilityFilter))
-                .distinctBy { "${it.mediaType}_${it.tmdbId}" }
-                .take(TOP_N)
-        }
-        return seerrTvAiringNow(today, availabilityFilter)
-    }
-
-    private suspend fun seerrTvAiringNow(
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter
-    ): List<UnifiedMediaItem> = fetchTop10Matching(availabilityFilter) { page ->
-        // Seerr's "upcoming TV" list is premieres from today on, so it can't answer "airing now";
-        // TMDB's Returning Series status can (older Seerr versions ignore `status`, which still
-        // leaves popular, already-premiered shows).
-        runCatchingCancellable {
-            seerrApi.getDiscoverTv(
-                page = page,
-                language = metaLang,
-                sortBy = "popularity.desc",
-                firstAirDateLte = today.toString(),
-                status = TMDB_STATUS_RETURNING
-            ).results
-        }.getOrDefault(emptyList())
-            .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
-            .map { mapSeerrResult(it, MediaType.SERIES, today) }
-    }
-
     private fun streamingRowTitle(service: StreamingService, filterType: MediaType?): String = when (filterType) {
         MediaType.MOVIE -> "Top 10 Movies on ${service.displayName}"
         MediaType.SERIES -> "Top 10 TV Shows on ${service.displayName}"
         else -> "Top 10 on ${service.displayName}"
     }
 
-    private val discoveryApi = SeerrDiscovery(seerrApi)
-
-    /**
-     * Top 10 titles currently streaming on [service] (via Seerr/TMDB watch providers for the local
-     * region). Every title returned by TMDB watch providers is already released & streaming.
-     */
-    private suspend fun fetchTop10ForStreamingService(
-        service: StreamingService,
-        filterType: MediaType?,
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter
-    ): List<UnifiedMediaItem> {
-        val locale = DiscoveryLocale(metaLang, watchRegion)
-        if (filterType == MediaType.MOVIE) {
-            return fetchTop10Matching(availabilityFilter) { page ->
-                discoveryApi.streaming(service, MediaType.MOVIE, page, today, locale)
-                    .filter { isReleasedOnOrBefore(it.releaseDate, today) }
-                    .map { mapSeerrResult(it, MediaType.MOVIE, today) }
-            }
-        }
-        if (filterType == MediaType.SERIES) {
-            return fetchTop10Matching(availabilityFilter) { page ->
-                discoveryApi.streaming(service, MediaType.SERIES, page, today, locale)
-                    .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
-                    .map { mapSeerrResult(it, MediaType.SERIES, today) }
-            }
-        }
-
-        // Combined Home hub row: fetch Movies & TV in parallel and rank into one Top 10.
-        return coroutineScope {
-            val maxPages = if (availabilityFilter == AvailabilityFilter.ALL) 1 else 2
-            val moviesDeferred = async {
-                (1..maxPages).flatMap { page ->
-                    discoveryApi.streaming(service, MediaType.MOVIE, page, today, locale)
-                }
-                    .filter { isReleasedOnOrBefore(it.releaseDate, today) }
-                    .map { dto -> dto.popularity to mapSeerrResult(dto, MediaType.MOVIE, today) }
-                    .filter { (_, item) -> availabilityFilter.matches(item) }
-            }
-            val tvDeferred = async {
-                (1..maxPages).flatMap { page ->
-                    discoveryApi.streaming(service, MediaType.SERIES, page, today, locale)
-                }
-                    .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
-                    .map { dto -> dto.popularity to mapSeerrResult(dto, MediaType.SERIES, today) }
-                    .filter { (_, item) -> availabilityFilter.matches(item) }
-            }
-            val movies = moviesDeferred.await()
-            val tv = tvDeferred.await()
-            val hasPopularity = (movies + tv).any { it.first != null }
-            val merged = if (hasPopularity) {
-                (movies + tv)
-                    .sortedByDescending { it.first ?: 0.0 }
-                    .map { it.second }
-            } else {
-                // Interleave movies and TV evenly when popularity scores are omitted.
-                buildList {
-                    val maxLen = maxOf(movies.size, tv.size)
-                    for (i in 0 until maxLen) {
-                        if (i < tv.size) add(tv[i].second)
-                        if (i < movies.size) add(movies[i].second)
-                    }
-                }
-            }
-            merged
-                .distinctBy { "${it.mediaType}_${it.tmdbId}_${it.id}" }
-                .take(TOP_N)
-        }
-    }
-
-    private data class HomeReleaseMovieRows(
-        val newOnDigital: List<UnifiedMediaItem>,
-        val comingToStreamingDvd: List<UnifiedMediaItem>
-    ) {
-        companion object {
-            val EMPTY = HomeReleaseMovieRows(emptyList(), emptyList())
-        }
-    }
-
-    /**
-     * Builds "New on Digital & Streaming" (home release within the last 45 days) and
-     * "Coming Soon to Streaming & DVD" (home release in the next 90 days) from TMDB's typed
-     * Digital (4) / Physical (5) release dates — avoiding theatrical-only upcoming movies.
-     */
-    private suspend fun loadHomeReleaseMovieRows(
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter
-    ): HomeReleaseMovieRows = coroutineScope {
-        val candidateStart = today.minusDays(RELEASE_LOOKBACK_DAYS).toString()
-        val candidateEnd = today.plusDays(RELEASE_LOOKAHEAD_DAYS).toString()
-        val candidates = (1..2).flatMap { page ->
-            runCatchingCancellable {
-                seerrApi.getDiscoverMovies(
-                    page = page,
-                    language = metaLang,
-                    sortBy = "popularity.desc",
-                    primaryReleaseDateGte = candidateStart,
-                    primaryReleaseDateLte = candidateEnd,
-                    voteCountGte = 10
-                ).results
-            }.getOrDefault(emptyList())
-        }
-            .distinctBy { it.id }
-            .take(HOME_RELEASE_CANDIDATE_LIMIT)
-
-        if (candidates.isEmpty()) return@coroutineScope HomeReleaseMovieRows.EMPTY
-
-        val region = watchRegion
-        val newCutoff = today.minusDays(NEW_ON_DIGITAL_WINDOW_DAYS)
-        val comingCutoff = today.plusDays(COMING_TO_HOME_WINDOW_DAYS)
-
-        val resolved = candidates.map { dto ->
-            async {
-                val details = movieReleaseDetails(dto.id) ?: return@async null
-                val homeRelease = MovieReleaseClassifier.homeReleaseDate(details, region) ?: return@async null
-                Triple(dto, details, homeRelease)
-            }
-        }.mapNotNull { it.await() }
-
-        val newOnDigital = resolved
-            .filter { (_, _, hr) -> !hr.date.isAfter(today) && !hr.date.isBefore(newCutoff) }
-            .sortedWith(
-                compareByDescending<Triple<SeerrMediaResultDto, SeerrMovieDetailsDto, HomeReleaseDate>> {
-                    it.third.date
-                }
-                    .thenByDescending { it.first.popularity ?: 0.0 }
-            )
-            .map { (dto, details, hr) ->
-                val base = mapSeerrResult(dto, MediaType.MOVIE, today)
-                base.copy(
-                    releaseDate = hr.date.toString(),
-                    upcomingBadgeLabel = null,
-                    maturityRating = base.maturityRating ?: details.certification(region)
-                )
-            }
-            .filter(availabilityFilter::matches)
-            .take(CURATED_ROW_SIZE)
-
-        val comingToStreamingDvd = resolved
-            .filter { (_, _, hr) -> hr.date.isAfter(today) && !hr.date.isAfter(comingCutoff) }
-            .sortedBy { it.third.date }
-            .map { (dto, details, hr) ->
-                val base = mapSeerrResult(dto, MediaType.MOVIE, today)
-                base.copy(
-                    releaseDate = hr.date.toString(),
-                    upcomingBadgeLabel = MovieReleaseClassifier.formatUpcomingHomeBadge(hr, today),
-                    maturityRating = base.maturityRating ?: details.certification(region)
-                )
-            }
-            .filter(availabilityFilter::matches)
-            .take(CURATED_ROW_SIZE)
-
-        HomeReleaseMovieRows(
-            newOnDigital = newOnDigital,
-            comingToStreamingDvd = comingToStreamingDvd
-        )
-    }
-
-    /**
-     * Excludes theatrical-only and unreleased movies from home-watchable rows (Top 10 / Trending).
-     * Movies already playable in Jellyfin pass immediately without a Seerr lookup; TV items always pass.
-     */
-    private suspend fun filterMoviesAvailableAtHome(
-        items: List<UnifiedMediaItem>,
-        today: LocalDate
-    ): List<UnifiedMediaItem> {
-        if (items.isEmpty()) return emptyList()
-        val region = watchRegion
-        return coroutineScope {
-            items.map { item ->
-                async {
-                    if (item.mediaType != MediaType.MOVIE || item.isPlayable) return@async item
-                    val tmdbId = item.tmdbId ?: return@async item
-                    val details = movieReleaseDetails(tmdbId)
-                    if (details == null ||
-                        MovieReleaseClassifier.isAvailableAtHome(details, today, region, item.releaseDate)
-                    ) {
-                        item
-                    } else {
-                        null
-                    }
-                }
-            }.mapNotNull { it.await() }
-        }
-    }
-
-    /**
-     * Turns a ranked chart into cards via Seerr details (artwork, availability, rating), keeping chart
-     * order. Looks up a dozen at a time in parallel and stops as soon as [TOP_N] cards pass the
-     * release-date, home-availability, and availability filters, so the usual case is a single parallel batch.
-     */
-    private suspend fun resolveChart(
-        chart: List<ChartEntry>,
-        type: MediaType,
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter
-    ): List<UnifiedMediaItem> {
-        val collected = mutableListOf<UnifiedMediaItem>()
-        val region = watchRegion
-        for (batch in chart.distinctBy { it.tmdbId }.chunked(CHART_BATCH).take(CHART_MAX_BATCHES)) {
-            val resolved = coroutineScope {
-                batch.map { entry -> async { chartCardWithDetails(entry.tmdbId, type, today) } }.map { it.await() }
-            }
-            resolved.asSequence()
-                .filterNotNull()
-                .filter { (card, movieDetails) ->
-                    if (type == MediaType.MOVIE && !card.isPlayable && movieDetails != null) {
-                        MovieReleaseClassifier.isAvailableAtHome(movieDetails, today, region, card.releaseDate)
-                    } else {
-                        isReleasedOnOrBefore(card.releaseDate, today)
-                    }
-                }
-                .map { it.first }
-                .filter(availabilityFilter::matches)
-                .forEach { if (collected.size < TOP_N) collected += it }
-            if (collected.size >= TOP_N) break
-        }
-        return collected
-    }
-
-    private suspend fun movieReleaseDetails(tmdbId: Int): SeerrMovieDetailsDto? =
-        charts.card(tmdbId, MediaType.MOVIE, metaLang, watchRegion)?.movieDetails
-
-    private suspend fun chartCardWithDetails(
-        tmdbId: Int,
-        type: MediaType,
-        today: LocalDate
-    ): Pair<UnifiedMediaItem, SeerrMovieDetailsDto?>? {
-        val entry = charts.card(tmdbId, type, metaLang, watchRegion) ?: return null
-        val card = mapSeerrResult(entry.result, type, today)
-        // Certification lets Kids / rating-limited profiles filter chart titles they don't own.
-        val ratedCard = if (card.maturityRating == null && entry.rating != null) {
-            card.copy(
-                maturityRating = entry.rating
-            )
-        } else {
-            card
-        }
-        return ratedCard to entry.movieDetails
-    }
-
-    private suspend fun curatedTitles(
-        type: MediaType,
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter,
-        filters: DiscoveryFilters
-    ): List<UnifiedMediaItem> {
-        val language = metaLang
-        return fetchCuratedPool(availabilityFilter) { page ->
-            discoveryApi.curated(type, page, today, language, filters)
-                .filter {
-                    val date = if (type == MediaType.MOVIE) it.releaseDate else it.firstAirDate
-                    isReleasedOnOrBefore(date, today)
-                }
-                .map { mapSeerrResult(it, type, today) }
-        }
-    }
-
-    private suspend fun fetchGemsForYou(
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter
-    ): List<UnifiedMediaItem> = coroutineScope {
-        val moviesDeferred = async {
-            curatedTitles(
-                MediaType.MOVIE,
-                today,
-                availabilityFilter,
-                DiscoveryFilters(
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 200,
-                    voteAverageGte = 7.6
-                )
-            )
-        }
-        val tvDeferred = async {
-            curatedTitles(
-                MediaType.SERIES,
-                today,
-                availabilityFilter,
-                DiscoveryFilters(
-                    sortBy = "vote_average.desc",
-                    voteCountGte = 150,
-                    voteAverageGte = 7.7
-                )
-            )
-        }
-        val movies = moviesDeferred.await()
-        val tv = tvDeferred.await()
-        buildList {
-            val maxLen = maxOf(movies.size, tv.size)
-            for (i in 0 until maxLen) {
-                if (i < tv.size) add(tv[i])
-                if (i < movies.size) add(movies[i])
-            }
-        }.distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }.take(CURATED_ROW_SIZE)
-    }
-
-    /**
-     * Fetches all active seasonal/holiday rows for [plan], blending:
-     * 1. Owned titles from Jellyfin (matched via server Tags and word-boundary title keywords),
-     * 2. Authentic TMDB keyword discoveries via Seerr (e.g. `christmas`, `thanksgiving`, `halloween`,
-     *    `valentine's day`) with genre fallback only when keyword results are sparse, and
-     * 3. Personalized + deterministic daily ranking via [SeasonalCatalogEngine.rankSeasonalItems].
-     */
-    private suspend fun fetchSeasonalRows(
-        userId: String,
-        plan: SeasonalPlan,
-        filterType: MediaType?,
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter,
-        activeProfile: UserProfile?,
-        affinity: Map<String, Double>,
-        taste: TasteData
-    ): List<CatalogRow> = coroutineScope {
-        val applicableSpecs = plan.rows.filter { spec ->
-            when (filterType) {
-                MediaType.MOVIE -> spec.includeMovies
-                MediaType.SERIES, MediaType.EPISODE -> spec.includeTv
-                null -> spec.includeMovies || spec.includeTv
-            }
-        }
-        if (applicableSpecs.isEmpty()) return@coroutineScope emptyList()
-
-        val profileKey = activeProfile?.id ?: userId
-        val perRowDeferred = applicableSpecs.map { spec ->
-            spec to async {
-                fetchSeasonalRowItems(
-                    userId = userId,
-                    spec = spec,
-                    filterType = filterType,
-                    today = today,
-                    availabilityFilter = availabilityFilter,
-                    activeProfile = activeProfile,
-                    affinity = affinity,
-                    taste = taste,
-                    profileKey = profileKey
-                )
-            }
-        }
-
-        // Dedupe across seasonal rows (e.g. "Holiday Comedies & Romance" shouldn't repeat the
-        // exact same posters as "Christmas & Holiday Favorites" when enough distinct titles exist).
-        val shownInEarlierSeasonal = HashSet<String>()
-        val result = mutableListOf<CatalogRow>()
-        perRowDeferred.forEachIndexed { idx, (spec, deferred) ->
-            val items = deferred.await()
-            if (items.isEmpty()) return@forEachIndexed
-            val finalItems = if (idx == 0) {
-                items
-            } else {
-                val distinct = items.filterNot { DiscoveryEngine.identity(it) in shownInEarlierSeasonal }
-                if (distinct.size >= MIN_SEASONAL_SECONDARY_ITEMS) distinct else items
-            }
-            if (idx == 0 || finalItems.size >= MIN_SEASONAL_SECONDARY_ITEMS) {
-                finalItems.forEach { shownInEarlierSeasonal += DiscoveryEngine.identity(it) }
-                result += CatalogRow(
-                    id = spec.id,
-                    title = spec.title,
-                    style = RowStyle.POSTER,
-                    items = finalItems.take(CURATED_ROW_SIZE)
-                )
-            }
-        }
-        result
-    }
-
-    private suspend fun fetchSeasonalRowItems(
-        userId: String,
-        spec: SeasonalRowSpec,
-        filterType: MediaType?,
-        today: LocalDate,
-        availabilityFilter: AvailabilityFilter,
-        activeProfile: UserProfile?,
-        affinity: Map<String, Double>,
-        taste: TasteData,
-        profileKey: String
-    ): List<UnifiedMediaItem> = coroutineScope {
-        val wantMovies = spec.includeMovies && filterType != MediaType.SERIES && filterType != MediaType.EPISODE
-        val wantTv = spec.includeTv && filterType != MediaType.MOVIE
-        val seerrActive = isSeerrEnabled
-
-        // 1. Owned Jellyfin library matches (fast in-memory title match + server Tags query).
-        val ownedDeferred = async {
-            if (availabilityFilter == AvailabilityFilter.REQUESTABLE) return@async emptyList<UnifiedMediaItem>()
-            val titleMatches = SeasonalCatalogEngine.matchLibraryTitles(
-                index = allLibraryItems,
-                spec = spec,
-                typeFilter = filterType,
-                limit = CURATED_ROW_SIZE
-            ).filter { it.allowedFor(activeProfile) }
-
-            val tagMatches = if (spec.jellyfinTags.isNotEmpty()) {
-                val includeTypes = when {
-                    wantMovies && wantTv -> "Movie,Series"
-                    wantMovies -> "Movie"
-                    else -> "Series"
-                }
-                val maxRating = activeProfile?.effectiveRatingLimit?.jellyfinMaxOfficialRating
-                runCatchingCancellable {
-                    jellyfinApi.getLibraryItems(
-                        userId = userId,
-                        includeItemTypes = includeTypes,
-                        sortBy = "CommunityRating,SortName",
-                        sortOrder = "Descending",
-                        limit = 24,
-                        maxOfficialRating = maxRating,
-                        tags = spec.jellyfinTags.joinToString("|")
-                    ).items
-                }.getOrDefault(emptyList()).filter { dto ->
-                    val typeOk = (wantMovies && dto.type.equals("Movie", ignoreCase = true)) ||
-                        (wantTv && dto.type.equals("Series", ignoreCase = true))
-                    typeOk && dto.allowedFor(activeProfile)
-                }
-            } else {
-                emptyList()
-            }
-
-            val combinedDtos = (tagMatches + titleMatches).distinctBy { it.id }.take(CURATED_ROW_SIZE)
-            if (combinedDtos.isEmpty()) {
-                emptyList()
-            } else {
-                gateway.withOverviews(userId, combinedDtos)
-                    .map { mapJellyfinItem(it) }
-                    .filter(availabilityFilter::matches)
-            }
-        }
-
-        // 2. Seerr / TMDB keyword-powered discoveries.
-        val discoveredDeferred = async {
-            if (!seerrActive) return@async emptyList<UnifiedMediaItem>()
-            val keywordIds = spec.keywordQueries
-                .map { q -> async { discoveryApi.keywordId(q) } }
-                .mapNotNull { it.await() }
-                .distinct()
-
-            val movieResults = mutableListOf<UnifiedMediaItem>()
-            val tvResults = mutableListOf<UnifiedMediaItem>()
-
-            if (keywordIds.isNotEmpty()) {
-                val movieGenreParam = if (spec.combineGenreWithKeywords) spec.movieGenre else null
-                val tvGenreParam = if (spec.combineGenreWithKeywords) spec.tvGenre else null
-                val kwJobs = keywordIds.map { kwId ->
-                    val mDef = if (wantMovies) {
-                        async {
-                            curatedTitles(
-                                MediaType.MOVIE,
-                                today,
-                                availabilityFilter,
-                                DiscoveryFilters(
-                                    genre = movieGenreParam,
-                                    sortBy = spec.sortBy,
-                                    voteCountGte = spec.voteCountGte,
-                                    voteAverageGte = spec.voteAverageGte,
-                                    keywords = kwId.toString()
-                                )
-                            )
-                        }
-                    } else {
-                        null
-                    }
-                    val tvDef = if (wantTv) {
-                        async {
-                            curatedTitles(
-                                MediaType.SERIES,
-                                today,
-                                availabilityFilter,
-                                DiscoveryFilters(
-                                    genre = tvGenreParam,
-                                    sortBy = spec.sortBy,
-                                    voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(SEASONAL_TV_KEYWORD_VOTES),
-                                    voteAverageGte = spec.voteAverageGte,
-                                    keywords = kwId.toString()
-                                )
-                            )
-                        }
-                    } else {
-                        null
-                    }
-                    mDef to tvDef
-                }
-                kwJobs.forEach { (mDef, tvDef) ->
-                    mDef?.await()?.let { movieResults += it }
-                    tvDef?.await()?.let { tvResults += it }
-                }
-            }
-
-            // Fallback / top-up with genre or awards discover if keyword queries were empty or sparse.
-            val combinedKeywordCount = movieResults.size + tvResults.size
-            val needsFallback = spec.keywordQueries.isEmpty() || combinedKeywordCount < MIN_SEASONAL_KEYWORD_RESULTS
-            if (needsFallback && (spec.movieGenre != null || spec.tvGenre != null || spec.voteAverageGte != null)) {
-                val fallbackMovies = if (wantMovies && (spec.movieGenre != null || spec.voteAverageGte != null)) {
-                    async {
-                        curatedTitles(
-                            MediaType.MOVIE,
-                            today,
-                            availabilityFilter,
-                            DiscoveryFilters(
-                                genre = spec.movieGenre,
-                                sortBy = spec.sortBy,
-                                voteCountGte = spec.voteCountGte,
-                                voteAverageGte = spec.voteAverageGte
-                            )
-                        )
-                    }
-                } else {
-                    null
-                }
-                val fallbackTv = if (wantTv && (spec.tvGenre != null || spec.voteAverageGte != null)) {
-                    async {
-                        curatedTitles(
-                            MediaType.SERIES,
-                            today,
-                            availabilityFilter,
-                            DiscoveryFilters(
-                                genre = spec.tvGenre,
-                                sortBy = spec.sortBy,
-                                voteCountGte = (spec.voteCountGte / 2).coerceAtLeast(SEASONAL_TV_FALLBACK_VOTES),
-                                voteAverageGte = spec.voteAverageGte
-                            )
-                        )
-                    }
-                } else {
-                    null
-                }
-                fallbackMovies?.await()?.let { movieResults += it }
-                fallbackTv?.await()?.let { tvResults += it }
-            }
-
-            val dedupMovies = movieResults.distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
-            val dedupTv = tvResults.distinctBy { "${it.mediaType}_${it.tmdbId ?: it.id}" }
-            if (dedupTv.isEmpty()) {
-                dedupMovies
-            } else if (dedupMovies.isEmpty()) {
-                dedupTv
-            } else {
-                buildList {
-                    val maxLen = maxOf(dedupMovies.size, dedupTv.size)
-                    for (i in 0 until maxLen) {
-                        if (i < dedupMovies.size) add(dedupMovies[i])
-                        if (i < dedupTv.size) add(dedupTv[i])
-                    }
-                }
-            }
-        }
-
-        val owned = ownedDeferred.await()
-        val discovered = discoveredDeferred.await()
-        SeasonalCatalogEngine.rankSeasonalItems(
-            owned = owned,
-            discovered = discovered,
-            affinity = affinity,
-            taste = taste,
-            today = today,
-            profileId = profileKey,
-            rowId = spec.id,
-            excludeGenreNames = spec.excludeGenreNames,
-            limit = CURATED_ROW_SIZE
-        )
-    }
-
-    private fun regionTodaySuffix(region: String): String = when (region.uppercase(java.util.Locale.US)) {
+    private fun regionTodaySuffix(region: String): String = when (region.uppercase(Locale.US)) {
         "US" -> "in the U.S. Today"
         "GB", "UK" -> "in the UK Today"
         "CA" -> "in Canada Today"
@@ -2036,43 +1422,6 @@ class UnifiedCatalogRepository @Inject constructor(
         val name = activeProfile?.name?.trim().orEmpty()
         return if (name.isNotEmpty()) "Continue Watching for $name" else "Continue Watching"
     }
-
-    /**
-     * Most popular titles in a genre that are already out. Seerr's `/discover/{movies,tv}/genre/{id}`
-     * has no date bound (an unreleased blockbuster with a big marketing push tops it), so this uses
-     * the main discover list with the same genre, a release date of today or earlier and a minimum
-     * vote count.
-     */
-    private suspend fun discoverReleasedByGenre(
-        type: MediaType,
-        genreId: Int,
-        page: Int,
-        today: LocalDate
-    ): List<UnifiedMediaItem> = runCatchingCancellable {
-        if (type == MediaType.MOVIE) {
-            seerrApi.getDiscoverMovies(
-                page = page,
-                language = metaLang,
-                sortBy = "popularity.desc",
-                genre = genreId.toString(),
-                primaryReleaseDateLte = today.toString(),
-                voteCountGte = GENRE_MIN_VOTES_MOVIE
-            ).results
-                .filter { isReleasedOnOrBefore(it.releaseDate, today) }
-                .map { mapSeerrResult(it, MediaType.MOVIE, today) }
-        } else {
-            seerrApi.getDiscoverTv(
-                page = page,
-                language = metaLang,
-                sortBy = "popularity.desc",
-                genre = genreId.toString(),
-                firstAirDateLte = today.toString(),
-                voteCountGte = GENRE_MIN_VOTES_TV
-            ).results
-                .filter { isReleasedOnOrBefore(it.firstAirDate, today) }
-                .map { mapSeerrResult(it, MediaType.SERIES, today) }
-        }
-    }.getOrDefault(emptyList())
 
     suspend fun loadTrendingTitles(
         userId: String,
@@ -2114,10 +1463,14 @@ class UnifiedCatalogRepository @Inject constructor(
         }
         val today = LocalDate.now()
         val movieDeferred = async {
-            genre.movieGenreId?.let { id -> discoverReleasedByGenre(MediaType.MOVIE, id, 1, today) }.orEmpty()
+            genre.movieGenreId?.let { id ->
+                discoveryCharts.discoverReleasedByGenre(MediaType.MOVIE, id, 1, today)
+            }.orEmpty()
         }
         val tvDeferred = async {
-            genre.tvGenreId?.let { id -> discoverReleasedByGenre(MediaType.SERIES, id, 1, today) }.orEmpty()
+            genre.tvGenreId?.let { id ->
+                discoveryCharts.discoverReleasedByGenre(MediaType.SERIES, id, 1, today)
+            }.orEmpty()
         }
         val movies = movieDeferred.await()
         val tv = tvDeferred.await()
@@ -2737,392 +2090,29 @@ class UnifiedCatalogRepository @Inject constructor(
         boxSetId = id
     )
 
-    // ---------------------------------------------------------------------------------------
-    // Personalized discovery (0.9.8): ratings, multi-title picks, library rows, people and
-    // household rows. Scoring lives in DiscoveryEngine; this is the I/O around it.
-    // ---------------------------------------------------------------------------------------
-
-    private val indexById: Map<String, JellyfinItemDto>
-        get() = library.itemsById
-
     /**
-     * The profile's taste: ratings given in Lumen, plus thumbs set on the server (UserData.Likes,
-     * e.g. from Lumen on another TV) for titles not rated here.
+     * The profile's taste: ratings given in Lumen, plus thumbs set on the server for titles not rated here.
      */
-    suspend fun tasteFor(userId: String): TasteData {
-        val local = prefs.getTaste(userId)
-        val serverRated = allLibraryItems.mapNotNull { dto ->
-            val likes = dto.userData?.likes ?: return@mapNotNull null
-            TasteEntry(
-                mediaType = DiscoveryEngine.titleType(jellyfinMediaType(dto)),
-                tmdbId = dto.providerIds["Tmdb"]?.toIntOrNull() ?: dto.providerIds["tmdb"]?.toIntOrNull(),
-                jellyfinId = dto.id,
-                title = dto.name,
-                genres = dto.genres,
-                rating = if (likes) TasteRating.LIKE else TasteRating.DISLIKE
-            )
-        }
-        if (serverRated.isEmpty()) return local
-        val localKeys = local.ratings.flatMap { it.keys }.toSet()
-        val extra = serverRated.filter { e -> e.keys.none { it in localKeys } }
-        // Local ratings stay last (= most recent) so they lead the seeds.
-        return if (extra.isEmpty()) local else local.copy(ratings = extra + local.ratings)
-    }
+    suspend fun tasteFor(userId: String): TasteData = tasteRepo.tasteFor(userId)
 
     /** The rating Lumen shows for [item] (local first, then the server's thumbs). */
-    suspend fun ratingFor(userId: String, item: UnifiedMediaItem): TasteRating? =
-        tasteFor(userId).ratingFor(withLibraryId(item))
-
-    /** Fills in the owned copy's Jellyfin id for a Seerr result, so both ids carry the rating. */
-    private fun withLibraryId(item: UnifiedMediaItem): UnifiedMediaItem {
-        if (item.jellyfinId != null || item.tmdbId == null) return item
-        val jfId = findJellyfinIdForTmdb(item.tmdbId, DiscoveryEngine.titleType(item.mediaType)) ?: return item
-        return item.copy(jellyfinId = jfId)
-    }
+    suspend fun ratingFor(userId: String, item: UnifiedMediaItem): TasteRating? = tasteRepo.ratingFor(userId, item)
 
     /**
-     * Thumbs down / up / love for a title (null clears). Saved for the profile and, for titles in
-     * the library, mirrored to Jellyfin's Likes so other Lumen TVs see it too.
+     * Thumbs down / up / love for a title (null clears). Saved for the profile and mirrored to Jellyfin.
      */
     suspend fun rateTitle(userId: String, item: UnifiedMediaItem, rating: TasteRating?): Result<TasteData> =
-        runCatchingCancellable {
-            val target = withLibraryId(item)
-            val updated = prefs.updateTaste(userId) { it.withRating(target, rating, System.currentTimeMillis()) }
-            target.jellyfinId?.let { jfId ->
-                gateway.sessionFor(jfId, userId)?.let { session ->
-                    runCatchingCancellable {
-                        if (rating == null) {
-                            session.api.deleteUserItemRating(session.userId, session.raw(jfId))
-                        } else {
-                            session.api.updateUserItemRating(
-                                session.userId,
-                                session.raw(jfId),
-                                likes = rating != TasteRating.DISLIKE
-                            )
-                        }
-                    }
-                }
-            }
-            updated
-        }
+        tasteRepo.rateTitle(userId, item, rating)
 
     /** "Not interested": the title stops appearing in recommendation and discovery rows. */
     suspend fun setNotInterested(userId: String, item: UnifiedMediaItem, notInterested: Boolean): Result<TasteData> =
-        runCatchingCancellable {
-            val target = withLibraryId(item)
-            prefs.updateTaste(userId) { it.withNotInterested(target, notInterested, System.currentTimeMillis()) }
-        }
+        tasteRepo.setNotInterested(userId, item, notInterested)
 
     /** Counts a title opened from a Home row, so rows the profile uses move up the page. */
-    suspend fun recordRowOpen(userId: String, rowId: String) {
-        runCatchingCancellable { prefs.updateTaste(userId) { it.withRowOpened(rowId) } }
-    }
+    suspend fun recordRowOpen(userId: String, rowId: String) = tasteRepo.recordRowOpen(userId, rowId)
 
     /** Forgets the profile's ratings, "Not interested" list and row history. */
-    suspend fun resetTaste(userId: String): Result<Unit> = runCatchingCancellable {
-        prefs.updateTaste(userId) { TasteData() }
-        Unit
-    }
-
-    /** History as titles: an episode becomes its series (from the index when owned). */
-    private fun historyTitles(dtos: List<JellyfinItemDto>): List<UnifiedMediaItem> {
-        val byId = indexById
-        return dtos.mapNotNull { dto ->
-            when {
-                dto.type.equals("Episode", ignoreCase = true) -> {
-                    val sid = dto.seriesId ?: return@mapNotNull null
-                    byId[sid]?.let { mapJellyfinItem(it) } ?: UnifiedMediaItem(
-                        id = sid,
-                        jellyfinId = sid,
-                        tmdbId = seriesTmdbIdFor(sid),
-                        mediaType = MediaType.SERIES,
-                        title = dto.seriesName ?: dto.name,
-                        genres = dto.genres
-                    )
-                }
-                dto.type.equals("Movie", ignoreCase = true) || dto.type.equals("Series", ignoreCase = true) ->
-                    mapJellyfinItem(
-                        byId[dto.id]?.let { idx -> dto.copy(genres = dto.genres.ifEmpty { idx.genres }) } ?: dto
-                    )
-                else -> null
-            }
-        }.distinctBy { DiscoveryEngine.identity(it) }
-    }
-
-    /** Per-title recommendation lists are stable for a while; tab switches reuse them. */
-    private val seedRecsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<UnifiedMediaItem>>>()
-
-    /** A cached recommendation with today's library state (owned copy, watched, progress). */
-    private fun refreshFromIndex(rec: UnifiedMediaItem): UnifiedMediaItem {
-        val tmdb = rec.tmdbId ?: return rec
-        val owned = (if (rec.mediaType == MediaType.MOVIE) tmdbToJellyfinMovie[tmdb] else tmdbToJellyfinSeries[tmdb])
-            ?: return rec
-        return rec.copy(
-            jellyfinId = rec.jellyfinId ?: owned.id,
-            isWatched = owned.userData?.played == true,
-            resumePositionTicks = owned.userData?.playbackPositionTicks ?: rec.resumePositionTicks
-        )
-    }
-
-    internal class PersonalDiscovery(
-        val seeds: List<DiscoveryEngine.Seed>,
-        val affinity: Map<String, Double>,
-        val perSeed: List<Pair<DiscoveryEngine.Seed, List<UnifiedMediaItem>>>,
-        val topPicks: List<UnifiedMediaItem>,
-        /** Titles the profile is watching or finished: never recommended back. */
-        val historyIds: Set<String>
-    )
-
-    /**
-     * Seeds from the whole recent history (watching, finished, favorites, thumbs up), the
-     * recommendations of the strongest few, and one merged "Top Picks" ranking.
-     */
-    private suspend fun buildPersonalDiscovery(
-        userId: String,
-        watchingRaw: List<JellyfinItemDto>,
-        playedRaw: List<JellyfinItemDto>,
-        favorites: List<UnifiedMediaItem>,
-        taste: TasteData,
-        activeProfile: UserProfile?
-    ): PersonalDiscovery = coroutineScope {
-        val watching = historyTitles(watchingRaw)
-        val played = historyTitles(playedRaw)
-        val seeds = DiscoveryEngine.buildSeeds(watching, played, favorites, taste)
-        val affinity = DiscoveryEngine.genreAffinity(seeds, taste)
-        val perSeed = seeds.take(SEEDS_TO_EXPAND).map { seed ->
-            async {
-                val type = DiscoveryEngine.titleType(seed.item.mediaType)
-                val tmdb = seed.item.tmdbId
-                    ?: seed.item.jellyfinId?.let { if (type == MediaType.SERIES) seriesTmdbIdFor(it) else null }
-                val cacheKey = "$userId|$type|${tmdb ?: seed.item.jellyfinId}" +
-                    "|$metaLang|${activeProfile?.effectiveRatingLimit}"
-                val now = System.currentTimeMillis()
-                val cached = seedRecsCache[cacheKey]?.takeIf { now - it.first in 0 until SEED_RECS_TTL_MS }?.second
-                val recs = cached ?: runCatchingCancellable {
-                    loadRecommendations(
-                        userId = userId,
-                        tmdbId = tmdb,
-                        jellyfinId = seed.item.jellyfinId,
-                        mediaType = type,
-                        activeProfile = activeProfile
-                    )
-                }.getOrNull()?.also { if (it.isNotEmpty()) seedRecsCache[cacheKey] = now to it }.orEmpty()
-                // Availability and watch state come from the current index, not the cached copy.
-                seed to recs.map { rec -> refreshFromIndex(rec) }
-            }
-        }.awaitAll()
-        val historyIds = (watching + played).map { DiscoveryEngine.identity(it) }.toSet()
-        val topPicks = DiscoveryEngine.rankRecommendations(perSeed, affinity, taste, exclude = historyIds, limit = 30)
-        PersonalDiscovery(seeds, affinity, perSeed, topPicks, historyIds)
-    }
-
-    /**
-     * Up to three "Because you watched / liked <title>" rows, each from a different seed, each
-     * with enough titles left after dropping what's watched, disliked or already a seed.
-     */
-    private fun becauseYouWatchedRows(
-        discovery: PersonalDiscovery,
-        taste: TasteData,
-        filterType: MediaType?,
-        availabilityFilter: AvailabilityFilter
-    ): List<CatalogRow> {
-        val seedIds = discovery.seeds.map { DiscoveryEngine.identity(it.item) }.toSet()
-        val rows = mutableListOf<CatalogRow>()
-        for ((seed, recs) in discovery.perSeed) {
-            if (rows.size >= MAX_BECAUSE_ROWS) break
-            val items = recs.filter { rec ->
-                (filterType == null || rec.mediaType == filterType) &&
-                    availabilityFilter.matches(rec) &&
-                    !rec.isWatched &&
-                    DiscoveryEngine.identity(rec) !in seedIds &&
-                    DiscoveryEngine.identity(rec) !in discovery.historyIds &&
-                    !taste.isNotInterested(rec) &&
-                    taste.ratingFor(rec) != TasteRating.DISLIKE
-            }
-            if (items.size < MIN_DISCOVERY_ROW_ITEMS) continue
-            val prefix = when (seed.reason) {
-                DiscoveryEngine.SeedReason.LOVED, DiscoveryEngine.SeedReason.LIKED -> BECAUSE_YOU_LIKED_PREFIX
-                else -> BECAUSE_YOU_WATCHED_PREFIX
-            }
-            val id = if (rows.isEmpty()) "because_you_watched" else "because_you_watched_${rows.size + 1}"
-            rows += CatalogRow(id, prefix + (seed.item.seriesName ?: seed.item.title), RowStyle.POSTER, items)
-        }
-        return rows
-    }
-
-    /**
-     * Rows straight from the library index (no Seerr needed): unwatched best matches, hidden gems,
-     * titles added a while ago and never started, and short movies. One overview back-fill for all.
-     */
-    private suspend fun libraryDiscoveryRows(
-        userId: String,
-        filterType: MediaType?,
-        affinity: Map<String, Double>,
-        today: LocalDate,
-        taste: TasteData
-    ): Map<String, List<UnifiedMediaItem>> {
-        val index = allLibraryItems
-        if (index.isEmpty()) return emptyMap()
-        val nowMs = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val raw = linkedMapOf(
-            "unwatched_in_library" to DiscoveryEngine.unwatchedInLibrary(index, affinity, filterType),
-            "hidden_gems" to DiscoveryEngine.hiddenGems(index, affinity, today.year, filterType),
-            "forgotten_in_library" to DiscoveryEngine.forgottenInLibrary(index, affinity, nowMs, filterType)
-        )
-        if (filterType == null || filterType == MediaType.MOVIE) {
-            raw["short_tonight"] = DiscoveryEngine.shortTonight(index, affinity)
-        }
-        val union = raw.values.flatten().distinctBy { it.id }
-        if (union.isEmpty()) return emptyMap()
-        val withText = gateway.withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
-            .associateBy { it.id }
-        return raw.mapValues { (_, dtos) ->
-            dtos.map { mapJellyfinItem(withText[it.id] ?: it) }
-                .filterNot { taste.isNotInterested(it) || taste.ratingFor(it) == TasteRating.DISLIKE }
-        }.filterValues { it.size >= MIN_DISCOVERY_ROW_ITEMS }
-    }
-
-    /**
-     * Jellyfin-only Home: the profile's favourite library genres as rows (instead of the first
-     * titles of the index), unwatched and best rated first.
-     */
-    private suspend fun libraryGenreRows(
-        userId: String,
-        filterType: MediaType?,
-        affinity: Map<String, Double>
-    ): List<CatalogRow> {
-        val index = allLibraryItems
-        val genres = DiscoveryEngine.topLibraryGenres(index, affinity, filterType)
-        if (genres.isEmpty()) return emptyList()
-        val raw = genres.map { g -> g to DiscoveryEngine.libraryGenreRow(index, g, filterType) }
-        val union = raw.flatMap { it.second }.distinctBy { it.id }
-        val withText = gateway.withOverviews(userId, union, max = union.size.coerceAtMost(LIBRARY_ROWS_OVERVIEW_LIMIT))
-            .associateBy { it.id }
-        return raw.mapNotNull { (genre, dtos) ->
-            val items = dtos.map { mapJellyfinItem(withText[it.id] ?: it) }
-            if (items.size < MIN_DISCOVERY_ROW_ITEMS) {
-                null
-            } else {
-                CatalogRow(
-                    id = "library_genre_" + DiscoveryEngine.normalizeGenre(genre).replace(Regex("[^a-z0-9]+"), "_"),
-                    title = genre,
-                    style = RowStyle.POSTER,
-                    items = items
-                )
-            }
-        }
-    }
-
-    /** "Directed by / Starring <person>": the person behind several of the profile's titles. */
-    private suspend fun favoritePersonRow(
-        userId: String,
-        discovery: PersonalDiscovery,
-        filterType: MediaType?,
-        activeProfile: UserProfile?
-    ): CatalogRow? = coroutineScope {
-        val seeds = discovery.seeds.filter { it.item.jellyfinId != null }.take(PERSON_SEED_LIMIT)
-        if (seeds.size < 2) return@coroutineScope null
-        val ids = seeds.mapNotNull { it.item.jellyfinId }
-        val peopleById = ids.groupBy { ServerScopedId.serverOf(it) }.map { (_, group) ->
-            async {
-                val session = gateway.sessionFor(group.first(), userId) ?: return@async emptyMap()
-                gateway.onServer(session, ROW_EXTRA_TIMEOUT_MS) { s ->
-                    s.api.getLibraryItems(
-                        userId = s.userId,
-                        fields = "People",
-                        limit = group.size,
-                        ids = group.joinToString(",") { s.raw(it) },
-                        enableImages = false,
-                        enableUserData = false,
-                        enableTotalRecordCount = false
-                    ).items.associate { dto ->
-                        s.scope(dto.id) to dto.people.map { p -> p.copy(id = p.id?.let(s::scope)) }
-                    }
-                }.orEmpty()
-            }
-        }.awaitAll().fold(emptyMap<String, List<com.seerflix.tv.core.network.JellyfinPersonDto>>()) { a, b -> a + b }
-        val pick = DiscoveryEngine.favoritePerson(
-            seeds.mapNotNull { seed -> peopleById[seed.item.jellyfinId]?.let { seed.weight to it } }
-        ) ?: return@coroutineScope null
-        val seedIds = discovery.seeds.map { DiscoveryEngine.identity(it.item) }.toSet()
-        val items = runCatchingCancellable {
-            loadPersonCredits(userId, jellyfinPersonId = pick.id, personName = pick.name, activeProfile = activeProfile)
-        }.getOrDefault(emptyList())
-            .filter { (filterType == null || it.mediaType == filterType) && DiscoveryEngine.identity(it) !in seedIds }
-            .sortedBy { it.isWatched }
-            .take(CURATED_ROW_SIZE)
-        if (items.size < MIN_PERSON_ROW_ITEMS) return@coroutineScope null
-        val prefix = if (pick.isDirector) DIRECTED_BY_PREFIX else STARRING_PREFIX
-        CatalogRow("more_from_person", prefix + pick.name, RowStyle.POSTER, items)
-    }
-
-    /**
-     * The connected Trakt member's recommendations (movies and shows interleaved), as library
-     * titles when owned, else as Seerr cards (requestable). Empty when Trakt isn't connected.
-     */
-    private suspend fun traktRecommendedItems(
-        userId: String,
-        filterType: MediaType?,
-        today: LocalDate
-    ): List<UnifiedMediaItem> {
-        val account = traktAccount?.takeIf { it.isAvailable } ?: return emptyList()
-        return TraktRecommendationRow(
-            recommend = { type -> account.recommendations(userId, type) },
-            owned = { type, id ->
-                val index = if (type == MediaType.MOVIE) tmdbToJellyfinMovie else tmdbToJellyfinSeries
-                index[id]?.let { mapJellyfinItem(it) }
-            },
-            discover = { type, id ->
-                if (isSeerrEnabled) chartCardWithDetails(id, type, today)?.first else null
-            }
-        ).load(filterType)
-    }
-
-    /**
-     * "Popular in Your Household": what other people watched lately. Administrators see every
-     * user on the server; everyone else sees the other profiles on this TV (PIN-locked profiles
-     * are left out). Only titles this profile hasn't finished, and only from the library.
-     */
-    private suspend fun householdPopularItems(
-        userId: String,
-        activeProfile: UserProfile?,
-        nowMs: Long
-    ): List<UnifiedMediaItem> = coroutineScope {
-        val fromServer = if (activeProfile?.isAdmin == true) {
-            runCatchingCancellable { jellyfinApi.getUsers() }.getOrNull()
-                ?.filter { it.id != userId }
-                ?.take(MAX_HOUSEHOLD_USERS)
-                ?.map { u ->
-                    async {
-                        runCatchingCancellable { jellyfinApi.getRecentlyPlayedForUser(null, u.id).items }
-                            .getOrDefault(emptyList())
-                    }
-                }?.awaitAll()
-        } else {
-            null
-        }
-        val perUser = fromServer ?: run {
-            val others = runCatchingCancellable { prefs.profilesFlow.first() }.getOrDefault(emptyList())
-                .filter { it.jellyfinUserId.isNotBlank() && it.jellyfinUserId != userId }
-                .filter { it.jellyfinToken.isNotBlank() && !it.hasPin }
-                .distinctBy { it.jellyfinUserId }
-                .take(MAX_HOUSEHOLD_USERS)
-            others.map { p ->
-                async {
-                    runCatchingCancellable {
-                        jellyfinApi.getRecentlyPlayedForUser(p.jellyfinToken, p.jellyfinUserId).items
-                    }
-                        .getOrDefault(emptyList())
-                }
-            }.awaitAll()
-        }
-        if (perUser.all { it.isEmpty() }) return@coroutineScope emptyList()
-        val byId = indexById
-        val dtos = DiscoveryEngine.householdPopular(perUser, nowMs)
-            .mapNotNull { byId[it.titleId] }
-            .filterNot { it.userData?.played == true }
-        gateway.withOverviews(userId, dtos).map { mapJellyfinItem(it) }
-    }
+    suspend fun resetTaste(userId: String): Result<Unit> = tasteRepo.resetTaste(userId)
 
     companion object {
         private const val CONTINUE_LIMIT = 15
@@ -3131,13 +2121,8 @@ class UnifiedCatalogRepository @Inject constructor(
         private const val AWARD_VOTES = 250
         private const val AWARD_RATING = 7.6
         private const val SHORT_SERIES_VOTES = 80
-        private const val LIBRARY_ROWS_OVERVIEW_LIMIT = 90
-        private const val SEEDS_TO_EXPAND = 6
-        private const val MAX_BECAUSE_ROWS = 3
         private const val MIN_DISCOVERY_ROW_ITEMS = 5
         private const val MIN_PERSON_ROW_ITEMS = 4
-        private const val MAX_HOUSEHOLD_USERS = 12
-        private const val SEED_RECS_TTL_MS = 30L * 60 * 1000
         private const val DAY_MS = 86_400_000L
         internal const val BECAUSE_YOU_WATCHED_PREFIX = "Because you watched "
         internal const val BECAUSE_YOU_LIKED_PREFIX = "Because you liked "
@@ -3151,26 +2136,8 @@ class UnifiedCatalogRepository @Inject constructor(
         private const val MIN_PERSONAL_PICKS = 12
         private const val SHORT_EPISODE_MINUTES = 35
         private const val LIBRARY_GEM_RATING = 7.4
-        private const val MOVIE_CHART_DAYS = 90L
-        private const val RELEASE_LOOKBACK_DAYS = 150L
-        private const val RELEASE_LOOKAHEAD_DAYS = 45L
-        private const val SEASONAL_TV_KEYWORD_VOTES = 10
-        private const val SEASONAL_TV_FALLBACK_VOTES = 15
         private const val SIMILAR_TITLE_LIMIT = 15
         private const val SCREENSAVER_SLIDE_LIMIT = 30
-        private const val PERSON_SEED_LIMIT = 10
-        private const val MIN_SEASONAL_KEYWORD_RESULTS = 6
-        private const val MIN_SEASONAL_SECONDARY_ITEMS = 4
-
-        /** Chart titles looked up in parallel per round; 12 leaves room for a couple of misses. */
-        private const val CHART_BATCH = 12
-        private const val CHART_MAX_BATCHES = 3
-        private const val TMDB_STATUS_RETURNING = "0"
-        private const val GENRE_MIN_VOTES_MOVIE = 25
-        private const val GENRE_MIN_VOTES_TV = 10
-        private const val HOME_RELEASE_CANDIDATE_LIMIT = 28
-        private const val NEW_ON_DIGITAL_WINDOW_DAYS = 45L
-        private const val COMING_TO_HOME_WINDOW_DAYS = 90L
 
         fun extractMediaBadges(streams: List<JellyfinMediaStreamDto>): List<String> =
             JellyfinMediaPolicy.extractMediaBadges(streams)
