@@ -128,6 +128,16 @@ fun SetupContent(
         androidx.compose.runtime.withFrameNanos { }
         runCatching { connectBringIntoView.bringIntoView() }
     }
+    // The error and status lines are inserted above Connect, which pushes it down. A scrolling
+    // column does not follow a focused child when its content grows, so follow it here; only
+    // while Connect has focus, so a finished LAN scan does not scroll a text field away.
+    var btnFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(state.errorMessage, state.statusMessage) {
+        if (btnFocused) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { connectBringIntoView.bringIntoView() }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -273,7 +283,6 @@ fun SetupContent(
                     )
                 }
 
-                var btnFocused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -322,7 +331,9 @@ fun SetupContent(
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.surface)
                     .border(1.dp, colors.badgeBorder, RoundedCornerShape(10.dp))
-                    .padding(18.dp),
+                    .padding(18.dp)
+                    // Discovered servers plus the QR code are taller than a 1080p screen.
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
