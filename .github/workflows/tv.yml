@@ -69,8 +69,6 @@ jobs:
           mkdir -p build/tv-metrics
           adb logcat -d -s LumenPerf:I | tee build/tv-metrics/catalog.txt
           ./gradlew installDebug
-          # The idle Gradle daemon holds memory the emulator needs during cold starts.
-          ./gradlew --stop
           bash scripts/tv_smoke.sh
       - name: Show why the emulator stopped
         if: failure()
