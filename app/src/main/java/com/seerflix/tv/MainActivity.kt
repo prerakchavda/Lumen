@@ -115,6 +115,9 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var sessionUnlocked: Boolean = false
 
+    /** When the app last went to the background; 0 while it is on screen. */
+    private var stoppedAtMs = 0L
+
     /** Triggered by hardware remote KEYCODE_SEARCH / KEYCODE_ASSIST when signed in. */
     private var globalSearchRequested by mutableStateOf(0)
 
@@ -234,11 +237,23 @@ class MainActivity : ComponentActivity() {
     // Connected only while Lumen is on screen and past the PIN/Profile gate.
     override fun onStart() {
         super.onStart()
+        val awayMs = if (stoppedAtMs > 0L) android.os.SystemClock.elapsedRealtime() - stoppedAtMs else 0L
+        stoppedAtMs = 0L
+        val wasHandoff = com.seerflix.tv.core.data.AppRelock.consumeHandoff()
+        // Whether the profile has a PIN is checked by the nav graph, which holds the profile.
+        val mayLock = com.seerflix.tv.core.data.AppRelock.locksOnReturn(
+            profileHasPin = true,
+            sessionUnlocked = sessionUnlocked,
+            awayMs = awayMs,
+            wasHandoff = wasHandoff
+        )
+        if (mayLock) com.seerflix.tv.core.data.AppRelock.requestLock()
         if (::socketClient.isInitialized && sessionUnlocked) socketClient.start()
     }
 
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) stoppedAtMs = android.os.SystemClock.elapsedRealtime()
         if (::socketClient.isInitialized) socketClient.stop()
         if (::syncPlayManager.isInitialized) syncPlayManager.onAppBackgrounded()
         if (::iptvSharedPlayer.isInitialized) iptvSharedPlayer.release()
@@ -248,6 +263,41 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         latestIntentState = intent
+    }
+}
+
+/**
+ * A PIN-protected profile is asked for its PIN again after the app was left in the background, and
+ * when a back stack restored after process death would reopen it past the picker ([startsLocked]).
+ */
+@Composable
+private fun ProfileRelockEffects(
+    navController: androidx.navigation.NavHostController,
+    currentRoute: String?,
+    profileHasPin: Boolean,
+    startsLocked: Boolean,
+    onStartLockChecked: () -> Unit
+) {
+    val lockToPicker = {
+        runCatching {
+            navController.navigate(Routes.PROFILES) {
+                popUpTo(navController.graph.id) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+    // Setup and the picker itself have nothing to lock.
+    val sessionUnlocked = currentRoute != null && currentRoute != Routes.SETUP && currentRoute != Routes.PROFILES
+    val locksNow by androidx.compose.runtime.rememberUpdatedState(sessionUnlocked && profileHasPin)
+    LaunchedEffect(navController) {
+        com.seerflix.tv.core.data.AppRelock.lockRequests.collect { if (locksNow) lockToPicker() }
+    }
+    LaunchedEffect(startsLocked, currentRoute) {
+        if (startsLocked && currentRoute != null) {
+            if (sessionUnlocked) lockToPicker()
+            // Checked once: after that, leaving the picker means the PIN was entered.
+            onStartLockChecked()
+        }
     }
 }
 
@@ -421,6 +471,7 @@ private fun SeerflixNavGraph(
     }
     var startDestination by remember { mutableStateOf<String?>(null) }
     var showSplash by remember { mutableStateOf(true) }
+    var startsLocked by remember { mutableStateOf(false) }
     val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val density = androidx.compose.ui.platform.LocalDensity.current.density
 
@@ -450,6 +501,7 @@ private fun SeerflixNavGraph(
         // Mount the destination underneath the splash so its first composition, layout, and GPU
         // upload complete while the splash is still covering the screen.
         startDestination = dest
+        startsLocked = dest == Routes.PROFILES
         val reduceMotion = result.activeProfile?.reduceMotion == true
         val minDisplayMs = if (hasDirectDeepLink || reduceMotion) 0L else SPLASH_MIN_DISPLAY_MS
         val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAtMs
@@ -494,6 +546,14 @@ private fun SeerflixNavGraph(
             }
         }
     }
+
+    ProfileRelockEffects(
+        navController = navController,
+        currentRoute = currentRoute,
+        profileHasPin = activeProfile?.hasPin == true,
+        startsLocked = startsLocked,
+        onStartLockChecked = { startsLocked = false }
+    )
 
     LaunchedEffect(globalSearchRequestCount) {
         if (globalSearchRequestCount > 0 && isSessionUnlocked && currentRoute != Routes.SEARCH) {

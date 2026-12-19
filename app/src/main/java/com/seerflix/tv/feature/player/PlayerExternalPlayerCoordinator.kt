@@ -34,7 +34,10 @@ internal class PlayerExternalPlayerCoordinator(
                 chooserTitle = strings().playerOpenWithExternal,
                 forResult = true
             )
-            runCatching { launchForResult(intent) }.isSuccess
+            runCatching {
+                com.seerflix.tv.core.data.AppRelock.expectReturn()
+                launchForResult(intent)
+            }.isSuccess
         } else {
             ExternalPlayerHelper.launchExternalPlayer(
                 context = context,
@@ -78,6 +81,7 @@ internal class PlayerExternalPlayerCoordinator(
         val uri = Uri.parse("https://www.youtube.com/watch?v=${Uri.encode(key)}")
         val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
+            com.seerflix.tv.core.data.AppRelock.expectReturn()
             context.startActivity(intent)
             true
         }.getOrDefault(false)

@@ -107,6 +107,7 @@ class AppUpdateInstaller @Inject constructor(
             Uri.parse("package:${context.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
+            AppRelock.expectReturn()
             context.startActivity(intent)
             true
         }.getOrDefault(false)
@@ -127,6 +128,7 @@ class AppUpdateInstaller @Inject constructor(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
+            AppRelock.expectReturn()
             context.startActivity(intent)
             true
         }.getOrDefault(false)

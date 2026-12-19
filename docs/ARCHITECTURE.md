@@ -16,6 +16,9 @@
 - `PlayerMediaSource.kt` binds media and track preferences. Check HLS, embedded subtitles, styled ASS and burn-in when changing it. `PostPlayCoordinator` manages post-play recommendations.
 - Switching IPTV providers or signing out invalidates the previous writer. Capture the provider identity when work starts and validate it at write time. Discard stale progress and search replies. A late progress callback must never reopen a completed episode.
 - Keep provider tokens and credentials out of logs, fixtures and reports.
+- A PIN gate must not decide before the saved profiles are read: an empty list is not "no parent PIN". `ProfilePickerViewModel` and `SettingsViewModel` wait for the first read.
+- `AppRelock` sends a PIN-protected profile back to the picker when the app returns after 30 seconds in the background, and when a back stack restored after process death would open past it. Call `AppRelock.expectReturn()` before starting another activity the viewer comes back from.
+- `PinAttemptThrottle` times lockouts on the time since boot, never on the date.
 
 ## Pull request checks
 
