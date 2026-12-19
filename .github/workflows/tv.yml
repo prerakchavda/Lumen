@@ -6,6 +6,8 @@ on:
       - 'app/src/androidTest/**'
       - 'app/src/main/java/**/feature/player/**'
       - 'app/src/main/java/**/feature/iptv/**'
+      - 'app/src/main/java/**/feature/home/**'
+      - 'app/src/main/java/**/ui/components/**'
       - 'scripts/tv_smoke.sh'
       - '.github/workflows/tv.yml'
 concurrency:

@@ -3,7 +3,7 @@
 # rather than a blanket wildcard that bloats the compiled .odex/.art footprint on low-storage TV sticks.
 
 # Application & Activity entry
-HSPLcom/seerflix/tv/SeerflixApplication;->**(**)**
+HSPLcom/seerflix/tv/SeerflixApp;->**(**)**
 HSPLcom/seerflix/tv/MainActivity;->**(**)**
 HSPLcom/seerflix/tv/MainActivity$**;->**(**)**
 
@@ -22,7 +22,7 @@ HSPLcom/seerflix/tv/core/i18n/UiStringsKt;->**(**)**
 # Theme & core reusable TV components
 HSPLcom/seerflix/tv/ui/theme/**;->**(**)**
 HSPLcom/seerflix/tv/ui/components/HeroBillboardKt;->**(**)**
-HSPLcom/seerflix/tv/ui/components/PosterCardKt;->**(**)**
+HSPLcom/seerflix/tv/ui/components/MediaCardKt;->**(**)**
 HSPLcom/seerflix/tv/ui/components/SizedAsyncImageKt;->**(**)**
 HSPLcom/seerflix/tv/ui/components/StartupSplashScreenKt;->**(**)**
 
