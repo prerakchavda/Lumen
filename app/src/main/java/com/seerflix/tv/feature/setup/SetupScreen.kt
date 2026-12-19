@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -117,8 +119,14 @@ fun SetupContent(
     val connectButtonFocusRequester = remember { FocusRequester() }
     // Initial focus, plus a jump to Connect when the phone companion pushes new values. Keyed on a
     // counter (not statusMessage) so finishing a LAN scan doesn't yank focus out of a text field.
+    val connectBringIntoView = remember { BringIntoViewRequester() }
     LaunchedEffect(state.companionUpdateCount) {
         runCatching { connectButtonFocusRequester.requestFocus() }
+        // The form is taller than a 1080p screen and Connect is its last row: focusing it on the
+        // first frame does not scroll to it, which left the focused button (and the error just
+        // above it) below the fold. Scroll once the column has been laid out.
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { connectBringIntoView.bringIntoView() }
     }
 
     Box(
@@ -283,6 +291,7 @@ fun SetupContent(
                                 Modifier
                             }
                         )
+                        .bringIntoViewRequester(connectBringIntoView)
                         .focusRequester(connectButtonFocusRequester)
                         .onFocusChanged { btnFocused = it.isFocused }
                         // Stay focusable while testing (a disabled clickable drops D-pad focus).
