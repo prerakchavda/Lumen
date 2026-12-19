@@ -11,7 +11,6 @@ import com.seerflix.tv.core.data.homeCacheKeyFor
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.model.AvailabilityFilter
-import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.HomeTabId
@@ -42,7 +41,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -127,6 +125,22 @@ class HomeViewModel @Inject constructor(
         { strings },
         ::showActionFeedback
     )
+    private val posterActions = HomePosterActions(
+        viewModelScope,
+        _uiState,
+        _featuredState,
+        catalogRepository,
+        { strings },
+        ::showActionFeedback
+    )
+    private val dialogs = HomeLibraryDialogs(
+        viewModelScope,
+        _uiState,
+        authRepository,
+        catalogRepository,
+        { strings },
+        ::showActionFeedback
+    )
     private var auxiliaryJob: Job? = null
     private var warmTabsJob: Job? = null
 
@@ -194,34 +208,7 @@ class HomeViewModel @Inject constructor(
         HomeUpdateCoordinator(viewModelScope, _uiState, prefs, appUpdateChecker, appUpdateInstaller) { isScreenVisible }
 
     init {
-        // Live scores while the Live TV tab is on screen (and the profile wants them).
-        viewModelScope.launch {
-            kotlinx.coroutines.flow.combine(
-                _uiState.map { st ->
-                    st.activeTab == HomeTab.LIVE_TV && st.profile?.showLiveScores != false &&
-                        st.liveTvChannels.isNotEmpty()
-                }.distinctUntilChanged(),
-                screenVisibleFlow
-            ) { liveTab, visible -> liveTab && visible }
-                .distinctUntilChanged()
-                .collectLatest { active ->
-                    if (!active) {
-                        if (_uiState.value.liveScores.isNotEmpty() && _uiState.value.profile?.showLiveScores == false) {
-                            _uiState.update { it.copy(liveScores = emptyMap()) }
-                        }
-                        return@collectLatest
-                    }
-                    while (true) {
-                        val now = System.currentTimeMillis()
-                        val onNow = _uiState.value.liveTvChannels.mapNotNull {
-                            com.seerflix.tv.core.data.LiveTvEpgHelper.nowAndNext(it, now).first
-                        }
-                        val scores = liveScoresRepository.scoresFor(onNow, now)
-                        _uiState.update { if (it.liveScores == scores) it else it.copy(liveScores = scores) }
-                        delay(com.seerflix.tv.core.data.LiveScoresRepository.REFRESH_MS)
-                    }
-                }
-        }
+        viewModelScope.launchHomeLiveScores(_uiState, screenVisibleFlow, liveScoresRepository)
         // A title deleted from its Details page disappears from Home right away.
         viewModelScope.launch {
             catalogRepository.deletedItemIds.collect { deleted ->
@@ -343,13 +330,7 @@ class HomeViewModel @Inject constructor(
             val initialConfig = prefs.serverConfigFlow.first()
             latestServerConfig = initialConfig
             val rawStartTab = initialProfile?.defaultStartupTab?.toHomeTab() ?: HomeTab.HOME
-            val startTab = if (initialProfile?.isRestricted == true &&
-                (rawStartTab == HomeTab.LIVE_TV || rawStartTab == HomeTab.COLLECTIONS)
-            ) {
-                HomeTab.HOME
-            } else {
-                rawStartTab
-            }
+            val startTab = tabAllowedFor(initialProfile, rawStartTab)
             val preloaded = initialProfile?.let { startupPreloader.consumePreloadedHome(it.id, startTab) }
             if (preloaded != null && preloaded.rows.isNotEmpty()) {
                 val filteredRows = preloaded.rows.withoutDeleted()
@@ -411,107 +392,29 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(showAppearanceDialog = false) }
     }
 
-    fun selectUiPreset(preset: UiPreset) {
-        _uiState.update { it.copy(showAppearanceDialog = false) }
-        viewModelScope.launch(Dispatchers.IO) {
-            authRepository.updateActiveUiPreset(preset)
-            showActionFeedback(strings.homePresetSwitched.format(preset.displayName))
-        }
-    }
-
-    fun openCustomizeHomeDialog() {
-        _uiState.update { it.copy(showCustomizeHomeDialog = true) }
-        val userId = _uiState.value.profile?.jellyfinUserId ?: return
-        if (_uiState.value.libraryViews.isEmpty()) {
-            viewModelScope.launch(Dispatchers.IO) {
-                val views = catalogRepository.loadUserLibraryViews(userId)
-                _uiState.update { it.copy(libraryViews = views) }
-            }
-        }
-    }
+    fun selectUiPreset(preset: UiPreset) = dialogs.selectUiPreset(preset)
+    fun openCustomizeHomeDialog() = dialogs.openCustomizeHome()
 
     fun dismissCustomizeHomeDialog() {
         _uiState.update { it.copy(showCustomizeHomeDialog = false) }
     }
 
-    fun openLibrariesDialog() {
-        _uiState.update { it.copy(showLibrariesDialog = true) }
-        val userId = _uiState.value.profile?.jellyfinUserId ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            val views = catalogRepository.loadUserLibraryViews(userId)
-            _uiState.update { it.copy(libraryViews = views) }
-        }
-    }
+    fun openLibrariesDialog() = dialogs.openLibraries()
 
     fun dismissLibrariesDialog() {
         _uiState.update { it.copy(showLibrariesDialog = false) }
     }
 
-    private var playlistJob: Job? = null
-
-    fun openPlaylist(playlist: com.seerflix.tv.core.model.PlaylistSummary) {
-        val profile = _uiState.value.profile ?: return
-        playlistJob?.cancel()
-        _uiState.update { it.copy(activePlaylistDetails = playlist, playlistDetailsLoading = true) }
-        playlistJob = viewModelScope.launch(Dispatchers.IO) {
-            val items = catalogRepository.loadPlaylistItems(profile.jellyfinUserId, playlist.id, profile)
-            _uiState.update {
-                it.copy(
-                    activePlaylistDetails = playlist.copy(items = items, itemCount = items.size),
-                    playlistDetailsLoading = false
-                )
-            }
-        }
-    }
-
-    fun dismissPlaylistDetails() {
-        playlistJob?.cancel()
-        _uiState.update { it.copy(activePlaylistDetails = null, playlistDetailsLoading = false) }
-    }
-
-    fun removePlaylistItem(playlistId: String, entryId: String) {
-        val profile = _uiState.value.profile ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.removeFromPlaylist(profile.jellyfinUserId, playlistId, listOf(entryId))
-                .onSuccess {
-                    // Read and write inside update{}: two removals finishing together must not
-                    // bring the first removed item back.
-                    _uiState.update { s ->
-                        val active = s.activePlaylistDetails?.takeIf { it.id == playlistId } ?: return@update s
-                        val updatedItems = active.items.filterNot { it.playlistItemId == entryId }
-                        s.copy(
-                            activePlaylistDetails = active.copy(items = updatedItems, itemCount = updatedItems.size),
-                            playlists = s.playlists.map {
-                                if (it.id == playlistId) it.copy(itemCount = updatedItems.size) else it
-                            }
-                        )
-                    }
-                    showActionFeedback(strings.playlistRemovedFeedback)
-                }
-        }
-    }
+    fun openPlaylist(playlist: com.seerflix.tv.core.model.PlaylistSummary) = dialogs.openPlaylist(playlist)
+    fun dismissPlaylistDetails() = dialogs.dismissPlaylist()
+    fun removePlaylistItem(playlistId: String, entryId: String) = dialogs.removePlaylistItem(playlistId, entryId)
 
     fun saveHomeCustomization(
         pinnedLibraryIds: List<String>,
         hiddenRowIds: List<String>,
         rowOrder: List<String>,
         defaultStartupTab: HomeTabId
-    ) {
-        val current = _uiState.value.profile ?: return
-        _uiState.update { it.copy(showCustomizeHomeDialog = false) }
-        viewModelScope.launch(Dispatchers.IO) {
-            authRepository.updateProfile(current.id) {
-                it.copy(
-                    pinnedLibraryIds = pinnedLibraryIds,
-                    hiddenHomeRowIds = hiddenRowIds,
-                    homeRowOrder = rowOrder,
-                    defaultStartupTab = defaultStartupTab
-                )
-            }
-            showActionFeedback(strings.homeLayoutSaved)
-            // The active-profile collector reloads the rows when the layout actually changed.
-        }
-    }
+    ) = dialogs.saveCustomization(pinnedLibraryIds, hiddenRowIds, rowOrder, defaultStartupTab)
 
     fun openSyncPlayDialog() = syncPlay.openSyncPlayDialog()
     fun dismissSyncPlayDialog() = syncPlay.dismissSyncPlayDialog()
@@ -542,13 +445,7 @@ class HomeViewModel @Inject constructor(
 
     fun selectTab(tab: HomeTab) {
         val state = _uiState.value
-        val effectiveTab = if (state.profile?.isRestricted == true &&
-            (tab == HomeTab.LIVE_TV || tab == HomeTab.COLLECTIONS)
-        ) {
-            HomeTab.HOME
-        } else {
-            tab
-        }
+        val effectiveTab = tabAllowedFor(state.profile, tab)
         if (state.activeTab == effectiveTab) {
             // Re-selecting the tab that is already loading: don't restart the same request.
             if (state.isLoading && catalogJob?.isActive == true) return
@@ -746,198 +643,25 @@ class HomeViewModel @Inject constructor(
         _featuredState.update { it.copy(isPreviewMuted = !it.isPreviewMuted) }
     }
 
-    fun toggleFeaturedMyList() {
-        val featured = _featuredState.value.featuredItem ?: _uiState.value.featuredItem ?: return
-        toggleMyListForItem(featured)
-    }
+    fun toggleFeaturedMyList() = posterActions.toggleFeaturedMyList()
 
     fun togglePosterMyList(item: UnifiedMediaItem) {
         _uiState.update { it.copy(posterMenuTarget = null) }
-        toggleMyListForItem(item)
+        posterActions.toggleMyList(item)
     }
 
-    fun togglePosterWatched(item: UnifiedMediaItem) {
-        val profile = _uiState.value.profile ?: return
-        val jfId = item.jellyfinId ?: return
-        val nextWatched = !item.isWatched
-        _uiState.update { it.copy(posterMenuTarget = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.markWatched(profile.jellyfinUserId, jfId, nextWatched)
-                .onSuccess {
-                    _featuredState.update { fs ->
-                        if (fs.featuredItem?.id == item.id) {
-                            fs.copy(featuredItem = fs.featuredItem.copy(isWatched = nextWatched))
-                        } else {
-                            fs
-                        }
-                    }
-                    _uiState.update { state ->
-                        val updatedFeatured = if (state.featuredItem?.id == item.id) {
-                            state.featuredItem.copy(isWatched = nextWatched)
-                        } else {
-                            state.featuredItem
-                        }
-                        val updatedRows = state.rows.map { row ->
-                            row.copy(
-                                items = row.items.map {
-                                    if (it.id == item.id) it.copy(isWatched = nextWatched) else it
-                                }
-                            )
-                        }
-                        state.copy(featuredItem = updatedFeatured, rows = updatedRows)
-                    }
-                    val s = strings
-                    showActionFeedback(
-                        if (nextWatched) {
-                            s.homeMarkedWatched.format(item.title)
-                        } else {
-                            s.homeMarkedUnwatched.format(item.title)
-                        }
-                    )
-                }
-                .onFailure { err ->
-                    val s = strings
-                    showActionFeedback(s.watchedUpdateFailed.format(err.message ?: s.commonError))
-                }
-        }
-    }
-
-    private fun toggleMyListForItem(target: UnifiedMediaItem) {
-        val profile = _uiState.value.profile ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.toggleMyList(profile.jellyfinUserId, target)
-                .onSuccess { inList ->
-                    _featuredState.update { fs ->
-                        if (fs.featuredItem?.id == target.id) {
-                            fs.copy(featuredItem = fs.featuredItem.copy(isInMyList = inList))
-                        } else {
-                            fs
-                        }
-                    }
-                    _uiState.update { state ->
-                        val updatedFeatured = if (state.featuredItem?.id == target.id) {
-                            state.featuredItem.copy(isInMyList = inList)
-                        } else {
-                            state.featuredItem
-                        }
-
-                        val updatedRows = state.rows.map { row ->
-                            if (row.id == "my_list" || row.id == "my_list_page") {
-                                val nextItems = if (inList) {
-                                    (listOf(target.copy(isInMyList = true)) + row.items).distinctBy { it.id }
-                                } else {
-                                    row.items.filterNot { it.id == target.id }
-                                }
-                                row.copy(items = nextItems)
-                            } else if (!inList && (row.id == "my_list_shows" || row.id == "my_list_movies")) {
-                                // My List tab split rows must also drop the removed title.
-                                row.copy(items = row.items.filterNot { it.id == target.id })
-                            } else {
-                                row.copy(
-                                    items = row.items.map {
-                                        if (it.id == target.id) it.copy(isInMyList = inList) else it
-                                    }
-                                )
-                            }
-                        }.filter { it.items.isNotEmpty() }
-
-                        state.copy(featuredItem = updatedFeatured, rows = updatedRows)
-                    }
-                    val s = strings
-                    showActionFeedback(
-                        if (inList) {
-                            s.homeAddedToMyList.format(target.title)
-                        } else {
-                            s.homeRemovedFromMyList.format(target.title)
-                        }
-                    )
-                }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    val s = strings
-                    showActionFeedback(s.myListUpdateFailed.format(err.message ?: s.commonError))
-                }
-        }
-    }
+    fun togglePosterWatched(item: UnifiedMediaItem) = posterActions.toggleWatched(item)
 
     // ---- Ratings & "Not interested" (0.9.8) ----
 
-    fun ratePosterTitle(item: UnifiedMediaItem, rating: com.seerflix.tv.core.data.TasteRating?) {
-        val profile = _uiState.value.profile ?: return
-        _uiState.update { it.copy(posterMenuTarget = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.rateTitle(profile.jellyfinUserId, item, rating)
-                .onSuccess {
-                    if (rating == com.seerflix.tv.core.data.TasteRating.DISLIKE) removeFromDiscoveryRows(item)
-                    val s = strings
-                    val title = item.seriesName ?: item.title
-                    showActionFeedback(
-                        when (rating) {
-                            com.seerflix.tv.core.data.TasteRating.LIKE -> s.rateSavedLike.format(title)
-                            com.seerflix.tv.core.data.TasteRating.LOVE -> s.rateSavedLove.format(title)
-                            com.seerflix.tv.core.data.TasteRating.DISLIKE -> s.rateSavedDislike.format(title)
-                            null -> s.rateCleared
-                        }
-                    )
-                }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    val s = strings
-                    showActionFeedback(s.rateFailed.format(err.message ?: s.commonError))
-                }
-        }
-    }
+    fun ratePosterTitle(item: UnifiedMediaItem, rating: com.seerflix.tv.core.data.TasteRating?) =
+        posterActions.rate(item, rating)
 
-    fun markPosterNotInterested(item: UnifiedMediaItem) {
-        val profile = _uiState.value.profile ?: return
-        _uiState.update { it.copy(posterMenuTarget = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.setNotInterested(profile.jellyfinUserId, item, true)
-                .onSuccess {
-                    removeFromDiscoveryRows(item)
-                    showActionFeedback(strings.notInterestedFeedback.format(item.seriesName ?: item.title))
-                }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    val s = strings
-                    showActionFeedback(s.rateFailed.format(err.message ?: s.commonError))
-                }
-        }
-    }
+    fun markPosterNotInterested(item: UnifiedMediaItem) = posterActions.markNotInterested(item)
 
     fun onRowItemOpened(rowId: String) {
         val profile = _uiState.value.profile ?: return
         viewModelScope.launch(Dispatchers.IO) { catalogRepository.recordRowOpen(profile.jellyfinUserId, rowId) }
-    }
-
-    /** Takes a title out of every discovery row on screen (personal rows like My List keep it). */
-    private fun removeFromDiscoveryRows(item: UnifiedMediaItem) {
-        val key = com.seerflix.tv.core.data.DiscoveryEngine.identity(item)
-        val keep =
-            setOf(
-                "continue_watching",
-                "next_up",
-                "my_list",
-                "my_list_page",
-                "my_list_shows",
-                "my_list_movies",
-                "watch_it_again"
-            )
-        _uiState.update { state ->
-            state.copy(
-                rows = state.rows.map { row ->
-                    if (row.id in keep) {
-                        row
-                    } else {
-                        row.copy(
-                            items = row.items.filterNot {
-                                com.seerflix.tv.core.data.DiscoveryEngine.identity(it) == key
-                            }
-                        )
-                    }
-                }.filter { it.items.isNotEmpty() }
-            )
-        }
     }
 
     fun openContinueWatchingOptions(item: UnifiedMediaItem) {
@@ -961,57 +685,7 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(actionFeedbackMessage = null) }
     }
 
-    fun quickRequestItem(item: UnifiedMediaItem, is4k: Boolean) {
-        val tmdbId = item.tmdbId ?: return
-        _uiState.update { it.copy(posterMenuTarget = null) }
-        val profile = _uiState.value.profile
-        if (!_uiState.value.isSeerrConfigured) {
-            showActionFeedback(strings.requestNeedsSeerr)
-            return
-        }
-        if (profile != null && !profile.canSubmitRequests) {
-            showActionFeedback(strings.requestsLockedKids)
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val seasons = if (item.mediaType == MediaType.SERIES) {
-                item.seasons.map { it.seasonNumber }.filter { it > 0 }.ifEmpty { null }
-            } else {
-                null
-            }
-
-            catalogRepository.submitRequest(
-                tmdbId = tmdbId,
-                mediaType = item.mediaType,
-                is4k = is4k,
-                seasons = seasons
-            ).onSuccess {
-                val applyStatus: (UnifiedMediaItem) -> UnifiedMediaItem = { current ->
-                    if (current.id == item.id || (current.tmdbId == tmdbId && current.mediaType == item.mediaType)) {
-                        if (is4k) {
-                            current.copy(uhdStatus = AvailabilityTier.PENDING)
-                        } else {
-                            current.copy(hdStatus = AvailabilityTier.PENDING)
-                        }
-                    } else {
-                        current
-                    }
-                }
-                _featuredState.update { fs -> fs.copy(featuredItem = fs.featuredItem?.let(applyStatus)) }
-                _uiState.update { state ->
-                    state.copy(
-                        featuredItem = state.featuredItem?.let(applyStatus),
-                        rows = state.rows.map { row -> row.copy(items = row.items.map(applyStatus)) },
-                        activeDownloadCount = state.activeDownloadCount + 1
-                    )
-                }
-                showActionFeedback(strings.requestedTitleQualityFeedback.format(item.title, if (is4k) "4K" else "HD"))
-            }.onFailure { err ->
-                val s = strings
-                showActionFeedback(s.requestFailed.format(err.message ?: s.commonUnknownError))
-            }
-        }
-    }
+    fun quickRequestItem(item: UnifiedMediaItem, is4k: Boolean) = posterActions.quickRequest(item, is4k)
 
     private fun showActionFeedback(message: String) {
         feedbackJob?.cancel()
@@ -1022,32 +696,7 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun removeFromContinueWatching(item: UnifiedMediaItem) {
-        val profile = _uiState.value.profile ?: return
-        val jfId = item.jellyfinId ?: return
-        _uiState.update { it.copy(continueWatchingMenuTarget = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.removeFromContinueWatching(profile.jellyfinUserId, jfId)
-                .onSuccess {
-                    _uiState.update { state ->
-                        val nextRows = state.rows.mapNotNull { row ->
-                            if (row.id == "continue_watching") {
-                                val filtered = row.items.filterNot { it.id == item.id }
-                                if (filtered.isEmpty()) null else row.copy(items = filtered)
-                            } else {
-                                row
-                            }
-                        }
-                        state.copy(rows = nextRows)
-                    }
-                }
-                .onFailure { err ->
-                    if (err is CancellationException) throw err
-                    val s = strings
-                    showActionFeedback(s.homeContinueRemoveFailed.format(err.message ?: s.commonError))
-                }
-        }
-    }
+    fun removeFromContinueWatching(item: UnifiedMediaItem) = posterActions.removeFromContinueWatching(item)
 
     fun openCollection(boxSetId: String, title: String, tmdbCollectionId: Int? = null) =
         collections.openCollection(boxSetId, title, tmdbCollectionId)
