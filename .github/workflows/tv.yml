@@ -77,6 +77,8 @@ jobs:
           free -m || true
           sudo dmesg | grep -iE 'out of memory|killed process' | tail -20 || true
           tail -40 "$RUNNER_TEMP/boot.log" || true
+          # Kernel lines start with a "[ 12.345678]" timestamp; what is left is the emulator's own output.
+          grep -avE '^\[ *[0-9]+\.[0-9]+\]' "$RUNNER_TEMP/boot.log" | tail -60 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
