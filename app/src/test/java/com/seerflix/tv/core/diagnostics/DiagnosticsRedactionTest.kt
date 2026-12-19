@@ -26,6 +26,21 @@ class DiagnosticsRedactionTest {
     }
 
     @Test
+    fun `IPTV account credentials are removed from API and stream links`() {
+        val log = """
+            GET http://tv.example:8080/player_api.php?username=alice&password=hunter2&action=get_live_streams
+            Source error http://tv.example:8080/live/alice/hunter2/1234.ts
+            http://tv.example:8080/timeshift/alice/hunter2/60/2026-01-01:20-00/55.ts
+            POST https://api.trakt.tv/oauth/device/token client_id=id&client_secret=shh&device_code=dc1
+        """.trimIndent()
+        val out = DiagnosticsRepository.redact(log)
+        listOf("alice", "hunter2", "shh", "dc1").forEach { secret -> assertFalse(secret, out.contains(secret)) }
+        assertTrue(out.contains("action=get_live_streams"))
+        assertTrue(out.contains("/live/REDACTED/1234.ts"))
+        assertTrue(out.contains("tv.example:8080"))
+    }
+
+    @Test
     fun `letter jump maps to prefix or before-A queries`() {
         assertEquals(null to null, LibraryViewModel.letterQuery(null))
         assertEquals("M" to null, LibraryViewModel.letterQuery("M"))

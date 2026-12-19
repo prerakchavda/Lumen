@@ -191,6 +191,10 @@ class DiagnosticsRepository @Inject constructor(
                 RegexOption.IGNORE_CASE
             ),
             Regex("(connect\\.sid=)[^;\\s\"]+", RegexOption.IGNORE_CASE),
+            // IPTV (Xtream) accounts: credentials are query parameters of the API link and path
+            // segments of every stream link. Trakt's client secret travels as a form field.
+            Regex("([?&](?:username|password|client_secret|device_code)=)[^&\\s\"]+", RegexOption.IGNORE_CASE),
+            Regex("(/(?:live|movie|series|timeshift)/)[^/\\s\"]+/[^/\\s\"]+", RegexOption.IGNORE_CASE),
             Regex(
                 "(\"(?:AccessToken|access_token|refresh_token|password" +
                     "|Pw|seerrApiKey|jellyfinToken|seerrCookie)\"\\s*:\\s*\")[^\"]+",
