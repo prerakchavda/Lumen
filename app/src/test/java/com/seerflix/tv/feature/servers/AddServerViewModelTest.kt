@@ -1,6 +1,7 @@
 package com.seerflix.tv.feature.servers
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.ServerAccountRepository
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
@@ -20,6 +21,7 @@ import com.seerflix.tv.core.network.SeerrApi
 import com.seerflix.tv.core.network.SessionPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -34,6 +36,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -83,7 +86,10 @@ class AddServerViewModelTest {
     @After
     fun tearDown() {
         // The address step offers a phone form on the LAN; it must not outlive the test.
-        if (::viewModel.isInitialized) viewModel.onScreenStopped()
+        if (::viewModel.isInitialized) {
+            viewModel.onScreenStopped()
+            viewModel.viewModelScope.cancel()
+        }
         Dispatchers.resetMain()
     }
 
@@ -121,10 +127,22 @@ class AddServerViewModelTest {
         assertNotEquals(FRIEND_ID, server.id)
         assertFalse(state.isBusy)
         assertNull(state.errorMessage)
-        assertNull(state.companionUrl)
         // Reachable for the sign-in request, but not saved until that succeeds.
         assertEquals(server, prefs.serverById(server.id))
         assertFalse(prefs.extraServers.any { it.id == server.id })
+    }
+
+    @Test
+    fun `reaching sign-in takes the phone form off the screen`() = runBlocking {
+        startAtAddress()
+        // The ViewModel creates the phone form's server itself and it listens on the machine's
+        // LAN address; on a machine without one there is no form to take away.
+        assumeTrue("no LAN address to offer the phone form on", viewModel.uiState.value.companionUrl != null)
+        viewModel.updateRemoteUrl("friend2.example.org:8096")
+
+        viewModel.testAddress()
+
+        assertNull(awaitState { it.step == AddServerStep.SIGN_IN }.companionUrl)
     }
 
     @Test

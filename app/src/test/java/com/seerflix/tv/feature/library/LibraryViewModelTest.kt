@@ -1,6 +1,7 @@
 package com.seerflix.tv.feature.library
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.i18n.stringsForLanguage
@@ -10,12 +11,15 @@ import com.seerflix.tv.core.model.UserProfile
 import com.seerflix.tv.core.network.JellyfinApi
 import com.seerflix.tv.core.network.JellyfinItemDto
 import com.seerflix.tv.core.network.JellyfinItemsResponse
+import com.seerflix.tv.core.network.JellyfinUserDataDto
 import com.seerflix.tv.core.network.SeerrApi
 import com.seerflix.tv.core.network.SessionPreferences
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -73,6 +77,7 @@ class LibraryViewModelTest {
 
     @After
     fun tearDown() {
+        if (::viewModel.isInitialized) viewModel.viewModelScope.cancel()
         Dispatchers.resetMain()
     }
 
@@ -302,29 +307,34 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun `Surprise Me prefers an unwatched title and says when nothing matches`() = runBlocking {
-        start()
-        val picked = CompletableDeferred<UnifiedMediaItem>()
+    fun `Surprise Me picks an unwatched title, a watched one when all are, and says when nothing matches`() =
+        runBlocking {
+            // The server lists the two watched titles first; only the third is unwatched.
+            val watched = movies(2).map { it.copy(userData = JellyfinUserDataDto(played = true)) }
+            library = watched + movies(1, offset = 2)
+            start()
 
-        viewModel.surpriseMe { picked.complete(it) }
-        assertEquals("Movie 000", withTimeout(TIMEOUT_MS) { picked.await() }.title)
-        assertEquals("Random", requests.last()["SortBy"])
-        assertEquals("IsUnplayed", requests.last()["Filters"])
-        awaitState { !it.surprisePicking }
+            assertEquals("Movie 002", surprise()?.title)
+            assertEquals("Random", requests.last()["SortBy"])
+            assertEquals("IsUnplayed", requests.last()["Filters"])
+            assertFalse(viewModel.uiState.value.surprisePicking)
 
-        library = emptyList()
-        var pickedAgain = false
-        viewModel.surpriseMe { pickedAgain = true }
-        val nothing = awaitState { it.surpriseMessage != null }
-        assertEquals(strings.librarySurpriseNothing, nothing.surpriseMessage)
-        assertFalse(nothing.surprisePicking)
-        assertFalse(pickedAgain)
-        // Nothing unwatched, so everything was tried before giving up.
-        assertNull(requests.last()["Filters"])
+            // Nothing unwatched is left, so the whole library is asked for instead.
+            library = watched
+            assertEquals("Movie 000", surprise()?.title)
+            assertNull(requests.last()["Filters"])
+            assertNull(viewModel.uiState.value.surpriseMessage)
 
-        viewModel.clearSurpriseMessage()
-        assertNull(viewModel.uiState.value.surpriseMessage)
-    }
+            library = emptyList()
+            assertNull(surprise())
+            val nothing = viewModel.uiState.value
+            assertEquals(strings.librarySurpriseNothing, nothing.surpriseMessage)
+            assertFalse(nothing.surprisePicking)
+            assertNull(requests.last()["Filters"])
+
+            viewModel.clearSurpriseMessage()
+            assertNull(viewModel.uiState.value.surpriseMessage)
+        }
 
     @Test
     fun `a deleted title leaves the grid and the next page does not skip one`() = runBlocking {
@@ -362,6 +372,16 @@ class LibraryViewModelTest {
         awaitState { !it.isLoading }
     }
 
+    /** Presses Surprise Me and waits for it to finish; the title it picked, if any. */
+    private suspend fun surprise(): UnifiedMediaItem? {
+        val owner = viewModel.viewModelScope.coroutineContext.job
+        val before = owner.children.toSet()
+        var picked: UnifiedMediaItem? = null
+        viewModel.surpriseMe { picked = it }
+        withTimeout(TIMEOUT_MS) { owner.children.filter { it !in before }.toList().joinAll() }
+        return picked
+    }
+
     private fun createViewModel(savedState: Map<String, Any?> = LIBRARY_ARGS) {
         val api = fakeJellyfin()
         val seerr = unusedApi<SeerrApi>()
@@ -390,7 +410,7 @@ class LibraryViewModelTest {
 
     private fun movieTitle(index: Int) = "Movie %03d".format(index)
 
-    /** Serves [library] page by page and records what each browse request asked for. */
+    /** Serves [library] page by page, unwatched titles only when asked, and records each browse request. */
     private fun fakeJellyfin(): JellyfinApi = Proxy.newProxyInstance(
         JellyfinApi::class.java.classLoader,
         arrayOf(JellyfinApi::class.java)
@@ -402,7 +422,9 @@ class LibraryViewModelTest {
                 browseFailure?.let { error(it) }
                 val start = query["StartIndex"] as Int
                 val limit = query["Limit"] as Int
-                JellyfinItemsResponse(items = library.drop(start).take(limit), totalRecordCount = library.size)
+                val unwatchedOnly = query["Filters"] == "IsUnplayed"
+                val matching = library.filter { !unwatchedOnly || it.userData?.played != true }
+                JellyfinItemsResponse(items = matching.drop(start).take(limit), totalRecordCount = matching.size)
             }
             "getGenres" -> JellyfinItemsResponse(items = genres.map { JellyfinItemDto(id = it, name = it) })
             "deleteItem" -> Unit

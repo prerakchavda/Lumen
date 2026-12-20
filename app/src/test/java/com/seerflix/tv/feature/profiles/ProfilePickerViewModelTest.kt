@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.profiles
 
+import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.PinAttemptThrottle
 import com.seerflix.tv.core.i18n.stringsForLanguage
@@ -8,9 +9,14 @@ import com.seerflix.tv.core.network.SessionPreferences
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -24,6 +30,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.lang.reflect.Proxy
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * The profile picker is the only thing between a child with a remote and a parent's profile,
@@ -54,6 +61,7 @@ class ProfilePickerViewModelTest {
 
     @After
     fun tearDown() {
+        if (::viewModel.isInitialized) runBlocking { closeScreen() }
         Dispatchers.resetMain()
     }
 
@@ -237,16 +245,20 @@ class ProfilePickerViewModelTest {
     }
 
     @Test
-    fun `Servers pressed before the profiles are read still waits for the parent's PIN`() = runBlocking {
+    fun `Servers pressed before the profiles are read still waits for the parent's PIN`() = onPausedMain {
         val parent = profile("parent", pin = PARENT_PIN)
-        start(parent, profile("teen"), awaitLoaded = false)
+        store(parent, profile("teen"))
+        open()
         var opened = 0
 
+        // Nothing the picker queued on the main thread has run yet, so no profile has been read.
         // Pressed twice: the second press must not queue a second run of the action.
         viewModel.openServers { opened++ }
         viewModel.openServers { opened++ }
+        assertEquals(0, opened)
+        assertNull(viewModel.uiState.value.pinChallengeProfile)
 
-        val state = awaitState { it.pinChallengeProfile != null }
+        val state = viewModel.uiState.first { it.pinChallengeProfile != null }
         assertEquals(parent.id, state.pinChallengeProfile?.id)
         assertEquals(0, opened)
     }
@@ -279,14 +291,43 @@ class ProfilePickerViewModelTest {
         assertFalse(viewModel.uiState.value.isAuthenticating)
     }
 
-    private suspend fun start(vararg profiles: UserProfile, awaitLoaded: Boolean = true) {
+    private suspend fun start(vararg profiles: UserProfile) {
+        store(*profiles)
+        open()
+        awaitState { it.profiles.size == profiles.size }
+    }
+
+    private suspend fun store(vararg profiles: UserProfile) {
         profiles.forEach { prefs.upsertAndActivateProfile(it) }
+    }
+
+    private fun open() {
         viewModel = ProfilePickerViewModel(
             AuthRepository(prefs, unusedApi(), unusedApi()),
             prefs,
             PinAttemptThrottle(prefs) { now }
         )
-        if (awaitLoaded) awaitState { it.profiles.size == profiles.size }
+    }
+
+    /**
+     * Runs [test] with a main thread that only moves when the test waits: nothing the picker
+     * starts runs until the test suspends. Waiting inside must not use a timeout, which would run
+     * on that dispatcher's virtual clock.
+     */
+    private fun onPausedMain(test: suspend TestScope.() -> Unit) {
+        Dispatchers.setMain(StandardTestDispatcher())
+        runTest(timeout = TIMEOUT_MS.milliseconds) {
+            try {
+                test()
+            } finally {
+                // Only this test's scheduler can run the picker's coroutines to their end.
+                if (::viewModel.isInitialized) closeScreen()
+            }
+        }
+    }
+
+    private suspend fun closeScreen() {
+        viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
     }
 
     private suspend fun enterPin(pin: String, onSignedIn: () -> Unit) {

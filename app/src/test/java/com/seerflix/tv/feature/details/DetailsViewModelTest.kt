@@ -2,6 +2,7 @@ package com.seerflix.tv.feature.details
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.i18n.stringsForLanguage
@@ -38,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -94,7 +96,10 @@ class DetailsViewModelTest {
     @After
     fun tearDown() = runBlocking {
         // Stops the 15 s status polling a pending request starts.
-        if (::viewModel.isInitialized) viewModel.onScreenHidden()
+        if (::viewModel.isInitialized) {
+            viewModel.onScreenHidden()
+            viewModel.viewModelScope.cancel()
+        }
         iptvOwner.cancelAndJoin()
         Dispatchers.resetMain()
     }
