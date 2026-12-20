@@ -60,10 +60,16 @@ internal object SecretCipher {
     fun decrypt(stored: String?): String {
         if (stored.isNullOrEmpty()) return ""
         if (!stored.startsWith(PREFIX)) return stored
+        // The Keystore can fail for a moment (right after boot, under memory pressure): ask twice
+        // before reporting the value as unreadable.
+        return decryptOnce(stored).ifEmpty { decryptOnce(stored) }
+    }
+
+    private fun decryptOnce(stored: String): String {
         val key = resolveKey() ?: return ""
         return runCatching {
             val payload = Base64.getDecoder().decode(stored.removePrefix(PREFIX))
-            if (payload.size <= IV_LENGTH_BYTES) return ""
+            require(payload.size > IV_LENGTH_BYTES)
             val iv = payload.copyOfRange(0, IV_LENGTH_BYTES)
             val cipherBytes = payload.copyOfRange(IV_LENGTH_BYTES, payload.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)

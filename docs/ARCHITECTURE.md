@@ -18,6 +18,8 @@
 - Keep provider tokens and credentials out of logs, fixtures and reports.
 - A PIN gate must not decide before the saved profiles are read: an empty list is not "no parent PIN". `ProfilePickerViewModel` and `SettingsViewModel` wait for the first read.
 - `AppRelock` sends a PIN-protected profile back to the picker when the app returns after 30 seconds in the background, and when a back stack restored after process death would open past it. Call `AppRelock.expectReturn()` before starting another activity the viewer comes back from.
+- A host trusted as self-signed is pinned to the certificate it showed when it was connected (`SessionPreferences.acceptsSelfSignedCertificate`). A different certificate is refused until the server is connected again; chains the platform already trusts are not pinned.
+- Profile edits must decode with `decodeProfilesForEdit`: when the saved profiles cannot be decrypted the edit fails with `ProfilesUnreadableException` instead of writing an empty list over them.
 - `PinAttemptThrottle` times lockouts on the time since boot, never on the date.
 
 ## Pull request checks

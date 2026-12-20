@@ -454,28 +454,39 @@ private fun OkHttpClient.Builder.applyDynamicSelfSignedTrust(prefs: SessionPrefe
     hostnameVerifier { hostname, session ->
         val deferred = deferredAuthType.get()
         deferredAuthType.remove()
+        // The check that was deferred from the trust manager: a normal, authority-signed chain.
+        val platformTrusts = {
+            val authType = deferred ?: "RSA"
+            val chainOk = runCatching {
+                val chain = session.peerCertificates
+                    .filterIsInstance<java.security.cert.X509Certificate>()
+                    .toTypedArray()
+                val tm = platformTm()
+                runCatching {
+                    android.net.http.X509TrustManagerExtensions(tm).checkServerTrusted(chain, authType, hostname)
+                }.getOrElse {
+                    tm.checkServerTrusted(chain, authType)
+                }
+            }.isSuccess
+            chainOk && defaultVerifier.verify(hostname, session)
+        }
         when {
-            prefs.trustsSelfSignedHost(hostname) -> true
-            deferred != null || prefs.anySelfSignedTrusted -> {
-                val authType = deferred ?: "RSA"
-                val chainOk = runCatching {
-                    val chain = session.peerCertificates
-                        .filterIsInstance<java.security.cert.X509Certificate>()
-                        .toTypedArray()
-                    val tm = platformTm()
-                    runCatching {
-                        android.net.http.X509TrustManagerExtensions(tm).checkServerTrusted(chain, authType, hostname)
-                    }.getOrElse {
-                        tm.checkServerTrusted(chain, authType)
-                    }
-                }.isSuccess
-                chainOk && defaultVerifier.verify(hostname, session)
-            }
+            // A host with the toggle on that has a proper certificate (it was renewed, or never
+            // was self-signed) needs no pin. Otherwise it must be the certificate seen before.
+            prefs.trustsSelfSignedHost(hostname) -> platformTrusts() ||
+                runCatching {
+                    prefs.acceptsSelfSignedCertificate(hostname, certificateSha256(session.peerCertificates.first()))
+                }.getOrDefault(false)
+            deferred != null || prefs.anySelfSignedTrusted -> platformTrusts()
             else -> defaultVerifier.verify(hostname, session)
         }
     }
     return this
 }
+
+private fun certificateSha256(certificate: java.security.cert.Certificate): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+        .joinToString("") { "%02x".format(it) }
 
 /** One Retrofit [JellyfinApi] bound to [serverId] through its placeholder base URL. */
 internal fun buildJellyfinApi(okHttpClient: OkHttpClient, json: Json, serverId: String): JellyfinApi =

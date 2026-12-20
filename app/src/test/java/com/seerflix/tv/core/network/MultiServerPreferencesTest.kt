@@ -213,6 +213,37 @@ class MultiServerPreferencesTest {
     }
 
     @Test
+    fun `a self-signed host must keep showing the certificate it was connected with`() = runBlocking {
+        val file = File(tempFolder.root, "pins.preferences_pb")
+        val prefs = SessionPreferences(file, json)
+        prefs.saveServerUrls(jellyfinUrl = "https://jf.example.com", seerrUrl = "", trustSelfSignedCerts = true)
+
+        assertTrue("first certificate after connecting", prefs.acceptsSelfSignedCertificate("JF.example.com", "aa"))
+        assertTrue(prefs.acceptsSelfSignedCertificate("jf.example.com", "aa"))
+        assertFalse("someone else's certificate", prefs.acceptsSelfSignedCertificate("jf.example.com", "bb"))
+        assertTrue("the refusal did not replace the pin", prefs.acceptsSelfSignedCertificate("jf.example.com", "aa"))
+
+        // Connecting the server again accepts its new certificate.
+        prefs.saveServerUrls(jellyfinUrl = "https://jf.example.com", seerrUrl = "", trustSelfSignedCerts = true)
+        assertTrue(prefs.acceptsSelfSignedCertificate("jf.example.com", "bb"))
+        assertFalse(prefs.acceptsSelfSignedCertificate("jf.example.com", "aa"))
+    }
+
+    @Test
+    fun `a server being added again replaces the certificate remembered for it`() = runBlocking {
+        val prefs = SessionPreferences(File(tempFolder.root, "pins_draft.preferences_pb"), json)
+        prefs.upsertServer(friendServer.copy(trustSelfSignedCerts = true))
+        assertTrue(prefs.acceptsSelfSignedCertificate("friend.example.net", "aa"))
+        assertFalse(prefs.acceptsSelfSignedCertificate("friend.example.net", "bb"))
+
+        prefs.setDraftServer(friendServer.copy(trustSelfSignedCerts = true))
+        assertTrue(prefs.acceptsSelfSignedCertificate("friend.example.net", "bb"))
+        prefs.setDraftServer(null)
+        assertTrue(prefs.acceptsSelfSignedCertificate("friend.example.net", "bb"))
+        assertFalse(prefs.acceptsSelfSignedCertificate("friend.example.net", "aa"))
+    }
+
+    @Test
     fun `trust for self-signed certificates is per server host`() = runBlocking {
         val prefs = SessionPreferences(File(tempFolder.root, "trust.preferences_pb"), json)
         prefs.saveServerUrls(jellyfinUrl = "https://jf.example.com", seerrUrl = "", trustSelfSignedCerts = false)
