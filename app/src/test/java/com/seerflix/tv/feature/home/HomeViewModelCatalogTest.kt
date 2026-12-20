@@ -247,6 +247,22 @@ class HomeViewModelCatalogTest {
     }
 
     @Test
+    fun `a refresh that returns nothing keeps the rows on screen`() = runBlocking {
+        start()
+        val rows = viewModel.uiState.value.rows
+        assertTrue(rows.isNotEmpty())
+        // The repository turns each failed request into an empty row.
+        jellyfin.failEverything()
+
+        settle { viewModel.refresh() }
+
+        val state = viewModel.uiState.value
+        assertEquals(rows, state.rows)
+        assertFalse(state.isLoading)
+        assertTrue(state.actionFeedbackMessage.orEmpty().isNotBlank())
+    }
+
+    @Test
     fun `a failed load of another tab clears the page and shows the error`() = runBlocking {
         start()
         assertNotNull(viewModel.featuredState.value.featuredItem)

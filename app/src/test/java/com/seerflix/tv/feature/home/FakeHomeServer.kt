@@ -22,6 +22,14 @@ internal class FakeHomeServer(private val name: String) {
     @Volatile
     private var paused: CountDownLatch? = null
 
+    @Volatile
+    private var unreachable = false
+
+    /** Every request made from now on fails the way an unreachable server does. */
+    fun failEverything() {
+        unreachable = true
+    }
+
     operator fun set(method: String, answer: (List<Any?>) -> Any?) {
         answers[method] = answer
     }
@@ -47,6 +55,7 @@ internal class FakeHomeServer(private val name: String) {
         val arguments = args.orEmpty().dropLast(1)
         paused?.await(WAIT_SECONDS, TimeUnit.SECONDS)
         calls += method.name to arguments
+        if (unreachable) throw java.io.IOException("unreachable")
         val answer = answers[method.name]
         if (answer != null) answer(arguments) else emptyAnswer(method)
     } as T

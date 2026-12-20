@@ -957,9 +957,7 @@ class HomeViewModel @Inject constructor(
                 tabLoader.load(request.tab, profile, request.genre, request.availabilityFilter, request.forceRefresh)
             )
         } catch (e: CancellationException) {
-            // Superseded by a newer load (or ViewModel cleared): rethrow, never surface as an
-            // error. A stray CancellationException from a child (e.g. a timeout) while this job
-            // is still active is a real failure and must not leave isLoading stuck at true.
+            // Superseded load: rethrow. A child's stray cancellation (a timeout) is a real failure.
             scope.ensureActive()
             Result.failure(e)
         } catch (e: Exception) {
@@ -968,7 +966,7 @@ class HomeViewModel @Inject constructor(
         scope.ensureActive()
         if (load.generation != catalogGeneration) return
 
-        result.onSuccess { bundle ->
+        result.failingWhenEmptied(cacheKey, displayedContent).onSuccess { bundle ->
             showFreshBundle(scope, request, LoadedCatalog(bundle, cacheKey, profile, showingCachedContent))
         }.onFailure { err -> showLoadFailure(request, err) }
     }
