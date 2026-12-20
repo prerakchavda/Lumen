@@ -1182,5 +1182,15 @@ internal val UI_STRINGS_JA: UiStrings by lazy {
         settingsNightModeAutoTitle = "夜間は自動でナイトモード"
         settingsNightModeAutoDesc = "%1\$sから%2\$sまでナイトモード (音量を均一に、セリフを聞きやすく) を自動でオンにします。"
         sleepTimerEndOfProgramme = "番組の終わり"
+        iptvRecentChannels = "最近のチャンネル"
+        iptvPlayerOptions = "プレーヤーオプション"
+        iptvTvGuideEpg = "番組表 (EPG)"
+        iptvDisplayMode = "表示モード: %s"
+        iptvSettingsHeader = "IPTV設定"
+        iptvGroupOptions = "グループオプション"
+        requestsNoIssues = "報告された問題はありません。"
+        profileNoParentPinWarning =
+            "保護者のプロフィールにPINがないため、誰でもこの制限を解除できます。" +
+            "保護者のプロフィールにPINを設定してロックしてください。"
     }
 }

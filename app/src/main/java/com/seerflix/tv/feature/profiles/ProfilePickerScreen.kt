@@ -252,12 +252,16 @@ fun ProfilePickerContent(
     }
 
     state.editingProfile?.let { profile ->
-        ProfileSettingsDialog(
-            profile = profile,
-            onSave = onSaveProfilePreferences,
-            onRemove = { onRemoveProfile(profile.id) },
-            onDismiss = onCloseProfileSettings
-        )
+        // Kids Mode and rating limits only hold when another, unrestricted profile has a PIN.
+        val parentPinExists = state.profiles.any { it.id != profile.id && it.hasPin && !it.needsGuardianToEdit }
+        androidx.compose.runtime.CompositionLocalProvider(LocalParentPinExists provides parentPinExists) {
+            ProfileSettingsDialog(
+                profile = profile,
+                onSave = onSaveProfilePreferences,
+                onRemove = { onRemoveProfile(profile.id) },
+                onDismiss = onCloseProfileSettings
+            )
+        }
     }
 
     if (state.showAuthDialog) {
@@ -623,6 +627,9 @@ fun PinEntryCard(
     }
 }
 
+/** Whether a parent's PIN protects the limits of the profile being edited. */
+private val LocalParentPinExists = androidx.compose.runtime.compositionLocalOf { true }
+
 @Composable
 private fun ProfileSettingsDialog(
     profile: UserProfile,
@@ -930,6 +937,14 @@ private fun ProfileSettingsDialog(
                             }
                         }
                     )
+                    if (kidsMode && !LocalParentPinExists.current) {
+                        Text(
+                            text = strings.profileNoParentPinWarning,
+                            color = colors.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     if (kidsMode) {
                         PreferenceSwitchRow(
                             label = strings.profileAllowKidsRequests,

@@ -1,9 +1,11 @@
 package com.seerflix.tv.feature.home
 
+import com.seerflix.tv.core.data.HomeContentCache
 import com.seerflix.tv.core.model.AvailabilityFilter
 import com.seerflix.tv.core.model.CatalogRow
 import com.seerflix.tv.core.model.GenreFilterOption
 import com.seerflix.tv.core.model.UnifiedMediaItem
+import java.io.IOException
 
 /** One catalog load: the page asked for and how it was asked. */
 internal data class CatalogRequest(
@@ -82,6 +84,19 @@ internal fun HomeUiState.awaitingNetwork(switchingFromOtherTab: Boolean): HomeUi
  */
 internal fun keepsFeaturedOnSwap(swapsOverContent: Boolean, featuredId: String?, bundle: CatalogLoadBundle): Boolean =
     swapsOverContent && featuredId != null && bundle.rows.any { row -> row.items.any { it.id == featuredId } }
+
+/**
+ * The repository answers a failed request with an empty row, so a reload that returns nothing at
+ * all over the same content already on screen is an unreachable server, not an emptied library.
+ */
+internal fun Result<CatalogLoadBundle>.failingWhenEmptied(
+    cacheKey: HomeContentCache.Key?,
+    shown: Pair<HomeContentCache.Key, List<CatalogRow>>?
+): Result<CatalogLoadBundle> {
+    val emptied = getOrNull()?.rows?.isEmpty() == true &&
+        shown != null && shown.first == cacheKey && shown.second.isNotEmpty()
+    return if (emptied) Result.failure(IOException()) else this
+}
 
 /** Fresh content for [tab]. Returns this same state when revalidation brought identical data. */
 internal fun HomeUiState.withFreshBundle(tab: HomeTab, bundle: CatalogLoadBundle, keepFeatured: Boolean): HomeUiState {

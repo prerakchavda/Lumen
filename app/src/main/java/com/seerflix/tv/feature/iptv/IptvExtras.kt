@@ -67,6 +67,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.iptv.IptvChannel
 import com.seerflix.tv.core.iptv.IptvProgramme
 import com.seerflix.tv.core.iptv.IptvRepository
@@ -468,7 +469,12 @@ internal fun CategoryMenuDialog(
             delay(FOCUS_SETTLE_MS)
             runCatching { first.requestFocus() }
         }
-        Text("GROUP OPTIONS", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = AppStrings.current.iptvGroupOptions.uppercase(),
+            color = colors.accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
         Text(
             entry.name,
             color = TiviPalette.textPrimary,

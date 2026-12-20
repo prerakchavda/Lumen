@@ -1182,7 +1182,6 @@
     <ID>ReturnCount:SeerflixSearchProvider.kt$SeerflixSearchProvider$override fun query( uri: Uri, projection: Array&lt;out String&gt;?, selection: String?, selectionArgs: Array&lt;out String&gt;?, sortOrder: String? ): Cursor</ID>
     <ID>ReturnCount:SeerrRequestRepository.kt$SeerrRequestRepository$suspend fun loadActiveDownloadCount(): Int</ID>
     <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$fun urlCandidatesFor(serverId: String): List&lt;String&gt;</ID>
-    <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$private fun decodeProfiles(raw: String?): List&lt;UserProfile&gt;</ID>
     <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$suspend fun getSeenRequestIds(owner: String): Set&lt;Int&gt;?</ID>
     <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$suspend fun getTaste(userId: String): com.seerflix.tv.core.data.TasteData</ID>
     <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$suspend fun getTrackedPendingRequestIds(owner: String? = null): Set&lt;Int&gt;</ID>

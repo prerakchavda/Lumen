@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
@@ -110,7 +111,7 @@ internal fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
             ActionButton(S.iptvCancel, primary = false, modifier = Modifier.fillMaxWidth()) { editing = false }
             return@SideDrawerDialog
         }
-        Text("IPTV SETTINGS", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        DialogHeader(AppStrings.current.iptvSettingsHeader, colors.accent)
         Text(S.iptvAccountTitle, color = TiviPalette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
         Column(
@@ -185,3 +186,8 @@ internal fun AccountDialog(state: IptvUiState, viewModel: IptvViewModel) {
 }
 
 // ---- Small building blocks ------------------------------------------------------------------------------
+
+@Composable
+private fun DialogHeader(title: String, color: androidx.compose.ui.graphics.Color) {
+    Text(text = title.uppercase(), color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+}

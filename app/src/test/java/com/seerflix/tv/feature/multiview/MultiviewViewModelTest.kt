@@ -1,6 +1,7 @@
 package com.seerflix.tv.feature.multiview
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.LiveScoresRepository
 import com.seerflix.tv.core.data.LiveTvEpgHelper
@@ -19,6 +20,7 @@ import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.LiveRecovery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -79,6 +81,7 @@ class MultiviewViewModelTest {
 
     @After
     fun tearDown() {
+        if (::viewModel.isInitialized) viewModel.viewModelScope.cancel()
         Dispatchers.resetMain()
     }
 

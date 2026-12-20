@@ -273,7 +273,7 @@ fun RequestsContent(
                                 modifier = Modifier.size(36.dp)
                             )
                             Text(
-                                text = "No reported issues.",
+                                text = strings.requestsNoIssues,
                                 color = colors.textSecondary,
                                 fontSize = 15.sp
                             )

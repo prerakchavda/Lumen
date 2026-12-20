@@ -746,4 +746,22 @@ abstract class UiFeatureStrings {
         internal set
     var sleepTimerEndOfProgramme: String = "End of programme"
         internal set
+    var iptvRecentChannels: String = "Recent Channels"
+        internal set
+    var iptvPlayerOptions: String = "Player Options"
+        internal set
+    var iptvTvGuideEpg: String = "TV Guide (EPG)"
+        internal set
+    var iptvDisplayMode: String = "Display Mode: %s"
+        internal set
+    var iptvSettingsHeader: String = "IPTV Settings"
+        internal set
+    var iptvGroupOptions: String = "Group Options"
+        internal set
+    var requestsNoIssues: String = "No reported issues."
+        internal set
+    var profileNoParentPinWarning: String =
+        "No parent profile has a PIN, so anyone can turn these limits off. " +
+            "Set a PIN on a parent's profile to lock them."
+        internal set
 }

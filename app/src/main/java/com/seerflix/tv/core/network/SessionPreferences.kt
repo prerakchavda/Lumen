@@ -63,6 +63,9 @@ data class LocalMyListEntry(
     )
 }
 
+/** The saved profiles exist but could not be decrypted or parsed; nothing was changed. */
+class ProfilesUnreadableException : java.io.IOException("Saved profiles could not be read")
+
 /**
  * Wrong-PIN state of one profile. [lockedUntilElapsedMs] is on the time-since-boot clock and
  * [lockoutMs] is how long that lockout was; [lockedUntilMs] is a date, written only by older versions.
@@ -97,12 +100,23 @@ class SessionPreferences private constructor(
         null
     )
 
-    private fun decodeProfiles(raw: String?): List<UserProfile> {
+    /** Null when [raw] holds profiles that cannot be read right now (the Keystore key is unavailable). */
+    private fun readProfiles(raw: String?): List<UserProfile>? {
         if (raw.isNullOrBlank()) return emptyList()
         val plain = SecretCipher.decrypt(raw)
-        if (plain.isBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<UserProfile>>(plain) }.getOrDefault(emptyList())
+        return plain.takeIf { it.isNotBlank() }
+            ?.let { runCatching { json.decodeFromString<List<UserProfile>>(it) }.getOrNull() }
     }
+
+    private fun decodeProfiles(raw: String?): List<UserProfile> = readProfiles(raw).orEmpty()
+
+    /**
+     * The saved profiles for a change that writes them back. Unreadable profiles must not be
+     * treated as "none": writing the list back would erase every profile, its PIN and its
+     * parental limits. The write is refused instead and the stored copy is left alone.
+     */
+    private fun decodeProfilesForEdit(raw: String?): List<UserProfile> =
+        readProfiles(raw) ?: throw ProfilesUnreadableException()
 
     private fun encodeProfiles(profiles: List<UserProfile>): String =
         SecretCipher.encrypt(json.encodeToString(profiles))
@@ -114,6 +128,7 @@ class SessionPreferences private constructor(
         val SEERR_LOCAL_URL = stringPreferencesKey("seerr_local_url")
         val SEERR_API_KEY = stringPreferencesKey("seerr_api_key")
         val TRUST_SELF_SIGNED = stringPreferencesKey("trust_self_signed")
+        val SELF_SIGNED_PINS_JSON = stringPreferencesKey("self_signed_pins_json")
         val DEVICE_ID = stringPreferencesKey("device_id")
         val PROFILES_JSON = stringPreferencesKey("profiles_json")
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
@@ -216,7 +231,7 @@ class SessionPreferences private constructor(
     suspend fun clearSeerrUserIds() {
         cachedSeerrUserId = null
         dataStore.edit { prefs ->
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             if (current.none { it.seerrUserId != null }) return@edit
             prefs[Keys.PROFILES_JSON] = encodeProfiles(current.map { it.copy(seerrUserId = null) })
         }
@@ -224,7 +239,7 @@ class SessionPreferences private constructor(
 
     suspend fun updateProfileSeerrUserId(profileId: String, seerrUserId: Int) {
         dataStore.edit { prefs ->
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             if (current.none { it.id == profileId }) return@edit
             prefs[Keys.PROFILES_JSON] = encodeProfiles(
                 current.map { if (it.id == profileId) it.copy(seerrUserId = seerrUserId) else it }
@@ -320,6 +335,59 @@ class SessionPreferences private constructor(
         if (h in selfSignedHosts) return true
         val draft = draftServer
         return draft != null && draft.trustSelfSignedCerts && draft.candidates.any { hostOf(it) == h }
+    }
+
+    /** Host to the SHA-256 of the certificate it showed when it was connected; null until read. */
+    private var selfSignedPins: Map<String, String>? = null
+    private val selfSignedPinLock = Any()
+
+    /**
+     * "Trust self-signed" accepts a certificate no authority vouches for, so the only thing that
+     * tells the server from someone in between is that it is the same certificate as last time.
+     * The first one seen after the server is connected (Setup's Connect, adding a server) is
+     * remembered; a different one later is refused until the server is connected again.
+     * Called on a network thread during the TLS handshake.
+     */
+    fun acceptsSelfSignedCertificate(host: String, sha256: String): Boolean {
+        val h = host.lowercase()
+        // Read before taking the lock: the lock is never held across a DataStore call, because
+        // [forgetSelfSignedPins] takes it from inside one.
+        val stored = selfSignedPins ?: readSelfSignedPins()
+        var toSave: Map<String, String>? = null
+        val accepted = synchronized(selfSignedPinLock) {
+            val pins = selfSignedPins ?: stored.also { selfSignedPins = it }
+            val beingConnected = draftServer?.candidates?.any { hostOf(it) == h } == true
+            val known = pins[h]
+            if (known != sha256 && (known == null || beingConnected)) {
+                toSave = pins + (h to sha256)
+                selfSignedPins = toSave
+            }
+            known == null || known == sha256 || beingConnected
+        }
+        toSave?.let { pins ->
+            kotlinx.coroutines.runBlocking {
+                dataStore.edit { it[Keys.SELF_SIGNED_PINS_JSON] = json.encodeToString(pins) }
+            }
+        }
+        return accepted
+    }
+
+    private fun readSelfSignedPins(): Map<String, String> = kotlinx.coroutines.runBlocking {
+        val raw = dataStore.data.first()[Keys.SELF_SIGNED_PINS_JSON]
+        raw?.let { runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty()
+    }
+
+    /** The next certificate each of [urls]' hosts shows is remembered as its own. */
+    private fun forgetSelfSignedPins(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        urls: List<String>
+    ) {
+        val hosts = urls.mapNotNull { hostOf(it) }.toSet()
+        val stored = prefs[Keys.SELF_SIGNED_PINS_JSON]
+            ?.let { runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty()
+        val kept = stored - hosts
+        prefs[Keys.SELF_SIGNED_PINS_JSON] = json.encodeToString(kept)
+        synchronized(selfSignedPinLock) { selfSignedPins = kept }
     }
 
     private fun rebuildSelfSignedHosts() {
@@ -423,7 +491,7 @@ class SessionPreferences private constructor(
         if (serverId == ServerScopedId.HOME) return
         dataStore.edit { prefs ->
             prefs[Keys.JELLYFIN_SERVERS_JSON] = json.encodeToString(readServers(prefs).filterNot { it.id == serverId })
-            val profiles = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val profiles = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             if (profiles.any { serverId in it.serverCredentials }) {
                 val updated = profiles.map { it.copy(serverCredentials = it.serverCredentials - serverId) }
                 prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)
@@ -438,7 +506,7 @@ class SessionPreferences private constructor(
     suspend fun setServerCredentials(profileId: String, serverId: String, credentials: ServerCredentials?) {
         if (serverId == ServerScopedId.HOME) return
         dataStore.edit { prefs ->
-            val profiles = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val profiles = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             if (profiles.isEmpty()) return@edit
             val updated = profiles.map { profile ->
                 if (profile.id != profileId) {
@@ -685,6 +753,8 @@ class SessionPreferences private constructor(
             prefs[Keys.SEERR_LOCAL_URL] = cleanSeerrLocal
             prefs[Keys.SEERR_API_KEY] = SecretCipher.encrypt(cleanApiKey)
             prefs[Keys.TRUST_SELF_SIGNED] = trustSelfSignedCerts.toString()
+            // Connecting the home server again is how a changed certificate is accepted.
+            forgetSelfSignedPins(prefs, listOf(cleanJf, cleanJfLocal, cleanSeerr, cleanSeerrLocal))
             if (prefs[Keys.DEVICE_ID].isNullOrBlank()) {
                 prefs[Keys.DEVICE_ID] = cachedDeviceId
             }
@@ -702,7 +772,7 @@ class SessionPreferences private constructor(
         var resolvedProfile = profile
         var activate = true
         dataStore.edit { prefs ->
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             val existing = current.firstOrNull { it.id == profile.id }
             val effectiveCookie = profile.seerrCookie ?: cachedSeerrCookie ?: existing?.seerrCookie
             val merged = if (existing != null) {
@@ -814,7 +884,7 @@ class SessionPreferences private constructor(
      */
     suspend fun updateProfile(profileId: String, transform: (UserProfile) -> UserProfile) {
         dataStore.edit { prefs ->
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             if (current.isEmpty()) return@edit
             var changed: UserProfile? = null
             val updated = current.map { if (it.id == profileId) transform(it).also { p -> changed = p } else it }
@@ -829,7 +899,7 @@ class SessionPreferences private constructor(
 
     suspend fun updateProfilePreferences(updatedProfile: UserProfile) {
         dataStore.edit { prefs ->
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             // Callers edit preferences on a snapshot of the profile. Keep the sign-in state from
             // the stored copy, so a token / Seerr cookie / server account written since that
             // snapshot was taken isn't rolled back by a settings change.
@@ -872,7 +942,7 @@ class SessionPreferences private constructor(
         playDefaultAudioTrack: Boolean
     ) {
         dataStore.edit { prefs ->
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             if (current.isEmpty()) return@edit
             var changed = false
             val updated = current.map {
@@ -893,7 +963,7 @@ class SessionPreferences private constructor(
     suspend fun updateSubtitleAppearance(fontScale: Float, backgroundAlpha: Float) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) {
                     it.copy(
@@ -915,7 +985,7 @@ class SessionPreferences private constructor(
     ) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) {
                     it.copy(
@@ -949,7 +1019,7 @@ class SessionPreferences private constructor(
     ) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) {
                     it.copy(
@@ -982,7 +1052,7 @@ class SessionPreferences private constructor(
     suspend fun updateActiveUiPreset(preset: UiPreset) {
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) it.copy(uiPreset = preset) else it
             }
@@ -1058,7 +1128,7 @@ class SessionPreferences private constructor(
                 cachedUiLanguage = "en"
             } else {
                 prefs[Keys.ACTIVE_PROFILE_ID] = profileId
-                val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+                val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
                 val found = current.firstOrNull { it.id == profileId }
                 cachedToken = found?.jellyfinToken
                 installActiveProfile(found)
@@ -1073,7 +1143,7 @@ class SessionPreferences private constructor(
         cachedSeerrCookie = cookie
         dataStore.edit { prefs ->
             val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             val updated = current.map {
                 if (it.id == activeId) it.copy(seerrCookie = cookie) else it
             }
@@ -1084,7 +1154,7 @@ class SessionPreferences private constructor(
     suspend fun removeProfile(profileId: String) {
         var removedUserId: String? = null
         dataStore.edit { prefs ->
-            val current = decodeProfiles(prefs[Keys.PROFILES_JSON])
+            val current = decodeProfilesForEdit(prefs[Keys.PROFILES_JSON])
             removedUserId = current.firstOrNull { it.id == profileId }?.jellyfinUserId
             val updated = current.filterNot { it.id == profileId }
             prefs[Keys.PROFILES_JSON] = encodeProfiles(updated)

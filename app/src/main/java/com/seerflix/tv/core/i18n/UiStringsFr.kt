@@ -1254,5 +1254,15 @@ internal val UI_STRINGS_FR: UiStrings by lazy {
         settingsNightModeAutoDesc =
             "Active tout seul le mode nuit (volume égalisé, dialogues plus clairs) de %1\$s à %2\$s."
         sleepTimerEndOfProgramme = "Fin de l'émission"
+        iptvRecentChannels = "Chaînes récentes"
+        iptvPlayerOptions = "Options du lecteur"
+        iptvTvGuideEpg = "Guide TV (EPG)"
+        iptvDisplayMode = "Mode d'affichage : %s"
+        iptvSettingsHeader = "Paramètres IPTV"
+        iptvGroupOptions = "Options du groupe"
+        requestsNoIssues = "Aucun problème signalé."
+        profileNoParentPinWarning =
+            "Aucun profil parent n'a de code PIN : n'importe qui peut désactiver ces limites. " +
+            "Définissez un code PIN sur un profil parent pour les verrouiller."
     }
 }

@@ -1260,5 +1260,15 @@ internal val UI_STRINGS_DE: UiStrings by lazy {
             "Schaltet den Nachtmodus (ausgeglichene Lautstärke, klarere Dialoge) von %1\$s bis %2\$s automatisch " +
             "ein."
         sleepTimerEndOfProgramme = "Ende der Sendung"
+        iptvRecentChannels = "Letzte Sender"
+        iptvPlayerOptions = "Player-Optionen"
+        iptvTvGuideEpg = "TV-Programm (EPG)"
+        iptvDisplayMode = "Anzeigemodus: %s"
+        iptvSettingsHeader = "IPTV-Einstellungen"
+        iptvGroupOptions = "Gruppenoptionen"
+        requestsNoIssues = "Keine gemeldeten Probleme."
+        profileNoParentPinWarning =
+            "Kein Elternprofil hat eine PIN, daher kann jeder diese Beschränkungen ausschalten. " +
+            "Lege für ein Elternprofil eine PIN fest, um sie zu sperren."
     }
 }

@@ -54,6 +54,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.iptv.IptvPlayable
 import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.tvClickable
@@ -96,7 +97,12 @@ internal fun RecentChannelsBar(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.History, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text("RECENT CHANNELS", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = AppStrings.current.iptvRecentChannels.uppercase(),
+                color = colors.accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
             Spacer(Modifier.weight(1f))
             LiveClock(fontSize = 15.sp)
         }
@@ -179,7 +185,12 @@ internal fun PlayerOptionsDrawer(
             delay(50)
             runCatching { first.requestFocus() }
         }
-        Text("PLAYER OPTIONS", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = AppStrings.current.iptvPlayerOptions.uppercase(),
+            color = colors.accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
         Text(
             channelName,
             color = TiviPalette.textPrimary,
@@ -190,14 +201,14 @@ internal fun PlayerOptionsDrawer(
         )
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
         ActionButton(
-            label = "TV Guide (EPG)",
+            label = AppStrings.current.iptvTvGuideEpg,
             primary = false,
             icon = Icons.Filled.GridView,
             modifier = Modifier.fillMaxWidth().focusRequester(first),
             onClick = onOpenEpg
         )
         ActionButton(
-            label = "Display Mode: ${aspectMode.label}",
+            label = AppStrings.current.iptvDisplayMode.format(aspectMode.label),
             primary = false,
             icon = Icons.Filled.AspectRatio,
             modifier = Modifier.fillMaxWidth(),
@@ -219,7 +230,7 @@ internal fun PlayerOptionsDrawer(
         )
         if (hasRecents) {
             ActionButton(
-                label = "Recent Channels",
+                label = AppStrings.current.iptvRecentChannels,
                 primary = false,
                 icon = Icons.Filled.History,
                 modifier = Modifier.fillMaxWidth(),

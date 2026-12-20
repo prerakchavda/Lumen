@@ -1246,5 +1246,15 @@ internal val UI_STRINGS_ES: UiStrings by lazy {
         settingsNightModeAutoDesc =
             "Activa solo el modo nocturno (volumen uniforme, diálogos más claros) de %1\$s a %2\$s."
         sleepTimerEndOfProgramme = "Fin del programa"
+        iptvRecentChannels = "Canales recientes"
+        iptvPlayerOptions = "Opciones del reproductor"
+        iptvTvGuideEpg = "Guía de TV (EPG)"
+        iptvDisplayMode = "Modo de pantalla: %s"
+        iptvSettingsHeader = "Ajustes de IPTV"
+        iptvGroupOptions = "Opciones del grupo"
+        requestsNoIssues = "No hay problemas notificados."
+        profileNoParentPinWarning =
+            "Ningún perfil de adulto tiene PIN, así que cualquiera puede desactivar estos límites. " +
+            "Pon un PIN en el perfil de un adulto para bloquearlos."
     }
 }

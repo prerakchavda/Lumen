@@ -32,12 +32,15 @@ import com.seerflix.tv.core.player.DeviceCapabilityProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -58,6 +61,7 @@ import retrofit2.HttpException
 import java.io.File
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 import retrofit2.Response as RetrofitResponse
 
 /**
@@ -98,10 +102,7 @@ class SettingsViewModelTest {
     @After
     fun tearDown() {
         // Let background work of the screen wind down while the main dispatcher is still in place.
-        if (::viewModel.isInitialized) {
-            viewModel.viewModelScope.cancel()
-            runBlocking { viewModel.viewModelScope.coroutineContext.job.children.forEach { it.join() } }
-        }
+        if (::viewModel.isInitialized) runBlocking { closeScreen() }
         Dispatchers.resetMain()
     }
 
@@ -209,33 +210,38 @@ class SettingsViewModelTest {
     @Test
     fun `server settings open directly when no parent has a PIN`() = runBlocking {
         start(profile("kid", pin = KID_PIN, kidsMode = true), profile("teen"))
-        var opened = 0
+        val opened = CompletableDeferred<Unit>()
 
-        viewModel.requestServerAccess { opened++ }
+        viewModel.requestServerAccess { opened.complete(Unit) }
 
-        assertEquals(1, opened)
+        awaitSignal(opened)
         assertNull(viewModel.uiState.value.serverPinInput)
     }
 
     @Test
     fun `server settings open directly for a parent who is already signed in`() = runBlocking {
         start(profile("teen"), profile("parent", pin = PARENT_PIN))
-        var opened = 0
+        val opened = CompletableDeferred<Unit>()
 
-        viewModel.requestServerAccess { opened++ }
+        viewModel.requestServerAccess { opened.complete(Unit) }
 
-        assertEquals(1, opened)
+        awaitSignal(opened)
         assertNull(viewModel.uiState.value.serverPinInput)
     }
 
     @Test
-    fun `server settings asked for before the profiles are read still wait for the parent's PIN`() = runBlocking {
-        start(profile("parent", pin = PARENT_PIN), profile("teen"), awaitLoaded = false)
+    fun `server settings asked for before the profiles are read still wait for the parent's PIN`() = onPausedMain {
+        store(profile("parent", pin = PARENT_PIN), profile("teen"))
+        open()
         var opened = 0
 
+        // Nothing the screen queued on the main thread has run yet, so no profile has been read.
         viewModel.requestServerAccess { opened++ }
+        viewModel.requestServerAccess { opened++ }
+        assertEquals(0, opened)
+        assertNull(viewModel.uiState.value.serverPinInput)
 
-        awaitState { it.serverPinInput == "" }
+        viewModel.uiState.first { it.serverPinInput == "" }
         assertEquals(0, opened)
     }
 
@@ -245,7 +251,7 @@ class SettingsViewModelTest {
         val opened = CompletableDeferred<Unit>()
 
         viewModel.requestServerAccess { opened.complete(Unit) }
-        assertEquals("", viewModel.uiState.value.serverPinInput)
+        awaitState { it.serverPinInput == "" }
         assertFalse(opened.isCompleted)
 
         // A Kids profile's own PIN is not a parent PIN.
@@ -296,6 +302,7 @@ class SettingsViewModelTest {
         start(profile("parent", pin = PARENT_PIN), profile("teen"))
         var abandoned = 0
         viewModel.requestServerAccess { abandoned++ }
+        awaitState { it.serverPinInput == "" }
 
         "48".forEach { viewModel.appendServerPinDigit(it.toString()) }
         assertEquals("48", viewModel.uiState.value.serverPinInput)
@@ -478,7 +485,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `Trakt sign-in shows a code, can be cancelled and reports a failed start`() = runBlocking {
+    fun `Trakt sign-in shows a code, pressing again hides it, and a failed start is reported`() = runBlocking {
         trakt["deviceCode"] = { TraktDeviceCodeDto(deviceCode = "device-code", userCode = "ABCD1234") }
         start(profile("alex"))
         awaitState { it.traktAvailable }
@@ -486,8 +493,6 @@ class SettingsViewModelTest {
         viewModel.onTraktPressed()
         assertEquals("ABCD1234", awaitState { it.traktCode != null }.traktCode?.userCode)
 
-        // Pressing again while the code is shown cancels the sign-in (no token request was made:
-        // the fake fails on any call other than the one above, which would surface as a message).
         viewModel.onTraktPressed()
         assertNull(viewModel.uiState.value.traktCode)
         assertNull(viewModel.uiState.value.traktMessage)
@@ -498,6 +503,58 @@ class SettingsViewModelTest {
         val failed = awaitState { it.traktMessage != null }
         assertEquals(strings.settingsTraktFailed.format("HTTP 503"), failed.traktMessage)
         assertNull(failed.traktCode)
+    }
+
+    @Test
+    fun `a cancelled Trakt sign-in never asks Trakt for a token`() = onPausedMain {
+        val code = TraktDeviceCodeDto(deviceCode = "device-code", userCode = "ABCD1234")
+        val tokenRequests = AtomicInteger()
+        trakt["deviceCode"] = { code }
+        trakt["deviceToken"] = {
+            tokenRequests.incrementAndGet()
+            RetrofitResponse.success(TraktTokenDto(accessToken = "test-access"))
+        }
+        store(profile("alex"))
+        open()
+        viewModel.uiState.first { it.traktAvailable }
+
+        viewModel.onTraktPressed()
+        viewModel.uiState.first { it.traktCode != null }
+        viewModel.onTraktPressed()
+        // Well past every moment the sign-in would have asked Trakt whether the code was approved.
+        testScheduler.advanceTimeBy(code.expiresIn * MS_PER_SECOND)
+        testScheduler.runCurrent()
+
+        assertEquals(0, tokenRequests.get())
+        assertNull(viewModel.uiState.value.traktCode)
+        assertNull(viewModel.uiState.value.traktMessage)
+        assertFalse(viewModel.uiState.value.traktConnected)
+    }
+
+    @Test
+    fun `an approved Trakt code connects the profile at the first poll`() = onPausedMain {
+        val alex = profile("alex")
+        val code = TraktDeviceCodeDto(deviceCode = "device-code", userCode = "ABCD1234")
+        val tokenRequests = AtomicInteger()
+        trakt["deviceCode"] = { code }
+        trakt["deviceToken"] = {
+            tokenRequests.incrementAndGet()
+            RetrofitResponse.success(TraktTokenDto(accessToken = "test-access"))
+        }
+        store(alex)
+        open()
+        viewModel.uiState.first { it.traktAvailable }
+
+        viewModel.onTraktPressed()
+        viewModel.uiState.first { it.traktCode != null }
+        // Trakt is not asked before its polling interval has passed.
+        testScheduler.advanceTimeBy(code.interval * MS_PER_SECOND - 1)
+        assertEquals(0, tokenRequests.get())
+
+        val state = viewModel.uiState.first { it.traktConnected }
+        assertEquals(1, tokenRequests.get())
+        assertNull(state.traktCode)
+        assertEquals("test-access", prefs.getTraktToken(alex.jellyfinUserId)?.accessToken)
     }
 
     @Test
@@ -515,8 +572,18 @@ class SettingsViewModelTest {
     }
 
     /** Stores [profiles] (the last one ends up signed in) and opens Settings. */
-    private suspend fun start(vararg profiles: UserProfile, awaitLoaded: Boolean = true) {
+    private suspend fun start(vararg profiles: UserProfile) {
+        store(*profiles)
+        open()
+        val active = profiles.lastOrNull()
+        if (active != null) awaitState { it.profile?.id == active.id }
+    }
+
+    private suspend fun store(vararg profiles: UserProfile) {
         profiles.forEach { prefs.upsertAndActivateProfile(it) }
+    }
+
+    private fun open() {
         val servers = JellyfinServers(prefs, unusedApi(), { unusedApi() })
         val traktAccount = TraktAccount(
             api = fakeApi<TraktApi>(trakt),
@@ -540,21 +607,27 @@ class SettingsViewModelTest {
             appUpdateChecker = AppUpdateChecker(gitHub(), json),
             appUpdateInstaller = AppUpdateInstaller(context, OkHttpClient())
         )
-        if (!awaitLoaded) return
-        val active = profiles.lastOrNull()
-        if (active != null) awaitState { it.profile?.id == active.id }
-        awaitProfilesLoaded(prefs.profilesFlow.first().size)
     }
 
     /**
-     * The PIN gate reads the view model's private profile list, which is loaded in the background
-     * and is not part of the UI state, so this is the only way to know it has arrived.
+     * Runs [test] with a main thread that only moves when the test waits and whose clock is
+     * virtual: nothing the screen starts runs until the test suspends, and a delay takes no real
+     * time. Waiting inside must not use a timeout, which would run on that same virtual clock.
      */
-    private suspend fun awaitProfilesLoaded(count: Int) {
-        val field = SettingsViewModel::class.java.getDeclaredField("profiles").apply { isAccessible = true }
-        withTimeout(TIMEOUT_MS) {
-            while ((field.get(viewModel) as List<*>?)?.size != count) delay(POLL_MS)
+    private fun onPausedMain(test: suspend TestScope.() -> Unit) {
+        Dispatchers.setMain(StandardTestDispatcher())
+        runTest(timeout = TIMEOUT_MS.milliseconds) {
+            try {
+                test()
+            } finally {
+                // Only this test's scheduler can run the screen's coroutines to their end.
+                if (::viewModel.isInitialized) closeScreen()
+            }
         }
+    }
+
+    private suspend fun closeScreen() {
+        viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
     }
 
     /**
