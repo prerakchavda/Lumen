@@ -9,7 +9,11 @@ import com.seerflix.tv.core.network.SeerrApi
 import com.seerflix.tv.core.network.SeerrStatusDto
 import com.seerflix.tv.core.network.SeerrUserDto
 import com.seerflix.tv.core.network.SessionPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -186,6 +190,42 @@ class AuthRepositoryTest {
         repository.removeProfile("a")
         assertEquals(listOf("b"), prefs.profilesFlow.first().map { it.id })
     }
+
+    @Test
+    fun `a failed or cancelled test keeps the certificates of the working servers`() = runBlocking {
+        jellyfin["getPublicSystemInfo"] = { JellyfinPublicSystemInfo() }
+        connect(JELLYFIN_URL).getOrThrow()
+        assertTrue(prefs.acceptsSelfSignedCertificate("192.168.1.50", "home-cert"))
+
+        // Same address, but the test fails, having met another certificate on the way.
+        jellyfin["getPublicSystemInfo"] = {
+            prefs.acceptsSelfSignedCertificate("192.168.1.50", "impostor")
+            error("timeout")
+        }
+        assertTrue(connect(JELLYFIN_URL).isFailure)
+        assertFalse(prefs.acceptsSelfSignedCertificate("192.168.1.50", "impostor"))
+        assertTrue(prefs.acceptsSelfSignedCertificate("192.168.1.50", "home-cert"))
+
+        // Backing out while a test is running.
+        val testing = CompletableDeferred<Unit>()
+        jellyfin["getPublicSystemInfo"] = {
+            testing.complete(Unit)
+            Thread.sleep(100)
+            throw kotlinx.coroutines.CancellationException("Back")
+        }
+        val job = launch { connect(JELLYFIN_URL) }
+        testing.await()
+        job.cancelAndJoin()
+        assertFalse(prefs.acceptsSelfSignedCertificate("192.168.1.50", "impostor"))
+
+        // A test that succeeds does accept the server's new certificate.
+        jellyfin["getPublicSystemInfo"] = { JellyfinPublicSystemInfo() }
+        connect(JELLYFIN_URL).getOrThrow()
+        assertTrue(prefs.acceptsSelfSignedCertificate("192.168.1.50", "renewed-cert"))
+    }
+
+    private suspend fun connect(url: String) =
+        repository.testAndSaveServers(jellyfinUrl = url, seerrUrl = "", trustSelfSignedCerts = true)
 
     private suspend fun configureServers() {
         prefs.saveServerUrls(jellyfinUrl = JELLYFIN_URL, seerrUrl = SEERR_URL, seerrApiKey = "key")

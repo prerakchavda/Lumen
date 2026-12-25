@@ -109,6 +109,9 @@ class JellyfinSocketClient @Inject constructor(
     @Volatile private var wanted = false
 
     @Volatile private var connectedToken: String? = null
+
+    /** The configured server the socket was opened for. */
+    private var connectedServer: List<String> = emptyList()
     private var reconnectJob: Job? = null
     private var keepAliveJob: Job? = null
     private var capabilitiesJob: Job? = null
@@ -120,9 +123,10 @@ class JellyfinSocketClient @Inject constructor(
     fun start() {
         wanted = true
         val token = prefs.cachedToken
-        if (token.isNullOrBlank() || prefs.jellyfinUrlCandidates.isEmpty()) return
-        if (socket != null && connectedToken == token) return
+        if (socket != null && connectedToken == token && connectedServer == configuredServer) return
+        // Also drops a retry still waiting out its back-off: the attempt made here replaces it.
         closeSocket()
+        if (token.isNullOrBlank() || prefs.jellyfinUrlCandidates.isEmpty()) return
         connect(token)
     }
 
@@ -130,7 +134,6 @@ class JellyfinSocketClient @Inject constructor(
     @Synchronized
     fun stop() {
         wanted = false
-        reconnectJob?.cancel()
         closeSocket()
     }
 
@@ -142,7 +145,14 @@ class JellyfinSocketClient @Inject constructor(
         socket?.send(JsonObject(payload).toString())
     }
 
+    /** The saved addresses, not the one that last answered: moving between LAN and remote is no change. */
+    private val configuredServer: List<String>
+        get() = listOf(prefs.cachedJellyfinLocalUrl, prefs.cachedJellyfinUrl)
+
     private fun closeSocket() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        attempt = 0
         keepAliveJob?.cancel()
         keepAliveJob = null
         capabilitiesJob?.cancel()
@@ -160,6 +170,7 @@ class JellyfinSocketClient @Inject constructor(
     private fun connect(token: String) {
         _state.value = SocketState.CONNECTING
         connectedToken = token
+        connectedServer = configuredServer
         // Placeholder host: the failover interceptor rewrites it to the reachable server URL
         // (keeping any base path such as /jellyfin) and the auth interceptor adds the token header.
         val url = "http://jellyfin.local/socket?deviceId=${prefs.cachedDeviceId}"

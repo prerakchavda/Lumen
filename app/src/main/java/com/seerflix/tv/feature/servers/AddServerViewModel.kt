@@ -69,7 +69,8 @@ class AddServerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val authRepository: AuthRepository,
     private val accounts: ServerAccountRepository,
-    private val discoveryClient: JellyfinDiscoveryClient
+    private val discoveryClient: JellyfinDiscoveryClient,
+    private val companionServer: SetupCompanionServer
 ) : ViewModel() {
 
     private val reSignInServerId: String? =
@@ -78,7 +79,6 @@ class AddServerViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AddServerUiState())
     val uiState: StateFlow<AddServerUiState> = _uiState.asStateFlow()
 
-    private val companionServer = SetupCompanionServer()
     private var quickConnectJob: Job? = null
 
     init {
@@ -117,7 +117,9 @@ class AddServerViewModel @Inject constructor(
                     localUrl = if (submitted.jellyfinUrl.isBlank()) "" else submitted.jellyfinLocalUrl,
                     trustSelfSignedCerts = submitted.trustSelfSigned,
                     errorMessage = null,
-                    companionUpdateCount = it.companionUpdateCount + 1
+                    companionUpdateCount = it.companionUpdateCount + 1,
+                    // The form just sent is spent: show the code of the one that took its place.
+                    companionUrl = companionServer.companionUrl
                 )
             }
         }
@@ -215,13 +217,17 @@ class AddServerViewModel @Inject constructor(
                 it.copy(isBusy = false, step = AddServerStep.QUICK_CONNECT, quickConnectCode = quickConnect.code)
             }
             val deadline = System.currentTimeMillis() + QUICK_CONNECT_WINDOW_MS
-            while (isActive && System.currentTimeMillis() < deadline) {
+            // Expired / invalid secrets and an unreachable server fail on every poll: stop instead of
+            // asking every 2.5 s until the window closes.
+            var consecutiveFailures = 0
+            while (isActive && System.currentTimeMillis() < deadline && consecutiveFailures < MAX_POLL_FAILURES) {
                 delay(QUICK_CONNECT_POLL_MS)
-                val approved = accounts.completeQuickConnect(server, quickConnect.secret).getOrDefault(false)
-                if (approved) {
+                val poll = accounts.completeQuickConnect(server, quickConnect.secret)
+                if (poll.getOrDefault(false)) {
                     finishSignIn()
                     return@launch
                 }
+                consecutiveFailures = if (poll.isFailure) consecutiveFailures + 1 else 0
             }
             _uiState.update {
                 it.copy(step = AddServerStep.SIGN_IN, quickConnectCode = null, errorMessage = "quickconnect_expired")
@@ -287,5 +293,6 @@ class AddServerViewModel @Inject constructor(
     private companion object {
         const val QUICK_CONNECT_POLL_MS = 2_500L
         const val QUICK_CONNECT_WINDOW_MS = 5 * 60 * 1000L
+        const val MAX_POLL_FAILURES = 6
     }
 }

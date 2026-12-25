@@ -43,6 +43,8 @@ class AuthRepository @Inject constructor(
         // tested. If the test fails, put back the previous working config so backing out of
         // Settings doesn't leave the app pointed at a broken server.
         val previous = prefs.serverConfigFlow.first()
+        // Saving forgets the certificates of the servers being tried; a failed test puts them back.
+        val previousPins = prefs.selfSignedPins()
         var result: Result<Pair<String, String>>? = null
         try {
             result = testAndSaveServersInternal(
@@ -66,14 +68,9 @@ class AuthRepository @Inject constructor(
             // profile picker against an unreachable server.
             if (result?.isSuccess != true) {
                 withContext(NonCancellable) {
-                    prefs.saveServerUrls(
-                        jellyfinUrl = previous.jellyfinUrl,
-                        seerrUrl = previous.seerrUrl,
-                        jellyfinLocalUrl = previous.jellyfinLocalUrl,
-                        seerrLocalUrl = previous.seerrLocalUrl,
-                        trustSelfSignedCerts = previous.trustSelfSignedCerts,
-                        seerrApiKey = previous.seerrApiKey
-                    )
+                    // Best effort: a failure here (disk, Keystore) must not replace the test's own
+                    // result, and the previous servers are back in memory either way.
+                    runCatching { prefs.restoreServerConfig(previous, previousPins) }
                 }
             }
         }

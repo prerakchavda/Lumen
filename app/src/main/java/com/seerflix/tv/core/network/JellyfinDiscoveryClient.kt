@@ -21,9 +21,13 @@ private data class JellyfinDiscoveryPayload(
 )
 
 @Singleton
-class JellyfinDiscoveryClient @Inject constructor(
-    private val json: Json
+class JellyfinDiscoveryClient internal constructor(
+    private val json: Json,
+    private val broadcastAddress: String
 ) {
+    @Inject
+    constructor(json: Json) : this(json, "255.255.255.255")
+
     suspend fun discoverServers(timeoutMs: Int = 2_000): List<DiscoveredServer> = withContext(Dispatchers.IO) {
         val results = linkedMapOf<String, DiscoveredServer>()
         val probeBytes = DISCOVERY_MESSAGE.toByteArray(Charsets.UTF_8)
@@ -32,7 +36,7 @@ class JellyfinDiscoveryClient @Inject constructor(
             DatagramSocket().use { socket ->
                 socket.broadcast = true
                 socket.soTimeout = 600
-                val broadcastAddr = InetAddress.getByName("255.255.255.255")
+                val broadcastAddr = InetAddress.getByName(broadcastAddress)
                 val packet = DatagramPacket(probeBytes, probeBytes.size, broadcastAddr, DISCOVERY_PORT)
                 socket.send(packet)
 

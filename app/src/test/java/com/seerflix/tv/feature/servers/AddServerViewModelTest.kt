@@ -19,6 +19,7 @@ import com.seerflix.tv.core.network.JellyfinServers
 import com.seerflix.tv.core.network.JellyfinUserDto
 import com.seerflix.tv.core.network.SeerrApi
 import com.seerflix.tv.core.network.SessionPreferences
+import com.seerflix.tv.core.network.SetupCompanionServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -34,9 +35,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +45,8 @@ import org.junit.rules.TemporaryFolder
 import retrofit2.HttpException
 import retrofit2.Response
 import java.lang.reflect.Proxy
+import java.net.HttpURLConnection
+import java.net.URI
 
 /**
  * Adding a friend's server: the address has to answer as a Jellyfin server that is not the home
@@ -135,9 +138,7 @@ class AddServerViewModelTest {
     @Test
     fun `reaching sign-in takes the phone form off the screen`() = runBlocking {
         startAtAddress()
-        // The ViewModel creates the phone form's server itself and it listens on the machine's
-        // LAN address; on a machine without one there is no form to take away.
-        assumeTrue("no LAN address to offer the phone form on", viewModel.uiState.value.companionUrl != null)
+        assertNotNull(viewModel.uiState.value.companionUrl)
         viewModel.updateRemoteUrl("friend2.example.org:8096")
 
         viewModel.testAddress()
@@ -337,6 +338,50 @@ class AddServerViewModelTest {
     }
 
     @Test
+    fun `Quick Connect gives up after repeated failures, not after a single one`() = runBlocking {
+        var polls = 0
+        friend["initiateQuickConnect"] = { JellyfinQuickConnectState(secret = QC_SECRET, code = QC_CODE) }
+        friend["checkQuickConnect"] = {
+            polls++
+            // One answer in between starts the count again.
+            if (polls != 3) throw httpError(HTTP_BAD_GATEWAY)
+            JellyfinQuickConnectState(secret = QC_SECRET, code = QC_CODE)
+        }
+        start()
+        viewModel.startQuickConnect()
+        awaitState { it.step == AddServerStep.QUICK_CONNECT }
+
+        repeat(8) { advancePoll() }
+        assertEquals(AddServerStep.QUICK_CONNECT, viewModel.uiState.value.step)
+
+        repeat(5) { advancePoll() }
+        val state = viewModel.uiState.value
+        assertEquals(9, polls)
+        assertEquals(AddServerStep.SIGN_IN, state.step)
+        assertEquals("quickconnect_expired", state.errorMessage)
+        assertNull(state.quickConnectCode)
+    }
+
+    @Test
+    fun `an address sent from a phone replaces the spent QR code`() = runBlocking {
+        startAtAddress()
+        val shown = viewModel.uiState.value.companionUrl!!
+
+        val sent = (URI("${shown}save").toURL().openConnection() as HttpURLConnection).run {
+            doOutput = true
+            outputStream.use { it.write("jellyfinUrl=http%3A%2F%2Ffriend2".toByteArray()) }
+            responseCode
+        }
+
+        assertEquals(200, sent)
+        val state = awaitState { it.companionUpdateCount == 1 }
+        assertEquals("http://friend2", state.remoteUrl)
+        assertNotEquals(shown, state.companionUrl)
+        val fresh = URI(state.companionUrl!!).toURL().openConnection() as HttpURLConnection
+        assertEquals(200, fresh.responseCode)
+    }
+
+    @Test
     fun `leaving Quick Connect returns to the password form and stops polling`() = runBlocking {
         var polls = 0
         friend["initiateQuickConnect"] = { JellyfinQuickConnectState(secret = QC_SECRET, code = QC_CODE) }
@@ -412,7 +457,8 @@ class AddServerViewModelTest {
             SavedStateHandle(mapOf("serverId" to FRIEND_ID)),
             AuthRepository(prefs, homeApi, seerr),
             ServerAccountRepository(prefs, servers, catalog),
-            JellyfinDiscoveryClient(json)
+            JellyfinDiscoveryClient(json, broadcastAddress = "127.0.0.1"),
+            SetupCompanionServer { "127.0.0.1" }
         )
         awaitState { it.step == AddServerStep.SIGN_IN }
     }

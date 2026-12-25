@@ -120,7 +120,6 @@
     <ID>CognitiveComplexMethod:SearchScreen.kt$@Composable fun SearchContent( state: SearchUiState, onBack: () -&gt; Unit, onQueryChange: (String) -&gt; Unit, onVoiceSearch: () -&gt; Unit, onSelectGenre: (GenreFilterOption) -&gt; Unit, onSelectPerson: (PersonSearchResult) -&gt; Unit, onClearFilter: () -&gt; Unit, onOpenDetails: (UnifiedMediaItem) -&gt; Unit, onSource: (SourceHit) -&gt; Unit = {}, onRecentSearch: (String) -&gt; Unit = {}, onClearRecentSearches: () -&gt; Unit = {}, voiceSearchAvailable: Boolean = true, onSelectMediaFilter: (SearchMediaFilter) -&gt; Unit = {}, onSelectAvailabilityFilter: (SearchAvailabilityFilter) -&gt; Unit = {} )</ID>
     <ID>CognitiveComplexMethod:SeerrRequestRepository.kt$SeerrRequestRepository$suspend fun loadRequestsHub( onlyRequestIds: Set&lt;Int&gt;? = null, take: Int = 50, skip: Int = 0 ): Result&lt;List&lt;MediaRequestSummary&gt;&gt;</ID>
     <ID>CognitiveComplexMethod:SeerrRequestRepository.kt$SeerrRequestRepository$suspend fun loadSeerrIssues( take: Int = 50, skip: Int = 0 ): Result&lt;List&lt;SeerrIssueSummary&gt;&gt;</ID>
-    <ID>CognitiveComplexMethod:SessionPreferences.kt$SessionPreferences$suspend fun upsertAndActivateProfile(profile: UserProfile): UserProfile</ID>
     <ID>CognitiveComplexMethod:SettingsScreen.kt$@Composable fun SettingsScreen( onBack: () -&gt; Unit, onOpenServerSettings: () -&gt; Unit, onAddServer: () -&gt; Unit = {}, onSignInToServer: (serverId: String) -&gt; Unit = {}, viewModel: SettingsViewModel = hiltViewModel() )</ID>
     <ID>CognitiveComplexMethod:SetupCompanionServer.kt$SetupCompanionServer$private fun readHttpRequest(input: BufferedInputStream): ParsedHttpRequest?</ID>
     <ID>CognitiveComplexMethod:SetupScreen.kt$@Composable fun SetupContent( state: SetupUiState, onJellyfinUrlChange: (String) -&gt; Unit, onJellyfinLocalUrlChange: (String) -&gt; Unit = {}, onSeerrUrlChange: (String) -&gt; Unit, onSeerrLocalUrlChange: (String) -&gt; Unit = {}, onSeerrApiKeyChange: (String) -&gt; Unit = {}, onToggleJellyfinOnly: () -&gt; Unit = {}, onToggleSelfSigned: () -&gt; Unit = {}, onScanNetwork: () -&gt; Unit = {}, onSelectDiscovered: (DiscoveredServer) -&gt; Unit = {}, onConnectClick: () -&gt; Unit )</ID>
@@ -156,7 +155,6 @@
     <ID>ComplexCondition:MainActivity.kt$navController.currentDestination?.route == Routes.HOME &amp;&amp; ownerId != null &amp;&amp; authRepository.activeProfileFlow.first() ?.takeUnless { it.isRestricted }?.id == ownerId &amp;&amp; iptvRepository.currentAccount() != null</ID>
     <ID>ComplexCondition:MediaModels.kt$TrickplayInfo$intervalMs &lt;= 0 || tileWidth &lt;= 0 || tileHeight &lt;= 0 || width &lt;= 0 || height &lt;= 0</ID>
     <ID>ComplexCondition:MultiviewViewModel.kt$MultiviewViewModel$session != null &amp;&amp; session.isDirectLive &amp;&amp; !everStarted &amp;&amp; directFallbackDone.add(slotId)</ID>
-    <ID>ComplexCondition:NetworkModule.kt$a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255</ID>
     <ID>ComplexCondition:PlayerReportingCoordinator.kt$PlayerReportingCoordinator$session.isTrailer || session.isCinemaIntro || state.isLoading || state.errorMessage != null</ID>
     <ID>ComplexCondition:PlayerScreen.kt$&lt;no name provided&gt;$!activeSession.isHls &amp;&amp; audioGroups.isNotEmpty() &amp;&amp; audioGroups.none { it.isSelected } &amp;&amp; audioGroups.none { g -&gt; (0 until g.length).any { g.isTrackSupported(it) } }</ID>
     <ID>ComplexCondition:PlayerScreen.kt$&lt;no name provided&gt;$activeSession.isHls &amp;&amp; describedTrackIndex != null &amp;&amp; audioDescriptionAppliedForItem != activeSession.itemId &amp;&amp; describedTrackIndex != (state.selectedAudioStreamIndex ?: activeSession.activeAudioStreamIndex)</ID>
@@ -254,7 +252,6 @@
     <ID>LargeClass:JellyfinPlaybackManager.kt$JellyfinPlaybackManager</ID>
     <ID>LargeClass:PlayerViewModel.kt$PlayerViewModel : ViewModel</ID>
     <ID>LargeClass:ScreenshotGeneratorTest.kt$ScreenshotGeneratorTest</ID>
-    <ID>LargeClass:SessionPreferences.kt$SessionPreferences</ID>
     <ID>LargeClass:UiFeatureStrings.kt$UiFeatureStrings</ID>
     <ID>LargeClass:UiStrings.kt$UiStrings : UiFeatureStrings</ID>
     <ID>LargeClass:UnifiedCatalogRepository.kt$UnifiedCatalogRepository</ID>
@@ -345,7 +342,6 @@
     <ID>LongMethod:ScreenshotGeneratorTest.kt$ScreenshotGeneratorTest$private fun sampleLiveTvState(): HomeUiState</ID>
     <ID>LongMethod:SearchScreen.kt$@Composable fun SearchContent( state: SearchUiState, onBack: () -&gt; Unit, onQueryChange: (String) -&gt; Unit, onVoiceSearch: () -&gt; Unit, onSelectGenre: (GenreFilterOption) -&gt; Unit, onSelectPerson: (PersonSearchResult) -&gt; Unit, onClearFilter: () -&gt; Unit, onOpenDetails: (UnifiedMediaItem) -&gt; Unit, onSource: (SourceHit) -&gt; Unit = {}, onRecentSearch: (String) -&gt; Unit = {}, onClearRecentSearches: () -&gt; Unit = {}, voiceSearchAvailable: Boolean = true, onSelectMediaFilter: (SearchMediaFilter) -&gt; Unit = {}, onSelectAvailabilityFilter: (SearchAvailabilityFilter) -&gt; Unit = {} )</ID>
     <ID>LongMethod:SeerrRequestRepository.kt$SeerrRequestRepository$suspend fun loadRequestsHub( onlyRequestIds: Set&lt;Int&gt;? = null, take: Int = 50, skip: Int = 0 ): Result&lt;List&lt;MediaRequestSummary&gt;&gt;</ID>
-    <ID>LongMethod:SessionPreferences.kt$SessionPreferences$suspend fun upsertAndActivateProfile(profile: UserProfile): UserProfile</ID>
     <ID>LongMethod:SettingsScreen.kt$@Composable fun SettingsScreen( onBack: () -&gt; Unit, onOpenServerSettings: () -&gt; Unit, onAddServer: () -&gt; Unit = {}, onSignInToServer: (serverId: String) -&gt; Unit = {}, viewModel: SettingsViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:SetupScreen.kt$@Composable fun SetupContent( state: SetupUiState, onJellyfinUrlChange: (String) -&gt; Unit, onJellyfinLocalUrlChange: (String) -&gt; Unit = {}, onSeerrUrlChange: (String) -&gt; Unit, onSeerrLocalUrlChange: (String) -&gt; Unit = {}, onSeerrApiKeyChange: (String) -&gt; Unit = {}, onToggleJellyfinOnly: () -&gt; Unit = {}, onToggleSelfSigned: () -&gt; Unit = {}, onScanNetwork: () -&gt; Unit = {}, onSelectDiscovered: (DiscoveredServer) -&gt; Unit = {}, onConnectClick: () -&gt; Unit )</ID>
     <ID>LongMethod:StartupSplashScreen.kt$@OptIn(ExperimentalComposeUiApi::class) @Composable fun StartupSplashScreen( modifier: Modifier = Modifier )</ID>
@@ -478,7 +474,6 @@
     <ID>LongParameterList:MultiviewScreen.kt$( slot: MultiviewSlot, channel: LiveTvChannel?, liveScores: Map&lt;String, com.seerflix.tv.core.data.LiveGame&gt; = emptyMap(), nowMs: Long, hasAudio: Boolean, focusedForPreview: Boolean = false, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onStarted: () -&gt; Unit, onFailed: (everStarted: Boolean) -&gt; Unit, onFocused: () -&gt; Unit, onClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:MultiviewScreen.kt$( state: MultiviewUiState, nowMs: Long, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onBack: () -&gt; Unit, onWatchFullScreen: (String) -&gt; Unit, onStarted: (Long) -&gt; Unit, onFailed: (Long, Boolean) -&gt; Unit, onOpenPicker: (Long?) -&gt; Unit, onClosePicker: () -&gt; Unit, onPickChannel: (String) -&gt; Unit, onRetry: (Long) -&gt; Unit, onRemove: (Long) -&gt; Unit, initialFocusedSlotId: Long? = null )</ID>
     <ID>LongParameterList:MultiviewViewModel.kt$MultiviewViewModel$( savedStateHandle: SavedStateHandle, private val authRepository: AuthRepository, private val playbackManager: JellyfinPlaybackManager, private val catalogRepository: UnifiedCatalogRepository, private val prefs: SessionPreferences, @PlayerClient val mediaHttpClient: OkHttpClient, private val liveScoresRepository: com.seerflix.tv.core.data.LiveScoresRepository )</ID>
-    <ID>LongParameterList:NetworkModule.kt$( marker: String?, hasApiKey: Boolean, seerrUserId: Int?, profileRestricted: Boolean, profileIsAdmin: Boolean = false, isWrite: Boolean = false )</ID>
     <ID>LongParameterList:PlayerChapters.kt$( chapter: ChapterMarker, trickplayInfo: TrickplayInfo?, trickplayLoader: TrickplayThumbnailLoader, selected: Boolean, onClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:PlayerChapters.kt$( chapters: List&lt;ChapterMarker&gt;, trickplayInfo: TrickplayInfo?, trickplayLoader: TrickplayThumbnailLoader, positionMs: () -&gt; Long, onJumpToChapter: (ChapterMarker) -&gt; Unit, onClose: () -&gt; Unit )</ID>
     <ID>LongParameterList:PlayerControls.kt$( icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -&gt; Unit, modifier: Modifier = Modifier, showActiveDot: Boolean = false, onFocusChange: ((Boolean) -&gt; Unit)? = null )</ID>
@@ -833,17 +828,6 @@
     <ID>MagicNumber:MediaModels.kt$SeerrIssueType.SUBTITLE$3</ID>
     <ID>MagicNumber:MultiviewScreen.kt$5</ID>
     <ID>MagicNumber:MultiviewScreen.kt$5_000L</ID>
-    <ID>MagicNumber:NetworkModule.kt$10</ID>
-    <ID>MagicNumber:NetworkModule.kt$16</ID>
-    <ID>MagicNumber:NetworkModule.kt$168</ID>
-    <ID>MagicNumber:NetworkModule.kt$169</ID>
-    <ID>MagicNumber:NetworkModule.kt$172</ID>
-    <ID>MagicNumber:NetworkModule.kt$192</ID>
-    <ID>MagicNumber:NetworkModule.kt$254</ID>
-    <ID>MagicNumber:NetworkModule.kt$255</ID>
-    <ID>MagicNumber:NetworkModule.kt$3</ID>
-    <ID>MagicNumber:NetworkModule.kt$31</ID>
-    <ID>MagicNumber:NetworkModule.kt$4</ID>
     <ID>MagicNumber:NetworkModule.kt$NetworkModule$10</ID>
     <ID>MagicNumber:NetworkModule.kt$NetworkModule$16</ID>
     <ID>MagicNumber:NetworkModule.kt$NetworkModule$20</ID>
@@ -925,7 +909,6 @@
     <ID>MagicNumber:SeasonalCatalogEngine.kt$SeasonalCatalogEngine$451</ID>
     <ID>MagicNumber:SeasonalCatalogEngine.kt$SeasonalCatalogEngine$7</ID>
     <ID>MagicNumber:SeasonalCatalogEngine.kt$SeasonalCatalogEngine$8</ID>
-    <ID>MagicNumber:SecretCipher.kt$SecretCipher$256</ID>
     <ID>MagicNumber:SeerflixApp.kt$SeerflixApp$0.22</ID>
     <ID>MagicNumber:SeerflixApp.kt$SeerflixApp$1024</ID>
     <ID>MagicNumber:SeerflixApp.kt$SeerflixApp$4</ID>
@@ -954,13 +937,6 @@
     <ID>MagicNumber:ServerConfig.kt$UserProfile.Companion$60</ID>
     <ID>MagicNumber:ServerStatusOverlay.kt$50</ID>
     <ID>MagicNumber:ServerStatusOverlay.kt$ServerStatusViewModel$5_000L</ID>
-    <ID>MagicNumber:SessionPreferences.kt$SessionPreferences$10</ID>
-    <ID>MagicNumber:SessionPreferences.kt$SessionPreferences$512</ID>
-    <ID>MagicNumber:SessionPreferences.kt$SessionPreferences.Companion$16</ID>
-    <ID>MagicNumber:SessionPreferences.kt$SessionPreferences.Companion$1_000</ID>
-    <ID>MagicNumber:SessionPreferences.kt$SessionPreferences.Companion$1_000_000</ID>
-    <ID>MagicNumber:SessionPreferences.kt$SessionPreferences.Companion$3</ID>
-    <ID>MagicNumber:SessionPreferences.kt$SessionPreferences.Companion$4</ID>
     <ID>MagicNumber:SettingsScreen.kt$0.05f</ID>
     <ID>MagicNumber:SettingsScreen.kt$0.3f</ID>
     <ID>MagicNumber:SettingsScreen.kt$0.6f</ID>
@@ -1046,7 +1022,6 @@
     <ID>MagicNumber:YouTubeTrailerResolver.kt$YouTubeTrailerResolver$15</ID>
     <ID>MagicNumber:YouTubeTrailerResolver.kt$YouTubeTrailerResolver$40</ID>
     <ID>MagicNumber:YouTubeTrailerResolver.kt$YouTubeTrailerResolver$480</ID>
-    <ID>NestedBlockDepth:AppUpdateInstaller.kt$AppUpdateInstaller.Companion$internal suspend fun downloadApkToFile( client: OkHttpClient, rawUrl: String, targetDir: File, version: String, expectedSha256: String? = null, onProgress: (bytesRead: Long, totalBytes: Long) -&gt; Unit = { _, _ -&gt; } ): File</ID>
     <ID>NestedBlockDepth:AssSubtitleSupport.kt$AssCueIndex$fun activeAt(positionMs: Long): List&lt;AssCue&gt;</ID>
     <ID>NestedBlockDepth:DeviceCapabilities.kt$AndroidDeviceCapabilityProvider$@OptIn(UnstableApi::class) private fun detectMaxPcmChannels(caps: AudioCapabilities, hasSurroundPassthrough: Boolean): Int</ID>
     <ID>NestedBlockDepth:IptvPlayerScreen.kt$@OptIn(UnstableApi::class) private fun extractStreamTechInfo(tracks: Tracks, current: StreamTechInfo): StreamTechInfo</ID>
@@ -1145,9 +1120,6 @@
     <ID>ReturnCount:MainActivity.kt$private fun resolveDeepLinkRoute(intent: Intent?): String?</ID>
     <ID>ReturnCount:MediaCard.kt$@Composable fun AvailabilityBadge( item: UnifiedMediaItem, modifier: Modifier = Modifier, compact: Boolean = false )</ID>
     <ID>ReturnCount:MediaModels.kt$MediaRequestSummary$fun localizedStatusText(strings: UiStrings, today: LocalDate = LocalDate.now()): String</ID>
-    <ID>ReturnCount:NetworkModule.kt$SeerrSessionCookieJar$override fun loadForRequest(url: HttpUrl): List&lt;Cookie&gt;</ID>
-    <ID>ReturnCount:NetworkModule.kt$SeerrSessionCookieJar$override fun saveFromResponse(url: HttpUrl, cookies: List&lt;Cookie&gt;)</ID>
-    <ID>ReturnCount:NetworkModule.kt$internal fun isPrivateLanHost(host: String): Boolean</ID>
     <ID>ReturnCount:PlaybackQueueManager.kt$PlaybackQueueManager$@Synchronized fun replaceCurrentItemId(newId: String, expectedCurrentId: String? = null)</ID>
     <ID>ReturnCount:PlayerAssSubtitleCoordinator.kt$PlayerAssSubtitleCoordinator$fun autoLoadMatchingAssTrack(session: PlaybackSessionData, preferredLang: String?)</ID>
     <ID>ReturnCount:PlayerEpisodeDrawerCoordinator.kt$PlayerEpisodeDrawerCoordinator$private suspend fun loadPendingDrawer()</ID>
@@ -1176,18 +1148,8 @@
     <ID>ReturnCount:ProfilePickerViewModel.kt$ProfilePickerViewModel$fun submitPinChallenge(onSignedIn: () -&gt; Unit)</ID>
     <ID>ReturnCount:RequestReadyWorker.kt$RequestReadyWorker$override suspend fun doWork(): Result</ID>
     <ID>ReturnCount:SeasonalCatalogEngine.kt$SeasonalCatalogEngine$fun applyDailyFreshness( items: List&lt;UnifiedMediaItem&gt;, today: LocalDate, profileId: String, rowId: String, pinnedPrefix: Int = 3 ): List&lt;UnifiedMediaItem&gt;</ID>
-    <ID>ReturnCount:SecretCipher.kt$SecretCipher$fun decrypt(stored: String?): String</ID>
-    <ID>ReturnCount:SecretCipher.kt$SecretCipher$fun encrypt(plainText: String): String</ID>
-    <ID>ReturnCount:SecretCipher.kt$SecretCipher$private fun resolveKey(): SecretKey?</ID>
     <ID>ReturnCount:SeerflixSearchProvider.kt$SeerflixSearchProvider$override fun query( uri: Uri, projection: Array&lt;out String&gt;?, selection: String?, selectionArgs: Array&lt;out String&gt;?, sortOrder: String? ): Cursor</ID>
     <ID>ReturnCount:SeerrRequestRepository.kt$SeerrRequestRepository$suspend fun loadActiveDownloadCount(): Int</ID>
-    <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$fun urlCandidatesFor(serverId: String): List&lt;String&gt;</ID>
-    <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$suspend fun getSeenRequestIds(owner: String): Set&lt;Int&gt;?</ID>
-    <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$suspend fun getTaste(userId: String): com.seerflix.tv.core.data.TasteData</ID>
-    <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$suspend fun getTrackedPendingRequestIds(owner: String? = null): Set&lt;Int&gt;</ID>
-    <ID>ReturnCount:SessionPreferences.kt$SessionPreferences$suspend fun getTraktToken(userId: String): TraktTokenDto?</ID>
-    <ID>ReturnCount:SessionPreferences.kt$SessionPreferences.Companion$fun verifyPin(pinHash: String?, enteredPin: String): Boolean</ID>
-    <ID>ReturnCount:SessionPreferences.kt$SessionPreferences.Companion$private fun String.fromHexOrNull(): ByteArray?</ID>
     <ID>ReturnCount:SettingsViewModel.kt$SettingsViewModel$fun appendServerPinDigit(digit: String)</ID>
     <ID>ReturnCount:SettingsViewModel.kt$SettingsViewModel$fun startAppUpdate()</ID>
     <ID>ReturnCount:SetupCompanionServer.kt$SetupCompanionServer$fun start( currentValues: CompanionFormResult = CompanionFormResult(), jellyfinOnly: Boolean = false, onExpired: () -&gt; Unit = {}, onSubmitted: (CompanionFormResult) -&gt; Unit ): String?</ID>
@@ -1209,7 +1171,6 @@
     <ID>ReturnCount:TrickplayThumbnailLoader.kt$TrickplayThumbnailLoader$private fun fetchSheetAsync(url: String): Deferred&lt;ByteArray?&gt;</ID>
     <ID>ReturnCount:TrickplayThumbnailLoader.kt$TrickplayThumbnailLoader$suspend fun load(crop: TrickplayCrop): ImageBitmap?</ID>
     <ID>ReturnCount:TvChannelSyncManager.kt$TvChannelSyncManager$private fun findWatchNextRowId(internalProviderId: String): Long?</ID>
-    <ID>ReturnCount:TvChannelSyncManager.kt$TvChannelSyncManager$private fun getOrCreateSeerflixChannelId(): Long?</ID>
     <ID>ReturnCount:TvChannelSyncManager.kt$TvChannelSyncManager$private fun syncSeerflixChannel(items: List&lt;UnifiedMediaItem&gt;)</ID>
     <ID>ReturnCount:TvClickable.kt$TvKeyLongPressTracker$fun onKeyEvent( action: Int, keyCode: Int, repeatCount: Int, isLongPress: Boolean, isCanceled: Boolean, heldDurationMs: Long ): TvKeyAction</ID>
     <ID>ReturnCount:UnifiedCatalogRepository.kt$UnifiedCatalogRepository$private suspend fun markSeasonUnplayedOnOtherServers(userId: String, seasonId: String)</ID>

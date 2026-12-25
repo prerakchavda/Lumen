@@ -12,7 +12,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -53,6 +56,12 @@ class AppUpdateInstaller @Inject constructor(
     @ApplicationContext private val context: Context,
     @GeneralClient private val okHttpClient: OkHttpClient
 ) {
+    /**
+     * The automatic update check and the button in Settings can both download: they write the same
+     * `.part` file. The second one waits, and then finds the finished APK of the first.
+     */
+    private val downloadMutex = Mutex()
+
     private val updatesDir: File
         get() = File(context.cacheDir, UPDATES_SUBDIR)
 
@@ -74,22 +83,9 @@ class AppUpdateInstaller @Inject constructor(
         if (url.isBlank()) {
             throw IOException("Release does not include an APK asset.")
         }
-        val expectedSha256 = updateInfo.sha256Url?.trim()?.takeIf { it.isNotBlank() }?.let { shaUrl ->
-            fetchExpectedSha256(downloadClient, shaUrl)
+        downloadMutex.withLock {
+            downloadVerified(downloadClient, updateInfo, updatesDir, ::verifyApkMatchesInstalledApp, onProgress)
         }
-        val file = downloadApkToFile(
-            client = downloadClient,
-            rawUrl = url,
-            targetDir = updatesDir,
-            version = updateInfo.latestVersion,
-            expectedSha256 = expectedSha256,
-            onProgress = onProgress
-        )
-        if (!verifyApkMatchesInstalledApp(file)) {
-            runCatching { file.delete() }
-            throw IOException("Downloaded APK does not match Lumen's package or signing certificate.")
-        }
-        file
     }
 
     fun canRequestPackageInstalls(): Boolean {
@@ -117,17 +113,18 @@ class AppUpdateInstaller @Inject constructor(
     fun launchInstaller(apkPath: String): Boolean {
         val apkFile = File(apkPath)
         if (!hasZipApkMagic(apkFile) || !verifyApkMatchesInstalledApp(apkFile)) return false
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, APK_MIME_TYPE)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
         return runCatching {
+            // Throws for a file outside the paths the provider shares.
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, APK_MIME_TYPE)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             AppRelock.expectReturn()
             context.startActivity(intent)
             true
@@ -174,10 +171,14 @@ class AppUpdateInstaller @Inject constructor(
 
     /** Removes cached update APKs once the app is up to date (saves storage on 8 GB TV sticks). */
     fun cleanupCachedApks() {
-        val dir = updatesDir
-        if (!dir.isDirectory) return
-        dir.listFiles()?.forEach { file ->
-            if (file.isFile) runCatching { file.delete() }
+        // A download that is running owns the directory; its files are cleaned up another time.
+        if (!downloadMutex.tryLock()) return
+        try {
+            updatesDir.listFiles()?.forEach { file ->
+                if (file.isFile) runCatching { file.delete() }
+            }
+        } finally {
+            downloadMutex.unlock()
         }
     }
 
@@ -218,17 +219,71 @@ class AppUpdateInstaller @Inject constructor(
             return md.digest().joinToString("") { "%02x".format(it) }
         }
 
-        internal fun fetchExpectedSha256(client: OkHttpClient, shaUrl: String): String? {
-            if (!isTrustedReleaseUrl(shaUrl)) return null
-            val request = Request.Builder().url(shaUrl).build()
-            return runCatching {
-                client.newCall(request).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    if (!isTrustedReleaseUrl(resp.request.url.toString())) return@use null
-                    val text = resp.body?.string().orEmpty()
-                    parseSha256Digest(text)
+        /**
+         * The published checksum. A release that has one is only installed when it could be read:
+         * this throws instead of letting the download go ahead unchecked.
+         */
+        internal suspend fun fetchExpectedSha256(client: OkHttpClient, shaUrl: String): String {
+            val digest = if (isTrustedReleaseUrl(shaUrl)) {
+                val call = client.newCall(Request.Builder().url(shaUrl).build())
+                call.cancelledWithCoroutine {
+                    call.execute().use { resp ->
+                        resp.takeIf { it.isSuccessful && isTrustedReleaseUrl(it.request.url.toString()) }
+                            ?.body?.string()?.let(::parseSha256Digest)
+                    }
                 }
-            }.getOrNull()
+            } else {
+                null
+            }
+            return digest ?: throw IOException("Could not read the update's SHA-256 checksum.")
+        }
+
+        /**
+         * Runs a blocking [block] on this call so that cancelling the coroutine aborts it, and is
+         * reported as a cancellation rather than as the network error it causes.
+         */
+        private suspend inline fun <T> Call.cancelledWithCoroutine(block: () -> T): T {
+            // Fire as soon as the job starts cancelling (not when it completes, which a coroutine
+            // blocked inside execute()/read() never would), so Cancel aborts a stalled download.
+            @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
+            val cancelHandle = coroutineContext[Job]?.invokeOnCompletion(
+                onCancelling = true,
+                invokeImmediately = true
+            ) { cause ->
+                if (cause != null) cancel()
+            }
+            return try {
+                block()
+            } catch (e: IOException) {
+                coroutineContext.ensureActive()
+                throw e
+            } finally {
+                cancelHandle?.dispose()
+            }
+        }
+
+        /** Checksum, download and signature check of one release. */
+        internal suspend fun downloadVerified(
+            client: OkHttpClient,
+            updateInfo: AppUpdateInfo,
+            targetDir: File,
+            isInstallable: (File) -> Boolean,
+            onProgress: (bytesRead: Long, totalBytes: Long) -> Unit = { _, _ -> }
+        ): File {
+            val shaUrl = updateInfo.sha256Url?.trim()?.takeIf { it.isNotBlank() }
+            val file = downloadApkToFile(
+                client = client,
+                rawUrl = updateInfo.downloadUrl.orEmpty().trim(),
+                targetDir = targetDir,
+                version = updateInfo.latestVersion,
+                expectedSha256 = shaUrl?.let { fetchExpectedSha256(client, it) },
+                onProgress = onProgress
+            )
+            if (!isInstallable(file)) {
+                runCatching { file.delete() }
+                throw IOException("Downloaded APK does not match Lumen's package or signing certificate.")
+            }
+            return file
         }
 
         fun apkFileNameForVersion(version: String): String {
@@ -299,79 +354,68 @@ class AppUpdateInstaller @Inject constructor(
                 .header("Accept", "application/octet-stream")
                 .build()
             val call = client.newCall(request)
-            // Fire as soon as the job starts cancelling (not when it completes, which a coroutine
-            // blocked inside execute()/read() never would), so Cancel aborts a stalled download.
-
-            @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
-            val cancelHandle = coroutineContext[Job]?.invokeOnCompletion(
-                onCancelling = true,
-                invokeImmediately = true
-            ) { cause ->
-                if (cause != null) call.cancel()
-            }
-
             try {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("Download failed (HTTP ${response.code}).")
-                    }
-                    val finalUrl = response.request.url.toString()
-                    if (!isTrustedReleaseUrl(finalUrl)) {
-                        throw IOException("Update redirected to an untrusted host.")
-                    }
-                    val body = response.body ?: throw IOException("Empty download response.")
-                    val totalBytes = body.contentLength()
-                    onProgress(0L, totalBytes)
+                return call.cancelledWithCoroutine {
+                    call.execute().use { response ->
+                        if (!response.isSuccessful) {
+                            throw IOException("Download failed (HTTP ${response.code}).")
+                        }
+                        val finalUrl = response.request.url.toString()
+                        if (!isTrustedReleaseUrl(finalUrl)) {
+                            throw IOException("Update redirected to an untrusted host.")
+                        }
+                        val body = response.body ?: throw IOException("Empty download response.")
+                        val totalBytes = body.contentLength()
+                        onProgress(0L, totalBytes)
 
-                    val buffer = ByteArray(16 * 1024)
-                    var bytesRead = 0L
-                    var lastReported = 0L
-                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                        val buffer = ByteArray(16 * 1024)
+                        var bytesRead = 0L
+                        var lastReported = 0L
+                        val digest = java.security.MessageDigest.getInstance("SHA-256")
 
-                    body.byteStream().use { input ->
-                        FileOutputStream(partFile).use { output ->
-                            while (true) {
-                                coroutineContext.ensureActive()
-                                val count = input.read(buffer)
-                                if (count == -1) break
-                                output.write(buffer, 0, count)
-                                digest.update(buffer, 0, count)
-                                bytesRead += count
-                                if (bytesRead - lastReported >= PROGRESS_STEP_BYTES) {
-                                    lastReported = bytesRead
-                                    onProgress(bytesRead, totalBytes)
+                        body.byteStream().use { input ->
+                            FileOutputStream(partFile).use { output ->
+                                while (true) {
+                                    coroutineContext.ensureActive()
+                                    val count = input.read(buffer)
+                                    if (count == -1) break
+                                    output.write(buffer, 0, count)
+                                    digest.update(buffer, 0, count)
+                                    bytesRead += count
+                                    if (bytesRead - lastReported >= PROGRESS_STEP_BYTES) {
+                                        lastReported = bytesRead
+                                        onProgress(bytesRead, totalBytes)
+                                    }
                                 }
+                                output.fd.sync()
                             }
-                            output.fd.sync()
                         }
-                    }
 
-                    if (totalBytes > 0L && bytesRead < totalBytes) {
-                        throw IOException("Download was interrupted before completing.")
-                    }
-                    if (!hasZipApkMagic(partFile)) {
-                        throw IOException("Downloaded file is not a valid APK.")
-                    }
-                    if (expectedSha256 != null) {
-                        val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-                        if (!actualSha.equals(expectedSha256, ignoreCase = true)) {
-                            throw IOException("Downloaded APK failed SHA-256 integrity check.")
+                        if (totalBytes > 0L && bytesRead < totalBytes) {
+                            throw IOException("Download was interrupted before completing.")
                         }
-                    }
+                        if (!hasZipApkMagic(partFile)) {
+                            throw IOException("Downloaded file is not a valid APK.")
+                        }
+                        if (expectedSha256 != null) {
+                            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+                            if (!actualSha.equals(expectedSha256, ignoreCase = true)) {
+                                throw IOException("Downloaded APK failed SHA-256 integrity check.")
+                            }
+                        }
 
-                    if (targetFile.exists()) targetFile.delete()
-                    if (!partFile.renameTo(targetFile)) {
-                        partFile.copyTo(targetFile, overwrite = true)
-                        partFile.delete()
+                        if (targetFile.exists()) targetFile.delete()
+                        if (!partFile.renameTo(targetFile)) {
+                            partFile.copyTo(targetFile, overwrite = true)
+                            partFile.delete()
+                        }
+                        onProgress(bytesRead, if (totalBytes > 0L) totalBytes else bytesRead)
+                        targetFile
                     }
-                    onProgress(bytesRead, if (totalBytes > 0L) totalBytes else bytesRead)
-                    return targetFile
                 }
             } catch (t: Throwable) {
                 runCatching { partFile.delete() }
                 throw t
-            } finally {
-                cancelHandle?.dispose()
             }
         }
     }

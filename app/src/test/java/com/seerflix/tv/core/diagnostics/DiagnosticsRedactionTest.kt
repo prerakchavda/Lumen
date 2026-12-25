@@ -22,7 +22,7 @@ class DiagnosticsRedactionTest {
         assertFalse(out.contains("seerrKEY42"))
         assertFalse(out.contains("s%3Asession"))
         assertTrue(out.contains("api_key=REDACTED&MediaSourceId=1"))
-        assertTrue(out.contains("theme=dark"))
+        assertTrue(out.contains("Cookie: REDACTED"))
     }
 
     @Test
@@ -46,5 +46,40 @@ class DiagnosticsRedactionTest {
         assertEquals("M" to null, LibraryViewModel.letterQuery("M"))
         assertEquals(null to "A", LibraryViewModel.letterQuery("#"))
         assertEquals(27, LibraryViewModel.LETTERS.size)
+    }
+
+    @Test
+    fun `sign-in secrets, setup links and PIN hashes are removed`() {
+        val log = """
+            GET http://jf:8096/QuickConnect/Connect?secret=qc-one&x=1
+            {"Secret":"qc-two","Code":"123456"}
+            GET http://192.168.1.20:41234/0123456789abcdef01234567/save
+            GET http://jf:8096/Items/0123456789abcdef0123456789abcdef
+            Set-Cookie: authelia_session=ck-one; Path=/; HttpOnly
+            Authorization: Basic YWxpY2U6aHVudGVyMg==
+            {"pinHash":"pbkdf2${'$'}120000${'$'}aabb${'$'}ccdd"}
+            UserProfile(id=u1, pinHash=03ac674216f3, name=Alex)
+        """.trimIndent()
+
+        val out = DiagnosticsRepository.redact(log)
+
+        listOf("qc-one", "qc-two", "0123456789abcdef01234567/", "ck-one", "YWxpY2U6", "aabb", "ccdd", "03ac674216f3")
+            .forEach { secret -> assertFalse(secret, out.contains(secret)) }
+        assertTrue(out.contains("/Items/0123456789abcdef0123456789abcdef"))
+        assertTrue(out.contains("name=Alex"))
+    }
+
+    @Test
+    fun `a log cut short keeps what was read and ignores the rest`() {
+        val log = BoundedLog(maxChars = 5)
+        assertTrue(log.append("abcxx".toCharArray(), 3))
+        assertFalse("full", log.append("defg".toCharArray(), 4))
+        assertEquals("abcde", log.close())
+
+        val timedOut = BoundedLog(maxChars = 100)
+        timedOut.append("abc".toCharArray(), 3)
+        assertEquals("abc", timedOut.close())
+        assertFalse(timedOut.append("late".toCharArray(), 4))
+        assertEquals("abc", timedOut.close())
     }
 }

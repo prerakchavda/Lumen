@@ -84,6 +84,26 @@ sealed interface LogUploadResult {
     data class Failed(val message: String) : LogUploadResult
 }
 
+/** Text one thread collects while another may stop waiting for it. Keeps the first [maxChars]. */
+internal class BoundedLog(private val maxChars: Int) {
+    private val text = StringBuilder()
+    private var closed = false
+
+    /** False once nothing more is wanted. */
+    @Synchronized
+    fun append(chars: CharArray, count: Int): Boolean {
+        if (!closed) text.append(chars, 0, count.coerceAtMost(maxChars - text.length))
+        return !closed && text.length < maxChars
+    }
+
+    /** What was collected so far; anything appended later is dropped. */
+    @Synchronized
+    fun close(): String {
+        closed = true
+        return text.toString()
+    }
+}
+
 /**
  * Collects a diagnostics bundle (device, what it can play, recent app log, last crash) and stores
  * it on the user's own Jellyfin server, where it shows up under Dashboard > Logs. Nothing is sent
@@ -154,16 +174,13 @@ class DiagnosticsRepository @Inject constructor(
             LOG_LINES.toString(),
             "--pid=${Process.myPid()}"
         ).redirectErrorStream(true).start()
-        val output = StringBuilder()
+        val output = BoundedLog(MAX_LOG_CHARS)
         val readerThread = Thread {
             runCatching {
                 proc.inputStream.bufferedReader().use { reader ->
                     val buf = CharArray(4096)
                     var n = reader.read(buf)
-                    while (n != -1 && output.length < MAX_LOG_CHARS) {
-                        output.append(buf, 0, n.coerceAtMost(MAX_LOG_CHARS - output.length))
-                        n = reader.read(buf)
-                    }
+                    while (n != -1 && output.append(buf, n)) n = reader.read(buf)
                 }
             }
         }.apply {
@@ -174,13 +191,18 @@ class DiagnosticsRepository @Inject constructor(
         if (!finished) {
             proc.destroyForcibly()
         }
+        // The reader may still be running when this times out; take what it has so far.
         readerThread.join(1_000L)
-        redact(output.toString())
+        redact(output.close())
     }.getOrElse { "(log unavailable: ${it.message})" }
 
     companion object {
         private const val LOG_LINES = 1500
         private const val MAX_LOG_CHARS = 512_000
+
+        /** Fields holding a credential; `secret` is what Quick Connect trades for a sign-in. */
+        private const val SECRET_FIELDS = "AccessToken|access_token|refresh_token|password|Pw|seerrApiKey|" +
+            "jellyfinToken|seerrCookie|secret|quickConnectSecret|pinHash"
 
         private val TOKEN_PATTERNS = listOf(
             Regex("(api_key=|api_key%3D)[^&\\s\"%]+", RegexOption.IGNORE_CASE),
@@ -190,16 +212,23 @@ class DiagnosticsRepository @Inject constructor(
                 "((?:X-Api-Key|X-Lumen-User-Token|X-Emby-Token|X-MediaBrowser-Token):\\s*)\\S+",
                 RegexOption.IGNORE_CASE
             ),
+            // Whole Cookie / Set-Cookie lines (any session cookie, e.g. of a reverse proxy) and
+            // Basic credentials; Seerr's session cookie also where it is logged on its own.
+            Regex("((?<![A-Za-z])(?:Set-)?Cookie\"?\\s*[:=]\\s*)[^\\r\\n]+", RegexOption.IGNORE_CASE),
             Regex("(connect\\.sid=)[^;\\s\"]+", RegexOption.IGNORE_CASE),
+            Regex("(Authorization\"?\\s*[:=]\\s*\"?Basic\\s+)[^\\s\",]+", RegexOption.IGNORE_CASE),
+            Regex("(\\bBasic )[A-Za-z0-9+/_-]{8,}={0,2}"),
             // IPTV (Xtream) accounts: credentials are query parameters of the API link and path
             // segments of every stream link. Trakt's client secret travels as a form field.
-            Regex("([?&](?:username|password|client_secret|device_code)=)[^&\\s\"]+", RegexOption.IGNORE_CASE),
+            Regex("([?&](?:username|password|client_secret|device_code|secret)=)[^&\\s\"]+", RegexOption.IGNORE_CASE),
             Regex("(/(?:live|movie|series|timeshift)/)[^/\\s\"]+/[^/\\s\"]+", RegexOption.IGNORE_CASE),
-            Regex(
-                "(\"(?:AccessToken|access_token|refresh_token|password" +
-                    "|Pw|seerrApiKey|jellyfinToken|seerrCookie)\"\\s*:\\s*\")[^\"]+",
-                RegexOption.IGNORE_CASE
-            )
+            // The phone setup form (SetupCompanionServer): whoever has its path can use it. Jellyfin
+            // ids are 32 digits and stay readable.
+            Regex("(/)[0-9a-f]{24}(?![0-9a-z])", RegexOption.IGNORE_CASE),
+            // JSON fields, and the same names in a logged data class (`pinHash=…`).
+            Regex("(\"(?:$SECRET_FIELDS)\"\\s*:\\s*\")[^\"]+", RegexOption.IGNORE_CASE),
+            Regex("(\\b(?:$SECRET_FIELDS)=)[^&,;)\\s\"]+", RegexOption.IGNORE_CASE),
+            Regex("(pbkdf2\\$)[0-9a-f$]+", RegexOption.IGNORE_CASE)
         )
 
         /** Strips access tokens / cookies / passwords from log text before it leaves the device. */

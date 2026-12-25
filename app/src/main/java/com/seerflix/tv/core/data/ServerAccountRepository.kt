@@ -118,7 +118,9 @@ class ServerAccountRepository @Inject constructor(
     /** Pulls the new server's library into the merged index so its titles are there right away. */
     suspend fun syncLibrary() {
         val profile = prefs.activeProfileFlow.first() ?: return
-        runCatchingCancellable { catalog.refreshLibraryIndex(profile.jellyfinUserId, forceRefresh = true) }
+        runCatchingCancellable {
+            catalog.refreshLibraryIndex(profile.jellyfinUserId, forceRefresh = true, activeProfile = profile)
+        }
     }
 
     suspend fun setBitrateCap(serverId: String, maxBitrateBps: Long?) {

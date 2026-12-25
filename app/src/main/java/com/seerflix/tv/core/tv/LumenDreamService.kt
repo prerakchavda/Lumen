@@ -14,6 +14,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
+import com.seerflix.tv.core.data.runCatchingCancellable
 import com.seerflix.tv.core.i18n.LocalStrings
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
@@ -25,6 +26,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -56,11 +58,12 @@ class LumenDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwne
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val slides = mutableStateOf<List<ScreensaverSlide>>(emptyList())
     private val strings = mutableStateOf(UiStrings())
+    private var loadJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
         savedStateController.performRestore(null)
-        lifecycleRegistry.currentState = Lifecycle.State.CREATED
+        moveTo(Lifecycle.State.CREATED)
     }
 
     override fun onAttachedToWindow() {
@@ -77,42 +80,64 @@ class LumenDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwne
             }
         }
         setContentView(view)
-        lifecycleRegistry.currentState = Lifecycle.State.STARTED
+        moveTo(Lifecycle.State.STARTED)
     }
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
-        lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        moveTo(Lifecycle.State.RESUMED)
         loadSlides()
     }
 
     override fun onDreamingStopped() {
-        lifecycleRegistry.currentState = Lifecycle.State.STARTED
+        // Nobody is watching any more: stop the library calls and (below STARTED) the animation.
+        loadJob?.cancel()
+        loadJob = null
+        moveTo(Lifecycle.State.CREATED)
         super.onDreamingStopped()
     }
 
     override fun onDetachedFromWindow() {
-        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
-        scope.cancel()
+        shutDown()
         super.onDetachedFromWindow()
     }
 
+    // A dream that is torn down before its window was attached never gets onDetachedFromWindow.
+    override fun onDestroy() {
+        shutDown()
+        super.onDestroy()
+    }
+
+    private fun shutDown() {
+        moveTo(Lifecycle.State.DESTROYED)
+        scope.cancel()
+    }
+
+    /** The system may still deliver a callback after the window is gone; a destroyed lifecycle stays so. */
+    private fun moveTo(state: Lifecycle.State) {
+        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) lifecycleRegistry.currentState = state
+    }
+
     private fun loadSlides() {
-        if (slides.value.isNotEmpty()) return
-        scope.launch {
+        if (slides.value.isNotEmpty() || loadJob?.isActive == true) return
+        loadJob = scope.launch {
             val entryPoint = EntryPointAccessors.fromApplication(applicationContext, DreamEntryPoint::class.java)
-            val loaded = withTimeoutOrNull(LOAD_TIMEOUT_MS) {
-                val auth = entryPoint.authRepository()
-                // Cold process: load the saved servers and sign-in first.
-                auth.warmup()
-                val profile = auth.activeProfileFlow.first() ?: return@withTimeoutOrNull null
-                strings.value = stringsForLanguage(profile.uiLanguage)
-                if (profile.hasPin) return@withTimeoutOrNull null
-                entryPoint.catalogRepository().loadScreensaverBackdrops(profile.jellyfinUserId, profile)
-            }
+            // Without slides (server away, saved sign-in unreadable) the clock is shown on its own.
+            val loaded = runCatchingCancellable { loadSlides(entryPoint) }.getOrNull()
             if (!loaded.isNullOrEmpty()) slides.value = loaded
         }
     }
+
+    private suspend fun loadSlides(entryPoint: DreamEntryPoint): List<ScreensaverSlide>? =
+        withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+            val auth = entryPoint.authRepository()
+            // Cold process: load the saved servers and sign-in first.
+            auth.warmup()
+            val profile = auth.activeProfileFlow.first() ?: return@withTimeoutOrNull null
+            strings.value = stringsForLanguage(profile.uiLanguage)
+            if (profile.hasPin) return@withTimeoutOrNull null
+            entryPoint.catalogRepository().loadScreensaverBackdrops(profile.jellyfinUserId, profile)
+        }
 
     private companion object {
         const val LOAD_TIMEOUT_MS = 15_000L

@@ -148,4 +148,34 @@ class SessionPreferencesTest {
         assertEquals("new_token", active?.jellyfinToken)
         assertEquals(UiPreset.DISNEY_PLUS, active?.uiPreset)
     }
+
+    @Test
+    fun `flags read by interceptors and the player follow every profile write at once`() = runTest {
+        val prefs = SessionPreferences(File(tempFolder.root, "cached_flags.preferences_pb"), json)
+        fun flags() =
+            Triple(prefs.cachedProfileIsAdmin, prefs.cachedProfileRestricted, prefs.cachedAudioPassthroughEnabled)
+
+        val parent = UserProfile("p", "Parent", "p", "t", isAdmin = true)
+        prefs.upsertAndActivateProfile(parent)
+        assertEquals(Triple(true, false, true), flags())
+
+        prefs.updatePlaybackPreferences(audioPassthroughEnabled = false)
+        assertEquals(Triple(true, false, false), flags())
+
+        prefs.updateProfile("p") { it.copy(isAdmin = false) }
+        assertEquals(Triple(false, false, false), flags())
+
+        prefs.updateProfilePreferences(parent.copy(kidsMode = true))
+        assertEquals(Triple(true, true, true), flags())
+
+        prefs.upsertAndActivateProfile(UserProfile("k", "Guest", "k", "t", audioPassthroughEnabled = false))
+        assertEquals(Triple(false, false, false), flags())
+
+        // A profile that is not active changes nothing.
+        prefs.updateProfile("p") { it.copy(audioPassthroughEnabled = true) }
+        assertEquals(Triple(false, false, false), flags())
+
+        prefs.setActiveProfile("p")
+        assertEquals(Triple(true, true, true), flags())
+    }
 }
