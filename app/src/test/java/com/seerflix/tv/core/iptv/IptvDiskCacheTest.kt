@@ -1,5 +1,9 @@
 package com.seerflix.tv.core.iptv
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,5 +59,43 @@ class IptvDiskCacheTest {
         cache.write(account, "all_LIVE", serializer, channels)
         cache.clear()
         assertNull(cache.read(account, "all_LIVE", serializer))
+    }
+
+    @Test
+    fun `concurrent writes to the same key leave valid data and no temp files`() = runBlocking {
+        val cache = IptvDiskCache(tmp.root, XtreamClient.LENIENT_JSON)
+        val variants = (1..CONCURRENT_WRITERS).map { n ->
+            listOf(channels.first().copy(streamId = n.toLong(), name = "Channel $n"))
+        }
+        variants.map { payload ->
+            launch(Dispatchers.IO) {
+                repeat(WRITES_PER_TASK) { cache.write(account, "all2_LIVE", serializer, payload) }
+            }
+        }.joinAll()
+        val read = cache.read(account, "all2_LIVE", serializer)?.second
+        assertTrue(read != null && read in variants)
+        val leftovers = tmp.root.walkTopDown().filter { it.isFile && it.name.endsWith(".tmp") }.toList()
+        assertTrue(leftovers.isEmpty())
+    }
+
+    @Test
+    fun `concurrent clear does not allow stale writes to resurrect cleared entries`() = runBlocking {
+        val cache = IptvDiskCache(tmp.root, XtreamClient.LENIENT_JSON)
+        repeat(RACE_ROUNDS) { round ->
+            val key = "all2_race_$round"
+            val writer = launch(Dispatchers.IO) { cache.write(account, key, serializer, channels) }
+            val clearer = launch(Dispatchers.IO) { cache.clear() }
+            listOf(writer, clearer).joinAll()
+            cache.clear()
+            assertNull(cache.read(account, key, serializer))
+            val leftovers = tmp.root.walkTopDown().filter { it.isFile && it.name.endsWith(".tmp") }.toList()
+            assertTrue(leftovers.isEmpty())
+        }
+    }
+
+    private companion object {
+        const val CONCURRENT_WRITERS = 8
+        const val WRITES_PER_TASK = 20
+        const val RACE_ROUNDS = 40
     }
 }

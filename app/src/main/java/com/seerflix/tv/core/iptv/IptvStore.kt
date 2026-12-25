@@ -2,8 +2,10 @@ package com.seerflix.tv.core.iptv
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -18,7 +20,11 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
-private val Context.iptvDataStore: DataStore<Preferences> by preferencesDataStore(name = "lumen_iptv")
+// A corrupted prefs file would otherwise throw from every read (crash loop on launch).
+private val Context.iptvDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "lumen_iptv",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 /**
  * Device-level IPTV settings: the Xtream login (password encrypted with the app's Keystore key),
@@ -166,11 +172,16 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { prefs -> prefs[Keys.HIDE_ADULT] = hide.toString() }
     }
 
+    val providerEpoch: Flow<Long> = dataStore.data.map { it[Keys.PROVIDER] ?: 0L }.distinctUntilChanged()
+
+    suspend fun providerEpoch(): Long = dataStore.data.first()[Keys.PROVIDER] ?: 0L
+
     /** Hidden provider categories: "SECTION:id" -> name (the name is shown in the list to bring them back). */
     val hiddenCategories: Flow<Map<String, String>> = observe(Keys.HIDDEN_CATEGORIES).map { decodeMap(it) }
 
-    suspend fun setCategoryHidden(key: String, name: String, hidden: Boolean) {
+    suspend fun setCategoryHidden(key: String, name: String, hidden: Boolean, expectedEpoch: Long) {
         dataStore.edit { prefs ->
+            if (prefs[Keys.ACCOUNT] == null || (prefs[Keys.PROVIDER] ?: 0L) != expectedEpoch) return@edit
             val current = decodeMap(prefs[Keys.HIDDEN_CATEGORIES])
             val next = if (hidden) current + (key to name) else current - key
             prefs[Keys.HIDDEN_CATEGORIES] = json.encodeToString(stringMap, next)
@@ -180,8 +191,9 @@ internal class IptvStore(private val dataStore: DataStore<Preferences>) {
     /** Categories moved to the top, first = top-most ("SECTION:id"). */
     val pinnedCategories: Flow<List<String>> = observe(Keys.PINNED_CATEGORIES).map { decodeStrings(it) }
 
-    suspend fun setCategoryPinned(key: String, pinned: Boolean) {
+    suspend fun setCategoryPinned(key: String, pinned: Boolean, expectedEpoch: Long) {
         dataStore.edit { prefs ->
+            if (prefs[Keys.ACCOUNT] == null || (prefs[Keys.PROVIDER] ?: 0L) != expectedEpoch) return@edit
             val current = decodeStrings(prefs[Keys.PINNED_CATEGORIES]).filter { it != key }
             val next = if (pinned) listOf(key) + current else current
             prefs[Keys.PINNED_CATEGORIES] = json.encodeToString(ListSerializer(String.serializer()), next)

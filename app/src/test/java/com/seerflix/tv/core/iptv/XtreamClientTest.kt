@@ -1,5 +1,9 @@
 package com.seerflix.tv.core.iptv
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -12,7 +16,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class XtreamClientTest {
 
@@ -185,5 +192,60 @@ class XtreamClientTest {
         assertTrue(isAdultCategoryName("FOR ADULTS 18+"))
         assertFalse(isAdultCategoryName("UK | Entertainment"))
         assertFalse(isAdultCategoryName("Kids 4-8"))
+    }
+
+    @Test
+    fun `decodeObjects and getObject strip UTF-8 BOM and long leading whitespace`() = runBlocking {
+        val bom = "\uFEFF"
+        val padding = " \n\t ".repeat(WHITESPACE_REPEATS)
+        responses[null] = """$bom$padding{"user_info":{"auth":1,"status":"Active"}}"""
+        assertEquals("Active", client.authenticate(account).status)
+
+        responses["get_live_streams"] = """$bom$padding[{"stream_id":11,"name":"BOM Array"}]"""
+        assertEquals(listOf(11L), client.liveStreams(account).map { it.streamId })
+
+        responses["get_live_streams"] = """$bom$padding{"0":{"stream_id":12,"name":"BOM Map"}}"""
+        assertEquals(listOf(12L), client.liveStreams(account).map { it.streamId })
+    }
+
+    @Test
+    fun `cancelling coroutine cancels the blocking OkHttp call`() = runBlocking {
+        val started = CountDownLatch(1)
+        val callCancelled = CountDownLatch(1)
+        val blockingClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val call = chain.call()
+                started.countDown()
+                val deadline = System.currentTimeMillis() + CANCEL_WAIT_MS
+                while (!call.isCanceled() && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(CANCEL_POLL_MS)
+                }
+                if (call.isCanceled()) callCancelled.countDown()
+                throw IOException("Canceled")
+            }
+            .build()
+        val cancellingXtream = XtreamClient(blockingClient)
+        var threwCancellation = false
+        val job = launch(Dispatchers.IO) {
+            try {
+                cancellingXtream.liveStreams(account)
+            } catch (_: CancellationException) {
+                threwCancellation = true
+            }
+        }
+        assertTrue(started.await(LATCH_TIMEOUT_SEC, TimeUnit.SECONDS))
+        delay(CANCEL_DELAY_MS)
+        job.cancel()
+        job.join()
+        assertTrue(threwCancellation)
+        assertTrue(callCancelled.await(LATCH_TIMEOUT_SEC, TimeUnit.SECONDS))
+    }
+
+    private companion object {
+        const val WHITESPACE_REPEATS = 40
+        const val CANCEL_WAIT_MS = 5_000L
+        const val CANCEL_POLL_MS = 10L
+        const val CANCEL_DELAY_MS = 30L
+        const val LATCH_TIMEOUT_SEC = 5L
     }
 }

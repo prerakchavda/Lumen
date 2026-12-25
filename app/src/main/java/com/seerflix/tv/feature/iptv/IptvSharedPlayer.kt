@@ -14,6 +14,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.seerflix.tv.core.network.PlayerClient
+import com.seerflix.tv.core.player.AndroidDeviceCapabilityProvider
+import com.seerflix.tv.core.player.ChannelDownmixProcessor
+import com.seerflix.tv.core.player.DeviceCapabilityProvider
 import com.seerflix.tv.core.player.PlayerTuning
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,10 +38,36 @@ import javax.inject.Singleton
  */
 @OptIn(UnstableApi::class)
 @Singleton
-class IptvSharedPlayer @Inject constructor(
-    @ApplicationContext private val context: Context,
-    @PlayerClient val httpClient: OkHttpClient
-) {
+class IptvSharedPlayer {
+    private val context: Context?
+    val httpClient: OkHttpClient
+    private val capabilityProvider: DeviceCapabilityProvider
+
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        @PlayerClient httpClient: OkHttpClient,
+        capabilityProvider: DeviceCapabilityProvider
+    ) {
+        this.context = context
+        this.httpClient = httpClient
+        this.capabilityProvider = capabilityProvider
+    }
+
+    constructor(
+        context: Context,
+        httpClient: OkHttpClient
+    ) : this(context, httpClient, AndroidDeviceCapabilityProvider(context))
+
+    internal constructor(
+        httpClient: OkHttpClient,
+        capabilityProvider: DeviceCapabilityProvider = DeviceCapabilityProvider.Permissive
+    ) {
+        this.context = null
+        this.httpClient = httpClient
+        this.capabilityProvider = capabilityProvider
+    }
+
     private var exoPlayer: ExoPlayer? = null
 
     private val _activeLiveStreamId = MutableStateFlow<Long?>(null)
@@ -46,10 +75,23 @@ class IptvSharedPlayer @Inject constructor(
     /** Stream id of the live channel currently loaded on [exoPlayer], or null for VOD/catch-up/idle. */
     val activeLiveStreamId: StateFlow<Long?> = _activeLiveStreamId.asStateFlow()
 
+    private val _generation = MutableStateFlow(0)
+
+    /** Incremented on every [release] so active screens re-acquire and reattach a fresh player. */
+    val generation: StateFlow<Int> = _generation.asStateFlow()
+
     /** Returns the shared [ExoPlayer], creating it lazily on first use. */
     fun acquire(): ExoPlayer {
         exoPlayer?.let { return it }
-        return ExoPlayer.Builder(context, PlayerTuning.buildRenderersFactory(context = context))
+        val appContext = checkNotNull(context) { "IptvSharedPlayer requires an Android Context to acquire ExoPlayer" }
+        val downmix = ChannelDownmixProcessor(capabilityProvider.current().maxPcmChannels)
+        return ExoPlayer.Builder(
+            appContext,
+            PlayerTuning.buildRenderersFactory(
+                context = appContext,
+                channelDownmixProcessor = downmix
+            )
+        )
             .setLoadControl(PlayerTuning.buildLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -59,6 +101,7 @@ class IptvSharedPlayer @Inject constructor(
                 /* handleAudioFocus = */
                 true
             )
+            .setHandleAudioBecomingNoisy(true)
             .build()
             .apply { playWhenReady = true }
             .also { exoPlayer = it }
@@ -92,6 +135,7 @@ class IptvSharedPlayer @Inject constructor(
         liveStreamId: Long? = null,
         forceReload: Boolean = false
     ): Boolean {
+        val appContext = checkNotNull(context) { "IptvSharedPlayer requires an Android Context to prepare streams" }
         val player = acquire()
         if (!forceReload && liveStreamId != null && isPlayingLive(liveStreamId)) {
             player.playWhenReady = true
@@ -102,7 +146,7 @@ class IptvSharedPlayer @Inject constructor(
             .apply { if (isHls) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .build()
         val http = OkHttpDataSource.Factory(httpClient).setUserAgent(userAgent)
-        val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)).createMediaSource(item)
+        val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, http)).createMediaSource(item)
         _activeLiveStreamId.value = liveStreamId
         player.setMediaSource(source, true)
         if (startPositionMs > 0) player.seekTo(startPositionMs)
@@ -125,5 +169,6 @@ class IptvSharedPlayer @Inject constructor(
         _activeLiveStreamId.value = null
         exoPlayer?.release()
         exoPlayer = null
+        _generation.value++
     }
 }

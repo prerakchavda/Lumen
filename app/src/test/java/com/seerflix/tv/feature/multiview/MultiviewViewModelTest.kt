@@ -5,8 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.LiveScoresRepository
 import com.seerflix.tv.core.data.LiveTvEpgHelper
+import com.seerflix.tv.core.data.PinAttemptThrottle
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.model.UserProfile
+import com.seerflix.tv.core.model.WatchTimeRules
 import com.seerflix.tv.core.network.JellyfinApi
 import com.seerflix.tv.core.network.JellyfinItemDto
 import com.seerflix.tv.core.network.JellyfinItemsResponse
@@ -18,6 +20,8 @@ import com.seerflix.tv.core.network.SeerrApi
 import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
 import com.seerflix.tv.core.player.LiveRecovery
+import com.seerflix.tv.core.player.WatchTimeGrantor
+import com.seerflix.tv.core.player.WatchTimeTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -41,6 +45,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.lang.reflect.Proxy
+import java.time.LocalDateTime
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -272,6 +277,149 @@ class MultiviewViewModelTest {
         assertTrue(calls.isEmpty())
     }
 
+    @Test
+    fun `backgrounding releases sessions and skips ticks until foregrounded`() = runBlocking {
+        start(channels = "c1,c2", profile = profile(dailyLimitMinutes = 30))
+        val before = awaitTilesLoaded()
+        val first = before.slots.first()
+        val firstSession = first.session!!.playSessionId
+
+        viewModel.onStarted(first.slotId)
+        awaitCall { it == "start:$firstSession" }
+
+        viewModel.onBackgrounded()
+        awaitCall { it.startsWith("stopped:$firstSession:") }
+        assertTrue(viewModel.uiState.value.slots.all { it.session == null && !it.failed })
+        assertEquals(listOf("c1", "c2"), viewModel.uiState.value.slots.map { it.channelId })
+
+        val progressBefore = calls.count { it.startsWith("progress:") }
+        dispatcher.scheduler.advanceTimeBy(PROGRESS_INTERVAL_MS * 2)
+        dispatcher.scheduler.runCurrent()
+        assertEquals(progressBefore, calls.count { it.startsWith("progress:") })
+
+        viewModel.onForegrounded()
+        val resumed = awaitTilesLoaded()
+        assertEquals(before.slots.map { it.slotId }, resumed.slots.map { it.slotId })
+        assertNotEquals(firstSession, resumed.slots.first().session!!.playSessionId)
+    }
+
+    @Test
+    fun `a direct provider stream that fails after starting falls back to the server`() = runBlocking {
+        start(channels = "direct1")
+        val slot = awaitTilesLoaded().slots.single()
+        val direct = slot.session!!
+        assertTrue(direct.isDirectLive)
+
+        viewModel.onStarted(slot.slotId)
+        viewModel.onFailed(slot.slotId, everStarted = true)
+
+        val relayed = awaitState { it.slots.single().session != null }.slots.single().session!!
+        assertFalse(relayed.isDirectLive)
+        assertNotEquals(direct.playSessionId, relayed.playSessionId)
+        assertFalse(viewModel.uiState.value.slots.single().failed)
+    }
+
+    @Test
+    fun `onStarted keeps retry budget spent until onStablePlayback resets it`() = runBlocking {
+        start(channels = "c1")
+        val slot = awaitTilesLoaded().slots.single()
+        var current = slot.session!!.playSessionId
+
+        repeat(LiveRecovery.MAX_FRESH_SESSIONS) {
+            val dead = current
+            viewModel.onStarted(slot.slotId)
+            viewModel.onFailed(slot.slotId, everStarted = true)
+            val reopened = awaitState { it.slots.single().session?.playSessionId?.equals(dead) == false }
+            current = reopened.slots.single().session!!.playSessionId
+            awaitCall { it.startsWith("stopped:$dead:") }
+        }
+
+        // First frame alone does not restore the budget.
+        viewModel.onStarted(slot.slotId)
+        viewModel.onFailed(slot.slotId, everStarted = true)
+        assertTrue(viewModel.uiState.value.slots.single().failed)
+
+        // After retry and sustained playback, the budget is restored and a failure reopens the tile.
+        viewModel.retry(slot.slotId)
+        current = awaitState { it.slots.single().session != null }.slots.single().session!!.playSessionId
+        repeat(LiveRecovery.MAX_FRESH_SESSIONS) {
+            val dead = current
+            viewModel.onFailed(slot.slotId, everStarted = true)
+            val reopened = awaitState { it.slots.single().session?.playSessionId?.equals(dead) == false }
+            current = reopened.slots.single().session!!.playSessionId
+            awaitCall { it.startsWith("stopped:$dead:") }
+        }
+        val beforeStable = current
+        viewModel.onStablePlayback(slot.slotId)
+        viewModel.onFailed(slot.slotId, everStarted = true)
+        val afterStable = awaitState { it.slots.single().session?.playSessionId?.equals(beforeStable) == false }
+        assertFalse(afterStable.slots.single().failed)
+    }
+
+    @Test
+    fun `startup watch time block offers parent PIN grant and restores channels`() = runBlocking {
+        val parent = UserProfile(
+            id = "parent",
+            name = "Parent",
+            jellyfinUserId = USER_ID,
+            jellyfinToken = "parent-token",
+            pinHash = SessionPreferences.hashPin(PARENT_PIN)
+        )
+        val today = WatchTimeRules.dayKey(LocalDateTime.now())
+        val kid = profile(dailyLimitMinutes = 1).copy(
+            watchTimeDay = today,
+            watchTimeTodayMs = BLOCKED_USED_MS
+        )
+        prefs.saveServerUrls(jellyfinUrl = HOME_URL, seerrUrl = "")
+        prefs.upsertAndActivateProfile(parent)
+        prefs.upsertAndActivateProfile(kid)
+        createViewModel("c1,c2")
+
+        val blocked = awaitState { it.watchTimeBlockedMessage != null && it.watchTimeCanGrant }
+        assertTrue(blocked.slots.isEmpty())
+
+        assertEquals(WatchTimeGrantor.Result.WrongPin, viewModel.grantMoreWatchTime("0000", GRANT_MINUTES))
+        assertEquals(WatchTimeGrantor.Result.Granted, viewModel.grantMoreWatchTime(PARENT_PIN, GRANT_MINUTES))
+
+        val restored = awaitTilesLoaded()
+        assertNull(restored.watchTimeBlockedMessage)
+        assertFalse(restored.watchTimeCanGrant)
+        assertEquals(listOf("c1", "c2"), restored.slots.map { it.channelId })
+        assertTrue(restored.channelsLoaded)
+    }
+
+    @Test
+    fun `mid-playback watch time block pauses tiles and parent PIN restores them`() = runBlocking {
+        val parent = UserProfile(
+            id = "parent",
+            name = "Parent",
+            jellyfinUserId = USER_ID,
+            jellyfinToken = "parent-token",
+            pinHash = SessionPreferences.hashPin(PARENT_PIN)
+        )
+        val today = WatchTimeRules.dayKey(LocalDateTime.now())
+        val kid = profile(dailyLimitMinutes = 1).copy(
+            watchTimeDay = today,
+            watchTimeTodayMs = WatchTimeTracker.TICK_MS * 3
+        )
+        prefs.saveServerUrls(jellyfinUrl = HOME_URL, seerrUrl = "")
+        prefs.upsertAndActivateProfile(parent)
+        prefs.upsertAndActivateProfile(kid)
+        createViewModel("c1")
+
+        val playing = awaitTilesLoaded().slots.single()
+        viewModel.onStarted(playing.slotId)
+        dispatcher.scheduler.advanceTimeBy(WatchTimeTracker.TICK_MS)
+        dispatcher.scheduler.runCurrent()
+
+        val blocked = awaitState { it.watchTimeBlockedMessage != null && it.watchTimeCanGrant }
+        assertTrue(blocked.slots.isEmpty())
+
+        assertEquals(WatchTimeGrantor.Result.Granted, viewModel.grantMoreWatchTime(PARENT_PIN, GRANT_MINUTES))
+        val restored = awaitTilesLoaded()
+        assertEquals(listOf("c1"), restored.slots.map { it.channelId })
+    }
+
     private suspend fun start(channels: String, profile: UserProfile = profile()) {
         prefs.saveServerUrls(jellyfinUrl = HOME_URL, seerrUrl = "")
         prefs.upsertAndActivateProfile(profile)
@@ -282,14 +430,18 @@ class MultiviewViewModelTest {
         val api = fakeJellyfin()
         val seerr = unusedApi<SeerrApi>()
         val httpClient = OkHttpClient()
+        val authRepository = AuthRepository(prefs, api, seerr)
         viewModel = MultiviewViewModel(
             SavedStateHandle(mapOf("channels" to channels)),
-            AuthRepository(prefs, api, seerr),
-            JellyfinPlaybackManager(api, prefs),
-            UnifiedCatalogRepository(api, seerr, prefs),
-            prefs,
-            httpClient,
-            LiveScoresRepository(httpClient, json)
+            WatchTimeGrantor(authRepository, PinAttemptThrottle(prefs) { 0L }),
+            MultiviewDependencies(
+                authRepository = authRepository,
+                playbackManager = JellyfinPlaybackManager(api, prefs),
+                catalogRepository = UnifiedCatalogRepository(api, seerr, prefs),
+                prefs = prefs,
+                mediaHttpClient = httpClient,
+                liveScoresRepository = LiveScoresRepository(httpClient, json)
+            )
         )
     }
 
@@ -315,12 +467,13 @@ class MultiviewViewModelTest {
         while (synchronized(calls) { calls.none(predicate) }) delay(POLL_MS)
     }
 
-    private fun profile(hiddenChannels: List<String> = emptyList()) = UserProfile(
+    private fun profile(hiddenChannels: List<String> = emptyList(), dailyLimitMinutes: Int = 0) = UserProfile(
         id = "viewer",
         name = "Viewer",
         jellyfinUserId = USER_ID,
         jellyfinToken = "fixture-token",
-        hiddenLiveChannelIds = hiddenChannels
+        hiddenLiveChannelIds = hiddenChannels,
+        dailyWatchLimitMinutes = dailyLimitMinutes
     )
 
     /**
@@ -386,6 +539,9 @@ class MultiviewViewModelTest {
         const val POLL_MS = 5L
         const val CLOCK_STEP_MS = 500L
         const val PROGRESS_INTERVAL_MS = 30_000L
+        const val BLOCKED_USED_MS = 120_000L
+        const val GRANT_MINUTES = 15
+        const val PARENT_PIN = "2468"
         const val USER_ID = "jf-viewer"
         const val HOME_URL = "http://192.168.1.50:8096"
         const val DIRECT_URL = "http://provider.invalid/live/direct1.m3u8"

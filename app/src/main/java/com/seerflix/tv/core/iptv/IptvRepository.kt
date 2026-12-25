@@ -1,11 +1,14 @@
 package com.seerflix.tv.core.iptv
 
 import android.content.Context
+import com.seerflix.tv.core.data.BoundedCache
 import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.network.MediaClient
+import com.seerflix.tv.core.player.runCatchingCancellable
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +37,32 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Atomic playback queue snapshot so items, start index, and start position always match. */
+@androidx.compose.runtime.Immutable
+data class IptvPlayQueue(
+    val items: List<IptvPlayable> = emptyList(),
+    val startIndex: Int = 0,
+    val startPositionMs: Long = 0L
+)
+
+private class CatalogStore<T : Any> {
+    val memory = ConcurrentHashMap<String, T>()
+    val inFlight = ConcurrentHashMap<String, Deferred<T>>()
+
+    fun clear() {
+        memory.clear()
+        inFlight.values.forEach { it.cancel() }
+        inFlight.clear()
+    }
+}
+
+private class CatalogSpec<T : Any>(
+    val section: IptvSection,
+    val store: CatalogStore<T>,
+    val partial: (IptvCaches) -> BoundedCache<String, T>?,
+    val serializer: KSerializer<T>?
+)
+
 /**
  * Everything IPTV: the Xtream login, in-memory catalogue caches (providers' lists are large and
  * rarely change within a session), favourites, recents, resume points and the play queue the IPTV
@@ -44,13 +73,15 @@ class IptvRepository internal constructor(
     private val client: XtreamClient,
     private val store: IptvStore,
     private val disk: IptvDiskCache,
-    private val sessions: com.seerflix.tv.core.network.SessionPreferences? = null
+    private val sessions: com.seerflix.tv.core.network.SessionPreferences? = null,
+    private val metadata: IptvMetadataRepository? = null
 ) {
     @Inject
     constructor(
         @ApplicationContext context: Context,
         @MediaClient http: OkHttpClient,
-        sessions: com.seerflix.tv.core.network.SessionPreferences
+        sessions: com.seerflix.tv.core.network.SessionPreferences,
+        metadata: IptvMetadataRepository
     ) : this(
         XtreamClient(
             http.newBuilder()
@@ -60,14 +91,15 @@ class IptvRepository internal constructor(
         ),
         IptvStore(context),
         IptvDiskCache(File(context.cacheDir, "iptv"), XtreamClient.LENIENT_JSON),
-        sessions
+        sessions,
+        metadata
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         // Full lists saved before TMDB ids were read ("all_"); the current ones are "all2_".
-        scope.launch { runCatching { disk.deleteByPrefix("all_") } }
+        scope.launch { runCatchingCancellable { disk.deleteByPrefix("all_") } }
     }
 
     val account: Flow<IptvAccount?> = store.account
@@ -85,25 +117,28 @@ class IptvRepository internal constructor(
     val sorts: StateFlow<Map<IptvSection, IptvSort>> = store.sorts.stateIn(scope, SharingStarted.Eagerly, emptyMap())
     val liveView: StateFlow<IptvLiveView> = store.liveView.stateIn(scope, SharingStarted.Eagerly, IptvLiveView.LIST)
     val preview: StateFlow<Boolean> = store.preview.stateIn(scope, SharingStarted.Eagerly, false)
+    private val providerEpoch: StateFlow<Long?> = store.providerEpoch.stateIn(scope, SharingStarted.Eagerly, null)
 
     private val _accountInfo = MutableStateFlow<IptvAccountInfo?>(null)
     val accountInfo: StateFlow<IptvAccountInfo?> = _accountInfo.asStateFlow()
 
-    /** Catalogue lists by key (see [catalog]); categories and full lists are also kept on disk. */
-    private val memory = ConcurrentHashMap<String, Any>()
+    private val cacheLock = Any()
+    private val categoryStore = CatalogStore<List<IptvCategory>>()
+    private val channelStore = CatalogStore<List<IptvChannel>>()
+    private val movieStore = CatalogStore<List<IptvMovie>>()
+    private val seriesStore = CatalogStore<List<IptvSeries>>()
+    private val channelSpec = CatalogSpec(IptvSection.LIVE, channelStore, { it.channelCategories }, CHANNEL_LIST)
+    private val movieSpec = CatalogSpec(IptvSection.MOVIES, movieStore, { it.movieCategories }, MOVIE_LIST)
+    private val seriesSpec = CatalogSpec(IptvSection.SERIES, seriesStore, { it.seriesCategories }, SERIES_LIST)
 
-    /**
-     * Downloads in progress, shared by everyone asking for the same list. They run in [scope], not
-     * the caller's: leaving a category or typing in search must not throw away a half-done download
-     * of a 30 MB list (the old code restarted it on every keystroke).
-     */
-    private val inFlight = ConcurrentHashMap<String, Deferred<Any>>()
     private val backgroundRefreshes = ConcurrentHashMap.newKeySet<String>()
 
     /** Bumped when caches are dropped (sign-in / sign-out / refresh): older downloads are then ignored. */
     private val revision = MutableStateFlow(0)
     internal val catalogRevision = revision.asStateFlow()
     private val generation get() = revision.value
+
+    @Volatile private var cachedAccountKey: String? = null
 
     /** Deleting the saved lists (Refresh / sign-out); loads wait for it so they can't read the old copy. */
     @Volatile private var diskClear: Job? = null
@@ -120,7 +155,7 @@ class IptvRepository internal constructor(
 
     suspend fun currentAccount(): IptvAccount? = store.account.first()
 
-    /** Checks the login with the provider and saves it when it works. */
+    /** Checks the login with the provider, clears old provider caches, and then saves the new login. */
     suspend fun signIn(
         serverInput: String,
         username: String,
@@ -133,35 +168,36 @@ class IptvRepository internal constructor(
         val server = XtreamClient.normalizeServerUrl(serverInput)
             ?: return Result.failure(IllegalArgumentException("Enter the server address from your provider"))
         if (user.isEmpty() || pass.isEmpty()) {
-            return Result.failure(
-                IllegalArgumentException("Enter your username and password")
-            )
+            return Result.failure(IllegalArgumentException("Enter your username and password"))
         }
         val account = IptvAccount(server, user, pass, userAgent.trim())
-        return runCatching { client.authenticate(account) }.onSuccess { info ->
-            store.setAccount(account)
-            invalidateProvider()
+        return runCatchingCancellable { client.authenticate(account) }.onSuccess { info ->
+            invalidateProvider(accountKey(account))
             _accountInfo.value = info
+            store.setAccount(account)
         }
     }
 
     suspend fun signOut() {
-        store.setAccount(null)
-        invalidateProvider()
+        invalidateProvider(null)
         _accountInfo.value = null
+        store.setAccount(null)
     }
 
-    private fun invalidateProvider() {
+    private suspend fun invalidateProvider(nextAccountKey: String?) {
         clearCaches(includeDisk = true)
+        synchronized(cacheLock) { cachedAccountKey = nextAccountKey }
         setQueue(emptyList(), 0)
+        metadata?.clear()
+        diskClear?.join()
     }
 
     /** Re-reads subscription status (expiry, connections, allowed formats). */
     suspend fun refreshAccountInfo(): Result<IptvAccountInfo> {
         val expected = generation
         val account = currentAccount() ?: return Result.failure(IllegalStateException("Not signed in"))
-        return runCatching { client.authenticate(account) }.onSuccess { info ->
-            synchronized(inFlight) {
+        return runCatchingCancellable { client.authenticate(account) }.onSuccess { info ->
+            synchronized(cacheLock) {
                 requireGeneration(expected)
                 _accountInfo.value = info
             }
@@ -169,11 +205,16 @@ class IptvRepository internal constructor(
     }
 
     /** Drops cached lists; with [includeDisk] the next load comes from the provider, not the saved copy. */
-    fun clearCaches(includeDisk: Boolean = false): Unit = synchronized(inFlight) {
+    fun clearCaches(includeDisk: Boolean = false): Unit = synchronized(cacheLock) {
+        dropCachesLocked(includeDisk)
+    }
+
+    private fun dropCachesLocked(includeDisk: Boolean) {
         revision.value++
-        memory.clear()
-        inFlight.values.forEach { it.cancel() }
-        inFlight.clear()
+        categoryStore.clear()
+        channelStore.clear()
+        movieStore.clear()
+        seriesStore.clear()
         backgroundRefreshes.clear()
         caches = IptvCaches()
         movieLinks = null
@@ -184,15 +225,31 @@ class IptvRepository internal constructor(
     suspend fun setHideAdult(hide: Boolean) = store.setHideAdult(hide)
 
     fun setCategoryHidden(section: IptvSection, category: IptvCategory, hidden: Boolean) {
-        scope.launch { store.setCategoryHidden(categoryKey(section, category.id), category.name, hidden) }
+        updateCategoryForCurrentProvider { epoch ->
+            store.setCategoryHidden(categoryKey(section, category.id), category.name, hidden, epoch)
+        }
     }
 
     fun unhideCategory(key: String) {
-        scope.launch { store.setCategoryHidden(key, "", hidden = false) }
+        updateCategoryForCurrentProvider { epoch ->
+            store.setCategoryHidden(key, "", hidden = false, expectedEpoch = epoch)
+        }
     }
 
     fun setCategoryPinned(section: IptvSection, categoryId: String, pinned: Boolean) {
-        scope.launch { store.setCategoryPinned(categoryKey(section, categoryId), pinned) }
+        updateCategoryForCurrentProvider { epoch ->
+            store.setCategoryPinned(categoryKey(section, categoryId), pinned, expectedEpoch = epoch)
+        }
+    }
+
+    private fun updateCategoryForCurrentProvider(action: suspend (Long) -> Unit) {
+        val expectedGen = generation
+        val capturedEpoch = providerEpoch.value
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val epoch = capturedEpoch ?: store.providerEpoch()
+            if (generation != expectedGen) return@launch
+            action(epoch)
+        }
     }
 
     fun setSort(section: IptvSection, sort: IptvSort) {
@@ -208,29 +265,35 @@ class IptvRepository internal constructor(
     }
 
     suspend fun categories(section: IptvSection): List<IptvCategory> =
-        catalog("cat_${section.name}", section, CATEGORY_LIST) { client.categories(it, section) }
+        catalog(
+            key = "cat_${section.name}",
+            spec = CatalogSpec(section, categoryStore, { null }, CATEGORY_LIST)
+        ) { client.categories(it, section) }
 
     suspend fun channels(categoryId: String?): List<IptvChannel> =
-        sectionList(
-            IptvSection.LIVE,
-            categoryId,
-            { it.categoryId }
-        ) { account, cat -> client.liveStreams(account, cat) }
+        sectionList(channelSpec, categoryId, { it.categoryId }) { account, cat ->
+            client.liveStreams(account, cat)
+        }
 
     suspend fun movies(categoryId: String?): List<IptvMovie> =
-        sectionList(
-            IptvSection.MOVIES,
-            categoryId,
-            { it.categoryId }
-        ) { account, cat -> client.vodStreams(account, cat) }
+        sectionList(movieSpec, categoryId, { it.categoryId }) { account, cat ->
+            client.vodStreams(account, cat)
+        }
 
     suspend fun series(categoryId: String?): List<IptvSeries> =
-        sectionList(IptvSection.SERIES, categoryId, { it.categoryId }) { account, cat -> client.series(account, cat) }
+        sectionList(seriesSpec, categoryId, { it.categoryId }) { account, cat ->
+            client.series(account, cat)
+        }
 
     /** True when the section's full list is ready without a download (memory or disk). */
     suspend fun hasFullList(section: IptvSection): Boolean {
         val key = fullKey(section)
-        if (memory.containsKey(key)) return true
+        val hasMemory = when (section) {
+            IptvSection.LIVE -> channelStore.memory.containsKey(key)
+            IptvSection.MOVIES -> movieStore.memory.containsKey(key)
+            IptvSection.SERIES -> seriesStore.memory.containsKey(key)
+        }
+        if (hasMemory) return true
         val account = currentAccount() ?: return false
         return withContext(Dispatchers.IO) {
             diskClear?.join()
@@ -239,118 +302,133 @@ class IptvRepository internal constructor(
     }
 
     /** Starts loading the section's full list in the background so search / Favorites are instant later. */
-    fun prefetch(section: IptvSection): Job =
-        scope.launch {
-            runCatching {
-                when (section) {
-                    IptvSection.LIVE -> channels(null)
-                    IptvSection.MOVIES -> movies(null)
-                    IptvSection.SERIES -> series(null)
-                }
+    fun prefetch(section: IptvSection): Job = scope.launch {
+        runCatchingCancellable {
+            when (section) {
+                IptvSection.LIVE -> channels(null)
+                IptvSection.MOVIES -> movies(null)
+                IptvSection.SERIES -> series(null)
             }
         }
+    }
 
     private suspend fun <T> sectionList(
-        section: IptvSection,
+        spec: CatalogSpec<List<T>>,
         categoryId: String?,
         categoryOf: (T) -> String?,
         load: suspend (IptvAccount, String?) -> List<T>
     ): List<T> {
-        @Suppress("UNCHECKED_CAST")
-        val serializer = when (section) {
-            IptvSection.LIVE -> CHANNEL_LIST
-            IptvSection.MOVIES -> MOVIE_LIST
-            IptvSection.SERIES -> SERIES_LIST
-        } as KSerializer<List<T>>
-        val fullKey = fullKey(section)
-        val full: suspend () -> List<T> = { catalog(fullKey, section, serializer) { load(it, null) } }
+        val fullKey = fullKey(spec.section)
+        val full: suspend () -> List<T> = { catalog(fullKey, spec) { load(it, null) } }
         if (categoryId == null) return full()
         // Once the full list is around (memory or disk), filter it instead of asking the panel again.
-        if (hasFullList(section)) {
-            return withContext(Dispatchers.Default) { full().filter { categoryOf(it) == categoryId } }
+        return if (hasFullList(spec.section)) {
+            withContext(Dispatchers.Default) { full().filter { categoryOf(it) == categoryId } }
+        } else {
+            val partialSpec = CatalogSpec(spec.section, spec.store, spec.partial, serializer = null)
+            catalog("${spec.section.name}:$categoryId", partialSpec) { load(it, categoryId) }
         }
-        return catalog("${section.name}:$categoryId", section, serializer = null) { load(it, categoryId) }
     }
 
     private fun requireGeneration(expected: Int) {
         if (expected != generation) throw CancellationException("IPTV catalogue changed")
     }
 
-    private fun publish(expected: Int, key: String, value: Any) = synchronized(inFlight) {
-        requireGeneration(expected)
-        memory[key] = value
-    }
+    private fun <T : Any> publish(expected: Int, store: CatalogStore<T>, key: String, value: T) =
+        synchronized(cacheLock) {
+            requireGeneration(expected)
+            store.memory[key] = value
+        }
 
     /**
      * Returns the list for [key]: from memory, else the disk copy (refreshed in the background when
      * older than [DISK_FRESH_MS]), else downloaded once however many callers ask at the same time.
      */
-    @Suppress("UNCHECKED_CAST")
     private suspend fun <T : Any> catalog(
         key: String,
-        section: IptvSection,
-        serializer: KSerializer<T>?,
+        spec: CatalogSpec<T>,
         load: suspend (IptvAccount) -> T
     ): T {
-        // Full lists and category definitions have six fixed keys. Per-category results do not.
         val gen = generation
-        val partial = caches.categories
-        (if (serializer == null) partial[key] else memory[key])?.let {
+        val partial = spec.partial(caches)
+        val cached = if (spec.serializer == null) partial?.get(key) else spec.store.memory[key]
+        if (cached != null) {
             requireGeneration(gen)
-            return it as T
+            return cached
         }
         val account = requireAccount()
-        val job = synchronized(inFlight) {
+        val (effectiveGen, job) = synchronized(cacheLock) {
             requireGeneration(gen)
-            inFlight[key]?.takeIf { it.isActive } ?: scope.async {
-                diskClear?.join()
-                if (serializer != null) {
-                    disk.read(account, key, serializer)?.let { (savedAt, data) ->
-                        publish(gen, key, data)
-                        if (System.currentTimeMillis() - savedAt > DISK_FRESH_MS) {
-                            refreshInBackground(account, key, section, serializer, gen, load)
-                        }
-                        return@async data
-                    }
+            val keyOfAccount = accountKey(account)
+            if (cachedAccountKey != null && cachedAccountKey != keyOfAccount) {
+                dropCachesLocked(includeDisk = false)
+            }
+            cachedAccountKey = keyOfAccount
+            val currentGen = generation
+            val d = spec.store.inFlight[key]?.takeIf { it.isActive }
+                ?: startCatalogJob(account, currentGen, key, spec, load)
+            currentGen to d
+        }
+        val result = job.await()
+        requireGeneration(effectiveGen)
+        return result
+    }
+
+    private fun <T : Any> startCatalogJob(
+        account: IptvAccount,
+        currentGen: Int,
+        key: String,
+        spec: CatalogSpec<T>,
+        load: suspend (IptvAccount) -> T
+    ): Deferred<T> {
+        val currentPartial = spec.partial(caches)
+        val serializer = spec.serializer
+        return scope.async {
+            diskClear?.join()
+            val fromDisk = serializer?.let { disk.read(account, key, it) }
+            if (fromDisk != null) {
+                val (savedAt, data) = fromDisk
+                publish(currentGen, spec.store, key, data)
+                if (System.currentTimeMillis() - savedAt > DISK_FRESH_MS) {
+                    refreshInBackground(account, key, spec, currentGen, load)
                 }
+                data
+            } else {
                 val data = load(account)
-                if (generation == gen) {
+                if (generation == currentGen) {
                     if (serializer == null) {
-                        partial[key] = data
+                        currentPartial?.set(key, data)
                     } else {
-                        publish(gen, key, data)
+                        publish(currentGen, spec.store, key, data)
                         disk.write(account, key, serializer, data)
                     }
                 }
                 data
-            }.also { d ->
-                inFlight[key] = d
-                d.invokeOnCompletion { inFlight.remove(key, d) }
             }
+        }.also { deferred ->
+            spec.store.inFlight[key] = deferred
+            deferred.invokeOnCompletion { spec.store.inFlight.remove(key, deferred) }
         }
-        val result = job.await() as T
-        requireGeneration(gen)
-        return result
     }
 
     private fun <T : Any> refreshInBackground(
         account: IptvAccount,
         key: String,
-        section: IptvSection,
-        serializer: KSerializer<T>,
+        spec: CatalogSpec<T>,
         gen: Int,
         load: suspend (IptvAccount) -> T
     ) {
+        val serializer = spec.serializer ?: return
         val request = "$gen:$key"
         if (!backgroundRefreshes.add(request)) return
         scope.launch {
             try {
                 val fresh = load(account)
                 if (generation == gen) {
-                    publish(gen, key, fresh)
+                    publish(gen, spec.store, key, fresh)
                     disk.write(account, key, serializer, fresh)
                     requireGeneration(gen)
-                    _catalogUpdates.emit(section)
+                    _catalogUpdates.emit(spec.section)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -394,48 +472,79 @@ class IptvRepository internal constructor(
      * skipped while they're hidden. Downloads the movie list once if it isn't saved yet.
      */
     suspend fun findMovies(tmdbId: Int?, titles: List<String>, year: Int?): List<IptvMovie> {
+        val expected = generation
         currentAccount() ?: return emptyList()
         val list = movies(null)
+        requireGeneration(expected)
         val index = movieLinks?.takeIf { it.source === list }
             ?: withContext(Dispatchers.Default) {
                 IptvLinkIndex(list, { it.tmdbId }, { IptvLinkIndex.keysOf(it.name, null) })
+            }.also { built ->
+                synchronized(cacheLock) {
+                    requireGeneration(expected)
+                    movieLinks = built
+                }
             }
-                .also { movieLinks = it }
         val found = index.find(tmdbId, titles, year, requireYear = true)
-        return withoutAdult(IptvSection.MOVIES, found) { it.categoryId }
+        return withoutAdult(IptvSection.MOVIES, found, { it.categoryId }, { it.name }).also {
+            requireGeneration(expected)
+        }
     }
 
     /** The provider's copies of a TMDB show; like [findMovies], but a show without a year can match by title. */
     suspend fun findSeries(tmdbId: Int?, titles: List<String>, year: Int?): List<IptvSeries> {
+        val expected = generation
         currentAccount() ?: return emptyList()
         val list = series(null)
+        requireGeneration(expected)
         val index = seriesLinks?.takeIf { it.source === list }
             ?: withContext(Dispatchers.Default) {
                 IptvLinkIndex(list, { it.tmdbId }, { IptvLinkIndex.keysOf(it.name, IptvTitles.yearOf(it.releaseDate)) })
-            }.also { seriesLinks = it }
+            }.also { built ->
+                synchronized(cacheLock) {
+                    requireGeneration(expected)
+                    seriesLinks = built
+                }
+            }
         val found = index.find(tmdbId, titles, year, requireYear = false)
-        return withoutAdult(IptvSection.SERIES, found) { it.categoryId }
+        return withoutAdult(IptvSection.SERIES, found, { it.categoryId }, { it.name }).also {
+            requireGeneration(expected)
+        }
     }
 
-    private suspend fun <T> withoutAdult(section: IptvSection, items: List<T>, categoryOf: (T) -> String?): List<T> {
-        if (items.isEmpty() || !hideAdult.value) return items
-        val adult = runCatching { categories(section) }.getOrDefault(emptyList())
-            .filter { isAdultCategoryName(it.name) }.map { it.id }.toSet()
-        return items.filter { categoryOf(it) !in adult }
+    private suspend fun <T> withoutAdult(
+        section: IptvSection,
+        items: List<T>,
+        categoryOf: (T) -> String?,
+        nameOf: (T) -> String
+    ): List<T> = if (items.isEmpty() || !hideAdult.value) {
+        items
+    } else {
+        val categories = runCatchingCancellable { categories(section) }.getOrNull()
+        if (categories == null) {
+            emptyList()
+        } else {
+            val adult = categories.filter { isAdultCategoryName(it.name) }.map { it.id }.toSet()
+            items.filter { categoryOf(it) !in adult && !isAdultCategoryName(nameOf(it)) }
+        }
     }
 
     /** Finds a show by id (for "Continue watching" episodes), loading the full list if needed. */
     suspend fun findSeries(seriesId: Long): IptvSeries? =
         withContext(Dispatchers.Default) {
-            val full = memory[fullKey(IptvSection.SERIES)] as? List<*>
+            val expected = generation
+            val full = seriesStore.memory[fullKey(IptvSection.SERIES)]
             if (full != null) {
-                return@withContext full.firstOrNull {
-                    (it as? IptvSeries)?.seriesId == seriesId
-                } as? IptvSeries
+                requireGeneration(expected)
+                return@withContext full.firstOrNull { it.seriesId == seriesId }
             }
-            caches.categories.valuesSnapshot().firstNotNullOfOrNull { list ->
-                (list as? List<*>)?.firstNotNullOfOrNull { (it as? IptvSeries)?.takeIf { s -> s.seriesId == seriesId } }
-            } ?: series(null).firstOrNull { it.seriesId == seriesId }
+            val cached = caches.seriesCategories.valuesSnapshot()
+                .firstNotNullOfOrNull { list -> list.firstOrNull { it.seriesId == seriesId } }
+            if (cached != null) {
+                requireGeneration(expected)
+                return@withContext cached
+            }
+            series(null).firstOrNull { it.seriesId == seriesId }.also { requireGeneration(expected) }
         }
 
     fun cachedNowAndNext(streamId: Long): List<IptvProgramme>? =
@@ -462,7 +571,7 @@ class IptvRepository internal constructor(
                 } else {
                     client.shortEpg(account, streamId)
                 }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // An unavailable panel is not a successful empty schedule. Allow a later retry.
@@ -542,20 +651,18 @@ class IptvRepository internal constructor(
 
     // ---- Playback ------------------------------------------------------------------------------
 
-    private val _queue = MutableStateFlow<List<IptvPlayable>>(emptyList())
-    val queue: StateFlow<List<IptvPlayable>> = _queue.asStateFlow()
-    var queueStartIndex: Int = 0
-        private set
+    private val _playQueue = MutableStateFlow(IptvPlayQueue())
+    val playQueue: StateFlow<IptvPlayQueue> = _playQueue.asStateFlow()
+
+    val queueStartIndex: Int get() = _playQueue.value.startIndex
 
     /** Where the first item starts (a resume point); later items always start at 0. */
-    var queueStartPositionMs: Long = 0L
-        private set
+    val queueStartPositionMs: Long get() = _playQueue.value.startPositionMs
 
     /** What the IPTV player opens next: [items] is the zapping list / episode queue. */
     fun setQueue(items: List<IptvPlayable>, startIndex: Int, startPositionMs: Long = 0L) {
-        _queue.value = items
-        queueStartIndex = startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
-        queueStartPositionMs = startPositionMs
+        val clamped = startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        _playQueue.value = IptvPlayQueue(items = items, startIndex = clamped, startPositionMs = startPositionMs)
     }
 
     suspend fun streamUrl(playable: IptvPlayable, liveFormat: String? = null): String {
@@ -566,6 +673,8 @@ class IptvRepository internal constructor(
 
     private suspend fun requireAccount(): IptvAccount =
         currentAccount() ?: throw IptvAuthException("Not signed in to IPTV")
+
+    private fun accountKey(account: IptvAccount): String = "${account.serverUrl}|${account.username}"
 
     companion object {
         private const val EPG_PARALLEL = 4

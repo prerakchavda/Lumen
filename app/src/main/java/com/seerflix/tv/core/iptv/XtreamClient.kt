@@ -4,6 +4,7 @@ import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.model.SECONDS_PER_HOUR
 import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.DecodeSequenceMode
@@ -15,17 +16,22 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.decodeToSequence
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.PushbackInputStream
 import java.text.SimpleDateFormat
 import java.util.Base64
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.coroutines.resumeWithException
 
 class IptvAuthException(message: String) : IOException(message)
 
@@ -119,40 +125,59 @@ class XtreamClient(
             .build()
     }
 
-    @OptIn(ExperimentalSerializationApi::class)
-    private fun getObject(account: IptvAccount, action: String?, params: Map<String, String> = emptyMap()): JsonObject {
-        http.newCall(request(account, action, params)).execute().use { response ->
-            if (response.code == 401 || response.code == 403) {
-                throw IptvAuthException(
-                    "Login rejected (HTTP ${response.code})"
-                )
-            }
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val body = response.body ?: throw IOException("Empty response")
-            val element = runCatching { json.decodeFromStream<JsonElement>(body.byteStream()) }
-                .getOrElse { throw IOException("The server didn't answer like an Xtream Codes panel") }
-            // Some panels answer `[]` instead of `{}` when there is nothing to show.
-            return element as? JsonObject ?: JsonObject(emptyMap())
+    private suspend fun <T> executeCancellable(request: Request, handle: (Response) -> T): T =
+        suspendCancellableCoroutine { cont ->
+            val call = http.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use {
+                            checkResponseStatus(it)
+                            handle(it)
+                        }
+                    }
+                    if (cont.isActive) cont.resumeWith(result)
+                }
+            })
         }
+
+    private fun checkResponseStatus(response: Response) {
+        if (response.code == HTTP_UNAUTHORIZED || response.code == HTTP_FORBIDDEN) {
+            throw IptvAuthException("Login rejected (HTTP ${response.code})")
+        }
+        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
     }
 
     @OptIn(ExperimentalSerializationApi::class)
-    private fun <T> streamArray(
+    private suspend fun getObject(
+        account: IptvAccount,
+        action: String?,
+        params: Map<String, String> = emptyMap()
+    ): JsonObject = executeCancellable(request(account, action, params)) { response ->
+        val body = response.body ?: throw IOException("Empty response")
+        val input = PushbackInputStream(BufferedInputStream(body.byteStream()), PUSHBACK_BYTES)
+        val first = skipBomAndWhitespace(input) ?: return@executeCancellable JsonObject(emptyMap())
+        input.unread(first)
+        val element = runCatching { json.decodeFromStream<JsonElement>(input) }
+            .getOrElse { throw IOException("The server didn't answer like an Xtream Codes panel") }
+        // Some panels answer `[]` instead of `{}` when there is nothing to show.
+        element as? JsonObject ?: JsonObject(emptyMap())
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private suspend fun <T> streamArray(
         account: IptvAccount,
         action: String,
         params: Map<String, String>,
         map: (JsonObject) -> T?
-    ): List<T> {
-        http.newCall(request(account, action, params)).execute().use { response ->
-            if (response.code == 401 || response.code == 403) {
-                throw IptvAuthException(
-                    "Login rejected (HTTP ${response.code})"
-                )
-            }
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val body = response.body ?: return emptyList()
-            return decodeObjects(BufferedInputStream(body.byteStream()), json, map)
-        }
+    ): List<T> = executeCancellable(request(account, action, params)) { response ->
+        val body = response.body ?: return@executeCancellable emptyList()
+        decodeObjects(BufferedInputStream(body.byteStream()), json, map)
     }
 
     companion object {
@@ -269,11 +294,9 @@ class XtreamClient(
          */
         @OptIn(ExperimentalSerializationApi::class)
         internal fun <T> decodeObjects(stream: InputStream, json: Json, map: (JsonObject) -> T?): List<T> {
-            val input = if (stream.markSupported()) stream else BufferedInputStream(stream)
-            input.mark(64)
-            var first: Int
-            do { first = input.read() } while (first != -1 && first.toChar().isWhitespace())
-            input.reset()
+            val input = PushbackInputStream(BufferedInputStream(stream), PUSHBACK_BYTES)
+            val first = skipBomAndWhitespace(input) ?: return emptyList()
+            input.unread(first)
             return when (first.toChar()) {
                 '[' -> json.decodeToSequence(input, JsonElement.serializer(), DecodeSequenceMode.ARRAY_WRAPPED)
                     .mapNotNull { (it as? JsonObject)?.let { obj -> runCatching { map(obj) }.getOrNull() } }
@@ -281,18 +304,43 @@ class XtreamClient(
                 '{' -> {
                     val obj = runCatching { json.decodeFromStream<JsonElement>(input) }.getOrNull() as? JsonObject
                     obj?.values?.mapNotNull {
-                        (it as? JsonObject)?.let { o ->
-                            runCatching {
-                                map(
-                                    o
-                                )
-                            }.getOrNull()
-                        }
+                        (it as? JsonObject)?.let { o -> runCatching { map(o) }.getOrNull() }
                     }.orEmpty()
                 }
                 else -> emptyList()
             }
         }
+
+        internal fun skipBomAndWhitespace(input: PushbackInputStream): Int? {
+            val bom = ByteArray(PUSHBACK_BYTES)
+            var read = 0
+            while (read < PUSHBACK_BYTES) {
+                val b = input.read()
+                if (b == -1) break
+                bom[read++] = b.toByte()
+            }
+            val hasBom = read == PUSHBACK_BYTES &&
+                (bom[0].toInt() and BYTE_MASK) == BOM_BYTE_0 &&
+                (bom[1].toInt() and BYTE_MASK) == BOM_BYTE_1 &&
+                (bom[2].toInt() and BYTE_MASK) == BOM_BYTE_2
+            if (!hasBom) {
+                for (i in read - 1 downTo 0) input.unread(bom[i].toInt() and BYTE_MASK)
+            }
+            var next = input.read()
+            while (next != -1 && next in 0..ASCII_MAX && next.toChar().isWhitespace()) {
+                next = input.read()
+            }
+            return next.takeIf { it != -1 }
+        }
+
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_FORBIDDEN = 403
+        private const val PUSHBACK_BYTES = 3
+        private const val BOM_BYTE_0 = 0xEF
+        private const val BOM_BYTE_1 = 0xBB
+        private const val BOM_BYTE_2 = 0xBF
+        private const val BYTE_MASK = 0xFF
+        private const val ASCII_MAX = 0x7F
 
         // ---- Lenient field readers -------------------------------------------------------------
 

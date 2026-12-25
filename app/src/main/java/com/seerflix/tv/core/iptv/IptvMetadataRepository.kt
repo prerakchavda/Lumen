@@ -1,5 +1,6 @@
 package com.seerflix.tv.core.iptv
 
+import com.seerflix.tv.core.data.BoundedCache
 import com.seerflix.tv.core.data.MediaImageUrls
 import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
 import com.seerflix.tv.core.network.SeerrApi
@@ -16,10 +17,30 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
+import retrofit2.HttpException
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private const val SEARCH_CACHE_CAPACITY = 2_000
+private const val MOVIE_CACHE_CAPACITY = 256
+private const val TV_CACHE_CAPACITY = 128
+private const val SEASON_CACHE_CAPACITY = 256
+private const val POSTER_CACHE_CAPACITY = 4_000
+private const val SEERR_CONCURRENCY = 3
+private const val MAX_CAST_NAMES = 8
+private const val HTTP_NOT_FOUND = 404
+
+private sealed interface Lookup<out T> {
+    data class Hit<T>(val value: T) : Lookup<T>
+    data object Miss : Lookup<Nothing>
+}
+
+private sealed interface FetchOutcome<out T> {
+    data class Found<T>(val value: T) : FetchOutcome<T>
+    data object NotFound : FetchOutcome<Nothing>
+    data object Failed : FetchOutcome<Nothing>
+}
 
 /**
  * Fills the gaps in a provider's movie / show data (plot, artwork, cast, genres, rating, episode
@@ -35,19 +56,22 @@ class IptvMetadataRepository @Inject constructor(
     private val lang: String get() = prefs.cachedMetadataLanguage.ifBlank { "en" }
     private val enabled: Boolean get() = prefs.isSeerrConfigured
 
-    /** Title search results by "kind|query|year"; null = searched, nothing certain. */
-    private val searchCache = Collections.synchronizedMap(LruMap<String, Int?>(2_000))
-    private val movieCache = ConcurrentHashMap<String, SeerrMovieDetailsDto>()
-    private val tvCache = ConcurrentHashMap<String, SeerrTvDetailsDto>()
-    private val seasonCache = ConcurrentHashMap<String, SeerrSeasonDetailDto>()
+    private val epoch = AtomicInteger(0)
 
-    /** Poster for a grid card by "movie:streamId" / "series:seriesId"; null = none found. */
-    private val posterCache = Collections.synchronizedMap(LruMap<String, String?>(4_000))
+    /** Title search results by "kind|query|year|lang"; [Lookup.Miss] = searched, nothing certain. */
+    private val searchCache = BoundedCache<String, Lookup<Int>>(SEARCH_CACHE_CAPACITY)
+    private val movieCache = BoundedCache<String, SeerrMovieDetailsDto>(MOVIE_CACHE_CAPACITY)
+    private val tvCache = BoundedCache<String, SeerrTvDetailsDto>(TV_CACHE_CAPACITY)
+    private val seasonCache = BoundedCache<String, SeerrSeasonDetailDto>(SEASON_CACHE_CAPACITY)
+
+    /** Poster for a grid card by "movie:streamId" / "series:seriesId"; [Lookup.Miss] = none found. */
+    private val posterCache = BoundedCache<String, Lookup<String>>(POSTER_CACHE_CAPACITY)
 
     /** Seerr is the user's own server: keep the burst from a scrolling grid small. */
-    private val limiter = Semaphore(3)
+    private val limiter = Semaphore(SEERR_CONCURRENCY)
 
     fun clear() {
+        epoch.incrementAndGet()
         searchCache.clear()
         movieCache.clear()
         tvCache.clear()
@@ -57,42 +81,68 @@ class IptvMetadataRepository @Inject constructor(
 
     // ---- Ids ---------------------------------------------------------------------------------------
 
-    suspend fun movieTmdbId(movie: IptvMovie): Int? = movie.tmdbId ?: searchId(movie.name, null, isTv = false)
+    suspend fun movieTmdbId(movie: IptvMovie): Int? =
+        (movieIdOutcome(movie) as? FetchOutcome.Found)?.value
 
     suspend fun seriesTmdbId(series: IptvSeries): Int? =
-        series.tmdbId ?: searchId(series.name, IptvTitles.yearOf(series.releaseDate), isTv = true)
+        (seriesIdOutcome(series) as? FetchOutcome.Found)?.value
 
-    private suspend fun searchId(name: String, knownYear: Int?, isTv: Boolean): Int? {
-        if (!enabled) return null
+    private suspend fun movieIdOutcome(movie: IptvMovie): FetchOutcome<Int> =
+        movie.tmdbId?.let { FetchOutcome.Found(it) } ?: searchIdOutcome(movie.name, null, isTv = false)
+
+    private suspend fun seriesIdOutcome(series: IptvSeries): FetchOutcome<Int> =
+        series.tmdbId?.let { FetchOutcome.Found(it) }
+            ?: searchIdOutcome(series.name, IptvTitles.yearOf(series.releaseDate), isTv = true)
+
+    private suspend fun searchIdOutcome(name: String, knownYear: Int?, isTv: Boolean): FetchOutcome<Int> {
+        if (!enabled) return FetchOutcome.Failed
         val parsed = IptvTitles.parse(name)
-        val key = "${if (isTv) "tv" else "movie"}|${IptvTitles.normalize(
-            parsed.title
-        )}|${parsed.year ?: knownYear}|$lang"
-        if (searchCache.containsKey(key)) return searchCache[key]
-        val id = try {
-            limiter.withPermit {
-                val results = seerrApi.search(query = parsed.title, language = lang).results
-                val found = pickMatch(results, parsed, knownYear, isTv)
-                // "Wonder Woman 1984": the number was part of the title after all.
-                found ?: if (parsed.yearMayBeTitle && parsed.year != null) {
-                    val whole = "${parsed.title} ${parsed.year}"
-                    pickMatch(
-                        seerrApi.search(query = whole, language = lang).results,
-                        IptvTitles.Parsed(whole, null),
-                        knownYear,
-                        isTv
-                    )
-                } else {
-                    null
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return null // Network trouble: don't remember a miss.
+        val kind = if (isTv) "tv" else "movie"
+        val key = "$kind|${IptvTitles.normalize(parsed.title)}|${parsed.year ?: knownYear}|$lang"
+        return when (val cached = searchCache[key]) {
+            is Lookup.Hit -> FetchOutcome.Found(cached.value)
+            Lookup.Miss -> FetchOutcome.NotFound
+            null -> fetchAndCacheSearchId(key, parsed, knownYear, isTv)
         }
-        searchCache[key] = id
-        return id
+    }
+
+    private suspend fun fetchAndCacheSearchId(
+        key: String,
+        parsed: IptvTitles.Parsed,
+        knownYear: Int?,
+        isTv: Boolean
+    ): FetchOutcome<Int> {
+        val currentEpoch = epoch.get()
+        val outcome = fetchOutcome {
+            val results = seerrApi.search(query = parsed.title, language = lang).results
+            val found = pickMatch(results, parsed, knownYear, isTv)
+            // "Wonder Woman 1984": the number was part of the title after all.
+            found ?: if (parsed.yearMayBeTitle && parsed.year != null) {
+                val whole = "${parsed.title} ${parsed.year}"
+                pickMatch(
+                    seerrApi.search(query = whole, language = lang).results,
+                    IptvTitles.Parsed(whole, null),
+                    knownYear,
+                    isTv
+                )
+            } else {
+                null
+            }
+        }
+        return when (outcome) {
+            is FetchOutcome.Found -> {
+                val id = outcome.value
+                if (epoch.get() == currentEpoch) {
+                    searchCache[key] = if (id != null) Lookup.Hit(id) else Lookup.Miss
+                }
+                if (id != null) FetchOutcome.Found(id) else FetchOutcome.NotFound
+            }
+            FetchOutcome.NotFound -> {
+                if (epoch.get() == currentEpoch) searchCache[key] = Lookup.Miss
+                FetchOutcome.NotFound
+            }
+            FetchOutcome.Failed -> FetchOutcome.Failed
+        }
     }
 
     // ---- Movies ------------------------------------------------------------------------------------
@@ -100,14 +150,20 @@ class IptvMetadataRepository @Inject constructor(
     suspend fun enrich(detail: IptvMovieDetail): IptvMovieDetail {
         if (!enabled) return detail
         val id = movieTmdbId(detail.movie) ?: return detail
-        val dto = movieDetails(id) ?: return detail.copy(movie = detail.movie.copy(tmdbId = id))
+        val dto = (movieDetailsOutcome(id) as? FetchOutcome.Found)?.value
+            ?: return detail.copy(movie = detail.movie.copy(tmdbId = id))
         return mergeMovie(detail, dto)
     }
 
-    private suspend fun movieDetails(id: Int): SeerrMovieDetailsDto? {
+    private suspend fun movieDetailsOutcome(id: Int): FetchOutcome<SeerrMovieDetailsDto> {
         val key = "$id|$lang"
-        movieCache[key]?.let { return it }
-        return fetch { seerrApi.getMovieDetails(id, lang) }?.also { movieCache[key] = it }
+        movieCache[key]?.let { return FetchOutcome.Found(it) }
+        val currentEpoch = epoch.get()
+        return fetchOutcome { seerrApi.getMovieDetails(id, lang) }.also { outcome ->
+            if (outcome is FetchOutcome.Found && epoch.get() == currentEpoch) {
+                movieCache[key] = outcome.value
+            }
+        }
     }
 
     // ---- Series ------------------------------------------------------------------------------------
@@ -115,53 +171,100 @@ class IptvMetadataRepository @Inject constructor(
     suspend fun enrich(detail: IptvSeriesDetail): IptvSeriesDetail {
         if (!enabled) return detail
         val id = seriesTmdbId(detail.series) ?: return detail
-        val dto = tvDetails(id) ?: return detail.copy(series = detail.series.copy(tmdbId = id))
+        val dto = (tvDetailsOutcome(id) as? FetchOutcome.Found)?.value
+            ?: return detail.copy(series = detail.series.copy(tmdbId = id))
         val seasons = coroutineScope {
             detail.seasons.filter { it >= 0 }.map { s -> async { s to seasonDetails(id, s) } }.awaitAll()
         }.mapNotNull { (s, d) -> d?.let { s to it } }.toMap()
         return mergeSeries(detail, dto, seasons)
     }
 
-    private suspend fun tvDetails(id: Int): SeerrTvDetailsDto? {
+    private suspend fun tvDetailsOutcome(id: Int): FetchOutcome<SeerrTvDetailsDto> {
         val key = "$id|$lang"
-        tvCache[key]?.let { return it }
-        return fetch { seerrApi.getTvDetails(id, lang) }?.also { tvCache[key] = it }
+        tvCache[key]?.let { return FetchOutcome.Found(it) }
+        val currentEpoch = epoch.get()
+        return fetchOutcome { seerrApi.getTvDetails(id, lang) }.also { outcome ->
+            if (outcome is FetchOutcome.Found && epoch.get() == currentEpoch) {
+                tvCache[key] = outcome.value
+            }
+        }
     }
 
     private suspend fun seasonDetails(id: Int, season: Int): SeerrSeasonDetailDto? {
         val key = "$id|$season|$lang"
         seasonCache[key]?.let { return it }
-        return fetch { seerrApi.getTvSeasonDetails(id, season, lang) }?.also { seasonCache[key] = it }
+        val currentEpoch = epoch.get()
+        val outcome = fetchOutcome { seerrApi.getTvSeasonDetails(id, season, lang) }
+        return (outcome as? FetchOutcome.Found)?.value?.also {
+            if (epoch.get() == currentEpoch) seasonCache[key] = it
+        }
     }
 
     // ---- Grid posters ------------------------------------------------------------------------------
 
     /** Poster for a movie card whose provider poster is missing or broken. */
     suspend fun posterFor(movie: IptvMovie): String? = poster("movie:${movie.streamId}") {
-        movieTmdbId(movie)?.let { movieDetails(it) }?.posterPath
+        when (val idOutcome = movieIdOutcome(movie)) {
+            is FetchOutcome.Found -> when (val details = movieDetailsOutcome(idOutcome.value)) {
+                is FetchOutcome.Found -> FetchOutcome.Found(details.value.posterPath)
+                FetchOutcome.NotFound -> FetchOutcome.NotFound
+                FetchOutcome.Failed -> FetchOutcome.Failed
+            }
+            FetchOutcome.NotFound -> FetchOutcome.NotFound
+            FetchOutcome.Failed -> FetchOutcome.Failed
+        }
     }
 
     /** Poster for a show card whose provider cover is missing or broken. */
     suspend fun posterFor(series: IptvSeries): String? = poster("series:${series.seriesId}") {
-        seriesTmdbId(series)?.let { tvDetails(it) }?.posterPath
+        when (val idOutcome = seriesIdOutcome(series)) {
+            is FetchOutcome.Found -> when (val details = tvDetailsOutcome(idOutcome.value)) {
+                is FetchOutcome.Found -> FetchOutcome.Found(details.value.posterPath)
+                FetchOutcome.NotFound -> FetchOutcome.NotFound
+                FetchOutcome.Failed -> FetchOutcome.Failed
+            }
+            FetchOutcome.NotFound -> FetchOutcome.NotFound
+            FetchOutcome.Failed -> FetchOutcome.Failed
+        }
     }
 
-    fun cachedPoster(key: String): String? = posterCache[key]
+    fun cachedPoster(key: String): String? = (posterCache[key] as? Lookup.Hit)?.value
 
-    private suspend fun poster(key: String, path: suspend () -> String?): String? {
+    private suspend fun poster(key: String, path: suspend () -> FetchOutcome<String?>): String? {
         if (!enabled) return null
-        if (posterCache.containsKey(key)) return posterCache[key]
-        val url = MediaImageUrls.tmdbPoster(path())
-        posterCache[key] = url
-        return url
+        return when (val cached = posterCache[key]) {
+            is Lookup.Hit -> cached.value
+            Lookup.Miss -> null
+            null -> fetchAndCachePoster(key, path)
+        }
     }
 
-    private suspend fun <T> fetch(call: suspend () -> T): T? = try {
-        limiter.withPermit { call() }
+    private suspend fun fetchAndCachePoster(key: String, path: suspend () -> FetchOutcome<String?>): String? {
+        val currentEpoch = epoch.get()
+        return when (val outcome = path()) {
+            is FetchOutcome.Found -> {
+                val url = MediaImageUrls.tmdbPoster(outcome.value)
+                if (epoch.get() == currentEpoch) {
+                    posterCache[key] = if (url != null) Lookup.Hit(url) else Lookup.Miss
+                }
+                url
+            }
+            FetchOutcome.NotFound -> {
+                if (epoch.get() == currentEpoch) posterCache[key] = Lookup.Miss
+                null
+            }
+            FetchOutcome.Failed -> null
+        }
+    }
+
+    private suspend fun <T> fetchOutcome(call: suspend () -> T): FetchOutcome<T> = try {
+        FetchOutcome.Found(limiter.withPermit { call() })
     } catch (e: CancellationException) {
         throw e
+    } catch (e: HttpException) {
+        if (e.code() == HTTP_NOT_FOUND) FetchOutcome.NotFound else FetchOutcome.Failed
     } catch (_: Exception) {
-        null
+        FetchOutcome.Failed
     }
 
     companion object {
@@ -270,7 +373,7 @@ class IptvMetadataRepository @Inject constructor(
         }
 
         private fun castOf(credits: SeerrCreditsDto?): String? =
-            credits?.cast.orEmpty().take(8).joinToString(", ") { it.name }.meaningful()
+            credits?.cast.orEmpty().take(MAX_CAST_NAMES).joinToString(", ") { it.name }.meaningful()
 
         private fun trailerOf(videos: List<SeerrRelatedVideoDto>): String? =
             videos.firstOrNull {
@@ -283,9 +386,4 @@ class IptvMetadataRepository @Inject constructor(
             it.isNotEmpty() && it.lowercase() !in EMPTY_VALUES
         }
     }
-}
-
-/** Small access-ordered LRU map. */
-private class LruMap<K, V>(private val max: Int) : LinkedHashMap<K, V>(64, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean = size > max
 }

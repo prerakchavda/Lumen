@@ -15,7 +15,9 @@ private const val ARCHIVE_TTL_SEC = 5 * SECONDS_PER_MINUTE
 
 /** Each account/refresh gets new caches so late responses only write to the retired instance. */
 internal class IptvCaches {
-    val categories = BoundedCache<String, Any>(CATEGORY_CAPACITY)
+    val channelCategories = BoundedCache<String, List<IptvChannel>>(CATEGORY_CAPACITY)
+    val movieCategories = BoundedCache<String, List<IptvMovie>>(CATEGORY_CAPACITY)
+    val seriesCategories = BoundedCache<String, List<IptvSeries>>(CATEGORY_CAPACITY)
     val movies = BoundedCache<Long, IptvMovieDetail>(MOVIE_CAPACITY)
     val series = BoundedCache<Long, IptvSeriesDetail>(SERIES_CAPACITY)
     val nowNext = ProgrammeCache(NOW_NEXT_CHANNELS, NOW_NEXT_TTL_SEC, expireAtProgrammeEnd = true)

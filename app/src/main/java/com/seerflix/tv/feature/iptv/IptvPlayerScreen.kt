@@ -50,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
@@ -57,6 +60,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.seerflix.tv.core.iptv.IptvSection
@@ -75,6 +80,13 @@ private const val SAVE_EVERY_MS = 10_000L
 
 /** Rapid channel presses only tune the last channel picked. */
 private const val ZAP_SETTLE_MS = 450L
+private const val IO_ERROR_CODE_MIN = 2000
+private const val IO_ERROR_CODE_MAX = 2099
+private const val HTTP_CLIENT_ERROR_MIN = 400
+private const val HTTP_CLIENT_ERROR_MAX = 499
+private const val HTTP_SERVER_ERROR_MIN = 500
+private const val HTTP_SERVER_ERROR_MAX = 599
+private const val HTTP_BANDWIDTH_EXCEEDED = 509
 
 internal data class StreamTechInfo(
     val resolution: String? = null,
@@ -131,14 +143,29 @@ fun IptvPlayerScreen(
     }
 
     val sharedPlayer = viewModel.sharedPlayer
-    val player = remember(sharedPlayer) { sharedPlayer.acquire() }
+    val observedGeneration by sharedPlayer.generation.collectAsStateWithLifecycle()
+    var resumedGeneration by remember { mutableIntStateOf(sharedPlayer.generation.value) }
+    val playerGeneration = maxOf(observedGeneration, resumedGeneration)
 
-    var isPlaying by remember { mutableStateOf(player.isPlaying) }
-    var buffering by remember {
-        mutableStateOf(player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_IDLE)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var foreground by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
-    var positionMs by remember { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
-    var durationMs by remember { mutableLongStateOf(player.duration.coerceAtLeast(0L)) }
+    val player = remember(sharedPlayer, playerGeneration, foreground) {
+        if (foreground) sharedPlayer.acquire() else null
+    }
+    val currentPlayer by rememberUpdatedState(player)
+
+    var isPlaying by remember { mutableStateOf(player?.isPlaying == true) }
+    var buffering by remember {
+        mutableStateOf(
+            player == null ||
+                player.playbackState == Player.STATE_BUFFERING ||
+                player.playbackState == Player.STATE_IDLE
+        )
+    }
+    var positionMs by remember { mutableLongStateOf(player?.currentPosition?.coerceAtLeast(0L) ?: 0L) }
+    var durationMs by remember { mutableLongStateOf(player?.duration?.coerceAtLeast(0L) ?: 0L) }
     var osdVisible by remember { mutableStateOf(true) }
     var osdNonce by remember { mutableIntStateOf(0) }
     var showChannelList by remember { mutableStateOf(false) }
@@ -146,15 +173,17 @@ fun IptvPlayerScreen(
     var showRecentBar by remember { mutableStateOf(false) }
     var showOptions by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
-    var tracks by remember { mutableStateOf(player.currentTracks) }
+    var tracks by remember { mutableStateOf(player?.currentTracks ?: Tracks.EMPTY) }
     var techInfo by remember {
         mutableStateOf(
-            extractStreamTechInfo(
-                player.currentTracks,
-                StreamTechInfo(
-                    resolution = player.videoSize.takeIf { it.height > 0 }?.let { resolutionBadge(it.width, it.height) }
+            player?.let { p ->
+                extractStreamTechInfo(
+                    p.currentTracks,
+                    StreamTechInfo(
+                        resolution = p.videoSize.takeIf { it.height > 0 }?.let { resolutionBadge(it.width, it.height) }
+                    )
                 )
-            )
+            } ?: StreamTechInfo()
         )
     }
     var aspectMode by remember { mutableStateOf(DisplayAspectMode.FIT) }
@@ -172,21 +201,44 @@ fun IptvPlayerScreen(
         viewModel.refreshEpgIfStale()
     }
 
-    var preparedToken by remember(player) { mutableStateOf<Int?>(null) }
+    var preparedToken by remember { mutableStateOf<Int?>(null) }
+    var lastPreparedToken by remember { mutableStateOf<Int?>(null) }
+    var lastPreparedPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
 
     fun acceptsCallback() = viewModel.state.value.acceptsCallback(preparedToken)
 
     fun saveNow() {
         if (!acceptsCallback()) return
-        if (!currentState.isLive && player.playbackState == Player.STATE_READY && player.currentPosition > 0) {
+        val p = currentPlayer ?: return
+        if (!currentState.isLive && p.playbackState == Player.STATE_READY && p.currentPosition > 0) {
             viewModel.savePosition(
-                player.currentPosition,
-                player.duration.coerceAtLeast(0)
+                p.currentPosition,
+                p.duration.coerceAtLeast(0)
             )
         }
     }
 
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    resumedGeneration = sharedPlayer.generation.value
+                    foreground = true
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    saveNow()
+                    foreground = false
+                    isPlaying = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(player) {
+        if (player == null) return@DisposableEffect onDispose {}
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -208,7 +260,7 @@ fun IptvPlayerScreen(
                 viewModel.onPlaybackError(
                     cause,
                     player.currentPosition,
-                    transient = error.errorCode in 2000..2099 || error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
+                    transient = isTransientPlaybackError(error)
                 )
             }
             override fun onTracksChanged(t: Tracks) {
@@ -222,9 +274,12 @@ fun IptvPlayerScreen(
             }
         }
         player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+
+    DisposableEffect(sharedPlayer) {
         onDispose {
             saveNow()
-            player.removeListener(listener)
             // Keep healthy live streams alive in IptvSharedPlayer so pressing Back shrinks straight
             // into TiviMateGuideHero / ChannelPreviewPlayer with zero re-buffering.
             val keepLive = currentState.isLive &&
@@ -236,26 +291,35 @@ fun IptvPlayerScreen(
         }
     }
 
-    // Reuse the live stream when it is already playing.
-    LaunchedEffect(state.stream?.token) {
+    // Reuse the live stream when already playing; re-prepare when returning to a recreated ExoPlayer.
+    LaunchedEffect(state.stream?.token, player, foreground) {
+        if (!foreground || player == null) return@LaunchedEffect
         val stream = state.stream ?: return@LaunchedEffect
         val liveStreamId = if (stream.playable.kind == IptvSection.LIVE && !stream.playable.isCatchup) {
             stream.playable.id
         } else {
             null
         }
+        val recreated = lastPreparedToken == stream.token && lastPreparedPlayer != null && lastPreparedPlayer !== player
+        val startPositionMs = if (recreated) {
+            if (liveStreamId != null) 0L else positionMs.takeIf { it > 0L } ?: stream.startPositionMs
+        } else {
+            stream.startPositionMs
+        }
         preparedToken = stream.token
+        lastPreparedToken = stream.token
+        lastPreparedPlayer = player
         val reloaded = sharedPlayer.prepareStream(
             url = stream.url,
             isHls = stream.isHls,
             userAgent = stream.userAgent,
-            startPositionMs = stream.startPositionMs,
+            startPositionMs = startPositionMs,
             liveStreamId = liveStreamId,
-            forceReload = stream.forceReload
+            forceReload = stream.forceReload || recreated
         )
         if (reloaded) {
             techInfo = StreamTechInfo()
-            positionMs = stream.startPositionMs
+            positionMs = startPositionMs
             durationMs = 0
             buffering = true
         } else {
@@ -272,11 +336,12 @@ fun IptvPlayerScreen(
         showOsd()
     }
 
-    StablePlaybackEffect(isPlaying, state.stream?.token, viewModel::onStablePlayback)
-    WatchTimeEffect(isPlaying, viewModel::addWatchTime)
+    StablePlaybackEffect(foreground && isPlaying, state.stream?.token, viewModel::onStablePlayback)
+    WatchTimeEffect(foreground && isPlaying, viewModel::addWatchTime)
 
     // Position ticker + periodic resume save.
-    LaunchedEffect(player) {
+    LaunchedEffect(player, foreground) {
+        if (!foreground || player == null) return@LaunchedEffect
         val watchdog = BufferingWatchdog()
         var sinceSave = 0L
         while (true) {
@@ -352,9 +417,10 @@ fun IptvPlayerScreen(
     }
 
     fun seekBy(deltaMs: Long) {
-        val dur = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-        player.seekTo((player.currentPosition + deltaMs).coerceIn(0, dur))
-        positionMs = player.currentPosition
+        val p = player ?: return
+        val dur = p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        p.seekTo((p.currentPosition + deltaMs).coerceIn(0, dur))
+        positionMs = p.currentPosition
         showOsd()
     }
 
@@ -386,14 +452,26 @@ fun IptvPlayerScreen(
                             currentState.error != null -> viewModel.retry()
                             live -> showChannelList = true
                             else -> {
-                                if (player.isPlaying) player.pause() else player.play()
+                                player?.let { if (it.playWhenReady) it.pause() else it.play() }
                                 showOsd()
                             }
                         }
                         true
                     }
-                    Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
-                        if (!live) { if (player.isPlaying) player.pause() else player.play() }
+                    Key.MediaPlayPause -> {
+                        if (!live) {
+                            player?.let { if (it.playWhenReady) it.pause() else it.play() }
+                        }
+                        showOsd()
+                        true
+                    }
+                    Key.MediaPlay -> {
+                        if (!live) player?.play()
+                        showOsd()
+                        true
+                    }
+                    Key.MediaPause -> {
+                        if (!live) player?.pause()
                         showOsd()
                         true
                     }
@@ -438,7 +516,7 @@ fun IptvPlayerScreen(
                         true
                     }
                     Key.MediaPrevious -> {
-                        if (live) zap(-1) else seekBy(-player.currentPosition)
+                        if (live) zap(-1) else player?.let { seekBy(-it.currentPosition) }
                         true
                     }
                     Key.Menu, Key.Info -> {
@@ -469,7 +547,7 @@ fun IptvPlayerScreen(
                 view.keepScreenOn = isPlaying || buffering
             },
             onRelease = { view ->
-                if (view.player === player) view.player = null
+                view.player = null
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -513,7 +591,7 @@ fun IptvPlayerScreen(
         }
 
         val shownIndex = pendingZapIndex ?: state.index
-        val shownItem = state.queue.getOrNull(shownIndex)
+        val shownItem = pendingZapIndex?.let { state.queue.getOrNull(it) } ?: state.current
         AnimatedVisibility(
             visible = osdVisible && shownItem != null && !anyOverlayOpen,
             enter = fadeIn() + slideInVertically { it / 3 },
@@ -521,7 +599,7 @@ fun IptvPlayerScreen(
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             if (shownItem == null) return@AnimatedVisibility
-            if (shownItem.kind == IptvSection.LIVE) {
+            if (shownItem.kind == IptvSection.LIVE && !shownItem.isCatchup) {
                 LiveBanner(
                     number = shownItem.channelNumber,
                     name = shownItem.title,
@@ -596,20 +674,22 @@ fun IptvPlayerScreen(
         ) {
             TransparentEpgOverlay(
                 state = browserState,
-                onRequestGuide = viewModel::requestGuideEpg,
-                onSelectChannel = { index ->
-                    showEpgOverlay = false
-                    pendingZapIndex = null
-                    viewModel.tuneFromBrowser(browserState.queue, index)
-                },
-                onPlayCatchup = { channel, programme ->
-                    showEpgOverlay = false
-                    pendingZapIndex = null
-                    viewModel.playCatchupFromOverlay(channel, programme)
-                },
-                onSelectGroup = { group -> viewModel.selectGroup(group) },
-                onToggleFavorite = viewModel::toggleFavoriteFor,
-                onDismiss = { showEpgOverlay = false }
+                actions = EpgOverlayActions(
+                    onRequestGuide = viewModel::requestGuideEpg,
+                    onSelectChannel = { index ->
+                        showEpgOverlay = false
+                        pendingZapIndex = null
+                        viewModel.tuneFromBrowser(browserState.queue, index)
+                    },
+                    onPlayCatchup = { channel, programme ->
+                        showEpgOverlay = false
+                        pendingZapIndex = null
+                        viewModel.playCatchupFromOverlay(channel, programme)
+                    },
+                    onSelectGroup = { group -> viewModel.selectGroup(group) },
+                    onToggleFavorite = viewModel::toggleFavoriteFor,
+                    onDismiss = { showEpgOverlay = false }
+                )
             )
         }
 
@@ -664,10 +744,11 @@ fun IptvPlayerScreen(
         )
     }
 
-    if (showTracks) {
+    val activePlayer = player
+    if (showTracks && activePlayer != null) {
         TracksDialog(
             tracks = tracks,
-            player = player,
+            player = activePlayer,
             onDismiss = { showTracks = false }
         )
     }
@@ -726,4 +807,20 @@ private fun extractStreamTechInfo(tracks: Tracks, current: StreamTechInfo): Stre
         }
     }
     return StreamTechInfo(resolution = resolution, fps = fps, audio = audio)
+}
+
+@OptIn(UnstableApi::class)
+internal fun isTransientPlaybackError(error: PlaybackException): Boolean {
+    val httpStatus = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+    return isTransientErrorCode(error.errorCode, httpStatus)
+}
+
+@OptIn(UnstableApi::class)
+internal fun isTransientErrorCode(errorCode: Int, httpStatusCode: Int?): Boolean = when {
+    errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+        httpStatusCode != null &&
+            httpStatusCode !in HTTP_CLIENT_ERROR_MIN..HTTP_CLIENT_ERROR_MAX &&
+            httpStatusCode != HTTP_BANDWIDTH_EXCEEDED &&
+            httpStatusCode in HTTP_SERVER_ERROR_MIN..HTTP_SERVER_ERROR_MAX
+    else -> errorCode in IO_ERROR_CODE_MIN..IO_ERROR_CODE_MAX || errorCode == PlaybackException.ERROR_CODE_TIMEOUT
 }

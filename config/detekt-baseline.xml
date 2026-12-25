@@ -44,15 +44,6 @@
     <ID>CognitiveComplexMethod:HomeUpdateCoordinator.kt$HomeUpdateCoordinator$private fun startAppUpdate(silentBackground: Boolean)</ID>
     <ID>CognitiveComplexMethod:HomeViewModel.kt$HomeViewModel$fun refreshContinueWatching()</ID>
     <ID>CognitiveComplexMethod:IptvChannelPanel.kt$@Composable internal fun ChannelListPanel( state: IptvPlayerState, onRequestEpg: (Long) -&gt; Unit, onSelectChannel: (Int) -&gt; Unit, onSelectGroup: (IptvCategory?) -&gt; Unit, onToggleFavorite: () -&gt; Unit, onOpenEpg: () -&gt; Unit )</ID>
-    <ID>CognitiveComplexMethod:IptvExtras.kt$@Composable internal fun CatchupDialog(state: IptvCatchupState, onPlay: (IptvProgramme) -&gt; Unit, onDismiss: () -&gt; Unit)</ID>
-    <ID>CognitiveComplexMethod:IptvExtras.kt$@Composable internal fun HiddenCategoriesDialog(hidden: Map&lt;String, String&gt;, onUnhide: (String) -&gt; Unit, onDismiss: () -&gt; Unit)</ID>
-    <ID>CognitiveComplexMethod:IptvExtras.kt$@Composable internal fun IptvGuide( state: IptvUiState, viewModel: IptvViewModel, firstResult: FocusRequester, groupsCollapsed: Boolean = false, onRequestGroups: () -&gt; Unit = {}, onWatch: (IptvChannel) -&gt; Unit, onProgramme: (IptvChannel, IptvProgramme) -&gt; Unit )</ID>
-    <ID>CognitiveComplexMethod:IptvExtras.kt$@Composable internal fun SmallButton( label: String, primary: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -&gt; Unit )</ID>
-    <ID>CognitiveComplexMethod:IptvExtras.kt$@Composable private fun GuideBlock( title: String, subtitle: String?, onAir: Boolean, past: Boolean, archived: Boolean, progress: Float?, modifier: Modifier, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onLongClick: () -&gt; Unit )</ID>
-    <ID>CognitiveComplexMethod:IptvExtras.kt$@Composable private fun TiviMateGuideHero( channel: IptvChannel, programme: IptvProgramme?, nextProgramme: IptvProgramme?, nowSec: Long, isFavorite: Boolean, previewEnabled: Boolean, previewStopped: Boolean, viewModel: IptvViewModel )</ID>
-    <ID>CognitiveComplexMethod:IptvExtras.kt$@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class) @Composable internal fun ChannelPreviewPlayer( channel: IptvChannel, viewModel: IptvViewModel, stopped: Boolean, modifier: Modifier )</ID>
-    <ID>CognitiveComplexMethod:IptvGuideOverlay.kt$@Composable internal fun TransparentEpgOverlay( state: IptvPlayerState, onRequestGuide: (Long) -&gt; Unit, onSelectChannel: (Int) -&gt; Unit, onPlayCatchup: (IptvPlayable, IptvProgramme) -&gt; Unit, onSelectGroup: (IptvCategory?) -&gt; Unit, onToggleFavorite: (Long) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
-    <ID>CognitiveComplexMethod:IptvGuideOverlay.kt$@Composable private fun OverlayGuideBlock( title: String, subtitle: String?, onAir: Boolean, past: Boolean, archived: Boolean, progress: Float?, modifier: Modifier, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onLongClick: () -&gt; Unit )</ID>
     <ID>CognitiveComplexMethod:IptvLiveBrowser.kt$@Composable @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class) internal fun LiveContent( state: IptvUiState, viewModel: IptvViewModel, onPlay: () -&gt; Unit, firstResult: FocusRequester )</ID>
     <ID>CognitiveComplexMethod:IptvLiveBrowser.kt$@Composable private fun ChannelPreview( channel: IptvChannel?, programmes: List&lt;IptvProgramme&gt;?, isFavorite: Boolean, viewModel: IptvViewModel, previewEnabled: Boolean, previewStopped: Boolean, onWatch: (IptvChannel) -&gt; Unit, onCatchup: (IptvChannel) -&gt; Unit, modifier: Modifier )</ID>
     <ID>CognitiveComplexMethod:IptvNavigation.kt$@Composable internal fun CategoryList( state: IptvUiState, viewModel: IptvViewModel, groupsFocus: FocusRequester, onCategoryFocused: () -&gt; Unit, modifier: Modifier )</ID>
@@ -67,8 +58,6 @@
     <ID>CognitiveComplexMethod:IptvPlayerViewModel.kt$IptvPlayerViewModel$private suspend fun refreshRecentChannels(recentIds: List&lt;Long&gt;)</ID>
     <ID>CognitiveComplexMethod:IptvRepository.kt$IptvRepository$private suspend fun listings(streamId: Long, timeline: Boolean): List&lt;IptvProgramme&gt;</ID>
     <ID>CognitiveComplexMethod:IptvScreen.kt$@Composable internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -&gt; Unit)</ID>
-    <ID>CognitiveComplexMethod:IptvViewModel.kt$IptvViewModel$private fun refreshCounts()</ID>
-    <ID>CognitiveComplexMethod:IptvViewModel.kt$IptvViewModel$private suspend fun loadItemsFor( s: IptvUiState, key: String, query: String, categoryId: String, isHidden: (String?) -&gt; Boolean )</ID>
     <ID>CognitiveComplexMethod:IptvVodDetails.kt$@Composable internal fun MovieDetailDialog( detail: IptvMovieDetail, loading: Boolean, resume: IptvResumeEntry?, isFavorite: Boolean, onPlay: (resume: Boolean) -&gt; Unit, onToggleFavorite: () -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>CognitiveComplexMethod:IptvVodDetails.kt$@Composable internal fun SeriesDetailDialog( detail: IptvSeriesDetail, loading: Boolean, selectedSeason: Int?, resumeByKey: Map&lt;String, IptvResumeEntry&gt;, history: List&lt;IptvResumeEntry&gt;, onSetWatched: (IptvEpisode, Boolean) -&gt; Unit, isFavorite: Boolean, onSelectSeason: (Int) -&gt; Unit, onPlayEpisode: (IptvEpisode) -&gt; Unit, onToggleFavorite: () -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>CognitiveComplexMethod:IptvVodDetails.kt$@Composable private fun EpisodeGlassRow( watched: Boolean, onToggle: () -&gt; Unit, episode: IptvEpisode, resume: IptvResumeEntry?, fallbackBackdrop: String?, onClick: () -&gt; Unit )</ID>
@@ -96,8 +85,6 @@
     <ID>CognitiveComplexMethod:MediaCard.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun NetflixPosterCard( item: UnifiedMediaItem, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onOptionsMenu: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, forcePortrait: Boolean = false, /** * Netflix-style: after resting on the card for a moment it widens to the title's backdrop with * its name and details. Only for horizontal rows: it changes the card's width. */ expandOnFocus: Boolean = false, /** Draws the card already expanded (previews and screenshots, which have no focus). */ expandedPreview: Boolean = false )</ID>
     <ID>CognitiveComplexMethod:MediaCard.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun Top10PosterCard( rank: Int, item: UnifiedMediaItem, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onOptionsMenu: (() -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
     <ID>CognitiveComplexMethod:MediaModels.kt$MediaRequestSummary$fun localizedStatusText(strings: UiStrings, today: LocalDate = LocalDate.now()): String</ID>
-    <ID>CognitiveComplexMethod:MultiviewScreen.kt$@Composable internal fun MultiviewContent( state: MultiviewUiState, nowMs: Long, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onBack: () -&gt; Unit, onWatchFullScreen: (String) -&gt; Unit, onStarted: (Long) -&gt; Unit, onFailed: (Long, Boolean) -&gt; Unit, onOpenPicker: (Long?) -&gt; Unit, onClosePicker: () -&gt; Unit, onPickChannel: (String) -&gt; Unit, onRetry: (Long) -&gt; Unit, onRemove: (Long) -&gt; Unit, initialFocusedSlotId: Long? = null )</ID>
-    <ID>CognitiveComplexMethod:MultiviewScreen.kt$@OptIn(UnstableApi::class) @Composable private fun MultiviewTile( slot: MultiviewSlot, channel: LiveTvChannel?, liveScores: Map&lt;String, com.seerflix.tv.core.data.LiveGame&gt; = emptyMap(), nowMs: Long, hasAudio: Boolean, focusedForPreview: Boolean = false, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onStarted: () -&gt; Unit, onFailed: (everStarted: Boolean) -&gt; Unit, onFocused: () -&gt; Unit, onClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CognitiveComplexMethod:PlayerChapters.kt$@Composable private fun ChapterRow( chapter: ChapterMarker, trickplayInfo: TrickplayInfo?, trickplayLoader: TrickplayThumbnailLoader, selected: Boolean, onClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CognitiveComplexMethod:PlayerMediaSession.kt$@OptIn(UnstableApi::class) @Composable internal fun BindPlayerMediaSession(player: ExoPlayer, viewModel: PlayerViewModel)</ID>
     <ID>CognitiveComplexMethod:PlayerOverlays.kt$@Composable fun EpisodesDrawerOverlay( seriesTitle: String, seasons: List&lt;SeasonSummary&gt;, selectedSeason: Int, episodes: List&lt;EpisodeSummary&gt;, isLoading: Boolean, currentEpisodeId: String?, onSelectSeason: (Int) -&gt; Unit, onSelectEpisode: (EpisodeSummary) -&gt; Unit, onClose: () -&gt; Unit )</ID>
@@ -141,9 +128,7 @@
     <ID>ComplexCondition:HomeViewModel.kt$HomeViewModel$active.isRestricted &amp;&amp; ( previous == null || previous.id != active.id || previous.effectiveRatingLimit != active.effectiveRatingLimit || previous.kidsMode != active.kidsMode )</ID>
     <ID>ComplexCondition:HomeViewModel.kt$HomeViewModel$s.profile?.id != profile.id || s.activeTab != tab || s.isLoading || lastLoadedTab != tab || catalogGeneration != startGeneration || s.availabilityFilter != AvailabilityFilter.ALL || s.selectedGenre.id != GenreFilterOption.ALL_GENRES.first().id</ID>
     <ID>ComplexCondition:IptvChannelSelection.kt$ChannelVisibility$id != null &amp;&amp; ( id in excluded || (hidden.isNotEmpty() &amp;&amp; IptvRepository.categoryKey(IptvSection.LIVE, id) in hidden) )</ID>
-    <ID>ComplexCondition:IptvGuideOverlay.kt$event.type == KeyEventType.KeyDown &amp;&amp; event.key == Key.DirectionLeft &amp;&amp; timeScroll.value &lt;= 4 &amp;&amp; state.liveGroups.isNotEmpty() &amp;&amp; !showGroups</ID>
     <ID>ComplexCondition:IptvPlayerScreen.kt$osdVisible &amp;&amp; (isPlaying || state.isLive) &amp;&amp; !anyOverlayOpen</ID>
-    <ID>ComplexCondition:IptvViewModel.kt$IptvViewModel$_state.value.signedIn &amp;&amp; _state.value.categories.isNotEmpty() &amp;&amp; (hideChanged || virtualList)</ID>
     <ID>ComplexCondition:IptvViewModel.kt$IptvViewModel$s.signedIn &amp;&amp; s.section == section &amp;&amp; s.categories.isNotEmpty() &amp;&amp; !s.loading</ID>
     <ID>ComplexCondition:JellyfinLibraryIndexRepository.kt$JellyfinLibraryIndexRepository$requestedIndexUserId == userId &amp;&amp; (cur == null || cur.userId != userId || !cur.isUsable)</ID>
     <ID>ComplexCondition:JellyfinLibraryIndexRepository.kt$JellyfinLibraryIndexRepository$requestedIndexUserId == userId &amp;&amp; home != null &amp;&amp; home.ownerKey == userId &amp;&amp; cur != null &amp;&amp; cur.userId == userId &amp;&amp; cur.isUsable</ID>
@@ -155,7 +140,6 @@
     <ID>ComplexCondition:MainActivity.kt$MainActivity$sessionUnlocked &amp;&amp; event.action == android.view.KeyEvent.ACTION_DOWN &amp;&amp; event.repeatCount == 0 &amp;&amp; ( event.keyCode == android.view.KeyEvent.KEYCODE_SEARCH || event.keyCode == android.view.KeyEvent.KEYCODE_ASSIST )</ID>
     <ID>ComplexCondition:MainActivity.kt$navController.currentDestination?.route == Routes.HOME &amp;&amp; ownerId != null &amp;&amp; authRepository.activeProfileFlow.first() ?.takeUnless { it.isRestricted }?.id == ownerId &amp;&amp; iptvRepository.currentAccount() != null</ID>
     <ID>ComplexCondition:MediaModels.kt$TrickplayInfo$intervalMs &lt;= 0 || tileWidth &lt;= 0 || tileHeight &lt;= 0 || width &lt;= 0 || height &lt;= 0</ID>
-    <ID>ComplexCondition:MultiviewViewModel.kt$MultiviewViewModel$session != null &amp;&amp; session.isDirectLive &amp;&amp; !everStarted &amp;&amp; directFallbackDone.add(slotId)</ID>
     <ID>ComplexCondition:NetworkModule.kt$a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255</ID>
     <ID>ComplexCondition:PlayerReportingCoordinator.kt$PlayerReportingCoordinator$session.isTrailer || session.isCinemaIntro || state.isLoading || state.errorMessage != null</ID>
     <ID>ComplexCondition:PlayerScreen.kt$&lt;no name provided&gt;$!activeSession.isHls &amp;&amp; audioGroups.isNotEmpty() &amp;&amp; audioGroups.none { it.isSelected } &amp;&amp; audioGroups.none { g -&gt; (0 until g.length).any { g.isTrackSupported(it) } }</ID>
@@ -196,17 +180,11 @@
     <ID>CyclomaticComplexMethod:HomeUpdateCoordinator.kt$HomeUpdateCoordinator$private fun startAppUpdate(silentBackground: Boolean)</ID>
     <ID>CyclomaticComplexMethod:HomeViewModel.kt$HomeViewModel$fun refreshContinueWatching()</ID>
     <ID>CyclomaticComplexMethod:IptvChannelPanel.kt$@Composable internal fun ChannelListPanel( state: IptvPlayerState, onRequestEpg: (Long) -&gt; Unit, onSelectChannel: (Int) -&gt; Unit, onSelectGroup: (IptvCategory?) -&gt; Unit, onToggleFavorite: () -&gt; Unit, onOpenEpg: () -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:IptvExtras.kt$@Composable internal fun CatchupDialog(state: IptvCatchupState, onPlay: (IptvProgramme) -&gt; Unit, onDismiss: () -&gt; Unit)</ID>
-    <ID>CyclomaticComplexMethod:IptvExtras.kt$@Composable internal fun IptvGuide( state: IptvUiState, viewModel: IptvViewModel, firstResult: FocusRequester, groupsCollapsed: Boolean = false, onRequestGroups: () -&gt; Unit = {}, onWatch: (IptvChannel) -&gt; Unit, onProgramme: (IptvChannel, IptvProgramme) -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:IptvExtras.kt$@Composable private fun GuideBlock( title: String, subtitle: String?, onAir: Boolean, past: Boolean, archived: Boolean, progress: Float?, modifier: Modifier, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onLongClick: () -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:IptvGuideOverlay.kt$@Composable internal fun TransparentEpgOverlay( state: IptvPlayerState, onRequestGuide: (Long) -&gt; Unit, onSelectChannel: (Int) -&gt; Unit, onPlayCatchup: (IptvPlayable, IptvProgramme) -&gt; Unit, onSelectGroup: (IptvCategory?) -&gt; Unit, onToggleFavorite: (Long) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:IptvGuideOverlay.kt$@Composable private fun OverlayGuideBlock( title: String, subtitle: String?, onAir: Boolean, past: Boolean, archived: Boolean, progress: Float?, modifier: Modifier, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onLongClick: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:IptvLiveBrowser.kt$@Composable @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class) internal fun LiveContent( state: IptvUiState, viewModel: IptvViewModel, onPlay: () -&gt; Unit, firstResult: FocusRequester )</ID>
     <ID>CyclomaticComplexMethod:IptvLiveBrowser.kt$@Composable private fun ChannelPreview( channel: IptvChannel?, programmes: List&lt;IptvProgramme&gt;?, isFavorite: Boolean, viewModel: IptvViewModel, previewEnabled: Boolean, previewStopped: Boolean, onWatch: (IptvChannel) -&gt; Unit, onCatchup: (IptvChannel) -&gt; Unit, modifier: Modifier )</ID>
     <ID>CyclomaticComplexMethod:IptvNavigation.kt$@Composable internal fun CategoryList( state: IptvUiState, viewModel: IptvViewModel, groupsFocus: FocusRequester, onCategoryFocused: () -&gt; Unit, modifier: Modifier )</ID>
     <ID>CyclomaticComplexMethod:IptvPlayerScreen.kt$@OptIn(UnstableApi::class) @Composable fun IptvPlayerScreen( onBack: () -&gt; Unit, viewModel: IptvPlayerViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:IptvScreen.kt$@Composable internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () -&gt; Unit)</ID>
-    <ID>CyclomaticComplexMethod:IptvViewModel.kt$IptvViewModel$private suspend fun loadItemsFor( s: IptvUiState, key: String, query: String, categoryId: String, isHidden: (String?) -&gt; Boolean )</ID>
     <ID>CyclomaticComplexMethod:IptvVodDetails.kt$@Composable internal fun MovieDetailDialog( detail: IptvMovieDetail, loading: Boolean, resume: IptvResumeEntry?, isFavorite: Boolean, onPlay: (resume: Boolean) -&gt; Unit, onToggleFavorite: () -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:IptvVodDetails.kt$@Composable internal fun SeriesDetailDialog( detail: IptvSeriesDetail, loading: Boolean, selectedSeason: Int?, resumeByKey: Map&lt;String, IptvResumeEntry&gt;, history: List&lt;IptvResumeEntry&gt;, onSetWatched: (IptvEpisode, Boolean) -&gt; Unit, isFavorite: Boolean, onSelectSeason: (Int) -&gt; Unit, onPlayEpisode: (IptvEpisode) -&gt; Unit, onToggleFavorite: () -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:IptvVodDetails.kt$@Composable private fun EpisodeGlassRow( watched: Boolean, onToggle: () -&gt; Unit, episode: IptvEpisode, resume: IptvResumeEntry?, fallbackBackdrop: String?, onClick: () -&gt; Unit )</ID>
@@ -226,8 +204,6 @@
     <ID>CyclomaticComplexMethod:MediaCard.kt$@Composable fun AvailabilityBadge( item: UnifiedMediaItem, modifier: Modifier = Modifier, compact: Boolean = false )</ID>
     <ID>CyclomaticComplexMethod:MediaCard.kt$@Composable private fun androidx.compose.foundation.layout.BoxScope.PosterCardOverlays( item: UnifiedMediaItem, showExpandedLayer: Boolean )</ID>
     <ID>CyclomaticComplexMethod:MediaCard.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun NetflixPosterCard( item: UnifiedMediaItem, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onOptionsMenu: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, forcePortrait: Boolean = false, /** * Netflix-style: after resting on the card for a moment it widens to the title's backdrop with * its name and details. Only for horizontal rows: it changes the card's width. */ expandOnFocus: Boolean = false, /** Draws the card already expanded (previews and screenshots, which have no focus). */ expandedPreview: Boolean = false )</ID>
-    <ID>CyclomaticComplexMethod:MultiviewScreen.kt$@Composable internal fun MultiviewContent( state: MultiviewUiState, nowMs: Long, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onBack: () -&gt; Unit, onWatchFullScreen: (String) -&gt; Unit, onStarted: (Long) -&gt; Unit, onFailed: (Long, Boolean) -&gt; Unit, onOpenPicker: (Long?) -&gt; Unit, onClosePicker: () -&gt; Unit, onPickChannel: (String) -&gt; Unit, onRetry: (Long) -&gt; Unit, onRemove: (Long) -&gt; Unit, initialFocusedSlotId: Long? = null )</ID>
-    <ID>CyclomaticComplexMethod:MultiviewScreen.kt$@OptIn(UnstableApi::class) @Composable private fun MultiviewTile( slot: MultiviewSlot, channel: LiveTvChannel?, liveScores: Map&lt;String, com.seerflix.tv.core.data.LiveGame&gt; = emptyMap(), nowMs: Long, hasAudio: Boolean, focusedForPreview: Boolean = false, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onStarted: () -&gt; Unit, onFailed: (everStarted: Boolean) -&gt; Unit, onFocused: () -&gt; Unit, onClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:PlayerOverlays.kt$@Composable fun EpisodesDrawerOverlay( seriesTitle: String, seasons: List&lt;SeasonSummary&gt;, selectedSeason: Int, episodes: List&lt;EpisodeSummary&gt;, isLoading: Boolean, currentEpisodeId: String?, onSelectSeason: (Int) -&gt; Unit, onSelectEpisode: (EpisodeSummary) -&gt; Unit, onClose: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:PlayerOverlays.kt$@Composable fun StreamInfoOverlay( session: PlaybackSessionData, selectedQuality: QualityPreset, playbackSpeed: Float, modifier: Modifier = Modifier, // Lambda: the once-a-second stats refresh recomposes only this overlay, not the screen. liveStatsProvider: () -&gt; LiveStreamStats? = { null } )</ID>
     <ID>CyclomaticComplexMethod:PlayerScreen.kt$@OptIn(UnstableApi::class) @Composable fun PlayerScreen( onBack: () -&gt; Unit, /** Live TV: open Multiview starting with this channel. */ onOpenMultiview: ((channelId: String) -&gt; Unit)? = null, viewModel: PlayerViewModel = hiltViewModel() )</ID>
@@ -250,7 +226,6 @@
     <ID>CyclomaticComplexMethod:UnifiedCatalogRepository.kt$UnifiedCatalogRepository$suspend fun loadNewAndPopular( userId: String, availabilityFilter: AvailabilityFilter = AvailabilityFilter.ALL, today: LocalDate = LocalDate.now(), activeProfile: UserProfile? = null, forceRefresh: Boolean = false ): List&lt;CatalogRow&gt;</ID>
     <ID>LargeClass:DetailsViewModel.kt$DetailsViewModel : ViewModel</ID>
     <ID>LargeClass:HomeViewModel.kt$HomeViewModel : ViewModel</ID>
-    <ID>LargeClass:IptvViewModel.kt$IptvViewModel : ViewModel</ID>
     <ID>LargeClass:JellyfinPlaybackManager.kt$JellyfinPlaybackManager</ID>
     <ID>LargeClass:PlayerViewModel.kt$PlayerViewModel : ViewModel</ID>
     <ID>LargeClass:ScreenshotGeneratorTest.kt$ScreenshotGeneratorTest</ID>
@@ -288,10 +263,6 @@
     <ID>LongMethod:HomeScreen.kt$@Composable fun HomeScreen( onOpenDetails: (UnifiedMediaItem) -&gt; Unit, onPlayDirect: (String) -&gt; Unit, onOpenSearch: () -&gt; Unit, onOpenRequests: () -&gt; Unit, onSwitchProfile: () -&gt; Unit, onOpenSettings: () -&gt; Unit, onOpenLibrary: (MediaType) -&gt; Unit = {}, onOpenLibraryView: (JellyfinLibraryView) -&gt; Unit = {}, onPlayQueue: (List&lt;com.seerflix.tv.core.player.QueueEntry&gt;, Boolean) -&gt; Unit = { _, _ -&gt; }, onOpenMultiview: () -&gt; Unit = {}, /** Opens the IPTV hub (the user's own Xtream Codes provider). */ onOpenIptv: () -&gt; Unit = {}, /** An IPTV login is saved: show IPTV in the top bar. */ showIptv: Boolean = false, bookmarks: List&lt;IptvResumeEntry&gt; = emptyList(), onResumeIptv: (IptvResumeEntry) -&gt; Unit = {}, onRemoveIptv: (String) -&gt; Unit = {}, viewModel: HomeViewModel = hiltViewModel() )</ID>
     <ID>LongMethod:HomeSyncPlay.kt$@Composable internal fun SyncPlayDialog( groups: List&lt;SyncPlayGroup&gt;, activeGroup: SyncPlayGroup?, onCreateGroup: (String) -&gt; Unit, onJoinGroup: (String) -&gt; Unit, onLeaveGroup: () -&gt; Unit, onRefresh: () -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>LongMethod:IptvChannelPanel.kt$@Composable internal fun ChannelListPanel( state: IptvPlayerState, onRequestEpg: (Long) -&gt; Unit, onSelectChannel: (Int) -&gt; Unit, onSelectGroup: (IptvCategory?) -&gt; Unit, onToggleFavorite: () -&gt; Unit, onOpenEpg: () -&gt; Unit )</ID>
-    <ID>LongMethod:IptvExtras.kt$@Composable internal fun CatchupDialog(state: IptvCatchupState, onPlay: (IptvProgramme) -&gt; Unit, onDismiss: () -&gt; Unit)</ID>
-    <ID>LongMethod:IptvExtras.kt$@Composable internal fun IptvGuide( state: IptvUiState, viewModel: IptvViewModel, firstResult: FocusRequester, groupsCollapsed: Boolean = false, onRequestGroups: () -&gt; Unit = {}, onWatch: (IptvChannel) -&gt; Unit, onProgramme: (IptvChannel, IptvProgramme) -&gt; Unit )</ID>
-    <ID>LongMethod:IptvExtras.kt$@Composable private fun TiviMateGuideHero( channel: IptvChannel, programme: IptvProgramme?, nextProgramme: IptvProgramme?, nowSec: Long, isFavorite: Boolean, previewEnabled: Boolean, previewStopped: Boolean, viewModel: IptvViewModel )</ID>
-    <ID>LongMethod:IptvGuideOverlay.kt$@Composable internal fun TransparentEpgOverlay( state: IptvPlayerState, onRequestGuide: (Long) -&gt; Unit, onSelectChannel: (Int) -&gt; Unit, onPlayCatchup: (IptvPlayable, IptvProgramme) -&gt; Unit, onSelectGroup: (IptvCategory?) -&gt; Unit, onToggleFavorite: (Long) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>LongMethod:IptvLiveBrowser.kt$@Composable @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class) internal fun LiveContent( state: IptvUiState, viewModel: IptvViewModel, onPlay: () -&gt; Unit, firstResult: FocusRequester )</ID>
     <ID>LongMethod:IptvLiveBrowser.kt$@Composable private fun ChannelPreview( channel: IptvChannel?, programmes: List&lt;IptvProgramme&gt;?, isFavorite: Boolean, viewModel: IptvViewModel, previewEnabled: Boolean, previewStopped: Boolean, onWatch: (IptvChannel) -&gt; Unit, onCatchup: (IptvChannel) -&gt; Unit, modifier: Modifier )</ID>
     <ID>LongMethod:IptvNavigation.kt$@Composable internal fun CategoryList( state: IptvUiState, viewModel: IptvViewModel, groupsFocus: FocusRequester, onCategoryFocused: () -&gt; Unit, modifier: Modifier )</ID>
@@ -318,8 +289,6 @@
     <ID>LongMethod:MediaCard.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun ContinueWatchingCard( item: UnifiedMediaItem, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onOptionsMenu: (() -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:MediaCard.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun NetflixPosterCard( item: UnifiedMediaItem, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onOptionsMenu: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, forcePortrait: Boolean = false, /** * Netflix-style: after resting on the card for a moment it widens to the title's backdrop with * its name and details. Only for horizontal rows: it changes the card's width. */ expandOnFocus: Boolean = false, /** Draws the card already expanded (previews and screenshots, which have no focus). */ expandedPreview: Boolean = false )</ID>
     <ID>LongMethod:MediaCard.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun Top10PosterCard( rank: Int, item: UnifiedMediaItem, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onOptionsMenu: (() -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:MultiviewScreen.kt$@Composable internal fun MultiviewContent( state: MultiviewUiState, nowMs: Long, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onBack: () -&gt; Unit, onWatchFullScreen: (String) -&gt; Unit, onStarted: (Long) -&gt; Unit, onFailed: (Long, Boolean) -&gt; Unit, onOpenPicker: (Long?) -&gt; Unit, onClosePicker: () -&gt; Unit, onPickChannel: (String) -&gt; Unit, onRetry: (Long) -&gt; Unit, onRemove: (Long) -&gt; Unit, initialFocusedSlotId: Long? = null )</ID>
-    <ID>LongMethod:MultiviewScreen.kt$@OptIn(UnstableApi::class) @Composable private fun MultiviewTile( slot: MultiviewSlot, channel: LiveTvChannel?, liveScores: Map&lt;String, com.seerflix.tv.core.data.LiveGame&gt; = emptyMap(), nowMs: Long, hasAudio: Boolean, focusedForPreview: Boolean = false, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onStarted: () -&gt; Unit, onFailed: (everStarted: Boolean) -&gt; Unit, onFocused: () -&gt; Unit, onClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:Phase2LibraryAndQueueTest.kt$Phase2LibraryAndQueueTest$@Test fun `Jellyfin-only mode searches Persons and resolves PersonIds filmography without Seerr`()</ID>
     <ID>LongMethod:PlayerOverlays.kt$@Composable fun EpisodesDrawerOverlay( seriesTitle: String, seasons: List&lt;SeasonSummary&gt;, selectedSeason: Int, episodes: List&lt;EpisodeSummary&gt;, isLoading: Boolean, currentEpisodeId: String?, onSelectSeason: (Int) -&gt; Unit, onSelectEpisode: (EpisodeSummary) -&gt; Unit, onClose: () -&gt; Unit )</ID>
     <ID>LongMethod:PlayerScreen.kt$&lt;no name provided&gt;$override fun onTracksChanged(tracks: Tracks)</ID>
@@ -412,11 +381,6 @@
     <ID>LongParameterList:HomeTopBar.kt$( label: String, selected: Boolean, isGlass: Boolean, onClick: () -&gt; Unit, modifier: Modifier = Modifier, onFocused: () -&gt; Unit = {} )</ID>
     <ID>LongParameterList:HomeViewModel.kt$HomeViewModel$( private val authRepository: AuthRepository, private val catalogRepository: UnifiedCatalogRepository, private val trailerResolver: YouTubeTrailerResolver, private val tvChannelSyncManager: TvChannelSyncManager, private val syncPlayManager: SyncPlayManager, private val appUpdateChecker: AppUpdateChecker, private val appUpdateInstaller: AppUpdateInstaller, private val playbackManager: com.seerflix.tv.core.player.JellyfinPlaybackManager, private val prefs: SessionPreferences, /** Honours the self-signed-certificate toggle; used by the hero trailer preview player. */ @MediaClient val previewHttpClient: OkHttpClient, /** Last good rows per (profile, tab, genre, filter): painted instantly, then revalidated. */ private val homeContentCache: HomeContentCache, /** Warmed startup rows from the splash screen so frame 0 renders with zero spinner. */ private val startupPreloader: com.seerflix.tv.core.data.AppStartupPreloader, private val liveScoresRepository: com.seerflix.tv.core.data.LiveScoresRepository, socketClient: JellyfinSocketClient )</ID>
     <ID>LongParameterList:IptvChannelPanel.kt$( state: IptvPlayerState, onRequestEpg: (Long) -&gt; Unit, onSelectChannel: (Int) -&gt; Unit, onSelectGroup: (IptvCategory?) -&gt; Unit, onToggleFavorite: () -&gt; Unit, onOpenEpg: () -&gt; Unit )</ID>
-    <ID>LongParameterList:IptvExtras.kt$( channel: IptvChannel, programme: IptvProgramme?, nextProgramme: IptvProgramme?, nowSec: Long, isFavorite: Boolean, previewEnabled: Boolean, previewStopped: Boolean, viewModel: IptvViewModel )</ID>
-    <ID>LongParameterList:IptvExtras.kt$( state: IptvUiState, viewModel: IptvViewModel, firstResult: FocusRequester, groupsCollapsed: Boolean = false, onRequestGroups: () -&gt; Unit = {}, onWatch: (IptvChannel) -&gt; Unit, onProgramme: (IptvChannel, IptvProgramme) -&gt; Unit )</ID>
-    <ID>LongParameterList:IptvExtras.kt$( title: String, subtitle: String?, onAir: Boolean, past: Boolean, archived: Boolean, progress: Float?, modifier: Modifier, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onLongClick: () -&gt; Unit )</ID>
-    <ID>LongParameterList:IptvGuideOverlay.kt$( state: IptvPlayerState, onRequestGuide: (Long) -&gt; Unit, onSelectChannel: (Int) -&gt; Unit, onPlayCatchup: (IptvPlayable, IptvProgramme) -&gt; Unit, onSelectGroup: (IptvCategory?) -&gt; Unit, onToggleFavorite: (Long) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
-    <ID>LongParameterList:IptvGuideOverlay.kt$( title: String, subtitle: String?, onAir: Boolean, past: Boolean, archived: Boolean, progress: Float?, modifier: Modifier, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onLongClick: () -&gt; Unit )</ID>
     <ID>LongParameterList:IptvLiveBrowser.kt$( channel: IptvChannel?, programmes: List&lt;IptvProgramme&gt;?, isFavorite: Boolean, viewModel: IptvViewModel, previewEnabled: Boolean, previewStopped: Boolean, onWatch: (IptvChannel) -&gt; Unit, onCatchup: (IptvChannel) -&gt; Unit, modifier: Modifier )</ID>
     <ID>LongParameterList:IptvNavigation.kt$( icon: ImageVector, label: String, selected: Boolean, expanded: Boolean, modifier: Modifier = Modifier, badgeDot: Boolean = false, onClick: () -&gt; Unit )</ID>
     <ID>LongParameterList:IptvNavigation.kt$( state: IptvUiState, expanded: Boolean, sectionFocus: FocusRequester, onRailFocusChanged: (Boolean) -&gt; Unit, onSelectSection: (IptvSection) -&gt; Unit, onOpenSearch: () -&gt; Unit, onRefresh: () -&gt; Unit, onAccount: () -&gt; Unit )</ID>
@@ -424,7 +388,6 @@
     <ID>LongParameterList:IptvPlaybackOptions.kt$( channelName: String, isFavorite: Boolean, aspectMode: DisplayAspectMode, hasRecents: Boolean, onOpenEpg: () -&gt; Unit, onCycleAspect: () -&gt; Unit, onOpenTracks: () -&gt; Unit, onToggleFavorite: () -&gt; Unit, onOpenRecents: () -&gt; Unit, onReload: () -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>LongParameterList:IptvPlayerOsd.kt$( number: Int, name: String, logoUrl: String?, programmes: List&lt;com.seerflix.tv.core.iptv.IptvProgramme&gt;, isFavorite: Boolean, techInfo: StreamTechInfo = StreamTechInfo(), hasRecents: Boolean = false )</ID>
     <ID>LongParameterList:IptvPlayerOsd.kt$( title: String, subtitle: String?, positionMs: Long, durationMs: Long, isPlaying: Boolean, hasNext: Boolean )</ID>
-    <ID>LongParameterList:IptvRepository.kt$IptvRepository$( account: IptvAccount, key: String, section: IptvSection, serializer: KSerializer&lt;T&gt;, gen: Int, load: suspend (IptvAccount) -&gt; T )</ID>
     <ID>LongParameterList:IptvSharedPlayer.kt$IptvSharedPlayer$( url: String, isHls: Boolean, userAgent: String, startPositionMs: Long = 0L, liveStreamId: Long? = null, forceReload: Boolean = false )</ID>
     <ID>LongParameterList:IptvTheme.kt$( text: String, modifier: Modifier = Modifier, background: Color = TiviPalette.badgeBg, textColor: Color = TiviPalette.textPrimary, borderColor: Color = TiviPalette.hairline, leadingDot: Color? = null )</ID>
     <ID>LongParameterList:IptvVodDetails.kt$( detail: IptvMovieDetail, loading: Boolean, resume: IptvResumeEntry?, isFavorite: Boolean, onPlay: (resume: Boolean) -&gt; Unit, onToggleFavorite: () -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
@@ -473,11 +436,7 @@
     <ID>LongParameterList:MediaCard.kt$( rank: Int, item: UnifiedMediaItem, onFocus: () -&gt; Unit, onClick: () -&gt; Unit, onOptionsMenu: (() -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:MediaCard.kt$( text: String, focusedState: State&lt;Boolean&gt;, focusedColor: Color, unfocusedColor: Color, fontSize: TextUnit, focusedWeight: FontWeight, unfocusedWeight: FontWeight )</ID>
     <ID>LongParameterList:MultiDeviceContinueWatchingTest.kt$MultiDeviceContinueWatchingTest$( id: String, seriesId: String = "series-1", season: Int, number: Int, positionTicks: Long = 0L, played: Boolean = false, lastPlayedDate: String? = null )</ID>
-    <ID>LongParameterList:MultiviewScreen.kt$( failed: Boolean, canRemove: Boolean, onFullScreen: () -&gt; Unit, onRetry: () -&gt; Unit, onChange: () -&gt; Unit, onRemove: () -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
-    <ID>LongParameterList:MultiviewScreen.kt$( initiallyFocused: Boolean, shape: RoundedCornerShape, onFocused: () -&gt; Unit, onClick: () -&gt; Unit, modifier: Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -&gt; Unit )</ID>
-    <ID>LongParameterList:MultiviewScreen.kt$( slot: MultiviewSlot, channel: LiveTvChannel?, liveScores: Map&lt;String, com.seerflix.tv.core.data.LiveGame&gt; = emptyMap(), nowMs: Long, hasAudio: Boolean, focusedForPreview: Boolean = false, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onStarted: () -&gt; Unit, onFailed: (everStarted: Boolean) -&gt; Unit, onFocused: () -&gt; Unit, onClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:MultiviewScreen.kt$( state: MultiviewUiState, nowMs: Long, mediaHttpClient: OkHttpClient?, softwareAudioDecoding: Boolean, onBack: () -&gt; Unit, onWatchFullScreen: (String) -&gt; Unit, onStarted: (Long) -&gt; Unit, onFailed: (Long, Boolean) -&gt; Unit, onOpenPicker: (Long?) -&gt; Unit, onClosePicker: () -&gt; Unit, onPickChannel: (String) -&gt; Unit, onRetry: (Long) -&gt; Unit, onRemove: (Long) -&gt; Unit, initialFocusedSlotId: Long? = null )</ID>
-    <ID>LongParameterList:MultiviewViewModel.kt$MultiviewViewModel$( savedStateHandle: SavedStateHandle, private val authRepository: AuthRepository, private val playbackManager: JellyfinPlaybackManager, private val catalogRepository: UnifiedCatalogRepository, private val prefs: SessionPreferences, @PlayerClient val mediaHttpClient: OkHttpClient, private val liveScoresRepository: com.seerflix.tv.core.data.LiveScoresRepository )</ID>
     <ID>LongParameterList:NetworkModule.kt$( marker: String?, hasApiKey: Boolean, seerrUserId: Int?, profileRestricted: Boolean, profileIsAdmin: Boolean = false, isWrite: Boolean = false )</ID>
     <ID>LongParameterList:PlayerChapters.kt$( chapter: ChapterMarker, trickplayInfo: TrickplayInfo?, trickplayLoader: TrickplayThumbnailLoader, selected: Boolean, onClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongParameterList:PlayerChapters.kt$( chapters: List&lt;ChapterMarker&gt;, trickplayInfo: TrickplayInfo?, trickplayLoader: TrickplayThumbnailLoader, positionMs: () -&gt; Long, onJumpToChapter: (ChapterMarker) -&gt; Unit, onClose: () -&gt; Unit )</ID>
@@ -665,34 +624,9 @@
     <ID>MagicNumber:IptvAccountDialogs.kt$80</ID>
     <ID>MagicNumber:IptvChannelPanel.kt$200</ID>
     <ID>MagicNumber:IptvChannelPanel.kt$30_000L</ID>
-    <ID>MagicNumber:IptvChannelPanel.kt$50</ID>
-    <ID>MagicNumber:IptvDiskCache.kt$IptvDiskCache$10</ID>
-    <ID>MagicNumber:IptvExtras.kt$250</ID>
-    <ID>MagicNumber:IptvExtras.kt$30</ID>
-    <ID>MagicNumber:IptvExtras.kt$30_000</ID>
-    <ID>MagicNumber:IptvExtras.kt$4</ID>
-    <ID>MagicNumber:IptvExtras.kt$60f</ID>
-    <ID>MagicNumber:IptvExtras.kt$86_400</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$0.28f</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$0.38f</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$0.66f</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$0x2E060A12</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$0x88070B14</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$0xB8070B14</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$200</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$30</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$30_000L</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$4</ID>
-    <ID>MagicNumber:IptvGuideOverlay.kt$60f</ID>
     <ID>MagicNumber:IptvLiveBrowser.kt$30_000</ID>
     <ID>MagicNumber:IptvLiveBrowser.kt$4</ID>
     <ID>MagicNumber:IptvLiveBrowser.kt$400</ID>
-    <ID>MagicNumber:IptvMetadataRepository.kt$IptvMetadataRepository$2_000</ID>
-    <ID>MagicNumber:IptvMetadataRepository.kt$IptvMetadataRepository$3</ID>
-    <ID>MagicNumber:IptvMetadataRepository.kt$IptvMetadataRepository$4_000</ID>
-    <ID>MagicNumber:IptvMetadataRepository.kt$IptvMetadataRepository.Companion$8</ID>
-    <ID>MagicNumber:IptvMetadataRepository.kt$LruMap$0.75f</ID>
-    <ID>MagicNumber:IptvMetadataRepository.kt$LruMap$64</ID>
     <ID>MagicNumber:IptvNavigation.kt$1.2f</ID>
     <ID>MagicNumber:IptvNavigation.kt$7</ID>
     <ID>MagicNumber:IptvPersonalData.kt$IptvPersonalData$5_000</ID>
@@ -719,10 +653,6 @@
     <ID>MagicNumber:IptvTheme.kt$15_000L</ID>
     <ID>MagicNumber:IptvTitles.kt$IptvTitles$1880</ID>
     <ID>MagicNumber:IptvTitles.kt$IptvTitles$4</ID>
-    <ID>MagicNumber:IptvViewModel.kt$IptvViewModel$180</ID>
-    <ID>MagicNumber:IptvViewModel.kt$IptvViewModel$3</ID>
-    <ID>MagicNumber:IptvViewModel.kt$IptvViewModel$300</ID>
-    <ID>MagicNumber:IptvViewModel.kt$IptvViewModel$4</ID>
     <ID>MagicNumber:IptvVodDetails.kt$3</ID>
     <ID>MagicNumber:IptvVodDetails.kt$3f</ID>
     <ID>MagicNumber:IptvVodDetails.kt$4</ID>
@@ -831,8 +761,6 @@
     <ID>MagicNumber:MediaModels.kt$QualityPreset.UHD_4K$40_000_000L</ID>
     <ID>MagicNumber:MediaModels.kt$SeerrIssueType.OTHER$4</ID>
     <ID>MagicNumber:MediaModels.kt$SeerrIssueType.SUBTITLE$3</ID>
-    <ID>MagicNumber:MultiviewScreen.kt$5</ID>
-    <ID>MagicNumber:MultiviewScreen.kt$5_000L</ID>
     <ID>MagicNumber:NetworkModule.kt$10</ID>
     <ID>MagicNumber:NetworkModule.kt$16</ID>
     <ID>MagicNumber:NetworkModule.kt$168</ID>
@@ -1036,11 +964,8 @@
     <ID>MagicNumber:UiPresetPickerDialog.kt$5</ID>
     <ID>MagicNumber:UpcomingDateFormatter.kt$UpcomingDateFormatter$10</ID>
     <ID>MagicNumber:UpcomingDateFormatter.kt$UpcomingDateFormatter$14L</ID>
-    <ID>MagicNumber:XtreamClient.kt$XtreamClient$401</ID>
-    <ID>MagicNumber:XtreamClient.kt$XtreamClient$403</ID>
     <ID>MagicNumber:XtreamClient.kt$XtreamClient.Companion$3</ID>
     <ID>MagicNumber:XtreamClient.kt$XtreamClient.Companion$4</ID>
-    <ID>MagicNumber:XtreamClient.kt$XtreamClient.Companion$64</ID>
     <ID>MagicNumber:YouTubeTrailerResolver.kt$YouTubeTrailerResolver$10</ID>
     <ID>MagicNumber:YouTubeTrailerResolver.kt$YouTubeTrailerResolver$1080</ID>
     <ID>MagicNumber:YouTubeTrailerResolver.kt$YouTubeTrailerResolver$15</ID>
@@ -1105,15 +1030,12 @@
     <ID>ReturnCount:HomeViewModel.kt$HomeViewModel$fun onTabFocused(tab: HomeTab)</ID>
     <ID>ReturnCount:HomeViewModel.kt$HomeViewModel$fun refreshContinueWatching()</ID>
     <ID>ReturnCount:IptvLinkIndex.kt$IptvLinkIndex$fun find(tmdbId: Int?, titles: List&lt;String&gt;, year: Int?, requireYear: Boolean): List&lt;T&gt;</ID>
-    <ID>ReturnCount:IptvMetadataRepository.kt$IptvMetadataRepository$private suspend fun poster(key: String, path: suspend () -&gt; String?): String?</ID>
-    <ID>ReturnCount:IptvMetadataRepository.kt$IptvMetadataRepository$private suspend fun searchId(name: String, knownYear: Int?, isTv: Boolean): Int?</ID>
     <ID>ReturnCount:IptvMetadataRepository.kt$IptvMetadataRepository$suspend fun enrich(detail: IptvMovieDetail): IptvMovieDetail</ID>
     <ID>ReturnCount:IptvMetadataRepository.kt$IptvMetadataRepository$suspend fun enrich(detail: IptvSeriesDetail): IptvSeriesDetail</ID>
     <ID>ReturnCount:IptvMetadataRepository.kt$IptvMetadataRepository.Companion$internal fun isPlaceholderEpisodeTitle(title: String, seriesName: String): Boolean</ID>
     <ID>ReturnCount:IptvMetadataRepository.kt$IptvMetadataRepository.Companion$internal fun pickMatch( results: List&lt;SeerrMediaResultDto&gt;, parsed: IptvTitles.Parsed, knownYear: Int?, isTv: Boolean ): Int?</ID>
     <ID>ReturnCount:IptvPlayerViewModel.kt$IptvPlayerViewModel$fun onPlaybackError(message: String?, positionMs: Long, transient: Boolean = true)</ID>
     <ID>ReturnCount:IptvPlayerViewModel.kt$IptvPlayerViewModel$suspend fun tuneNumber(number: Int): Boolean</ID>
-    <ID>ReturnCount:IptvRepository.kt$IptvRepository$private suspend fun &lt;T&gt; sectionList( section: IptvSection, categoryId: String?, categoryOf: (T) -&gt; String?, load: suspend (IptvAccount, String?) -&gt; List&lt;T&gt; ): List&lt;T&gt;</ID>
     <ID>ReturnCount:IptvRepository.kt$IptvRepository$private suspend fun listings(streamId: Long, timeline: Boolean): List&lt;IptvProgramme&gt;</ID>
     <ID>ReturnCount:IptvRepository.kt$IptvRepository$suspend fun hasFullList(section: IptvSection): Boolean</ID>
     <ID>ReturnCount:IptvRepository.kt$IptvRepository$suspend fun signIn( serverInput: String, username: String, password: String, userAgent: String ): Result&lt;IptvAccountInfo&gt;</ID>
@@ -1240,7 +1162,6 @@
     <ID>SwallowedException:LibraryIndexStore.kt$LibraryIndexStore$e: Exception</ID>
     <ID>SwallowedException:YouTubeTrailerResolver.kt$YouTubeTrailerResolver$e: Exception</ID>
     <ID>ThrowsCount:AppUpdateInstaller.kt$AppUpdateInstaller.Companion$internal suspend fun downloadApkToFile( client: OkHttpClient, rawUrl: String, targetDir: File, version: String, expectedSha256: String? = null, onProgress: (bytesRead: Long, totalBytes: Long) -&gt; Unit = { _, _ -&gt; } ): File</ID>
-    <ID>ThrowsCount:XtreamClient.kt$XtreamClient$@OptIn(ExperimentalSerializationApi::class) private fun getObject(account: IptvAccount, action: String?, params: Map&lt;String, String&gt; = emptyMap()): JsonObject</ID>
     <ID>ThrowsCount:XtreamClient.kt$XtreamClient.Companion$internal fun parseAccountInfo(root: JsonObject): IptvAccountInfo</ID>
     <ID>TooGenericExceptionCaught:AppUpdateInstaller.kt$AppUpdateInstaller.Companion$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:CrossServerCopies.kt$CrossServerCopies$e: Exception</ID>
@@ -1268,7 +1189,6 @@
     <ID>TooManyFunctions:DiscoveryEngine.kt$DiscoveryEngine</ID>
     <ID>TooManyFunctions:HomeUpdateCoordinator.kt$HomeUpdateCoordinator</ID>
     <ID>TooManyFunctions:HomeViewModel.kt$HomeViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:IptvExtras.kt$com.seerflix.tv.feature.iptv.IptvExtras.kt</ID>
     <ID>TooManyFunctions:IptvMetadataRepository.kt$IptvMetadataRepository</ID>
     <ID>TooManyFunctions:IptvNavigation.kt$com.seerflix.tv.feature.iptv.IptvNavigation.kt</ID>
     <ID>TooManyFunctions:IptvPlayerViewModel.kt$IptvPlayerViewModel : ViewModel</ID>
@@ -1286,7 +1206,6 @@
     <ID>TooManyFunctions:LiveScores.kt$LiveScoreMatcher</ID>
     <ID>TooManyFunctions:LiveTvEpgHelper.kt$LiveTvEpgHelper</ID>
     <ID>TooManyFunctions:MediaCard.kt$com.seerflix.tv.ui.components.MediaCard.kt</ID>
-    <ID>TooManyFunctions:MultiviewScreen.kt$com.seerflix.tv.feature.multiview.MultiviewScreen.kt</ID>
     <ID>TooManyFunctions:MultiviewViewModel.kt$MultiviewViewModel : ViewModel</ID>
     <ID>TooManyFunctions:NetworkModule.kt$NetworkModule</ID>
     <ID>TooManyFunctions:NextPreviousCommands.kt$NextPreviousCommandsListener : Listener</ID>

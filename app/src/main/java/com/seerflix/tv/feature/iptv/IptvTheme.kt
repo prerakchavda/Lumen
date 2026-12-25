@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,18 +15,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -36,6 +41,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.seerflix.tv.core.model.MINUTES_PER_HOUR
 import com.seerflix.tv.core.model.MS_PER_MINUTE
 import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
+import com.seerflix.tv.ui.components.tvClickable
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -160,4 +166,53 @@ internal fun remainingLabel(endEpochSec: Long, nowSec: Long): String? {
     val h = mins / MINUTES_PER_HOUR
     val m = mins % MINUTES_PER_HOUR
     return if (h > 0L) "${h}h ${m}m left" else "${m}m left"
+}
+
+/** Compact glass button for headers and hero bars. */
+@Composable
+internal fun SmallButton(
+    label: String,
+    primary: Boolean,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    onClick: () -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    val emphasized = focused || primary
+    val bgColor = when {
+        focused && primary -> colors.accent
+        focused -> TiviPalette.rowFocused
+        primary -> colors.accent.copy(alpha = 0.24f)
+        else -> TiviPalette.cardSurface
+    }
+    val borderColor = when {
+        focused -> colors.accent
+        primary -> colors.accent.copy(alpha = 0.55f)
+        else -> TiviPalette.hairline
+    }
+    val contentColor = if (emphasized) TiviPalette.textPrimary else TiviPalette.textSecondary
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .clip(shape)
+            .background(bgColor)
+            .border(width = if (focused) 1.5.dp else 1.dp, color = borderColor, shape = shape)
+            .onFocusChanged { focused = it.isFocused }
+            .tvClickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(
+            label,
+            color = contentColor,
+            fontSize = 12.sp,
+            fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
 }

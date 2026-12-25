@@ -21,6 +21,7 @@ import com.seerflix.tv.core.network.PlayerClient
 import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.player.WatchTimeGrantor
 import com.seerflix.tv.core.player.WatchTimeTracker
+import com.seerflix.tv.core.player.runCatchingCancellable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +56,8 @@ data class IptvStream(
 data class IptvPlayerState(
     val queue: List<IptvPlayable> = emptyList(),
     val index: Int = 0,
+    /** Set when playing a catch-up show from the overlay so the live channel [queue] stays intact. */
+    val activeCatchup: IptvPlayable? = null,
     val stream: IptvStream? = null,
     val error: String? = null,
     /** Now / next for the playing channel (live only). */
@@ -83,7 +86,7 @@ data class IptvPlayerState(
         return copy(queue = channels, index = channels.indexOfFirst { it.id == playingId })
     }
 
-    val current: IptvPlayable? get() = queue.getOrNull(index)
+    val current: IptvPlayable? get() = activeCatchup ?: queue.getOrNull(index)
 
     internal fun acceptsCallback(preparedToken: Int?): Boolean =
         stream != null && stream.token == preparedToken && stream.playable == current &&
@@ -113,7 +116,8 @@ class IptvPlayerViewModel @Inject constructor(
     private val _state = MutableStateFlow(IptvPlayerState())
     val state: StateFlow<IptvPlayerState> = _state.asStateFlow()
 
-    private var lastPositionMs = 0L
+    internal var lastPositionMs = 0L
+        private set
     private var recovery: Job? = null
     private var preparation: Job? = null
     var awaitingNetwork = false
@@ -128,7 +132,7 @@ class IptvPlayerViewModel @Inject constructor(
     /** Catch-up: switched to the panel's older timeshift link after the usual one failed. */
     private var triedCatchupFallback = false
     private suspend fun channelVisibility(): ChannelVisibility {
-        val groups = runCatching { repository.categories(IptvSection.LIVE) }.getOrDefault(emptyList())
+        val groups = runCatchingCancellable { repository.categories(IptvSection.LIVE) }.getOrDefault(emptyList())
         return ChannelVisibility(groups, repository.hiddenCategories.value.keys, repository.hideAdult.value)
     }
 
@@ -138,8 +142,11 @@ class IptvPlayerViewModel @Inject constructor(
     private val guideEpgRequested = HashSet<Long>()
 
     init {
-        val queue = repository.queue.value
-        _state.update { it.copy(queue = queue, index = repository.queueStartIndex) }
+        val initialQueue = repository.playQueue.value
+        val queue = initialQueue.items
+        val startIndex = initialQueue.startIndex
+        val startPositionMs = initialQueue.startPositionMs
+        _state.update { it.copy(queue = queue, index = startIndex) }
         viewModelScope.launch { personal.favorites.collect { fav -> _state.update { it.copy(favorites = fav) } } }
         viewModelScope.launch {
             personal.recentChannels.collectLatest { recentIds ->
@@ -149,15 +156,14 @@ class IptvPlayerViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            if (queue.getOrNull(repository.queueStartIndex)?.kind == IptvSection.LIVE) {
+            if (queue.getOrNull(startIndex)?.kind == IptvSection.LIVE) {
                 val cats = channelVisibility().groups
                 _state.update { it.copy(liveGroups = cats) }
             }
         }
-        val startIndex = repository.queueStartIndex
-        val startPositionMs = repository.queueStartPositionMs
         viewModelScope.launch {
             // Watch-time limit / bedtime first: nothing starts when time is up.
+            lastPositionMs = startPositionMs
             val block = profileFlow.first()?.let { watchTime.start(it) }
             if (block != null) blockForWatchTime(block) else load(startIndex, startPositionMs)
         }
@@ -176,7 +182,7 @@ class IptvPlayerViewModel @Inject constructor(
         _state.update { it.copy(stream = null, watchTimeBlockedMessage = WatchTimeTracker.message(block, strings)) }
         val profileId = watchTime.currentProfileId ?: return
         viewModelScope.launch {
-            val canGrant = runCatching { watchTimeGrantor.canGrant(profileId) }.getOrDefault(false)
+            val canGrant = runCatchingCancellable { watchTimeGrantor.canGrant(profileId) }.getOrDefault(false)
             _state.update { it.copy(watchTimeCanGrant = canGrant) }
         }
     }
@@ -188,7 +194,12 @@ class IptvPlayerViewModel @Inject constructor(
         if (result == WatchTimeGrantor.Result.Granted) {
             profileFlow.first()?.let { watchTime.start(it) }
             _state.update { it.copy(watchTimeBlockedMessage = null, watchTimeCanGrant = false) }
-            load(_state.value.index, if (_state.value.isLive) 0L else lastPositionMs)
+            val catchup = _state.value.activeCatchup
+            if (catchup != null) {
+                loadPlayable(catchup, lastPositionMs, clearCatchup = false)
+            } else {
+                load(_state.value.index, if (_state.value.isLive) 0L else lastPositionMs)
+            }
         }
         return result
     }
@@ -201,6 +212,12 @@ class IptvPlayerViewModel @Inject constructor(
     private fun load(index: Int, startPositionMs: Long) {
         if (_state.value.watchTimeBlockedMessage != null) return
         val playable = _state.value.queue.getOrNull(index) ?: return
+        _state.update { it.copy(index = index, activeCatchup = null) }
+        loadPlayable(playable, startPositionMs, clearCatchup = true)
+    }
+
+    private fun loadPlayable(playable: IptvPlayable, startPositionMs: Long, clearCatchup: Boolean) {
+        if (_state.value.watchTimeBlockedMessage != null) return
         recovery?.cancel()
         failures = 0
         awaitingNetwork = false
@@ -208,7 +225,14 @@ class IptvPlayerViewModel @Inject constructor(
         triedAlternateFormat = false
         triedCatchupFallback = false
         val live = playable.kind == IptvSection.LIVE && !playable.isCatchup
-        _state.update { it.copy(index = index, stream = null, error = null, programmes = emptyList()) }
+        _state.update {
+            it.copy(
+                activeCatchup = if (clearCatchup) null else playable,
+                stream = null,
+                error = null,
+                programmes = emptyList()
+            )
+        }
         prepare(playable, startPositionMs)
         if (live) {
             personal.markChannelWatched(playable.id)
@@ -225,7 +249,7 @@ class IptvPlayerViewModel @Inject constructor(
         if (_state.value.watchTimeBlockedMessage != null) return
         preparation?.cancel()
         preparation = viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 val account = repository.currentAccount() ?: error(strings.iptvErrNotSignedIn)
                 val format = liveFormat
                     ?: XtreamClient.preferredLiveFormat(repository.accountInfo.value).also { liveFormat = it }
@@ -242,7 +266,7 @@ class IptvPlayerViewModel @Inject constructor(
             }.onSuccess { stream ->
                 ensureActive()
                 _state.update { it.copy(stream = stream, error = null) }
-            }.onFailure { e ->
+            }.onFailure {
                 ensureActive()
                 _state.update { it.copy(error = strings.iptvErrCantPlay) }
             }
@@ -281,14 +305,21 @@ class IptvPlayerViewModel @Inject constructor(
         }
         val (queue, index) = withContext(Dispatchers.Default) {
             val visibility = channelVisibility()
-            val all = runCatching { repository.channels(null) }.getOrNull() ?: return@withContext null
+            val all = runCatchingCancellable { repository.channels(null) }.getOrNull() ?: return@withContext null
             all.numberedQueue(number, visibility::allows)
         } ?: return false
         if (_state.value.current != s.current) return false
         groupJob?.cancel()
         repository.setQueue(queue, index)
         _state.update {
-            it.copy(queue = queue, index = index, browsedChannels = null, activeGroupId = null, activeGroupName = null)
+            it.copy(
+                queue = queue,
+                index = index,
+                activeCatchup = null,
+                browsedChannels = null,
+                activeGroupId = null,
+                activeGroupName = null
+            )
         }
         load(index, 0L)
         return true
@@ -302,7 +333,7 @@ class IptvPlayerViewModel @Inject constructor(
     }
 
     fun playIndex(index: Int) {
-        if (index == _state.value.index && _state.value.error == null) return
+        if (index == _state.value.index && _state.value.activeCatchup == null && _state.value.error == null) return
         load(index, 0L)
     }
 
@@ -349,10 +380,7 @@ class IptvPlayerViewModel @Inject constructor(
             catchupDurationMin = minutes,
             hasArchive = channel.hasArchive
         )
-        val updated = listOf(catchupItem)
-        repository.setQueue(updated, 0)
-        _state.update { it.copy(queue = updated, index = 0) }
-        load(0, 0L)
+        loadPlayable(catchupItem, 0L, clearCatchup = false)
     }
 
     private suspend fun refreshRecentChannels(recentIds: List<Long>) {
@@ -366,7 +394,7 @@ class IptvPlayerViewModel @Inject constructor(
                 if (!item.isCatchup && missing.remove(item.id)) matches[item.id] = item
             }
             if (missing.isNotEmpty()) {
-                val all = runCatching { repository.channels(null) }.getOrDefault(emptyList())
+                val all = runCatchingCancellable { repository.channels(null) }.getOrDefault(emptyList())
                 ensureActive()
                 val visibility = channelVisibility()
                 for (channel in all) {
@@ -392,7 +420,7 @@ class IptvPlayerViewModel @Inject constructor(
         }
         val updated = listOf(playable) + s.queue
         repository.setQueue(updated, 0)
-        _state.update { it.copy(queue = updated) }
+        _state.update { it.copy(queue = updated, activeCatchup = null) }
         load(0, 0L)
     }
 
@@ -400,7 +428,7 @@ class IptvPlayerViewModel @Inject constructor(
         groupJob?.cancel()
         groupJob = viewModelScope.launch {
             val channels = withContext(Dispatchers.Default) {
-                val results = runCatching { repository.channels(category?.id) }.getOrDefault(emptyList())
+                val results = runCatchingCancellable { repository.channels(category?.id) }.getOrDefault(emptyList())
                 ensureActive()
                 val visibility = channelVisibility()
                 results.asSequence().filter(visibility::allows).distinctBy { it.streamId }
@@ -421,19 +449,22 @@ class IptvPlayerViewModel @Inject constructor(
         groupJob?.cancel()
         val alreadyPlaying = state.current?.id == channel.id && state.error == null
         repository.setQueue(channels, index)
-        _state.update { it.copy(queue = channels, index = index, browsedChannels = null) }
+        _state.update { it.copy(queue = channels, index = index, activeCatchup = null, browsedChannels = null) }
         if (!alreadyPlaying) load(index, 0L)
     }
 
     /** VOD: next episode in the queue. Returns false when there is none. */
     fun playNext(): Boolean {
         val s = _state.value
-        if (s.isLive || s.index + 1 >= s.queue.size) return false
+        if (s.isLive || s.activeCatchup != null || s.index + 1 >= s.queue.size) return false
         load(s.index + 1, personal.resumePositionMs(s.queue[s.index + 1].resumeKey))
         return true
     }
 
-    fun hasNext(): Boolean = !_state.value.isLive && _state.value.index + 1 < _state.value.queue.size
+    fun hasNext(): Boolean {
+        val s = _state.value
+        return !s.isLive && s.activeCatchup == null && s.index + 1 < s.queue.size
+    }
 
     // Only reset the retry budget after sustained playback, never on a brief READY.
     fun onStablePlayback() {
@@ -451,7 +482,7 @@ class IptvPlayerViewModel @Inject constructor(
         if (current.isCatchup && !triedCatchupFallback) {
             triedCatchupFallback = true
             recovery = viewModelScope.launch {
-                val fallback = runCatching { repository.catchupFallbackUrl(current) }.getOrNull()
+                val fallback = runCatchingCancellable { repository.catchupFallbackUrl(current) }.getOrNull()
                 ensureActive()
                 if (fallback != null) {
                     prepare(current, start, overrideUrl = fallback, forceReload = true)
@@ -484,7 +515,12 @@ class IptvPlayerViewModel @Inject constructor(
 
     fun retry() {
         val s = _state.value
-        if (s.current != null) load(s.index, if (s.isLive) 0L else lastPositionMs)
+        val catchup = s.activeCatchup
+        if (catchup != null) {
+            loadPlayable(catchup, lastPositionMs, clearCatchup = false)
+        } else if (s.current != null) {
+            load(s.index, if (s.isLive) 0L else lastPositionMs)
+        }
     }
 
     fun toggleFavorite() {
@@ -509,15 +545,17 @@ class IptvPlayerViewModel @Inject constructor(
         return key != null && key in _state.value.favorites
     }
 
-    /** Movies / episodes: remember where we are (cleared by the store once nearly finished). */
+    /** Movies / episodes: remember where we are. Catch-up keeps [lastPositionMs] in memory for retry/resume. */
     fun savePosition(positionMs: Long, durationMs: Long) {
         val s = _state.value
         val current = s.current ?: return
-        if (current.kind == IptvSection.LIVE || positionMs <= 0L || !s.acceptsCallback(s.stream?.token)) return
+        if (s.isLive || positionMs <= 0L || !s.acceptsCallback(s.stream?.token)) return
         lastPositionMs = positionMs
-        val now = System.currentTimeMillis()
-        val next = s.queue.getOrNull(s.index + 1)?.bookmark(0L, 0L, now)
-        personal.saveResume(current.bookmark(positionMs, durationMs, now), next)
+        if (current.kind != IptvSection.LIVE) {
+            val now = System.currentTimeMillis()
+            val next = s.queue.getOrNull(s.index + 1)?.bookmark(0L, 0L, now)
+            personal.saveResume(current.bookmark(positionMs, durationMs, now), next)
+        }
     }
 
     private fun friendly(message: String?): String {

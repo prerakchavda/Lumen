@@ -399,15 +399,17 @@ internal fun Browser(state: IptvUiState, viewModel: IptvViewModel, onPlay: () ->
                                     viewModel = viewModel,
                                     firstResult = firstResult,
                                     groupsCollapsed = groupsCollapsedInGuide,
-                                    onRequestGroups = {
-                                        groupsCollapsedInGuide = false
-                                        scope.launch {
-                                            delay(FOCUS_SETTLE_MS)
-                                            runCatching { groupsFocus.requestFocus() }
-                                        }
-                                    },
-                                    onWatch = watchChannel,
-                                    onProgramme = { channel, programme -> programmeDialog = channel to programme }
+                                    actions = IptvGuideActions(
+                                        onRequestGroups = {
+                                            groupsCollapsedInGuide = false
+                                            scope.launch {
+                                                delay(FOCUS_SETTLE_MS)
+                                                runCatching { groupsFocus.requestFocus() }
+                                            }
+                                        },
+                                        onWatch = watchChannel,
+                                        onProgramme = { channel, programme -> programmeDialog = channel to programme }
+                                    )
                                 )
                             } else {
                                 LiveContent(state, viewModel, onPlay, firstResult)

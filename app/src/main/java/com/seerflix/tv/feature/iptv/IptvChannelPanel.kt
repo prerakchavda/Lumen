@@ -1,5 +1,6 @@
 package com.seerflix.tv.feature.iptv
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -50,6 +50,7 @@ import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.model.MS_PER_SECOND
 import com.seerflix.tv.core.model.SECONDS_PER_MINUTE
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.delay
 
@@ -68,9 +69,13 @@ internal fun ChannelListPanel(
 ) {
     val colors = SeerflixTokens.colors
     var showGroups by remember { mutableStateOf(false) }
+    BackHandler(enabled = showGroups) { showGroups = false }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (state.index - 4).coerceAtLeast(0))
+    val groupsListState = rememberLazyListState()
     val currentFocus = remember { FocusRequester() }
     val groupsFocus = remember { FocusRequester() }
+    val activeGroupIndex = state.activeGroupId?.let { id -> state.liveGroups.indexOfFirst { it.id == id } } ?: -1
+    val focusGroupItemIndex = if (activeGroupIndex >= 0) activeGroupIndex + 1 else 0
     var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / MS_PER_SECOND) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -79,17 +84,19 @@ internal fun ChannelListPanel(
         }
     }
 
-    LaunchedEffect(state.queue, showGroups) {
-        if (!showGroups && state.queue.isNotEmpty()) {
+    LaunchedEffect(state.queue, showGroups, focusGroupItemIndex) {
+        if (showGroups && state.liveGroups.isNotEmpty()) {
+            if (groupsListState.layoutInfo.visibleItemsInfo.none { it.index == focusGroupItemIndex }) {
+                groupsListState.scrollToItem((focusGroupItemIndex - 2).coerceAtLeast(0))
+            }
+            delay(FOCUS_SETTLE_MS)
+            runCatching { groupsFocus.requestFocus() }
+        } else if (!showGroups && state.queue.isNotEmpty()) {
             val target = state.index.coerceAtLeast(0)
             if (listState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
                 listState.scrollToItem((target - 2).coerceAtLeast(0))
             }
-        }
-        delay(50)
-        if (showGroups) {
-            runCatching { groupsFocus.requestFocus() }
-        } else {
+            delay(FOCUS_SETTLE_MS)
             runCatching { currentFocus.requestFocus() }
         }
     }
@@ -111,6 +118,14 @@ internal fun ChannelListPanel(
                     .fillMaxHeight()
                     .background(TiviPalette.railBg)
                     .padding(vertical = 20.dp)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+                            showGroups = false
+                            true
+                        } else {
+                            false
+                        }
+                    }
             ) {
                 Text(
                     "GROUPS",
@@ -121,6 +136,7 @@ internal fun ChannelListPanel(
                 )
                 Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(TiviPalette.hairline))
                 LazyColumn(
+                    state = groupsListState,
                     modifier = Modifier.weight(1f).fillMaxWidth().focusGroup(),
                     contentPadding = PaddingValues(vertical = 8.dp)
                 ) {
@@ -128,7 +144,7 @@ internal fun ChannelListPanel(
                         val selected = state.activeGroupId == null
                         ListRow(
                             selected = selected,
-                            modifier = if (selected) Modifier.focusRequester(groupsFocus) else Modifier,
+                            modifier = if (focusGroupItemIndex == 0) Modifier.focusRequester(groupsFocus) else Modifier,
                             onClick = {
                                 onSelectGroup(null)
                                 showGroups = false
@@ -145,11 +161,15 @@ internal fun ChannelListPanel(
                             )
                         }
                     }
-                    items(state.liveGroups, key = { it.id }) { cat ->
+                    itemsIndexed(state.liveGroups, key = { _, cat -> cat.id }) { idx, cat ->
                         val selected = state.activeGroupId == cat.id
                         ListRow(
                             selected = selected,
-                            modifier = if (selected) Modifier.focusRequester(groupsFocus) else Modifier,
+                            modifier = if (focusGroupItemIndex == idx + 1) {
+                                Modifier.focusRequester(groupsFocus)
+                            } else {
+                                Modifier
+                            },
                             onClick = {
                                 onSelectGroup(cat)
                                 showGroups = false

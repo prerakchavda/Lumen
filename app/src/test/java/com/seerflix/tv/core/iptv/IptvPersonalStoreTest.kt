@@ -100,4 +100,44 @@ class IptvPersonalStoreTest {
         assertTrue(b.favorites.first().isEmpty())
         assertTrue(b.recentChannels.first().isEmpty())
     }
+
+    @Test fun categoryHideAndPinRejectStaleEpochAndAcceptCurrentEpoch() = runBlocking {
+        val owner = SupervisorJob()
+        try {
+            val prefs = PreferenceDataStoreFactory.create(scope = CoroutineScope(owner + Dispatchers.IO)) {
+                folder.root.resolve("epoch_cats.preferences_pb")
+            }
+            val store = IptvStore(prefs)
+            store.setAccount(IptvAccount("http://provider-a.test", "alice", "secret"))
+            val epochA = store.providerEpoch()
+            store.setCategoryHidden("LIVE:1", "Sports", hidden = true, expectedEpoch = epochA)
+            store.setCategoryPinned("LIVE:2", pinned = true, expectedEpoch = epochA)
+            assertEquals(mapOf("LIVE:1" to "Sports"), store.hiddenCategories.first())
+            assertEquals(listOf("LIVE:2"), store.pinnedCategories.first())
+
+            store.setAccount(IptvAccount("http://provider-b.test", "bob", "secret"))
+            val epochB = store.providerEpoch()
+            assertTrue(epochB != epochA)
+            assertTrue(store.hiddenCategories.first().isEmpty())
+            assertTrue(store.pinnedCategories.first().isEmpty())
+
+            store.setCategoryHidden("LIVE:9", "Old Hidden", hidden = true, expectedEpoch = epochA)
+            store.setCategoryPinned("LIVE:8", pinned = true, expectedEpoch = epochA)
+            assertTrue(store.hiddenCategories.first().isEmpty())
+            assertTrue(store.pinnedCategories.first().isEmpty())
+
+            store.setCategoryHidden("LIVE:3", "News", hidden = true, expectedEpoch = epochB)
+            store.setCategoryPinned("LIVE:4", pinned = true, expectedEpoch = epochB)
+            assertEquals(mapOf("LIVE:3" to "News"), store.hiddenCategories.first())
+            assertEquals(listOf("LIVE:4"), store.pinnedCategories.first())
+
+            store.setAccount(null)
+            store.setCategoryHidden("LIVE:5", "After SignOut", hidden = true, expectedEpoch = epochB)
+            store.setCategoryPinned("LIVE:6", pinned = true, expectedEpoch = epochB)
+            assertTrue(store.hiddenCategories.first().isEmpty())
+            assertTrue(store.pinnedCategories.first().isEmpty())
+        } finally {
+            owner.cancelAndJoin()
+        }
+    }
 }

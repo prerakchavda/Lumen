@@ -176,6 +176,7 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
             EmptyBox(S.iptvEmptyContinueEpisodes)
             return
         }
+        var openingContinue by remember { mutableStateOf(false) }
         var focusedEntryKey by remember(state.itemsKey) { mutableStateOf<String?>(null) }
         val focusedEntry = remember(state.continueEpisodes, focusedEntryKey) {
             state.continueEpisodes.firstOrNull { it.key == focusedEntryKey } ?: state.continueEpisodes.firstOrNull()
@@ -218,10 +219,15 @@ internal fun SeriesGrid(state: IptvUiState, viewModel: IptvViewModel, onPlay: ()
                         restoreKey = "continue:${entry.key}",
                         onFocused = { focusedEntryKey = entry.key },
                         onClick = {
+                            if (openingContinue) return@PosterCard
+                            openingContinue = true
                             restore.value = "continue:${entry.key}"
                             scope.launch {
-                                viewModel.prepareContinueEpisode(entry)
-                                onPlay()
+                                try {
+                                    if (viewModel.prepareContinueEpisode(entry)) onPlay()
+                                } finally {
+                                    openingContinue = false
+                                }
                             }
                         },
                         onLongClick = { confirmRemove = entry }
