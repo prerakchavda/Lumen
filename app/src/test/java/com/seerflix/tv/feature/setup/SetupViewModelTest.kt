@@ -12,6 +12,7 @@ import com.seerflix.tv.core.network.SeerrStatusDto
 import com.seerflix.tv.core.network.SessionPreferences
 import com.seerflix.tv.core.network.SetupCompanionServer
 import com.seerflix.tv.core.player.FakeRetrofitApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -122,12 +123,13 @@ class SetupViewModelTest {
         viewModel.connectAndContinue { error("must not continue") }
         assertEquals(strings.setupNeedSeerrUrl, viewModel.uiState.value.errorMessage)
 
-        var continued = false
+        val continued = CompletableDeferred<Unit>()
         viewModel.toggleJellyfinOnlyMode()
-        viewModel.connectAndContinue { continued = true }
+        viewModel.connectAndContinue { continued.complete(Unit) }
+        // The last thing connecting does; the state is published before it.
+        withTimeout(TIMEOUT_MS) { continued.await() }
         val connected = strings.setupConnected.format("Living Room", strings.homeJellyfinOnlyMode)
-        awaitState { it.statusMessage == connected }
-        assertTrue(continued)
+        assertEquals(connected, viewModel.uiState.value.statusMessage)
         assertTrue(seerr.callsTo("getStatus").isEmpty())
     }
 
@@ -136,13 +138,13 @@ class SetupViewModelTest {
         val shown = awaitState { it.companionUrl != null }.companionUrl!!
         viewModel.updateJellyfinUrl("jf.example.com")
         viewModel.updateSeerrUrl("https://seerr.example.com")
-        var continued = false
+        val continued = CompletableDeferred<Unit>()
 
-        viewModel.connectAndContinue { continued = true }
+        viewModel.connectAndContinue { continued.complete(Unit) }
 
-        val connected = strings.setupConnected.format("Living Room", "3.0.1")
-        val state = awaitState { it.statusMessage == connected }
-        assertTrue(continued)
+        withTimeout(TIMEOUT_MS) { continued.await() }
+        val state = viewModel.uiState.value
+        assertEquals(strings.setupConnected.format("Living Room", "3.0.1"), state.statusMessage)
         assertFalse(state.isTesting)
         assertNull(state.companionUrl)
         assertTrue(runCatching { open(shown).responseCode }.exceptionOrNull() is IOException)
