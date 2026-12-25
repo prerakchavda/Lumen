@@ -18,6 +18,8 @@ import java.net.Socket
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicReference
+import javax.inject.Inject
 
 data class CompanionFormResult(
     val jellyfinUrl: String = "",
@@ -28,11 +30,18 @@ data class CompanionFormResult(
     val seerrApiKey: String = ""
 )
 
-class SetupCompanionServer {
+/** @param lanAddress the address of this TV on the home network, or null when it has none. */
+class SetupCompanionServer internal constructor(private val lanAddress: () -> String?) {
+    @Inject
+    constructor() : this({ findLanIpv4Address() })
+
     // Own small pool: handlers block on socket reads, and on the shared IO dispatcher a LAN
     // device holding many slow connections open could starve the whole app's IO.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(MAX_CLIENTS + 1))
+
+    /** Guards starting, stopping and the hand-over from one form to the next. */
+    private val lock = Any()
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     private val clientSlots = java.util.concurrent.Semaphore(MAX_CLIENTS)
@@ -41,18 +50,26 @@ class SetupCompanionServer {
     )
     private var idleJob: Job? = null
 
+    /** Path segment of the form that may still be submitted; each one works once. */
+    private val activeToken = AtomicReference<String?>(null)
+
+    /** What the form is pre-filled with. */
     @Volatile
-    private var activeToken: String? = null
+    private var formDefaults = CompanionFormResult()
 
     @Volatile
     private var expectedHost: String? = null
 
+    /** The address of the form as shown on screen; a new one after every submission. */
+    @Volatile
     var companionUrl: String? = null
         private set
 
     /**
      * @param jellyfinOnly the form only asks for a Jellyfin address (adding another server),
      *   not the Seerr fields of first-time setup.
+     * @param onSubmitted called with what the phone sent. By then [companionUrl] is the address of a
+     *   fresh form (the submitted one is spent), so the QR code on screen has to be updated.
      * @param onExpired called when the server shuts itself down after [IDLE_TIMEOUT_MS] without a
      *   request (so the form isn't left listening on the LAN while the app sits in the background).
      */
@@ -63,38 +80,57 @@ class SetupCompanionServer {
         onSubmitted: (CompanionFormResult) -> Unit
     ): String? {
         stop()
-        val lanIp = findLanIpv4Address() ?: return null
+        val lanIp = lanAddress() ?: return null
         // Bind only to the LAN interface we advertise (not 0.0.0.0, which would also expose the
         // form on VPN/other interfaces).
         val socket = runCatching {
             ServerSocket(0, 8, InetAddress.getByName(lanIp))
         }.getOrNull() ?: return null
-        serverSocket = socket
         // Unguessable path segment shown only in the on-screen QR/URL: other devices on the LAN
         // can neither read the pre-filled form (server URLs; the Seerr API key is never sent) nor push
         // server URLs to the TV.
         val token = generateAccessToken()
-        activeToken = token
-        expectedHost = "$lanIp:${socket.localPort}"
-        val url = "http://$lanIp:${socket.localPort}/$token/"
-        companionUrl = url
-        val restartIdleTimer = {
-            idleJob?.cancel()
-            idleJob = scope.launch {
-                delay(IDLE_TIMEOUT_MS)
-                if (serverSocket === socket) {
-                    stop()
-                    onExpired()
-                }
-            }
+        val host = "$lanIp:${socket.localPort}"
+        val url = formUrl(host, token)
+        synchronized(lock) {
+            serverSocket = socket
+            formDefaults = currentValues.copy(seerrApiKey = "")
+            activeToken.set(token)
+            expectedHost = host
+            companionUrl = url
+            restartIdleTimer(socket, onExpired)
+            acceptJob = acceptClients(socket, jellyfinOnly, onExpired, onSubmitted)
         }
-        restartIdleTimer()
+        return url
+    }
 
-        acceptJob = scope.launch {
+    /** Synchronized with [stop], so a connection racing it can't leave a timer behind. */
+    private fun restartIdleTimer(socket: ServerSocket, onExpired: () -> Unit) = synchronized(lock) {
+        if (serverSocket !== socket) return@synchronized
+        idleJob?.cancel()
+        idleJob = scope.launch {
+            delay(IDLE_TIMEOUT_MS)
+            val expired = synchronized(lock) {
+                // A connection may have restarted the timer while this one was firing.
+                (isActive && serverSocket === socket).also { if (it) stop() }
+            }
+            if (expired) onExpired()
+        }
+    }
+
+    private fun acceptClients(
+        socket: ServerSocket,
+        jellyfinOnly: Boolean,
+        onExpired: () -> Unit,
+        onSubmitted: (CompanionFormResult) -> Unit
+    ): Job =
+        scope.launch {
             while (isActive && !socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
                 // Any connection attempt counts as activity for the idle shutdown.
-                restartIdleTimer()
+                restartIdleTimer(socket, onExpired)
+                // The form being served now: a submission replaces it for later connections.
+                val token = activeToken.get().orEmpty()
                 // A phone needs one or two connections; turn away anything beyond a few at once.
                 if (!clientSlots.tryAcquire()) {
                     runCatching { client.close() }
@@ -106,7 +142,7 @@ class SetupCompanionServer {
                 launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
                     try {
                         // Never let one bad connection crash the app (uncaught exception in scope).
-                        runCatching { handleClient(client, token, currentValues, jellyfinOnly, onSubmitted) }
+                        runCatching { handleClient(client, token, formDefaults, jellyfinOnly, onSubmitted) }
                     } finally {
                         runCatching { client.close() }
                         openClients.remove(client)
@@ -115,15 +151,30 @@ class SetupCompanionServer {
                 }
             }
         }
-        return url
+
+    /**
+     * Spends [token] and puts a fresh form in its place, pre-filled with what was [submitted] so a
+     * typo can be corrected from the phone. False when it was already spent, or the server stopped.
+     */
+    private fun replaceForm(token: String, submitted: CompanionFormResult): Boolean = synchronized(lock) {
+        val host = expectedHost
+        val next = generateAccessToken()
+        // Whoever swaps the token out first owns the submission; a double tap or a replay loses.
+        val spent = host != null && activeToken.compareAndSet(token, next)
+        if (spent) {
+            // The Seerr API key is never served back over plain HTTP.
+            formDefaults = submitted.copy(seerrApiKey = "")
+            companionUrl = formUrl(host.orEmpty(), next)
+        }
+        spent
     }
 
-    fun stop() {
+    fun stop() = synchronized(lock) {
         idleJob?.cancel()
         idleJob = null
         acceptJob?.cancel()
         acceptJob = null
-        activeToken = null
+        activeToken.set(null)
         expectedHost = null
         runCatching { serverSocket?.close() }
         serverSocket = null
@@ -171,14 +222,15 @@ class SetupCompanionServer {
             val path = parts.getOrNull(1).orEmpty()
 
             // DNS rebinding protection: only accept requests addressed to our bound LAN IP:port.
+            // Every browser sends Host, so a request without one is not from the phone form.
             val hostHeader = extractHeader(req.headers, "Host")
             val boundHost = expectedHost
-            if (boundHost != null && hostHeader != null && !hostHeader.equals(boundHost, ignoreCase = true)) {
+            if (hostHeader == null || (boundHost != null && !hostHeader.equals(boundHost, ignoreCase = true))) {
                 writeHttpResponse(client, status = "403 Forbidden", html = "<!doctype html><title>Forbidden</title>")
                 return
             }
 
-            if (activeToken != token || !isAuthorizedPath(path, token)) {
+            if (activeToken.get() != token || !isAuthorizedPath(path, token)) {
                 writeHttpResponse(client, status = "404 Not Found", html = "<!doctype html><title>Not found</title>")
                 return
             }
@@ -194,8 +246,15 @@ class SetupCompanionServer {
                     )
                     return
                 }
-                // Invalidate token after successful submission so a stale LAN tab can't replay.
-                activeToken = null
+                // Each form is submitted once, so a stale LAN tab can't replay it.
+                if (!replaceForm(token, parsed)) {
+                    writeHttpResponse(
+                        client,
+                        status = "404 Not Found",
+                        html = "<!doctype html><title>Not found</title>"
+                    )
+                    return
+                }
                 onSubmitted(parsed)
                 writeHttpResponse(
                     client,
@@ -229,8 +288,10 @@ class SetupCompanionServer {
 
         while (true) {
             if (System.currentTimeMillis() > deadline) return null
+            // The loop ends by itself once the request is complete. A timeout or a dropped connection
+            // before that is an error: acting on the part that did arrive would submit half a form.
             val read = runCatching { input.read(chunk) }.getOrDefault(-1)
-            if (read <= 0) break
+            if (read <= 0) return null
             buf.write(chunk, 0, read)
             if (buf.size() > MAX_REQUEST_BYTES) {
                 return ParsedHttpRequest(headers = "", body = "", tooLarge = true)
@@ -253,25 +314,11 @@ class SetupCompanionServer {
                 if (receivedBodyBytes >= expectedBodyBytes) break
             }
         }
-        val finalBytes = buf.toByteArray()
-        if (finalBytes.isEmpty()) return null
-        val endIdx = if (headerEndByte >= 0) headerEndByte else findHeaderEndIndex(finalBytes)
-        val headers = if (endIdx >= 0) {
-            String(finalBytes, 0, endIdx, StandardCharsets.ISO_8859_1)
-        } else {
-            String(finalBytes, StandardCharsets.ISO_8859_1)
-        }
-        val body = if (endIdx >= 0 && endIdx + 4 < finalBytes.size) {
-            val len = if (expectedBodyBytes > 0) {
-                expectedBodyBytes.coerceAtMost(finalBytes.size - (endIdx + 4))
-            } else {
-                finalBytes.size - (endIdx + 4)
-            }
-            String(finalBytes, endIdx + 4, len, StandardCharsets.UTF_8)
-        } else {
-            ""
-        }
-        return ParsedHttpRequest(headers = headers, body = body)
+        val request = buf.toByteArray()
+        return ParsedHttpRequest(
+            headers = String(request, 0, headerEndByte, StandardCharsets.ISO_8859_1),
+            body = String(request, headerEndByte + 4, expectedBodyBytes, StandardCharsets.UTF_8)
+        )
     }
 
     private fun findHeaderEndIndex(bytes: ByteArray): Int {
@@ -399,6 +446,10 @@ class SetupCompanionServer {
         private const val REQUEST_DEADLINE_MS = 10_000L
         private val secureRandom = SecureRandom()
 
+        private val HOME_NETWORK_INTERFACES = listOf("eth", "wlan", "en", "wl")
+        private val OTHER_NETWORK_INTERFACES =
+            listOf("tun", "tap", "ppp", "wg", "ipsec", "p2p", "rmnet", "ccmni", "dummy")
+
         /** The form stops listening after this long without a request from the phone. */
         const val IDLE_TIMEOUT_MS = 10 * MS_PER_MINUTE
 
@@ -434,11 +485,24 @@ class SetupCompanionServer {
             )
         }
 
+        private fun formUrl(host: String, token: String) = "http://$host/$token/"
+
+        /**
+         * Lower is better: the wired / Wi-Fi network a phone is on first; VPN, Wi-Fi Direct and
+         * mobile data last, since a phone on the home network can't reach the TV through those.
+         */
+        internal fun interfaceRank(name: String): Int = when {
+            OTHER_NETWORK_INTERFACES.any { name.startsWith(it, ignoreCase = true) } -> 2
+            HOME_NETWORK_INTERFACES.any { name.startsWith(it, ignoreCase = true) } -> 0
+            else -> 1
+        }
+
         fun findLanIpv4Address(): String? {
             return runCatching {
                 val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
                 interfaces.asSequence()
                     .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+                    .sortedBy { interfaceRank(it.name) }
                     .flatMap { it.inetAddresses.toList().asSequence() }
                     .filterIsInstance<Inet4Address>()
                     .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }

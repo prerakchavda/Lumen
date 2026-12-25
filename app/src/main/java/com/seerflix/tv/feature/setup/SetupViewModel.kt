@@ -46,7 +46,8 @@ class SetupViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val discoveryClient: JellyfinDiscoveryClient,
     private val appUpdateChecker: AppUpdateChecker,
-    private val sessionPreferences: SessionPreferences
+    private val sessionPreferences: SessionPreferences,
+    private val companionServer: SetupCompanionServer
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SetupUiState())
@@ -55,8 +56,6 @@ class SetupViewModel @Inject constructor(
     /** UI strings for the active profile's language, read when a message is produced. */
     private val strings: UiStrings
         get() = stringsForLanguage(sessionPreferences.cachedUiLanguage)
-
-    private val companionServer = SetupCompanionServer()
 
     init {
         viewModelScope.launch {
@@ -113,7 +112,9 @@ class SetupViewModel @Inject constructor(
                     trustSelfSignedCerts = submitted.trustSelfSigned,
                     errorMessage = null,
                     statusMessage = strings.setupCompanionReceived,
-                    companionUpdateCount = it.companionUpdateCount + 1
+                    companionUpdateCount = it.companionUpdateCount + 1,
+                    // The form just sent is spent: show the code of the one that took its place.
+                    companionUrl = companionServer.companionUrl
                 )
             }
         }

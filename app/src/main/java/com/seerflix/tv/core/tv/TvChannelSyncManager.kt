@@ -20,9 +20,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class TvChannelSyncManager @Inject constructor(
-    @ApplicationContext private val context: Context
+class TvChannelSyncManager internal constructor(
+    private val launcher: LauncherProvider
 ) {
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(AndroidLauncherProvider(context))
+
     // Home loads, Continue Watching refreshes and the background worker can all sync at once;
     // overlapping read-then-insert passes left duplicate rows that were never cleaned up.
     private val syncMutex = Mutex()
@@ -102,14 +105,12 @@ class TvChannelSyncManager @Inject constructor(
                     val values = builder.build().toContentValues()
                     val existingRowId = findWatchNextRowId("$READY_PREFIX$jfId")
                     if (existingRowId != null) {
-                        context.contentResolver.update(
+                        launcher.update(
                             TvContractCompat.buildWatchNextProgramUri(existingRowId),
-                            values,
-                            null,
-                            null
+                            values
                         )
                     } else {
-                        context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)
+                        launcher.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)
                     }
                 }
             }
@@ -122,17 +123,13 @@ class TvChannelSyncManager @Inject constructor(
     suspend fun removeReadyPromotions(keep: (jellyfinId: String) -> Boolean) = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             runCatching {
-                val resolver = context.contentResolver
                 val doomed = mutableListOf<Long>()
-                resolver.query(
+                launcher.query(
                     TvContractCompat.WatchNextPrograms.CONTENT_URI,
                     arrayOf(
                         TvContractCompat.WatchNextPrograms._ID,
                         TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
-                    ),
-                    null,
-                    null,
-                    null
+                    )
                 )?.use { cursor ->
                     val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
                     val provIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
@@ -146,22 +143,19 @@ class TvChannelSyncManager @Inject constructor(
                     }
                 }
                 doomed.forEach { rowId ->
-                    resolver.delete(TvContractCompat.buildWatchNextProgramUri(rowId), null, null)
+                    launcher.delete(TvContractCompat.buildWatchNextProgramUri(rowId))
                 }
             }
         }
     }
 
     private fun findWatchNextRowId(internalProviderId: String): Long? {
-        context.contentResolver.query(
+        launcher.query(
             TvContractCompat.WatchNextPrograms.CONTENT_URI,
             arrayOf(
                 TvContractCompat.WatchNextPrograms._ID,
                 TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
-            ),
-            null,
-            null,
-            null
+            )
         )?.use { cursor ->
             val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
             val provIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
@@ -178,21 +172,17 @@ class TvChannelSyncManager @Inject constructor(
         dropPromotions: Boolean = false,
         keepReadyPromotion: (jellyfinId: String) -> Boolean = { true }
     ) {
-        val resolver = context.contentResolver
         val existingIds = mutableMapOf<String, Long>()
         val duplicateRowIds = mutableListOf<Long>()
         val engagementByRowId = mutableMapOf<Long, Long>()
 
-        resolver.query(
+        launcher.query(
             TvContractCompat.WatchNextPrograms.CONTENT_URI,
             arrayOf(
                 TvContractCompat.WatchNextPrograms._ID,
                 TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID,
                 TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS
-            ),
-            null,
-            null,
-            null
+            )
         )?.use { cursor: Cursor ->
             val idIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms._ID)
             val provIdx = cursor.getColumnIndex(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID)
@@ -214,7 +204,7 @@ class TvChannelSyncManager @Inject constructor(
         }
 
         duplicateRowIds.forEach { rowId ->
-            resolver.delete(TvContractCompat.buildWatchNextProgramUri(rowId), null, null)
+            launcher.delete(TvContractCompat.buildWatchNextProgramUri(rowId))
         }
 
         val currentProviderIds = mutableSetOf<String>()
@@ -238,14 +228,12 @@ class TvChannelSyncManager @Inject constructor(
                 ?: (now - index * MS_PER_MINUTE)
             val program = buildWatchNextProgram(item, engagedAt) ?: return@forEachIndexed
             if (existingRowId != null) {
-                resolver.update(
+                launcher.update(
                     TvContractCompat.buildWatchNextProgramUri(existingRowId),
-                    program.toContentValues(),
-                    null,
-                    null
+                    program.toContentValues()
                 )
             } else {
-                resolver.insert(
+                launcher.insert(
                     TvContractCompat.WatchNextPrograms.CONTENT_URI,
                     program.toContentValues()
                 )
@@ -270,7 +258,7 @@ class TvChannelSyncManager @Inject constructor(
                 provId !in currentProviderIds
             }
             if (stale) {
-                resolver.delete(TvContractCompat.buildWatchNextProgramUri(rowId), null, null)
+                launcher.delete(TvContractCompat.buildWatchNextProgramUri(rowId))
             }
         }
     }
@@ -279,16 +267,13 @@ class TvChannelSyncManager @Inject constructor(
         // Re-filled on the next unlocked sync even if its items haven't changed.
         lastChannelSignature = null
         val channelId = findSeerflixChannelId() ?: return
-        context.contentResolver.delete(TvContractCompat.buildPreviewProgramsUriForChannel(channelId), null, null)
+        launcher.delete(TvContractCompat.buildPreviewProgramsUriForChannel(channelId))
     }
 
     private fun findSeerflixChannelId(): Long? {
-        context.contentResolver.query(
+        launcher.query(
             TvContractCompat.Channels.CONTENT_URI,
-            arrayOf(TvContractCompat.Channels._ID, TvContractCompat.Channels.COLUMN_DISPLAY_NAME),
-            null,
-            null,
-            null
+            arrayOf(TvContractCompat.Channels._ID, TvContractCompat.Channels.COLUMN_DISPLAY_NAME)
         )?.use { cursor ->
             val idIdx = cursor.getColumnIndex(TvContractCompat.Channels._ID)
             val nameIdx = cursor.getColumnIndex(TvContractCompat.Channels.COLUMN_DISPLAY_NAME)
@@ -306,8 +291,12 @@ class TvChannelSyncManager @Inject constructor(
     private var lastChannelSignature: String? = null
 
     private fun syncSeerflixChannel(items: List<UnifiedMediaItem>) {
-        if (items.isEmpty()) return
-        val resolver = context.contentResolver
+        if (items.isEmpty()) {
+            // Nothing to recommend (e.g. a Kids profile whose catalog is empty): what another
+            // profile left on the launcher must not stay there.
+            clearSeerflixChannel()
+            return
+        }
         val channelId = getOrCreateSeerflixChannelId() ?: return
         val shown = items.take(15)
         val signature = "$channelId:" + shown.joinToString(",") {
@@ -316,67 +305,67 @@ class TvChannelSyncManager @Inject constructor(
         if (signature == lastChannelSignature) return
 
         // Replace channel preview programs cleanly
-        resolver.delete(
-            TvContractCompat.buildPreviewProgramsUriForChannel(channelId),
-            null,
-            null
-        )
+        launcher.delete(TvContractCompat.buildPreviewProgramsUriForChannel(channelId))
 
         val values = shown.mapIndexed { index, item ->
             buildPreviewProgram(channelId, item, items.size - index).toContentValues()
         }.toTypedArray()
         // One provider transaction instead of one insert (and launcher refresh) per program.
-        resolver.bulkInsert(TvContractCompat.PreviewPrograms.CONTENT_URI, values)
+        launcher.bulkInsert(TvContractCompat.PreviewPrograms.CONTENT_URI, values)
         lastChannelSignature = signature
     }
 
+    /** Set once the logo is in place, so it is looked up once per launch. */
+    @Volatile
+    private var channelWithLogo: Long? = null
+
     private fun getOrCreateSeerflixChannelId(): Long? {
-        val resolver = context.contentResolver
-        resolver.query(
+        val channelId = findSeerflixChannelId() ?: launcher.insert(
             TvContractCompat.Channels.CONTENT_URI,
-            arrayOf(
-                TvContractCompat.Channels._ID,
-                TvContractCompat.Channels.COLUMN_DISPLAY_NAME
-            ),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            val idIdx = cursor.getColumnIndex(TvContractCompat.Channels._ID)
-            val nameIdx = cursor.getColumnIndex(TvContractCompat.Channels.COLUMN_DISPLAY_NAME)
-            while (cursor.moveToNext()) {
-                if (nameIdx >= 0 && cursor.getString(nameIdx) == CHANNEL_NAME && idIdx >= 0) {
-                    return cursor.getLong(idIdx)
-                }
-            }
+            Channel.Builder()
+                .setType(TvContractCompat.Channels.TYPE_PREVIEW)
+                .setDisplayName(CHANNEL_NAME)
+                .setAppLinkIntentUri(Uri.parse("seerflix://home"))
+                .build()
+                .toContentValues()
+        )?.lastPathSegment?.toLongOrNull()?.also { created ->
+            runCatching { launcher.requestBrowsable(created) }
         }
-
-        val channel = Channel.Builder()
-            .setType(TvContractCompat.Channels.TYPE_PREVIEW)
-            .setDisplayName(CHANNEL_NAME)
-            .setAppLinkIntentUri(Uri.parse("seerflix://home"))
-            .build()
-
-        val uri = resolver.insert(TvContractCompat.Channels.CONTENT_URI, channel.toContentValues())
-            ?: return null
-        val channelId = uri.lastPathSegment?.toLongOrNull() ?: return null
-        runCatching { TvContractCompat.requestChannelBrowsable(context, channelId) }
+        // Channels made by earlier versions have no logo either.
+        if (channelId != null && channelWithLogo != channelId) {
+            runCatching { launcher.ensureChannelLogo(channelId) }.onSuccess { channelWithLogo = channelId }
+        }
         return channelId
     }
 
     companion object {
         private const val CHANNEL_NAME = "Lumen"
         private const val READY_PREFIX = "ready_"
+
+        /** Titles without a backdrop carry a larger copy of their poster as the backdrop URL. */
+        private const val JELLYFIN_POSTER_PATH = "/Images/Primary"
         private const val READY_PROMOTION_TTL_MS = 14L * 24 * 60 * 60 * 1000
 
         fun buildPlayerDeepLink(jellyfinId: String): Uri =
-            Uri.parse("seerflix://player/$jellyfinId")
+            Uri.parse("seerflix://player/${Uri.encode(jellyfinId)}")
 
         fun buildDetailsDeepLink(item: UnifiedMediaItem): Uri {
             val tmdb = item.tmdbId ?: 0
-            val jf = item.jellyfinId ?: "none"
+            val jf = item.jellyfinId?.let(Uri::encode) ?: "none"
             return Uri.parse("seerflix://details/$tmdb/$jf/${item.mediaType.name}")
         }
+
+        /** [art] is either the item's 2:3 poster or its 16:9 backdrop. */
+        private fun aspectRatioOf(item: UnifiedMediaItem, art: String): Int =
+            if (art == item.posterUrl || JELLYFIN_POSTER_PATH in art) {
+                TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3
+            } else {
+                TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9
+            }
+
+        /** The provider takes milliseconds as an Int; a bogus server value must not wrap around. */
+        private fun ticksToMillis(ticks: Long): Int =
+            (ticks / TICKS_PER_MS).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 
         fun buildWatchNextProgram(
             item: UnifiedMediaItem,
@@ -406,11 +395,14 @@ class TvChannelSyncManager @Inject constructor(
 
             (item.backdropUrl ?: item.posterUrl)?.let { art ->
                 builder.setPosterArtUri(Uri.parse(art))
-                builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
+                builder.setPosterArtAspectRatio(aspectRatioOf(item, art))
             }
             if (item.runtimeTicks > 0L) {
-                builder.setDurationMillis((item.runtimeTicks / TICKS_PER_MS).toInt())
-                builder.setLastPlaybackPositionMillis((item.resumePositionTicks / TICKS_PER_MS).toInt())
+                val durationMs = ticksToMillis(item.runtimeTicks)
+                builder.setDurationMillis(durationMs)
+                builder.setLastPlaybackPositionMillis(
+                    ticksToMillis(item.resumePositionTicks).coerceAtMost(durationMs)
+                )
             }
             return builder.build()
         }
@@ -436,7 +428,7 @@ class TvChannelSyncManager @Inject constructor(
 
             (item.posterUrl ?: item.backdropUrl)?.let { art ->
                 builder.setPosterArtUri(Uri.parse(art))
-                builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
+                builder.setPosterArtAspectRatio(aspectRatioOf(item, art))
             }
             return builder.build()
         }

@@ -10,6 +10,8 @@ import android.net.Uri
 import android.provider.BaseColumns
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
+import com.seerflix.tv.core.i18n.UiStrings
+import com.seerflix.tv.core.model.MediaType
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -72,7 +74,7 @@ class SeerflixSearchProvider : ContentProvider() {
         val strings = com.seerflix.tv.core.i18n.stringsForLanguage(uiLang)
         results.take(15).forEachIndexed { idx, item ->
             val subtitle = buildString {
-                append(if (item.mediaType.name == "MOVIE") strings.commonMovie else strings.commonTvSeries)
+                append(mediaTypeLabel(item.mediaType, strings))
                 item.releaseYear?.let { append(" • $it") }
                 if (item.isPlayable) append(" • ${strings.commonInLibrary}")
             }
@@ -106,6 +108,13 @@ class SeerflixSearchProvider : ContentProvider() {
 
     companion object {
         const val AUTHORITY = "com.seerflix.tv.search"
+
+        internal fun mediaTypeLabel(type: MediaType, strings: UiStrings): String = when (type) {
+            MediaType.MOVIE -> strings.commonMovie
+            MediaType.SERIES -> strings.commonTvSeries
+            // The strings have no singular "Episode"; this is the label the app itself uses.
+            MediaType.EPISODE -> strings.detailsTabEpisodes
+        }
 
         private val COLUMNS = arrayOf(
             BaseColumns._ID,

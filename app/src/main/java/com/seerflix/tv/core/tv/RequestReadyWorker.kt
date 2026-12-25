@@ -98,7 +98,7 @@ class RequestReadyWorker(
             // member's request there while a restricted (Kids / rating-limited) profile is active.
             // A PIN-locked profile's titles stay off it too (the launcher needs no PIN).
             if (!activeProfile.isRestricted && !activeProfile.hasPin) {
-                alerts.forEach { tvSync.promoteNewReleaseToWatchNext(it) }
+                alerts.forEach { tvSync.promoteNewReleaseToWatchNext(it, uiLanguage = activeProfile.uiLanguage) }
             }
         }
 
