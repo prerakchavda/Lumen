@@ -2,68 +2,46 @@ package com.seerflix.tv.feature.requests
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Theaters
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -72,16 +50,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.seerflix.tv.core.i18n.AppStrings
-import com.seerflix.tv.core.i18n.UiStrings
-import com.seerflix.tv.core.model.AvailabilityTier
-import com.seerflix.tv.core.model.MediaRequestSummary
 import com.seerflix.tv.core.model.MediaType
-import com.seerflix.tv.core.model.SeerrIssueSummary
+import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.HeroPillButton
-import com.seerflix.tv.ui.components.SizedAsyncImage
 import com.seerflix.tv.ui.components.TvIconButton
 import com.seerflix.tv.ui.theme.SeerflixTokens
-import com.seerflix.tv.ui.theme.focusRing
+import kotlinx.coroutines.delay
+
+private const val BANNER_BG_ALPHA = 0.14f
+private const val BANNER_BORDER_ALPHA = 0.55f
 
 @Composable
 fun RequestsScreen(
@@ -141,57 +118,18 @@ fun RequestsContent(
             .background(colors.background)
             .padding(horizontal = 48.dp, vertical = 28.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                TvIconButton(Icons.AutoMirrored.Filled.ArrowBack, strings.commonBack, onBack)
-                Column {
-                    Text(
-                        text = strings.requestsTitle,
-                        color = colors.white,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    Text(
-                        text = if (state.isSeerrConfigured) {
-                            strings.requestsSubtitle
-                        } else {
-                            strings.requestsSubtitleJellyfinOnly
-                        },
-                        color = colors.textSecondary,
-                        fontSize = 13.sp
-                    )
-                }
-            }
+        RequestsTopBar(
+            isSeerrConfigured = state.isSeerrConfigured,
+            onBack = onBack,
+            onRefresh = onRefresh
+        )
 
-            TvIconButton(Icons.Filled.Refresh, strings.commonRefresh, onRefresh)
-        }
-
-        state.actionMessage?.let { msg ->
+        val bannerMessage = state.actionMessage
+            ?: state.issuesErrorMessage.takeIf { state.filter != RequestFilter.ISSUES || state.issues.isNotEmpty() }
+        val bannerIsError = if (state.actionMessage != null) state.actionIsError else true
+        bannerMessage?.let { msg ->
             Spacer(Modifier.height(12.dp))
-            val bannerColor = if (state.actionIsError) colors.accent else colors.matchGreen
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(bannerColor.copy(alpha = 0.14f))
-                    .border(1.dp, bannerColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Icon(
-                    imageVector = if (state.actionIsError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = bannerColor,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(msg, color = colors.white, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
+            RequestsStatusBanner(message = msg, isError = bannerIsError)
         }
 
         Spacer(Modifier.height(18.dp))
@@ -223,593 +161,342 @@ fun RequestsContent(
                     )
                 }
                 !state.isSeerrConfigured -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = strings.requestsSeerrNotConnected,
-                            color = colors.white,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = strings.requestsSeerrNotConnectedHint,
-                            color = colors.textSecondary,
-                            fontSize = 14.sp
-                        )
-                    }
+                    RequestsNotConnectedState(modifier = Modifier.align(Alignment.Center))
                 }
                 state.isLoading -> {
                     CircularProgressIndicator(color = colors.accent, modifier = Modifier.align(Alignment.Center))
                 }
                 state.errorMessage != null -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(state.errorMessage.orEmpty(), color = colors.accent)
-                        HeroPillButton(
-                            text = strings.commonRetry,
-                            icon = Icons.Filled.Refresh,
-                            isPrimary = true,
-                            onClick = onRefresh
-                        )
-                    }
+                    RequestsErrorState(
+                        message = state.errorMessage,
+                        onRetry = onRefresh,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
                 }
                 state.filter == RequestFilter.ISSUES -> {
-                    if (state.issues.isEmpty()) {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Flag,
-                                contentDescription = null,
-                                tint = colors.textMuted,
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Text(
-                                text = strings.requestsNoIssues,
-                                color = colors.textSecondary,
-                                fontSize = 15.sp
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = 32.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(state.issues, key = { "issue_${it.issueId}" }, contentType = { "issue" }) { issue ->
-                                IssueItemCard(
-                                    issue = issue,
-                                    isAdmin = state.isAdmin,
-                                    isBusy = state.busyIssueId == issue.issueId,
-                                    onResolve = { onResolveIssue(issue.issueId) },
-                                    onReopen = { onReopenIssue(issue.issueId) },
-                                    onClick = {
-                                        if (issue.tmdbId > 0) {
-                                            onOpenRequestDetails(issue.tmdbId, issue.mediaType)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    RequestsIssuesBody(
+                        state = state,
+                        onRefresh = onRefresh,
+                        onResolveIssue = onResolveIssue,
+                        onReopenIssue = onReopenIssue,
+                        onOpenRequestDetails = onOpenRequestDetails
+                    )
                 }
                 state.visibleRequests.isEmpty() -> {
-                    val emptyText = when (state.filter) {
-                        RequestFilter.ALL -> strings.requestsEmpty
-                        RequestFilter.DOWNLOADING -> strings.requestsEmptyDownloading
-                        RequestFilter.PENDING -> strings.requestsEmptyPending
-                        RequestFilter.AVAILABLE -> strings.requestsEmptyAvailable
-                        RequestFilter.ISSUES -> strings.requestsEmpty
-                    }
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CloudDownload,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Text(
-                            text = emptyText,
-                            color = colors.textSecondary,
-                            fontSize = 15.sp
-                        )
-                        if (state.filter != RequestFilter.ALL && state.allRequests.isNotEmpty()) {
-                            HeroPillButton(
-                                text = strings.requestsShowAll,
-                                icon = Icons.Filled.Refresh,
-                                isPrimary = false,
-                                onClick = { onSelectFilter(RequestFilter.ALL) }
-                            )
-                        }
-                    }
+                    RequestsEmptyState(
+                        filter = state.filter,
+                        hasAnyRequests = state.allRequests.isNotEmpty(),
+                        onShowAll = { onSelectFilter(RequestFilter.ALL) },
+                        modifier = Modifier.align(Alignment.Center)
+                    )
                 }
                 else -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(state.visibleRequests, key = { it.requestId }, contentType = { "request" }) { req ->
-                            val isOwnRequest = state.currentProfileName.isNotBlank() && (
-                                req.requestedByJellyfinUsername.equals(state.currentProfileName, ignoreCase = true) ||
-                                    req.requestedBy.equals(state.currentProfileName, ignoreCase = true)
-                                )
-                            val canCancel = !req.mediaStatus.isInLibrary && (
-                                (isOwnRequest && req.requestStatus in 1..2) ||
-                                    (state.isAdmin && req.requestStatus != 1)
-                                )
-                            RequestItemCard(
-                                req = req,
-                                isAdmin = state.isAdmin,
-                                canCancel = canCancel,
-                                isBusy = state.busyRequestId == req.requestId,
-                                onApprove = { onApproveRequest(req.requestId) },
-                                onDecline = { onDeclineRequest(req.requestId) },
-                                onCancel = { onCancelRequest(req.requestId) },
-                                onRemovedAfterAction = { focusRescueTick++ },
-                                onClick = {
-                                    if (req.tmdbId > 0) {
-                                        onOpenRequestDetails(req.tmdbId, req.mediaType)
-                                    }
-                                }
-                            )
-                        }
-                        if (state.hasMoreRequests) {
-                            item(key = "load_more_requests", contentType = { "load_more" }) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    HeroPillButton(
-                                        text = if (state.isLoadingMore) "…" else "Load More",
-                                        icon = Icons.Filled.Refresh,
-                                        isPrimary = false,
-                                        onClick = { if (!state.isLoadingMore) onLoadMore() }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    RequestsListBody(
+                        state = state,
+                        callbacks = RequestsListCallbacks(
+                            onApproveRequest = onApproveRequest,
+                            onDeclineRequest = onDeclineRequest,
+                            onCancelRequest = onCancelRequest,
+                            onRemovedAfterAction = { focusRescueTick++ },
+                            onOpenRequestDetails = onOpenRequestDetails,
+                            onLoadMore = onLoadMore
+                        )
+                    )
                 }
             }
         }
     }
 }
 
+private data class RequestsListCallbacks(
+    val onApproveRequest: (Int) -> Unit,
+    val onDeclineRequest: (Int) -> Unit,
+    val onCancelRequest: (Int) -> Unit,
+    val onRemovedAfterAction: () -> Unit,
+    val onOpenRequestDetails: (tmdbId: Int, mediaType: MediaType) -> Unit,
+    val onLoadMore: () -> Unit
+)
+
 @Composable
-private fun RequestItemCard(
-    req: MediaRequestSummary,
-    isAdmin: Boolean,
-    canCancel: Boolean,
-    isBusy: Boolean,
-    onApprove: () -> Unit,
-    onDecline: () -> Unit,
-    onCancel: () -> Unit,
-    onClick: () -> Unit,
-    onRemovedAfterAction: () -> Unit = {}
+private fun RequestsTopBar(
+    isSeerrConfigured: Boolean,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit
 ) {
     val colors = SeerflixTokens.colors
-    val spec = SeerflixTokens.spec
     val strings = AppStrings.current
-    val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
-    var focused by remember { mutableStateOf(false) }
-
-    // Approve/Decline make their own buttons disappear (status leaves "pending"), which would drop
-    // D-pad focus into nowhere. Remember that the user acted here and hand focus back to the card,
-    // or — if the card itself leaves the filtered list — to the screen's fallback target.
-    val showAdminActions = isAdmin && req.requestStatus == 1
-    val cardFocusRequester = remember { FocusRequester() }
-    var actionClicked by remember { mutableStateOf(false) }
-    LaunchedEffect(showAdminActions) {
-        if (!showAdminActions && actionClicked) {
-            actionClicked = false
-            runCatching { cardFocusRequester.requestFocus() }
-        }
-    }
-    LaunchedEffect(isBusy) {
-        // Action failed: the buttons are still there and still focused, nothing to rescue.
-        if (!isBusy && showAdminActions) actionClicked = false
-    }
-    val latestOnRemoved by rememberUpdatedState(onRemovedAfterAction)
-    DisposableEffect(Unit) {
-        onDispose { if (actionClicked) latestOnRemoved() }
-    }
-
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .focusRequester(cardFocusRequester)
-            .clip(corner)
-            .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(
-                if (focused) {
-                    Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
-                } else {
-                    Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
-                }
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(14.dp)
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        val posterUrl = req.posterUrl ?: req.backdropUrl
-        var posterFailed by remember(posterUrl) { mutableStateOf(posterUrl.isNullOrBlank()) }
-        Box(
-            modifier = Modifier
-                .width(64.dp)
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(4.dp))
-                .background(colors.surfaceElevated),
-            contentAlignment = Alignment.Center
-        ) {
-            if (posterFailed) {
-                Icon(
-                    imageVector = if (req.mediaType == MediaType.MOVIE) Icons.Filled.Movie else Icons.Filled.Tv,
-                    contentDescription = req.title,
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(26.dp)
-                )
-            } else {
-                SizedAsyncImage(
-                    url = posterUrl,
-                    contentDescription = req.title,
-                    width = 64.dp,
-                    height = 96.dp,
-                    modifier = Modifier.fillMaxSize(),
-                    onError = { posterFailed = true }
-                )
-            }
-        }
-
-        Spacer(Modifier.width(18.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TvIconButton(Icons.AutoMirrored.Filled.ArrowBack, strings.commonBack, onBack)
+            Column {
                 Text(
-                    text = req.title,
+                    text = strings.requestsTitle,
                     color = colors.white,
-                    fontSize = 17.sp,
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    // Without a weight a long title takes the whole row and squeezes the HD/4K badge out.
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (req.is4k) colors.pendingAmber.copy(alpha = 0.22f) else colors.surfaceElevated)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = if (req.is4k) "4K" else "HD",
-                        color = if (req.is4k) colors.pendingAmber else colors.white,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = strings.requestsRequestedBy.format(
-                    req.requestedBy,
-                    if (req.mediaType == MediaType.MOVIE) strings.commonMovie else strings.commonTvSeries
-                ),
-                color = colors.textSecondary,
-                fontSize = 12.sp
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            val (statusIcon, statusColor) = when {
-                req.downloadProgress != null -> Icons.Filled.CloudDownload to colors.downloadingBlue
-                req.mediaStatus.isInLibrary -> Icons.Filled.CheckCircle to colors.matchGreen
-                req.requestStatus == 3 -> Icons.Filled.Block to colors.accent
-                req.isUnreleased -> Icons.Filled.Event to colors.pendingAmber
-                req.isTheatricalOnly -> Icons.Filled.Theaters to colors.pendingAmber
-                req.mediaStatus == AvailabilityTier.PROCESSING -> Icons.Filled.HourglassTop to colors.downloadingBlue
-                else -> Icons.Filled.HourglassTop to colors.pendingAmber
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = statusIcon,
-                    contentDescription = null,
-                    tint = statusColor,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.semantics { heading() }
                 )
                 Text(
-                    text = req.localizedStatusText(strings),
-                    color = statusColor,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = if (isSeerrConfigured) strings.requestsSubtitle else strings.requestsSubtitleJellyfinOnly,
+                    color = colors.textSecondary,
+                    fontSize = 13.sp
                 )
-            }
-
-            req.downloadProgress?.let { dl ->
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.85f)
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(colors.white.copy(alpha = 0.27f))
-                ) {
-                    val frac = if (dl.sizeBytes > 0L) (dl.percentage / 100f).coerceIn(0.03f, 1f) else 0.3f
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(frac)
-                            .fillMaxHeight()
-                            .background(colors.progressFill)
-                    )
-                }
             }
         }
 
-        if (showAdminActions) {
-            Spacer(Modifier.width(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeroPillButton(
-                    text = if (isBusy) "..." else strings.actionApprove,
-                    icon = Icons.Filled.Check,
-                    isPrimary = true,
-                    onClick = {
-                        if (!isBusy) {
-                            actionClicked = true
-                            onApprove()
-                        }
-                    }
-                )
-                HeroPillButton(
-                    text = strings.actionDecline,
-                    icon = Icons.Filled.Close,
-                    isPrimary = false,
-                    onClick = {
-                        if (!isBusy) {
-                            actionClicked = true
-                            onDecline()
-                        }
-                    }
-                )
-            }
-        } else if (canCancel) {
-            Spacer(Modifier.width(12.dp))
-            HeroPillButton(
-                text = if (isBusy) "..." else strings.detailsCancelRequest,
-                icon = Icons.Filled.DeleteOutline,
-                isPrimary = false,
-                onClick = {
-                    if (!isBusy) {
-                        actionClicked = true
-                        onCancel()
-                    }
-                }
-            )
-        } else if (focused && req.tmdbId > 0) {
-            Spacer(Modifier.width(12.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(
-                        if (req.mediaStatus.isInLibrary) colors.matchGreen.copy(alpha = 0.2f) else colors.surface
-                    )
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                if (req.mediaStatus.isInLibrary) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = colors.matchGreen,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                Text(
-                    text = if (req.mediaStatus.isInLibrary) {
-                        strings.requestsOpenToWatch
-                    } else {
-                        strings.requestsViewDetails
-                    },
-                    color = if (req.mediaStatus.isInLibrary) colors.matchGreen else colors.textPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = if (req.mediaStatus.isInLibrary) colors.matchGreen else colors.textSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
+        TvIconButton(Icons.Filled.Refresh, strings.commonRefresh, onRefresh)
     }
 }
 
 @Composable
-private fun IssueItemCard(
-    issue: SeerrIssueSummary,
-    isAdmin: Boolean,
-    isBusy: Boolean,
-    onResolve: () -> Unit,
-    onReopen: () -> Unit,
-    onClick: () -> Unit
-) {
+private fun RequestsStatusBanner(message: String, isError: Boolean) {
     val colors = SeerflixTokens.colors
-    val spec = SeerflixTokens.spec
-    val corner = RoundedCornerShape(spec.cardCornerRadiusDp.dp)
-    var focused by remember { mutableStateOf(false) }
-
+    val bannerColor = if (isError) colors.accent else colors.matchGreen
+    val shape = RoundedCornerShape(8.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(corner)
-            .background(if (focused) colors.surfaceElevated else colors.surface)
-            .then(
-                if (focused) {
-                    Modifier.border(focusRing(2.dp), colors.focusBorder, corner)
-                } else {
-                    Modifier.border(1.dp, colors.badgeBorder.copy(alpha = 0.4f), corner)
-                }
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(14.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .clip(shape)
+            .background(bannerColor.copy(alpha = BANNER_BG_ALPHA))
+            .border(1.dp, bannerColor.copy(alpha = BANNER_BORDER_ALPHA), shape)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        val posterUrl = issue.posterUrl ?: issue.backdropUrl
-        Box(
-            modifier = Modifier
-                .width(56.dp)
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(4.dp))
-                .background(colors.surfaceElevated),
-            contentAlignment = Alignment.Center
-        ) {
-            if (posterUrl.isNullOrBlank()) {
-                Icon(
-                    imageVector = Icons.Filled.Flag,
-                    contentDescription = issue.title,
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(22.dp)
-                )
-            } else {
-                SizedAsyncImage(
-                    url = posterUrl,
-                    contentDescription = issue.title,
-                    width = 56.dp,
-                    height = 84.dp,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-
-        Spacer(Modifier.width(16.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = issue.title,
-                    color = colors.white,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                val badgeColor = if (issue.isResolved) colors.matchGreen else colors.pendingAmber
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(badgeColor.copy(alpha = 0.2f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = if (issue.isResolved) "Resolved" else issue.issueType.label,
-                        color = badgeColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = issue.message,
-                color = colors.textPrimary,
-                fontSize = 13.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = issue.reportedBy,
-                color = colors.textSecondary,
-                fontSize = 12.sp
-            )
-        }
-
-        if (isAdmin) {
-            Spacer(Modifier.width(12.dp))
-            HeroPillButton(
-                text = if (isBusy) "..." else if (issue.isResolved) "Reopen" else "Resolve",
-                icon = if (issue.isResolved) Icons.Filled.Refresh else Icons.Filled.Check,
-                isPrimary = !issue.isResolved,
-                onClick = {
-                    if (!isBusy) {
-                        if (issue.isResolved) onReopen() else onResolve()
-                    }
-                }
-            )
-        }
+        Icon(
+            imageVector = if (isError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
+            contentDescription = null,
+            tint = bannerColor,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(message, color = colors.white, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-private fun FilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun RequestsNotConnectedState(modifier: Modifier = Modifier) {
     val colors = SeerflixTokens.colors
-    var focused by remember { mutableStateOf(false) }
-    Box(
-        modifier = modifier
-            .semantics {
-                role = Role.Tab
-                this.selected = selected
-            }
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                when {
-                    selected -> colors.white
-                    focused -> colors.surfaceElevated
-                    else -> colors.surface
-                }
-            )
-            .then(if (focused) Modifier.border(2.dp, colors.accent, RoundedCornerShape(20.dp)) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 8.dp)
+    val strings = AppStrings.current
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = label,
-            color = if (selected) colors.deepBlack else colors.white,
-            fontSize = 13.sp,
+            text = strings.requestsSeerrNotConnected,
+            color = colors.white,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = strings.requestsSeerrNotConnectedHint,
+            color = colors.textSecondary,
+            fontSize = 14.sp
         )
     }
 }
 
-private fun RequestFilter.localized(s: UiStrings): String = when (this) {
-    RequestFilter.ALL -> s.libraryFilterAll
-    RequestFilter.DOWNLOADING -> s.commonDownloading
-    RequestFilter.PENDING -> s.commonRequested
-    RequestFilter.AVAILABLE -> s.requestsFilterAvailable
-    RequestFilter.ISSUES -> s.actionReportIssue
+@Composable
+private fun RequestsErrorState(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SeerflixTokens.colors
+    val strings = AppStrings.current
+    val retryFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(FOCUS_SETTLE_MS)
+        runCatching { retryFocus.requestFocus() }
+    }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(message, color = colors.accent)
+        HeroPillButton(
+            text = strings.commonRetry,
+            icon = Icons.Filled.Refresh,
+            isPrimary = true,
+            onClick = onRetry,
+            modifier = Modifier.focusRequester(retryFocus)
+        )
+    }
+}
+
+@Composable
+private fun RequestsIssuesBody(
+    state: RequestsUiState,
+    onRefresh: () -> Unit,
+    onResolveIssue: (Int) -> Unit,
+    onReopenIssue: (Int) -> Unit,
+    onOpenRequestDetails: (tmdbId: Int, mediaType: MediaType) -> Unit
+) {
+    val colors = SeerflixTokens.colors
+    val strings = AppStrings.current
+    when {
+        state.issues.isEmpty() && state.issuesErrorMessage != null -> {
+            Box(modifier = Modifier.fillMaxSize()) {
+                RequestsErrorState(
+                    message = state.issuesErrorMessage,
+                    onRetry = onRefresh,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+        }
+        state.issues.isEmpty() -> {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Flag,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Text(
+                        text = strings.requestsNoIssues,
+                        color = colors.textSecondary,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+        }
+        else -> {
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(state.issues, key = { "issue_${it.issueId}" }, contentType = { "issue" }) { issue ->
+                    IssueItemCard(
+                        issue = issue,
+                        isAdmin = state.isAdmin,
+                        isBusy = state.busyIssueId == issue.issueId,
+                        callbacks = IssueCardCallbacks(
+                            onResolve = { onResolveIssue(issue.issueId) },
+                            onReopen = { onReopenIssue(issue.issueId) },
+                            onClick = {
+                                if (issue.tmdbId > 0) {
+                                    onOpenRequestDetails(issue.tmdbId, issue.mediaType)
+                                }
+                            }
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RequestsEmptyState(
+    filter: RequestFilter,
+    hasAnyRequests: Boolean,
+    onShowAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SeerflixTokens.colors
+    val strings = AppStrings.current
+    val emptyText = when (filter) {
+        RequestFilter.ALL -> strings.requestsEmpty
+        RequestFilter.DOWNLOADING -> strings.requestsEmptyDownloading
+        RequestFilter.PENDING -> strings.requestsEmptyPending
+        RequestFilter.AVAILABLE -> strings.requestsEmptyAvailable
+        RequestFilter.ISSUES -> strings.requestsEmpty
+    }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.CloudDownload,
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(36.dp)
+        )
+        Text(
+            text = emptyText,
+            color = colors.textSecondary,
+            fontSize = 15.sp
+        )
+        if (filter != RequestFilter.ALL && hasAnyRequests) {
+            HeroPillButton(
+                text = strings.requestsShowAll,
+                icon = Icons.Filled.Refresh,
+                isPrimary = false,
+                onClick = onShowAll
+            )
+        }
+    }
+}
+
+@Composable
+private fun RequestsListBody(
+    state: RequestsUiState,
+    callbacks: RequestsListCallbacks
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(state.visibleRequests, key = { it.requestId }, contentType = { "request" }) { req ->
+            RequestItemCard(
+                req = req,
+                access = RequestCardAccess(
+                    isAdmin = state.isAdmin,
+                    canCancel = canCancelRequest(state, req),
+                    isBusy = state.busyRequestId == req.requestId
+                ),
+                callbacks = RequestCardCallbacks(
+                    onApprove = { callbacks.onApproveRequest(req.requestId) },
+                    onDecline = { callbacks.onDeclineRequest(req.requestId) },
+                    onCancel = { callbacks.onCancelRequest(req.requestId) },
+                    onRemovedAfterAction = callbacks.onRemovedAfterAction,
+                    onClick = {
+                        if (req.tmdbId > 0) {
+                            callbacks.onOpenRequestDetails(req.tmdbId, req.mediaType)
+                        }
+                    }
+                )
+            )
+        }
+        if (state.hasMoreRequests) {
+            item(key = "load_more_requests", contentType = { "load_more" }) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    HeroPillButton(
+                        text = if (state.isLoadingMore) "…" else "Load More",
+                        icon = Icons.Filled.Refresh,
+                        isPrimary = false,
+                        onClick = { if (!state.isLoadingMore) callbacks.onLoadMore() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun canCancelRequest(
+    state: RequestsUiState,
+    req: com.seerflix.tv.core.model.MediaRequestSummary
+): Boolean {
+    if (req.mediaStatus.isInLibrary) return false
+    val isOwnRequest = state.currentProfileName.isNotBlank() && (
+        req.requestedByJellyfinUsername.equals(state.currentProfileName, ignoreCase = true) ||
+            req.requestedBy.equals(state.currentProfileName, ignoreCase = true)
+        )
+    return (isOwnRequest && req.requestStatus in 1..2) || (state.isAdmin && req.requestStatus != 1)
 }

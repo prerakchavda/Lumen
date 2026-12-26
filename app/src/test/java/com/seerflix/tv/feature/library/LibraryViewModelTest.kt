@@ -62,6 +62,9 @@ class LibraryViewModelTest {
     /** Set to make the next browse requests fail. */
     private var browseFailure: String? = null
 
+    /** Set to make getGenres fail during init. */
+    private var genresFailure: String? = null
+
     /** Query parameters of every browse request, oldest first. */
     private val requests: MutableList<Map<String, Any?>> = Collections.synchronizedList(mutableListOf())
 
@@ -363,6 +366,31 @@ class LibraryViewModelTest {
         assertEquals("Q" to null, LibraryViewModel.letterQuery("Q"))
     }
 
+    @Test
+    fun `empty filtered pages stop advancing after MAX_EMPTY_PAGES_PER_LOAD`() = runBlocking {
+        // 15 full pages of R-rated titles that Kids filtering empties completely.
+        val pagesCount = LibraryViewModel.MAX_EMPTY_PAGES_PER_LOAD + 5
+        library = movies(pagesCount * LibraryViewModel.PAGE_SIZE, rating = "R")
+        start(profile(maxContentRating = ContentRatingLimit.PG))
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertTrue(state.items.isEmpty())
+        assertEquals(LibraryViewModel.MAX_EMPTY_PAGES_PER_LOAD + 1, requests.size)
+    }
+
+    @Test
+    fun `a genre load failure in init does not prevent the library from loading`() = runBlocking {
+        genresFailure = "genres endpoint offline"
+        start()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertNull(state.errorMessage)
+        assertEquals(LibraryViewModel.PAGE_SIZE, state.items.size)
+        assertTrue(state.genres.isEmpty())
+    }
+
     private suspend fun start(
         profile: UserProfile = profile(),
         savedState: Map<String, Any?> = LIBRARY_ARGS
@@ -426,7 +454,10 @@ class LibraryViewModelTest {
                 val matching = library.filter { !unwatchedOnly || it.userData?.played != true }
                 JellyfinItemsResponse(items = matching.drop(start).take(limit), totalRecordCount = matching.size)
             }
-            "getGenres" -> JellyfinItemsResponse(items = genres.map { JellyfinItemDto(id = it, name = it) })
+            "getGenres" -> {
+                genresFailure?.let { error(it) }
+                JellyfinItemsResponse(items = genres.map { JellyfinItemDto(id = it, name = it) })
+            }
             "deleteItem" -> Unit
             "toString" -> "FakeJellyfinApi"
             else -> error("Unexpected JellyfinApi.${method.name} call")

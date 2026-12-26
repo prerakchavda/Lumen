@@ -39,18 +39,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.model.ArrServerOption
@@ -62,6 +62,8 @@ import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
+
+private const val DISABLED_ACTION_ALPHA = 0.45f
 
 @Composable
 internal fun RequestQualityModal(
@@ -139,7 +141,10 @@ internal fun RequestQualityModal(
     val hasAdvancedOptions = (requestHd && hdServers.isNotEmpty()) ||
         (request4k && has4kServer && uhdServers.isNotEmpty())
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
                 .width(560.dp)
@@ -352,6 +357,14 @@ internal fun RequestQualityModal(
                 }
             }
 
+            // has4kServer can flip to false after the modal opened (it loads async and defaults to
+            // true): never submit a hidden 4K tier. An empty season selection would be sent as
+            // "no seasons", which the repository expands to *every* season; require at least one.
+            val effectiveHd = requestHd && hdRequestable
+            val effective4k = request4k && uhdRequestable && has4kServer
+            val seasonsOk = !isSeries || item.seasons.isEmpty() || selectedSeasons.isNotEmpty()
+            val canSubmit = !isSubmitting && (effectiveHd || effective4k) && seasonsOk
+
             val sendRequestFocusRequester = remember { FocusRequester() }
             LaunchedEffect(Unit) {
                 delay(FOCUS_SETTLE_MS)
@@ -365,16 +378,9 @@ internal fun RequestQualityModal(
                 HeroPillButton(
                     text = if (isSubmitting) strings.commonSending else strings.detailsSendRequest,
                     icon = Icons.Filled.Check,
-                    isPrimary = true,
+                    isPrimary = canSubmit,
                     onClick = {
-                        // has4kServer can flip to false after the modal opened (it loads async and
-                        // defaults to true): never submit a hidden 4K tier.
-                        val effectiveHd = requestHd && hdRequestable
-                        val effective4k = request4k && uhdRequestable && has4kServer
-                        // An empty season selection would be sent as "no seasons", which the
-                        // repository expands to *every* season. Require at least one.
-                        val seasonsOk = !isSeries || item.seasons.isEmpty() || selectedSeasons.isNotEmpty()
-                        if (!isSubmitting && (effectiveHd || effective4k) && seasonsOk) {
+                        if (canSubmit) {
                             val seasonsList = if (isSeries) selectedSeasons.toList() else null
                             onSubmit(
                                 effectiveHd,
@@ -389,7 +395,10 @@ internal fun RequestQualityModal(
                             )
                         }
                     },
-                    modifier = Modifier.weight(1f).focusRequester(sendRequestFocusRequester)
+                    modifier = Modifier
+                        .weight(1f)
+                        .alpha(if (canSubmit) 1f else DISABLED_ACTION_ALPHA)
+                        .focusRequester(sendRequestFocusRequester)
                 )
                 HeroPillButton(
                     text = AppStrings.current.actionCancel,
@@ -489,12 +498,12 @@ internal fun ReportIssueModal(
     var selectedType by remember { mutableStateOf(SeerrIssueType.VIDEO) }
     var message by remember { mutableStateOf("") }
     val submitIssueFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(FOCUS_SETTLE_MS)
-        runCatching { submitIssueFocusRequester.requestFocus() }
-    }
 
     Dialog(onDismissRequest = onDismiss) {
+        LaunchedEffect(Unit) {
+            delay(FOCUS_SETTLE_MS)
+            runCatching { submitIssueFocusRequester.requestFocus() }
+        }
         Column(
             modifier = Modifier
                 .width(500.dp)
