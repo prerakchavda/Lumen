@@ -7,29 +7,28 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.seerflix.tv.core.data.AuthRepository
 import com.seerflix.tv.core.data.DetailsSeedCache
-import com.seerflix.tv.core.data.PlaylistServerMismatchException
+import com.seerflix.tv.core.data.TasteRating
 import com.seerflix.tv.core.data.UnifiedCatalogRepository
+import com.seerflix.tv.core.data.runCatchingCancellable
 import com.seerflix.tv.core.i18n.UiStrings
 import com.seerflix.tv.core.i18n.stringsForLanguage
 import com.seerflix.tv.core.iptv.IptvMovie
-import com.seerflix.tv.core.iptv.IptvPlayable
 import com.seerflix.tv.core.iptv.IptvRepository
-import com.seerflix.tv.core.iptv.IptvSection
-import com.seerflix.tv.core.iptv.IptvTitles
 import com.seerflix.tv.core.model.ArrServerOption
-import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.CollectionSummary
 import com.seerflix.tv.core.model.ContentRatingHelper
 import com.seerflix.tv.core.model.ContentRatingLimit
 import com.seerflix.tv.core.model.EpisodeSummary
 import com.seerflix.tv.core.model.MediaType
+import com.seerflix.tv.core.model.PlaylistSummary
 import com.seerflix.tv.core.model.SeasonSummary
 import com.seerflix.tv.core.model.SeerrIssueType
 import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.core.model.UserProfile
+import com.seerflix.tv.core.network.MediaClient
 import com.seerflix.tv.core.network.SessionPreferences
-import com.seerflix.tv.core.player.ExternalPlayerHelper
 import com.seerflix.tv.core.player.JellyfinPlaybackManager
+import com.seerflix.tv.core.player.QueueEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +43,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
 @Immutable
@@ -83,7 +84,7 @@ data class DetailsUiState(
     val errorMessage: String? = null,
     /** The active profile's parental limit disallows this title (search/cast/recs/deep link). */
     val isBlockedByParentalControls: Boolean = false,
-    val playlists: List<com.seerflix.tv.core.model.PlaylistSummary> = emptyList(),
+    val playlists: List<PlaylistSummary> = emptyList(),
     val showPlaylistDialog: Boolean = false,
     val showMediaInfoDialog: Boolean = false,
     val showTrackPickerDialog: Boolean = false,
@@ -92,7 +93,7 @@ data class DetailsUiState(
     val itemDeleted: Boolean = false,
     val themeSongUrl: String? = null,
     /** This profile's thumbs rating for the title (drives Top Picks / "Because you watched"). */
-    val tasteRating: com.seerflix.tv.core.data.TasteRating? = null,
+    val tasteRating: TasteRating? = null,
     val showRateMenu: Boolean = false,
     /** The title is on the user's IPTV provider (movies play from here, shows open their episodes). */
     val iptvLink: IptvDetailsLink? = null
@@ -127,8 +128,6 @@ class DetailsViewModel @Inject constructor(
     @com.seerflix.tv.core.network.MediaClient val mediaHttpClient: okhttp3.OkHttpClient
 ) : ViewModel() {
 
-    private var iptvJob: Job? = null
-
     private val tmdbIdArg: Int? = savedStateHandle.get<String>("tmdbId")?.toIntOrNull()?.takeIf { it > 0 }
     private val jellyfinIdArg: String? = savedStateHandle.get<String>(
         "jellyfinId"
@@ -144,14 +143,41 @@ class DetailsViewModel @Inject constructor(
     private val strings: UiStrings
         get() = stringsForLanguage(sessionPreferences.cachedUiLanguage)
 
+    private val activeProfileRef = AtomicReference<UserProfile?>(null)
+    private val activeProfile: UserProfile?
+        get() = activeProfileRef.get()
+    private val activeUserId: String
+        get() = activeProfile?.jellyfinUserId.orEmpty()
+
+    private val coordinatorHost = DetailsCoordinatorHost(
+        scope = viewModelScope,
+        uiState = _uiState,
+        strings = { strings },
+        activeProfile = { activeProfile }
+    )
+    private val requestCoordinator = DetailsRequestCoordinator(
+        host = coordinatorHost,
+        catalogRepository = catalogRepository,
+        refreshStatusSilently = ::refreshStatusSilently,
+        onAfterRequestCancelled = ::syncPollingAfterCancel
+    )
+    private val playbackActions = DetailsPlaybackActions(
+        host = coordinatorHost,
+        playbackManager = playbackManager,
+        iptvRepository = iptvRepository
+    )
+    private val personalActions = DetailsPersonalActions(
+        host = coordinatorHost,
+        catalogRepository = catalogRepository,
+        refreshStatusSilently = ::refreshStatusSilently
+    )
+
     private var pollingJob: Job? = null
 
     /** The status refresh started on return from the player; cancelled when hidden again. */
     private var visibleRefreshJob: Job? = null
     private var seasonJob: Job? = null
     private var loadJob: Job? = null
-    private var activeUserId: String = ""
-    private var activeProfile: UserProfile? = null
 
     @Volatile private var isScreenVisible = true
 
@@ -214,6 +240,8 @@ class DetailsViewModel @Inject constructor(
 
     fun loadAll() {
         loadJob?.cancel()
+        seasonJob?.cancel()
+        playbackActions.cancelIptv()
         loadJob = viewModelScope.launch(Dispatchers.IO) {
             _uiState.update {
                 // Keep whatever is already on screen (e.g. a seed) instead of blanking it.
@@ -221,6 +249,7 @@ class DetailsViewModel @Inject constructor(
             }
             val profile = authRepository.activeProfileFlow.first()
             if (profile == null) {
+                activeProfileRef.set(null)
                 _uiState.update {
                     it.copy(
                         item = null,
@@ -231,8 +260,8 @@ class DetailsViewModel @Inject constructor(
                 }
                 return@launch
             }
-            activeUserId = profile.jellyfinUserId
-            activeProfile = profile
+            activeProfileRef.set(profile)
+            val userId = profile.jellyfinUserId
             val seerrConfigured = sessionPreferences.isSeerrConfigured
             val resolvedType = if (mediaTypeArg == MediaType.EPISODE) MediaType.SERIES else mediaTypeArg
 
@@ -259,16 +288,18 @@ class DetailsViewModel @Inject constructor(
             // of waiting for it. (Exceptions are contained so they can't cancel the main load.)
             if (seerrConfigured) {
                 launch {
-                    val has4k = runCatching { catalogRepository.has4kServerConfigured(resolvedType) }.getOrNull()
+                    val has4k = runCatchingCancellable {
+                        catalogRepository.has4kServerConfigured(resolvedType)
+                    }.getOrNull()
                     if (has4k != null) _uiState.update { it.copy(has4kServer = has4k) }
                 }
             }
             val earlyRecs: Deferred<List<UnifiedMediaItem>>? =
                 if (seerrConfigured && tmdbIdArg != null && mediaTypeArg != MediaType.EPISODE) {
                     async {
-                        runCatching {
+                        runCatchingCancellable {
                             catalogRepository.loadRecommendations(
-                                userId = activeUserId,
+                                userId = userId,
                                 tmdbId = tmdbIdArg,
                                 jellyfinId = jellyfinIdArg,
                                 mediaType = mediaTypeArg,
@@ -281,7 +312,7 @@ class DetailsViewModel @Inject constructor(
                 }
 
             val result = catalogRepository.loadFullDetails(
-                userId = activeUserId,
+                userId = userId,
                 tmdbId = tmdbIdArg,
                 jellyfinId = jellyfinIdArg,
                 mediaType = mediaTypeArg
@@ -321,53 +352,9 @@ class DetailsViewModel @Inject constructor(
                     )
                 }
 
-                findOnIptv(item, profile)
+                playbackActions.findOnIptv(item, profile)
+                loadSecondarySections(userId, item, profile, earlyRecs)
 
-                launch(Dispatchers.IO) {
-                    val rating = runCatching { catalogRepository.ratingFor(activeUserId, item) }.getOrNull()
-                    _uiState.update { if (it.item?.id == item.id) it.copy(tasteRating = rating) else it }
-                }
-
-                launch(Dispatchers.IO) {
-                    val early = earlyRecs?.await().orEmpty()
-                    val recs = early.ifEmpty {
-                        // Seerr had nothing (or the route lacked a TMDB id): fall back to the
-                        // resolved ids, which can include a Jellyfin id for "similar items".
-                        if (earlyRecs != null && item.jellyfinId == null) {
-                            emptyList()
-                        } else {
-                            catalogRepository.loadRecommendations(
-                                userId = activeUserId,
-                                tmdbId = item.tmdbId,
-                                jellyfinId = item.jellyfinId,
-                                mediaType = item.mediaType,
-                                activeProfile = profile
-                            )
-                        }
-                    }
-                    // Row keys are item ids; a duplicate (TMDB recs do repeat) would crash the LazyRow.
-                    _uiState.update { it.copy(recommendations = recs.distinctBy { r -> r.id }) }
-                }
-                item.collectionId?.let { colId ->
-                    launch(Dispatchers.IO) {
-                        val saga = catalogRepository.loadCollectionSaga(activeUserId, colId, activeProfile = profile)
-                        _uiState.update {
-                            it.copy(
-                                collectionSaga = saga?.let { s ->
-                                    s.copy(items = s.items.distinctBy { p -> p.id })
-                                }
-                            )
-                        }
-                    }
-                }
-                if (profile.themeSongsEnabled && !item.jellyfinId.isNullOrBlank()) {
-                    launch(Dispatchers.IO) {
-                        val themeUrl = catalogRepository.loadThemeSongUrl(activeUserId, item.jellyfinId)
-                        if (!themeUrl.isNullOrBlank()) {
-                            _uiState.update { it.copy(themeSongUrl = themeUrl) }
-                        }
-                    }
-                }
                 if (item.mediaType == MediaType.SERIES && item.seasons.isNotEmpty()) {
                     selectSeason(defaultSeason)
                 }
@@ -383,6 +370,64 @@ class DetailsViewModel @Inject constructor(
                         isRefining = false,
                         errorMessage = UnifiedCatalogRepository.formatHttpError(err, strings.detailsLoadFailed)
                     )
+                }
+            }
+        }
+    }
+
+    private fun kotlinx.coroutines.CoroutineScope.loadSecondarySections(
+        userId: String,
+        item: UnifiedMediaItem,
+        profile: UserProfile,
+        earlyRecs: Deferred<List<UnifiedMediaItem>>?
+    ) {
+        launch(Dispatchers.IO) {
+            val rating = runCatchingCancellable { catalogRepository.ratingFor(userId, item) }.getOrNull()
+            _uiState.update { if (it.item?.id == item.id) it.copy(tasteRating = rating) else it }
+        }
+        launch(Dispatchers.IO) {
+            val early = runCatchingCancellable { earlyRecs?.await().orEmpty() }.getOrDefault(emptyList())
+            val recs = early.ifEmpty {
+                // Seerr had nothing (or the route lacked a TMDB id): fall back to the
+                // resolved ids, which can include a Jellyfin id for "similar items".
+                if (earlyRecs != null && item.jellyfinId == null) {
+                    emptyList()
+                } else {
+                    runCatchingCancellable {
+                        catalogRepository.loadRecommendations(
+                            userId = userId,
+                            tmdbId = item.tmdbId,
+                            jellyfinId = item.jellyfinId,
+                            mediaType = item.mediaType,
+                            activeProfile = profile
+                        )
+                    }.getOrDefault(emptyList())
+                }
+            }
+            // Row keys are item ids; a duplicate (TMDB recs do repeat) would crash the LazyRow.
+            _uiState.update { it.copy(recommendations = recs.distinctBy { r -> r.id }) }
+        }
+        item.collectionId?.let { colId ->
+            launch(Dispatchers.IO) {
+                val saga = runCatchingCancellable {
+                    catalogRepository.loadCollectionSaga(userId, colId, activeProfile = profile)
+                }.getOrNull()
+                _uiState.update {
+                    it.copy(
+                        collectionSaga = saga?.let { s ->
+                            s.copy(items = s.items.distinctBy { p -> p.id })
+                        }
+                    )
+                }
+            }
+        }
+        if (profile.themeSongsEnabled && !item.jellyfinId.isNullOrBlank()) {
+            launch(Dispatchers.IO) {
+                val themeUrl = runCatchingCancellable {
+                    catalogRepository.loadThemeSongUrl(userId, item.jellyfinId)
+                }.getOrNull()
+                if (!themeUrl.isNullOrBlank()) {
+                    _uiState.update { it.copy(themeSongUrl = themeUrl) }
                 }
             }
         }
@@ -468,14 +513,17 @@ class DetailsViewModel @Inject constructor(
                 episodesLoading = true
             )
         }
+        val userId = activeUserId
         seasonJob = viewModelScope.launch(Dispatchers.IO) {
-            val eps = catalogRepository.loadSeasonEpisodes(
-                userId = activeUserId,
-                tmdbId = item.tmdbId,
-                jellyfinSeriesId = item.jellyfinId,
-                jellyfinSeasonId = season?.jellyfinSeasonId,
-                seasonNumber = seasonNumber
-            )
+            val eps = runCatchingCancellable {
+                catalogRepository.loadSeasonEpisodes(
+                    userId = userId,
+                    tmdbId = item.tmdbId,
+                    jellyfinSeriesId = item.jellyfinId,
+                    jellyfinSeasonId = season?.jellyfinSeasonId,
+                    seasonNumber = seasonNumber
+                )
+            }.getOrDefault(emptyList())
             ensureActive()
             _uiState.update {
                 if (it.selectedSeasonNumber != seasonNumber || it.selectedSeasonKey != key) {
@@ -487,31 +535,9 @@ class DetailsViewModel @Inject constructor(
         }
     }
 
-    fun openRequestModal() {
-        // Request eligibility depends on real availability data, which a seed doesn't have.
-        if (_uiState.value.isRefining) return
-        if (!_uiState.value.isSeerrConfigured) {
-            _uiState.update { it.copy(feedbackBanner = strings.requestNeedsSeerr) }
-            return
-        }
-        if (!_uiState.value.canSubmitRequests) {
-            _uiState.update { it.copy(feedbackBanner = strings.requestsLockedKids) }
-            return
-        }
-        val item = _uiState.value.item ?: return
-        _uiState.update { it.copy(showRequestModal = true, feedbackBanner = null) }
-        if (_uiState.value.arrServers.isEmpty()) {
-            viewModelScope.launch(Dispatchers.IO) {
-                _uiState.update { it.copy(arrServersLoading = true) }
-                val servers = catalogRepository.loadArrServers(item.mediaType)
-                _uiState.update { it.copy(arrServers = servers, arrServersLoading = false) }
-            }
-        }
-    }
+    fun openRequestModal() = requestCoordinator.openRequestModal()
 
-    fun closeRequestModal() {
-        _uiState.update { it.copy(showRequestModal = false) }
-    }
+    fun closeRequestModal() = requestCoordinator.closeRequestModal()
 
     fun submitRequest(
         requestHd: Boolean,
@@ -523,478 +549,47 @@ class DetailsViewModel @Inject constructor(
         uhdServerId: Int? = null,
         uhdProfileId: Int? = null,
         uhdRootFolder: String? = null
-    ) {
-        val item = _uiState.value.item ?: return
-        val tmdbId = item.tmdbId ?: return
-        if (!_uiState.value.canSubmitRequests) {
-            _uiState.update { it.copy(showRequestModal = false, feedbackBanner = strings.requestsLockedKids) }
-            return
-        }
-        // Double OK-press on "Send Request" must not fire duplicate requests (Seerr answers 409).
-        if (_uiState.value.isSubmittingRequest || (!requestHd && !request4k)) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isSubmittingRequest = true, feedbackBanner = null) }
-            var anySuccess = false
-            var lastError: String? = null
+    ) = requestCoordinator.submitRequest(
+        DetailsRequestSubmission(
+            requestHd = requestHd,
+            request4k = request4k,
+            seasons = seasons,
+            hdServerId = hdServerId,
+            hdProfileId = hdProfileId,
+            hdRootFolder = hdRootFolder,
+            uhdServerId = uhdServerId,
+            uhdProfileId = uhdProfileId,
+            uhdRootFolder = uhdRootFolder
+        )
+    )
 
-            if (requestHd) {
-                catalogRepository.submitRequest(
-                    tmdbId = tmdbId,
-                    mediaType = item.mediaType,
-                    is4k = false,
-                    seasons = seasons,
-                    serverId = hdServerId,
-                    profileId = hdProfileId,
-                    rootFolder = hdRootFolder
-                )
-                    .onSuccess { anySuccess = true }
-                    .onFailure { lastError = it.message }
-            }
-            if (request4k) {
-                catalogRepository.submitRequest(
-                    tmdbId = tmdbId,
-                    mediaType = item.mediaType,
-                    is4k = true,
-                    seasons = seasons,
-                    serverId = uhdServerId,
-                    profileId = uhdProfileId,
-                    rootFolder = uhdRootFolder
-                )
-                    .onSuccess { anySuccess = true }
-                    .onFailure { lastError = it.message }
-            }
-
-            val s = strings
-            val successMsg = if (item.isWaitingForRelease()) s.detailsRequestSentUnreleased else s.detailsRequestSent
-            _uiState.update {
-                it.copy(
-                    isSubmittingRequest = false,
-                    showRequestModal = false,
-                    feedbackBanner = if (anySuccess) {
-                        successMsg
-                    } else {
-                        s.requestFailed.format(
-                            lastError ?: s.commonUnknownError
-                        )
-                    },
-                    feedbackIsError = !anySuccess
-                )
-            }
-            if (anySuccess) {
-                refreshStatusSilently()
-            }
-        }
-    }
-
-    private var shuffleJob: kotlinx.coroutines.Job? = null
-
-    /** Every episode of this series (all seasons, no specials) as a queue for "Shuffle All Episodes". */
-    fun shuffleSeries(onQueue: (List<com.seerflix.tv.core.player.QueueEntry>) -> Unit) {
-        val seriesId = _uiState.value.item?.jellyfinId ?: return
-        if (activeUserId.isBlank() || shuffleJob?.isActive == true) return
-        shuffleJob = viewModelScope.launch {
-            val episodes = runCatching { playbackManager.allSeriesEpisodes(activeUserId, seriesId) }
-                .getOrDefault(emptyList())
-            if (episodes.isEmpty()) {
-                showInfoBanner(
-                    strings.playerErrorNoEpisodes.format(_uiState.value.item?.title.orEmpty()),
-                    isError = true
-                )
-                return@launch
-            }
-            onQueue(
-                episodes.map { ep ->
-                    com.seerflix.tv.core.player.QueueEntry(
-                        itemId = ep.id,
-                        title = strings.episodeCodeTitle.format(
-                            ep.parentIndexNumber ?: 1,
-                            ep.indexNumber ?: 0,
-                            ep.name.orEmpty()
-                        )
-                    )
-                }
-            )
-        }
-    }
+    fun shuffleSeries(onQueue: (List<QueueEntry>) -> Unit) = playbackActions.shuffleSeries(onQueue)
 
     fun showInfoBanner(message: String, isError: Boolean = false) {
         _uiState.update { it.copy(feedbackBanner = message, feedbackIsError = isError) }
     }
 
-    fun cancelRequest(requestId: Int) {
-        viewModelScope.launch {
-            catalogRepository.cancelRequest(requestId)
-                .onSuccess {
-                    // Reflect the cancellation locally instead of re-fetching: the repository's
-                    // details cache isn't invalidated by cancelRequest(), so a refresh (or the live
-                    // poll) would put the stale "Requested" item back for up to two minutes.
-                    _uiState.update { state ->
-                        val cur = state.item
-                        val updated = when {
-                            cur == null -> null
-                            cur.uhdRequestId == requestId -> cur.copy(
-                                uhdRequestId = null,
-                                uhdStatus = AvailabilityTier.UNKNOWN,
-                                uhdDownload = null
-                            )
-                            cur.hdRequestId == requestId -> cur.copy(
-                                hdRequestId = null,
-                                hdStatus = if (cur.jellyfinId != null) cur.hdStatus else AvailabilityTier.UNKNOWN,
-                                hdDownload = null
-                            )
-                            else -> cur
-                        }
-                        state.copy(
-                            item = updated,
-                            feedbackBanner = strings.detailsRequestCancelled,
-                            feedbackIsError = false
-                        )
-                    }
-                    pollingJob?.cancel()
-                    pollingJob = null
-                }
-                .onFailure { err ->
-                    val s = strings
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = s.detailsCancelFailed.format(err.message ?: s.commonUnknownError),
-                            feedbackIsError = true
-                        )
-                    }
-                }
-        }
-    }
+    fun cancelRequest(requestId: Int) = requestCoordinator.cancelRequest(requestId)
 
-    fun openReportIssueModal() {
-        if (_uiState.value.isRefining) return
-        if (!_uiState.value.isSeerrConfigured) {
-            _uiState.update { it.copy(feedbackBanner = strings.detailsIssueNeedsSeerr) }
-            return
-        }
-        _uiState.update { it.copy(showReportIssueModal = true, feedbackBanner = null) }
-    }
+    fun openReportIssueModal() = requestCoordinator.openReportIssueModal()
 
-    fun closeReportIssueModal() {
-        _uiState.update { it.copy(showReportIssueModal = false) }
-    }
+    fun closeReportIssueModal() = requestCoordinator.closeReportIssueModal()
 
-    fun submitIssue(issueType: SeerrIssueType, message: String) {
-        val item = _uiState.value.item ?: return
-        val tmdbId = item.tmdbId ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isReportingIssue = true) }
-            catalogRepository.reportIssue(
-                tmdbId = tmdbId,
-                mediaType = item.mediaType,
-                issueType = issueType,
-                message = message
-            )
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(
-                            isReportingIssue = false,
-                            showReportIssueModal = false,
-                            feedbackBanner = strings.detailsIssueReported
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            isReportingIssue = false,
-                            showReportIssueModal = false,
-                            feedbackBanner = strings.detailsIssueFailed.format(
-                                err.message ?: strings.commonUnknownError
-                            )
-                        )
-                    }
-                }
-        }
-    }
+    fun submitIssue(issueType: SeerrIssueType, message: String) = requestCoordinator.submitIssue(issueType, message)
 
-    fun toggleWatched() {
-        if (_uiState.value.isRefining) return
-        val item = _uiState.value.item ?: return
-        val jfId = item.jellyfinId ?: return
-        if (activeUserId.isBlank()) return
-        val nextWatched = !item.isWatched
-        viewModelScope.launch {
-            catalogRepository.markWatched(activeUserId, jfId, nextWatched)
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(
-                            item = it.item?.copy(
-                                isWatched = nextWatched,
-                                resumePositionTicks = if (nextWatched) 0L else it.item.resumePositionTicks
-                            ),
-                            // Marking a series (un)watched applies to all of its episodes on the
-                            // server; mirror that in the visible episode list instead of leaving
-                            // stale watched/progress indicators until the next reload.
-                            episodes = if (item.mediaType == MediaType.SERIES) {
-                                it.episodes.map { ep ->
-                                    if (ep.isAvailableInJellyfin) {
-                                        ep.copy(
-                                            isWatched = nextWatched,
-                                            resumePositionTicks = if (nextWatched) 0L else ep.resumePositionTicks
-                                        )
-                                    } else {
-                                        ep
-                                    }
-                                }
-                            } else {
-                                it.episodes
-                            },
-                            feedbackBanner = if (nextWatched) {
-                                strings.detailsMarkedWatched
-                            } else {
-                                strings.detailsMarkedUnwatched
-                            }
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    val s = strings
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = s.watchedUpdateFailed.format(err.message ?: s.commonUnknownError)
-                        )
-                    }
-                }
-        }
-    }
+    fun toggleWatched() = personalActions.toggleWatched()
 
-    /**
-     * Looks for this title on the user's IPTV provider (by TMDB id, else title + year) and keeps the
-     * IPTV resume point current. Not for restricted profiles, where IPTV is hidden.
-     */
-    private fun findOnIptv(item: UnifiedMediaItem, profile: UserProfile) {
-        iptvJob?.cancel()
-        if (profile.isRestricted || item.mediaType == MediaType.EPISODE) return
-        iptvJob = viewModelScope.launch(Dispatchers.IO) {
-            if (iptvRepository.currentAccount() == null) return@launch
-            val year = item.releaseYear?.take(4)?.toIntOrNull() ?: IptvTitles.yearOf(item.releaseDate)
-            val titles = listOf(item.title)
-            val bookmarks = iptvRepository.bookmarksFor(profile.id)
-            val saved = bookmarks.first()
-            val link = runCatching {
-                when (item.mediaType) {
-                    MediaType.MOVIE -> {
-                        val copies = iptvRepository.findMovies(item.tmdbId, titles, year)
-                        val pick = copies.firstOrNull { c -> saved.any { it.key == "movies:${c.streamId}" } }
-                            ?: copies.firstOrNull()
-                        pick?.let { IptvDetailsLink(movie = it) }
-                    }
-                    MediaType.SERIES -> {
-                        val copies = iptvRepository.findSeries(item.tmdbId, titles, year)
-                        val pick = copies.firstOrNull { c -> saved.any { it.seriesId == c.seriesId } }
-                            ?: copies.firstOrNull()
-                        pick?.let { IptvDetailsLink(seriesId = it.seriesId) }
-                    }
-                    MediaType.EPISODE -> null
-                }
-            }.getOrNull() ?: return@launch
-            bookmarks.collect { entries ->
-                val pos = link.movie?.let { m -> entries.firstOrNull { it.key == "movies:${m.streamId}" }?.positionMs }
-                    ?: 0L
-                _uiState.update {
-                    if (it.item?.tmdbId != item.tmdbId || it.item?.mediaType != item.mediaType) {
-                        it
-                    } else {
-                        it.copy(iptvLink = link.copy(resumePositionMs = pos))
-                    }
-                }
-            }
-        }
-    }
+    suspend fun prepareIptvMovie(fromStart: Boolean): Boolean = playbackActions.prepareIptvMovie(fromStart)
 
-    /** Queues the IPTV copy of this movie for the IPTV player; false when there is none. */
-    suspend fun prepareIptvMovie(fromStart: Boolean): Boolean {
-        val state = _uiState.value
-        val link = state.iptvLink ?: return false
-        val movie = link.movie ?: return false
-        val item = state.item
-        // The list's container extension can be a guess; the movie's own info has the real one.
-        val extension = runCatching { iptvRepository.movieDetail(movie).movie.containerExtension }
-            .getOrDefault(movie.containerExtension)
-        val playable = IptvPlayable(
-            kind = IptvSection.MOVIES,
-            id = movie.streamId,
-            title = item?.title ?: movie.name,
-            subtitle = listOfNotNull(
-                item?.releaseYear,
-                item?.genres?.firstOrNull()
-            ).joinToString(" · ").ifBlank { null },
-            imageUrl = item?.posterUrl ?: movie.posterUrl,
-            containerExtension = extension
-        )
-        iptvRepository.setQueue(listOf(playable), 0, if (fromStart) 0L else link.resumePositionMs)
-        return true
-    }
+    fun openExternalPlayer(context: Context) = playbackActions.openExternalPlayer(context)
 
-    fun openExternalPlayer(context: Context) {
-        val item = _uiState.value.item ?: return
-        // For a series, hand the series id to the playback manager: it resolves the in-progress /
-        // next-up episode. Picking the first episode of the currently selected season restarted
-        // S1E1 for someone halfway through season 3.
-        val playableId = if (item.mediaType == MediaType.SERIES) {
-            item.jellyfinId ?: _uiState.value.episodes.firstOrNull { it.isAvailableInJellyfin }?.id
-        } else {
-            item.jellyfinId
-        } ?: return
-        if (activeUserId.isBlank()) return
+    fun requestCollectionItem(part: UnifiedMediaItem, is4k: Boolean = false) =
+        requestCoordinator.requestCollectionItem(part, is4k)
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(feedbackBanner = strings.detailsOpeningExternalPlayer) }
-            val sourceId = _uiState.value.selectedMediaSourceId
-            // A version that lives on another server is played as that server's copy.
-            val versionItemId = sourceId?.let { id -> item.mediaVersions.firstOrNull { it.id == id }?.itemId }
-            playbackManager.preparePlayback(
-                userId = activeUserId,
-                itemId = versionItemId ?: playableId,
-                mediaSourceId = sourceId
-            )
-                .onSuccess { session ->
-                    val launched = ExternalPlayerHelper.launchExternalPlayer(
-                        context = context,
-                        streamUrl = session.directPlayUrl ?: session.streamUrl,
-                        title = session.title,
-                        positionMs = session.resumeTicks / 10_000L,
-                        externalSubtitles = session.externalSubtitleFiles,
-                        chooserTitle = strings.playerOpenWithExternal
-                    )
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = if (launched) null else strings.detailsNoExternalPlayer
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    val s = strings
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = s.detailsExternalPlayerFailed.format(err.message ?: s.commonUnknownError)
-                        )
-                    }
-                }
-        }
-    }
+    fun requestAllMissingInCollection(is4k: Boolean = false) =
+        requestCoordinator.requestAllMissingInCollection(is4k)
 
-    fun requestCollectionItem(part: UnifiedMediaItem, is4k: Boolean = false) {
-        val tmdbId = part.tmdbId ?: return
-        viewModelScope.launch {
-            catalogRepository.submitRequest(tmdbId = tmdbId, mediaType = part.mediaType, is4k = is4k)
-                .onSuccess {
-                    _uiState.update { state ->
-                        val updatedSaga = state.collectionSaga?.let { saga ->
-                            saga.copy(
-                                items = saga.items.map { p ->
-                                    if (p.tmdbId == tmdbId) {
-                                        if (is4k) {
-                                            p.copy(uhdStatus = AvailabilityTier.PENDING)
-                                        } else {
-                                            p.copy(hdStatus = AvailabilityTier.PENDING)
-                                        }
-                                    } else {
-                                        p
-                                    }
-                                }
-                            )
-                        }
-                        state.copy(
-                            collectionSaga = updatedSaga,
-                            feedbackBanner = strings.requestedTitleFeedback.format(part.title)
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = strings.requestFailed.format(err.message ?: strings.commonUnknownError)
-                        )
-                    }
-                }
-        }
-    }
-
-    private var requestAllJob: kotlinx.coroutines.Job? = null
-
-    fun requestAllMissingInCollection(is4k: Boolean = false) {
-        val saga = _uiState.value.collectionSaga ?: return
-        val missing = saga.items.filter { !it.isPlayable && it.canRequestHd && it.tmdbId != null }
-        if (missing.isEmpty()) return
-        // A second OK while the batch runs would request every title again.
-        if (requestAllJob?.isActive == true) return
-        requestAllJob = viewModelScope.launch {
-            var count = 0
-            val requestedIds = mutableSetOf<Int>()
-            missing.forEach { part ->
-                val tmdb = part.tmdbId ?: return@forEach
-                catalogRepository.submitRequest(tmdbId = tmdb, mediaType = part.mediaType, is4k = is4k)
-                    .onSuccess {
-                        count++
-                        requestedIds += tmdb
-                    }
-            }
-            _uiState.update { state ->
-                val updatedSaga = if (requestedIds.isNotEmpty()) {
-                    state.collectionSaga?.let { cur ->
-                        cur.copy(
-                            items = cur.items.map { p ->
-                                if (p.tmdbId in requestedIds) {
-                                    if (is4k) {
-                                        p.copy(uhdStatus = AvailabilityTier.PENDING)
-                                    } else {
-                                        p.copy(hdStatus = AvailabilityTier.PENDING)
-                                    }
-                                } else {
-                                    p
-                                }
-                            }
-                        )
-                    }
-                } else {
-                    state.collectionSaga
-                }
-                state.copy(
-                    collectionSaga = updatedSaga,
-                    feedbackBanner = when {
-                        count == 1 -> strings.requestedMissingOne
-                        count > 1 -> strings.requestedMissingMany.format(count)
-                        else -> strings.requestsSubmitFailed
-                    }
-                )
-            }
-        }
-    }
-
-    fun toggleMyList() {
-        if (_uiState.value.isRefining) return
-        val item = _uiState.value.item ?: return
-        if (activeUserId.isBlank()) return
-        viewModelScope.launch {
-            catalogRepository.toggleMyList(activeUserId, item)
-                .onSuccess { inList ->
-                    _uiState.update {
-                        it.copy(
-                            item = it.item?.copy(isInMyList = inList),
-                            feedbackBanner = if (inList) {
-                                strings.detailsAddedToMyList
-                            } else {
-                                strings.detailsRemovedFromMyList
-                            }
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    val s = strings
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = s.myListUpdateFailed.format(err.message ?: s.commonUnknownError)
-                        )
-                    }
-                }
-        }
-    }
+    fun toggleMyList() = personalActions.toggleMyList()
 
     fun openRateMenu() {
         if (_uiState.value.isRefining || _uiState.value.item == null) return
@@ -1006,155 +601,26 @@ class DetailsViewModel @Inject constructor(
     }
 
     /** Thumbs down / up / love (null clears); the same choice again also clears it. */
-    fun rateTitle(rating: com.seerflix.tv.core.data.TasteRating?) {
-        val item = _uiState.value.item ?: return
-        if (activeUserId.isBlank()) return
-        val next = if (rating != null && rating == _uiState.value.tasteRating) null else rating
-        _uiState.update { it.copy(showRateMenu = false) }
-        viewModelScope.launch {
-            catalogRepository.rateTitle(activeUserId, item, next)
-                .onSuccess {
-                    val s = strings
-                    val title = item.seriesName ?: item.title
-                    _uiState.update {
-                        it.copy(
-                            tasteRating = next,
-                            feedbackBanner = when (next) {
-                                com.seerflix.tv.core.data.TasteRating.LIKE -> s.rateSavedLike.format(title)
-                                com.seerflix.tv.core.data.TasteRating.LOVE -> s.rateSavedLove.format(title)
-                                com.seerflix.tv.core.data.TasteRating.DISLIKE -> s.rateSavedDislike.format(title)
-                                null -> s.rateCleared
-                            }
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    val s = strings
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = s.rateFailed.format(err.message ?: s.commonUnknownError)
-                        )
-                    }
-                }
-        }
-    }
+    fun rateTitle(rating: TasteRating?) = personalActions.submitTasteAction(rating, notInterested = false)
 
-    fun markNotInterested() {
-        val item = _uiState.value.item ?: return
-        if (activeUserId.isBlank()) return
-        _uiState.update { it.copy(showRateMenu = false) }
-        viewModelScope.launch {
-            catalogRepository.setNotInterested(activeUserId, item, true)
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = strings.notInterestedFeedback.format(item.seriesName ?: item.title)
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    val s = strings
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = s.rateFailed.format(err.message ?: s.commonUnknownError)
-                        )
-                    }
-                }
-        }
-    }
+    fun markNotInterested() = personalActions.submitTasteAction(rating = null, notInterested = true)
 
-    fun toggleReminder() {
-        if (_uiState.value.isRefining) return
-        val item = _uiState.value.item ?: return
-        if (activeUserId.isBlank()) return
-        viewModelScope.launch {
-            val set = catalogRepository.toggleReminder(activeUserId, item)
-            _uiState.update {
-                it.copy(
-                    item = it.item?.copy(isReminderSet = set),
-                    feedbackBanner = if (set) strings.detailsReminderAdded else strings.detailsReminderRemoved
-                )
-            }
-        }
-    }
+    fun toggleReminder() = personalActions.toggleReminder()
 
-    fun removeFromContinueWatching() {
-        if (_uiState.value.isRefining) return
-        val item = _uiState.value.item ?: return
-        val jfId = item.jellyfinId ?: return
-        if (activeUserId.isBlank()) return
-        viewModelScope.launch {
-            catalogRepository.removeFromContinueWatching(activeUserId, jfId)
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(
-                            item = it.item?.copy(resumePositionTicks = 0L),
-                            feedbackBanner = strings.detailsRemovedFromContinue
-                        )
-                    }
-                }
-        }
-    }
+    fun removeFromContinueWatching() = personalActions.removeFromContinueWatching()
 
     // ---- Phase 2: Playlists, Media Info, Pre-Playback Tracks, Delete & Season/Episode Watched ----
 
-    fun openPlaylistDialog() {
-        _uiState.update { it.copy(showPlaylistDialog = true) }
-        if (activeUserId.isBlank()) return
-        viewModelScope.launch(Dispatchers.IO) {
-            val playlists = catalogRepository.loadPlaylists(activeUserId)
-            _uiState.update { it.copy(playlists = playlists) }
-        }
-    }
+    fun openPlaylistDialog() = personalActions.openPlaylistDialog()
 
     fun dismissPlaylistDialog() {
         _uiState.update { it.copy(showPlaylistDialog = false) }
     }
 
-    fun addToExistingPlaylist(playlistId: String, playlistName: String) {
-        val jfId = _uiState.value.item?.jellyfinId ?: return
-        if (activeUserId.isBlank()) return
-        _uiState.update { it.copy(showPlaylistDialog = false) }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.addToPlaylist(activeUserId, playlistId, listOf(jfId))
-                .onSuccess {
-                    _uiState.update { it.copy(feedbackBanner = strings.playlistAddedFeedback.format(playlistName)) }
-                }
-                .onFailure { err ->
-                    val s = strings
-                    val msg = if (err is PlaylistServerMismatchException) {
-                        s.playlistWrongServer
-                    } else {
-                        err.message
-                            ?: s.playlistAddFailed
-                    }
-                    _uiState.update { it.copy(feedbackBanner = msg) }
-                }
-        }
-    }
+    fun addToExistingPlaylist(playlistId: String, playlistName: String) =
+        personalActions.saveToPlaylist(playlistId, playlistName)
 
-    fun createAndAddToPlaylist(name: String) {
-        val clean = name.trim()
-        if (clean.isBlank() || activeUserId.isBlank()) return
-        val jfId = _uiState.value.item?.jellyfinId
-        _uiState.update { it.copy(showPlaylistDialog = false) }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.createPlaylist(activeUserId, clean, listOfNotNull(jfId))
-                .onSuccess {
-                    _uiState.update { it.copy(feedbackBanner = strings.playlistCreatedFeedback.format(clean)) }
-                }
-                .onFailure { err ->
-                    val s = strings
-                    val msg = if (err is PlaylistServerMismatchException) {
-                        s.playlistWrongServer
-                    } else {
-                        err.message
-                            ?: s.playlistCreateFailed
-                    }
-                    _uiState.update { it.copy(feedbackBanner = msg) }
-                }
-        }
-    }
+    fun createAndAddToPlaylist(name: String) = personalActions.saveToPlaylist(playlistId = null, name = name)
 
     fun openMediaInfoDialog() {
         _uiState.update { it.copy(showMediaInfoDialog = true) }
@@ -1181,21 +647,7 @@ class DetailsViewModel @Inject constructor(
         _uiState.update { it.copy(showDeleteConfirmDialog = false) }
     }
 
-    fun confirmDeleteItem() {
-        val item = _uiState.value.item ?: return
-        val jfId = item.jellyfinId ?: return
-        if (!item.canDelete || activeUserId.isBlank() || activeProfile?.isRestricted == true) return
-        _uiState.update { it.copy(showDeleteConfirmDialog = false) }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.deleteItem(activeUserId, jfId)
-                .onSuccess {
-                    _uiState.update { it.copy(itemDeleted = true, feedbackBanner = strings.deleteSuccessFeedback) }
-                }
-                .onFailure { err ->
-                    _uiState.update { it.copy(feedbackBanner = err.message ?: strings.deleteFailed) }
-                }
-        }
-    }
+    fun confirmDeleteItem() = personalActions.confirmDeleteItem()
 
     fun openEpisodeMenu(episode: EpisodeSummary) {
         if (!episode.isAvailableInJellyfin) return
@@ -1206,90 +658,25 @@ class DetailsViewModel @Inject constructor(
         _uiState.update { it.copy(episodeMenuTarget = null) }
     }
 
-    fun toggleEpisodeWatched(episode: EpisodeSummary) {
-        if (!episode.isAvailableInJellyfin || activeUserId.isBlank()) return
-        val nextWatched = !episode.isWatched
-        _uiState.update { it.copy(episodeMenuTarget = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.markWatched(activeUserId, episode.id, nextWatched)
-                .onSuccess {
-                    _uiState.update { state ->
-                        state.copy(
-                            episodes = state.episodes.map { ep ->
-                                if (ep.id == episode.id) {
-                                    ep.copy(
-                                        isWatched = nextWatched,
-                                        resumePositionTicks = if (nextWatched) 0L else ep.resumePositionTicks
-                                    )
-                                } else {
-                                    ep
-                                }
-                            }
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            feedbackBanner = strings.watchedUpdateFailed.format(err.message.orEmpty())
-                        )
-                    }
-                }
-        }
-    }
+    fun toggleEpisodeWatched(episode: EpisodeSummary) = personalActions.toggleEpisodeWatched(episode)
 
-    fun toggleCurrentSeasonWatched() {
-        val state = _uiState.value
-        val item = state.item ?: return
-        if (activeUserId.isBlank()) return
-        val playableEps = state.episodes.filter { it.isAvailableInJellyfin }
-        if (playableEps.isEmpty()) return
-        val nextWatched = !playableEps.all { it.isWatched }
-        val seasonNumber = state.selectedSeasonNumber
-        val seasonKey = state.selectedSeasonKey
-        val season = state.selectedSeasonIn(item.seasons)
-        val episodeIds = playableEps.map { it.id }
-        val episodeIdSet = episodeIds.toSet()
-        viewModelScope.launch(Dispatchers.IO) {
-            catalogRepository.markSeasonWatched(
-                userId = activeUserId,
-                jellyfinSeasonId = season?.jellyfinSeasonId,
-                episodeIds = episodeIds,
-                watched = nextWatched
-            ).onSuccess {
-                _uiState.update { cur ->
-                    // The user may have switched seasons meanwhile: only touch the episodes marked.
-                    if (cur.selectedSeasonNumber != seasonNumber ||
-                        cur.selectedSeasonKey != seasonKey
-                    ) {
-                        return@update cur
-                    }
-                    cur.copy(
-                        episodes = cur.episodes.map { ep ->
-                            if (ep.id in episodeIdSet) {
-                                ep.copy(
-                                    isWatched = nextWatched,
-                                    resumePositionTicks = if (nextWatched) 0L else ep.resumePositionTicks
-                                )
-                            } else {
-                                ep
-                            }
-                        }
-                    )
-                }
-                // Resume / Mark Watched on the header follow the series' new state.
-                runCatching { refreshStatusSilently() }
-            }.onFailure { err ->
-                _uiState.update { it.copy(feedbackBanner = strings.watchedUpdateFailed.format(err.message.orEmpty())) }
-            }
-        }
-    }
+    fun toggleCurrentSeasonWatched() = personalActions.toggleCurrentSeasonWatched()
 
     private fun hasActiveRequestOrDownload(item: UnifiedMediaItem): Boolean =
         item.hdStatus.isRequestedOrDownloading ||
             item.uhdStatus.isRequestedOrDownloading ||
             item.hdDownload != null ||
             item.uhdDownload != null
+
+    @Synchronized
+    private fun syncPollingAfterCancel(updatedItem: UnifiedMediaItem?) {
+        if (updatedItem == null || !hasActiveRequestOrDownload(updatedItem)) {
+            pollingJob?.cancel()
+            pollingJob = null
+        } else if (isScreenVisible && pollingJob?.isActive != true) {
+            startLivePollingIfNeeded(updatedItem)
+        }
+    }
 
     // Called from Main and from IO (after a refresh): one polling loop at a time.
     @Synchronized
@@ -1302,7 +689,7 @@ class DetailsViewModel @Inject constructor(
 
         pollingJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
-                delay(15_000L)
+                delay(POLL_INTERVAL_MS)
                 refreshStatusSilently()
                 val cur = _uiState.value.item ?: break
                 if (!hasActiveRequestOrDownload(cur)) break
@@ -1311,19 +698,21 @@ class DetailsViewModel @Inject constructor(
     }
 
     private suspend fun refreshStatusSilently() {
-        if (activeUserId.isBlank()) return
+        val profile = activeProfile
+        val userId = profile?.jellyfinUserId.orEmpty()
+        if (userId.isBlank()) return
         // Pass the profile: without it the shared library index was rebuilt with no rating cap,
         // leaking unrestricted titles into a Kids profile's Home/Search lookups.
-        catalogRepository.refreshLibraryIndex(activeUserId, activeProfile = activeProfile)
+        catalogRepository.refreshLibraryIndex(userId, activeProfile = profile)
         val refreshed = catalogRepository.loadFullDetails(
-            userId = activeUserId,
+            userId = userId,
             tmdbId = tmdbIdArg,
             jellyfinId = jellyfinIdArg,
             mediaType = mediaTypeArg,
             // Live download/request status: bypass the 120 s details cache.
             forceRefresh = true
         ).getOrNull() ?: return
-        if (!ContentRatingHelper.isAllowed(refreshed, activeProfile)) {
+        if (!ContentRatingHelper.isAllowed(refreshed, profile)) {
             pollingJob?.cancel()
             _uiState.update {
                 it.copy(
@@ -1350,13 +739,15 @@ class DetailsViewModel @Inject constructor(
             val seasonNum = _uiState.value.selectedSeasonNumber
             val seasonKey = _uiState.value.selectedSeasonKey
             val season = _uiState.value.selectedSeasonIn(refreshed.seasons)
-            val eps = catalogRepository.loadSeasonEpisodes(
-                userId = activeUserId,
-                tmdbId = refreshed.tmdbId,
-                jellyfinSeriesId = refreshed.jellyfinId,
-                jellyfinSeasonId = season?.jellyfinSeasonId,
-                seasonNumber = seasonNum
-            )
+            val eps = runCatchingCancellable {
+                catalogRepository.loadSeasonEpisodes(
+                    userId = userId,
+                    tmdbId = refreshed.tmdbId,
+                    jellyfinSeriesId = refreshed.jellyfinId,
+                    jellyfinSeasonId = season?.jellyfinSeasonId,
+                    seasonNumber = seasonNum
+                )
+            }.getOrDefault(emptyList())
             // The user may have switched seasons while this was loading.
             _uiState.update {
                 if (it.selectedSeasonNumber != seasonNum || it.selectedSeasonKey != seasonKey || it.episodesLoading) {
@@ -1375,5 +766,6 @@ class DetailsViewModel @Inject constructor(
 
     private companion object {
         const val RETURN_REFRESH_DELAY_MS = 500L
+        const val POLL_INTERVAL_MS = 15_000L
     }
 }

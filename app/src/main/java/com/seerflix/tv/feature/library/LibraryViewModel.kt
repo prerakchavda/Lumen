@@ -163,7 +163,9 @@ class LibraryViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val profile = authRepository.activeProfileFlow.first() ?: return@launch
-            val genres = catalogRepository.loadGenres(profile.jellyfinUserId, rootParentId, baseIncludeTypes)
+            val genres = runCatchingCancellable {
+                catalogRepository.loadGenres(profile.jellyfinUserId, rootParentId, baseIncludeTypes)
+            }.getOrDefault(emptyList())
             _uiState.update { it.copy(genres = genres) }
         }
         reload()
@@ -349,9 +351,26 @@ class LibraryViewModel @Inject constructor(
             }
             return
         }
-        val (startsWith, lessThan) = letterQuery(state.letter)
-        val shiftAtStart = deletedShift
         try {
+            val loaded = fetchNextNonEmptyPage(state, profile, startIndex)
+            applyLoadedPage(startIndex, loaded)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleLoadPageFailure(startIndex, e)
+        }
+    }
+
+    private suspend fun fetchNextNonEmptyPage(
+        state: LibraryUiState,
+        profile: com.seerflix.tv.core.model.UserProfile,
+        startIndex: Int
+    ): LoadedLibraryPage {
+        val (startsWith, lessThan) = letterQuery(state.letter)
+        var currentStart = startIndex
+        var skippedEmptyPages = 0
+        while (true) {
+            val shiftAtStart = deletedShift
             val page = catalogRepository.browseLibrary(
                 userId = profile.jellyfinUserId,
                 parentId = currentParentId(),
@@ -363,59 +382,68 @@ class LibraryViewModel @Inject constructor(
                 nameStartsWith = startsWith,
                 nameLessThan = lessThan,
                 maxOfficialRating = profile.effectiveRatingLimit.jellyfinMaxOfficialRating,
-                startIndex = startIndex,
+                startIndex = currentStart,
                 limit = PAGE_SIZE,
                 recursive = !state.folderMode,
                 years = state.decade.jellyfinYears
             )
-            // The server's MaxOfficialRating lets unrated titles through and knows nothing about
-            // the Kids-Mode genre exclusions, so apply the same profile filter as every other row.
-            // Folders themselves have no content rating so keep them navigable in folder view.
-            // A title deleted while this page was loading may still be in it.
             val deleted = catalogRepository.deletedItemIds.value
             val allowed = page.items
                 .filter { it.isFolder || ContentRatingHelper.isAllowed(it, profile) }
                 .filterNot { it.jellyfinId in deleted }
                 .distinctBy { it.id }
-            // Deletes while this page was in flight shifted the server's offsets under it.
             val shiftedMeanwhile = (deletedShift - shiftAtStart).coerceAtLeast(0)
-            _uiState.update {
-                val merged = if (startIndex == 0) {
-                    allowed
-                } else {
-                    val loadedIds = it.items.mapTo(HashSet()) { item -> item.id }
-                    it.items + allowed.filterNot { item -> item.id in loadedIds }
-                }
-                it.copy(
-                    items = merged,
-                    totalCount = page.totalCount,
-                    nextServerIndex = (startIndex + page.items.size - shiftedMeanwhile).coerceAtLeast(0),
-                    isLoading = false,
-                    isLoadingMore = false,
-                    loadMoreFailed = false
-                )
+            val nextIndex = (currentStart + page.items.size - shiftedMeanwhile).coerceAtLeast(0)
+            val canAdvance = nextIndex > currentStart && nextIndex < page.totalCount
+            val shouldSkip = allowed.isEmpty() && page.items.isNotEmpty() &&
+                canAdvance && skippedEmptyPages < MAX_EMPTY_PAGES_PER_LOAD
+            if (!shouldSkip) {
+                return LoadedLibraryPage(allowed, page.totalCount, nextIndex)
             }
-            // A page the filter emptied entirely would leave nothing to focus to trigger the next one.
-            if (allowed.isEmpty() && page.items.isNotEmpty() && _uiState.value.canLoadMore) {
-                loadPage(_uiState.value.nextServerIndex)
+            skippedEmptyPages++
+            currentStart = nextIndex
+        }
+    }
+
+    private fun applyLoadedPage(startIndex: Int, loaded: LoadedLibraryPage) {
+        _uiState.update { cur ->
+            val merged = if (startIndex == 0) {
+                loaded.items
+            } else {
+                val loadedIds = cur.items.mapTo(HashSet()) { item -> item.id }
+                cur.items + loaded.items.filterNot { item -> item.id in loadedIds }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val message = UnifiedCatalogRepository.formatHttpError(e, strings.libraryLoadFailed)
-            _uiState.update {
-                if (startIndex > 0 && it.items.isNotEmpty()) {
-                    // Keep what is already on screen; offer a retry for the next page.
-                    it.copy(isLoadingMore = false, loadMoreFailed = true)
-                } else {
-                    it.copy(isLoading = false, isLoadingMore = false, errorMessage = message)
-                }
+            cur.copy(
+                items = merged,
+                totalCount = loaded.totalCount,
+                nextServerIndex = loaded.nextIndex,
+                isLoading = false,
+                isLoadingMore = false,
+                loadMoreFailed = false
+            )
+        }
+    }
+
+    private fun handleLoadPageFailure(startIndex: Int, error: Exception) {
+        val message = UnifiedCatalogRepository.formatHttpError(error, strings.libraryLoadFailed)
+        _uiState.update {
+            if (startIndex > 0 && it.items.isNotEmpty()) {
+                it.copy(isLoadingMore = false, loadMoreFailed = true)
+            } else {
+                it.copy(isLoading = false, isLoadingMore = false, errorMessage = message)
             }
         }
     }
 
+    private data class LoadedLibraryPage(
+        val items: List<UnifiedMediaItem>,
+        val totalCount: Int,
+        val nextIndex: Int
+    )
+
     companion object {
         const val PAGE_SIZE = 60
+        const val MAX_EMPTY_PAGES_PER_LOAD = 10
         private const val SURPRISE_BATCH = 12
         val LETTERS: List<String> = listOf("#") + ('A'..'Z').map { it.toString() }
 

@@ -1,8 +1,6 @@
 package com.seerflix.tv.feature.details
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,50 +8,32 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -61,10 +41,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.seerflix.tv.core.data.UpcomingDateFormatter
+import com.seerflix.tv.core.data.TasteRating
 import com.seerflix.tv.core.i18n.AppStrings
-import com.seerflix.tv.core.i18n.UiStrings
-import com.seerflix.tv.core.model.AvailabilityTier
 import com.seerflix.tv.core.model.EpisodeSummary
 import com.seerflix.tv.core.model.MediaType
 import com.seerflix.tv.core.model.SeasonSummary
@@ -74,13 +52,15 @@ import com.seerflix.tv.core.player.QueueEntry
 import com.seerflix.tv.ui.components.EXTENDED_FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.FOCUS_SETTLE_MS
 import com.seerflix.tv.ui.components.HeroPillButton
-import com.seerflix.tv.ui.components.NetflixPosterCard
 import com.seerflix.tv.ui.theme.SeerflixTokens
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@androidx.compose.runtime.Immutable
+private const val RETURN_EPISODE_FOCUS_ATTEMPTS = 10
+private val DPAD_DIRECTION_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
+
+@Immutable
 data class DetailsExtraActions(
     val onPlayWithOptions:
     (
@@ -111,7 +91,7 @@ data class DetailsExtraActions(
     val onToggleSeasonWatched: () -> Unit = {},
     val onOpenRateMenu: () -> Unit = {},
     val onDismissRateMenu: () -> Unit = {},
-    val onRate: (com.seerflix.tv.core.data.TasteRating?) -> Unit = {},
+    val onRate: (TasteRating?) -> Unit = {},
     val onNotInterested: () -> Unit = {},
     val onShowInfoBanner: (String) -> Unit = {},
     /** Plays / opens the title's IPTV copy ([DetailsUiState.iptvLink]); the flag is "from start". */
@@ -147,9 +127,10 @@ fun DetailsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val iptvScope = rememberCoroutineScope()
-    val context = LocalContext.current
+    val appContext = LocalContext.current.applicationContext
     val strings = AppStrings.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
     LaunchedEffect(state.itemDeleted) {
         if (state.itemDeleted) onBack()
     }
@@ -217,6 +198,36 @@ fun DetailsScreen(
         )
     }
 
+    val onSubmitRequest = remember(viewModel) {
+        {
+                hd: Boolean,
+                uhd: Boolean,
+                seasons: List<Int>?,
+                hdSrv: Int?,
+                hdProf: Int?,
+                hdRoot: String?,
+                uhdSrv: Int?,
+                uhdProf: Int?,
+                uhdRoot: String? ->
+            viewModel.submitRequest(hd, uhd, seasons, hdSrv, hdProf, hdRoot, uhdSrv, uhdProf, uhdRoot)
+        }
+    }
+    val onWatchTrailer: (String) -> Unit = remember(viewModel, onPlayTrailer, strings) {
+        fun(key: String) {
+            val cur = viewModel.uiState.value.item
+            onPlayTrailer(cur?.title ?: strings.actionTrailer, key, cur?.localTrailerItemId)
+        }
+    }
+    val onOpenExternalPlayer: () -> Unit = remember(viewModel, appContext) {
+        fun() { viewModel.openExternalPlayer(appContext) }
+    }
+    val onRequestCollectionItem: (UnifiedMediaItem) -> Unit = remember(viewModel) {
+        fun(part: UnifiedMediaItem) { viewModel.requestCollectionItem(part) }
+    }
+    val onRequestAllMissing: () -> Unit = remember(viewModel) {
+        fun() { viewModel.requestAllMissingInCollection() }
+    }
+
     DetailsContent(
         state = state,
         onBack = onBack,
@@ -228,28 +239,64 @@ fun DetailsScreen(
         onCancelRequest = viewModel::cancelRequest,
         onSelectSeason = viewModel::selectSeason,
         onSelectMediaSource = viewModel::selectMediaSource,
-        onSubmitRequest = { hd, uhd, seasons, hdSrv, hdProf, hdRoot, uhdSrv, uhdProf, uhdRoot ->
-            viewModel.submitRequest(hd, uhd, seasons, hdSrv, hdProf, hdRoot, uhdSrv, uhdProf, uhdRoot)
-        },
-        onWatchTrailer = { key ->
-            val cur = viewModel.uiState.value.item
-            onPlayTrailer(cur?.title ?: strings.actionTrailer, key, cur?.localTrailerItemId)
-        },
+        onSubmitRequest = onSubmitRequest,
+        onWatchTrailer = onWatchTrailer,
         onPlayTrailer = onPlayTrailer,
         onToggleMyList = viewModel::toggleMyList,
         onToggleReminder = viewModel::toggleReminder,
         onToggleWatched = viewModel::toggleWatched,
-        onOpenExternalPlayer = { viewModel.openExternalPlayer(context) },
+        onOpenExternalPlayer = onOpenExternalPlayer,
         onOpenReportIssue = viewModel::openReportIssueModal,
         onCloseReportIssue = viewModel::closeReportIssueModal,
         onSubmitIssue = viewModel::submitIssue,
         onRemoveFromContinueWatching = viewModel::removeFromContinueWatching,
         onSearchActor = onSearchActor,
-        onRequestCollectionItem = { part -> viewModel.requestCollectionItem(part) },
-        onRequestAllMissingInCollection = { viewModel.requestAllMissingInCollection() },
+        onRequestCollectionItem = onRequestCollectionItem,
+        onRequestAllMissingInCollection = onRequestAllMissing,
         extraActions = extraActions
     )
 }
+
+@Immutable
+internal data class DetailsDialogCallbacks(
+    val onPlayItem: (String, String?) -> Unit,
+    val onCloseRequestModal: () -> Unit,
+    val onSubmitRequest: (
+        requestHd: Boolean,
+        request4k: Boolean,
+        seasons: List<Int>?,
+        hdServerId: Int?,
+        hdProfileId: Int?,
+        hdRootFolder: String?,
+        uhdServerId: Int?,
+        uhdProfileId: Int?,
+        uhdRootFolder: String?
+    ) -> Unit,
+    val onCloseReportIssue: () -> Unit,
+    val onSubmitIssue: (SeerrIssueType, String) -> Unit,
+    val extraActions: DetailsExtraActions
+)
+
+@Immutable
+private data class DetailsLoadedCallbacks(
+    val onBack: () -> Unit,
+    val onPlayItem: (String, String?) -> Unit,
+    val onOpenDetails: (UnifiedMediaItem) -> Unit,
+    val onOpenRequestModal: () -> Unit,
+    val onCancelRequest: (Int) -> Unit,
+    val onSelectSeason: (SeasonSummary) -> Unit,
+    val onSelectMediaSource: (String) -> Unit,
+    val onPlayTrailer: (title: String, youtubeKey: String?, localTrailerId: String?) -> Unit,
+    val onToggleMyList: () -> Unit,
+    val onToggleReminder: () -> Unit,
+    val onToggleWatched: () -> Unit,
+    val onOpenExternalPlayer: () -> Unit,
+    val onOpenReportIssue: () -> Unit,
+    val onRemoveFromContinueWatching: () -> Unit,
+    val onRequestCollectionItem: (UnifiedMediaItem) -> Unit,
+    val onRequestAllMissingInCollection: () -> Unit,
+    val extraActions: DetailsExtraActions
+)
 
 @Composable
 fun DetailsContent(
@@ -297,20 +344,51 @@ fun DetailsContent(
     )
 ) {
     val colors = SeerflixTokens.colors
-    val strings = AppStrings.current
     // Lives outside the LazyColumn so scrolling the header away and back (or the seed -> full data
     // swap) never re-runs the initial focus request and yanks focus back to Play.
     // Saveable: coming back from the player recreates this screen, and with a plain remember the
     // restored scroll position (often deep in the episode list) was left with nothing focused.
     val focusMemory = rememberSaveable(saver = DetailsFocusMemory.Saver) { DetailsFocusMemory() }
-    // Re-entering the screen without an episode to return to: let the header focus Play again.
-    // (Runs once per entry into composition, before the header's focus effect is launched.)
-
-    @Suppress("UNUSED_VARIABLE")
-    val focusMemoryPrepared = remember(focusMemory) {
-        if (focusMemory.lastPlayedEpisodeId == null) focusMemory.initialFocusDone = false
-        true
+    val loadedCallbacks = remember(
+        onBack,
+        onPlayItem,
+        onOpenDetails,
+        onOpenRequestModal,
+        onCancelRequest,
+        onSelectSeason,
+        onSelectMediaSource,
+        onPlayTrailer,
+        onToggleMyList,
+        onToggleReminder,
+        onToggleWatched,
+        onOpenExternalPlayer,
+        onOpenReportIssue,
+        onRemoveFromContinueWatching,
+        onRequestCollectionItem,
+        onRequestAllMissingInCollection,
+        extraActions
+    ) {
+        DetailsLoadedCallbacks(
+            onBack = onBack,
+            onPlayItem = onPlayItem,
+            onOpenDetails = onOpenDetails,
+            onOpenRequestModal = onOpenRequestModal,
+            onCancelRequest = onCancelRequest,
+            onSelectSeason = onSelectSeason,
+            onSelectMediaSource = onSelectMediaSource,
+            onPlayTrailer = onPlayTrailer,
+            onToggleMyList = onToggleMyList,
+            onToggleReminder = onToggleReminder,
+            onToggleWatched = onToggleWatched,
+            onOpenExternalPlayer = onOpenExternalPlayer,
+            onOpenReportIssue = onOpenReportIssue,
+            onRemoveFromContinueWatching = onRemoveFromContinueWatching,
+            onRequestCollectionItem = onRequestCollectionItem,
+            onRequestAllMissingInCollection = onRequestAllMissingInCollection,
+            extraActions = extraActions
+        )
     }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -325,693 +403,361 @@ fun DetailsContent(
             }
     ) {
         when {
-            state.isLoading -> {
-                // No seed (deep link, Requests, restricted profile with an unrated card): a static
-                // header skeleton instead of a spinner, so the page doesn't "pop" when data lands.
-                DetailsLoadingSkeleton()
-            }
-            state.errorMessage != null || state.item == null -> {
-                val errorBackFocusRequester = remember { FocusRequester() }
-                LaunchedEffect(Unit) {
-                    delay(FOCUS_SETTLE_MS)
-                    runCatching { errorBackFocusRequester.requestFocus() }
-                }
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(state.errorMessage ?: strings.detailsTitleNotFound, color = colors.accent, fontSize = 16.sp)
-                    Spacer(Modifier.height(16.dp))
-                    // A transient network error used to dead-end here with only "Go Back".
-                    // (Parental-control blocks get only "Go Back"; retrying can't help.)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (!state.isBlockedByParentalControls) {
-                            HeroPillButton(
-                                text = strings.commonRetry,
-                                icon = Icons.Filled.Refresh,
-                                isPrimary = true,
-                                onClick = onRetry,
-                                modifier = Modifier.focusRequester(errorBackFocusRequester)
-                            )
-                        }
-                        HeroPillButton(
-                            text = strings.commonGoBack,
-                            icon = if (state.isBlockedByParentalControls) {
-                                Icons.Filled.Lock
-                            } else {
-                                Icons.AutoMirrored.Filled.ArrowBack
-                            },
-                            isPrimary = state.isBlockedByParentalControls,
-                            onClick = onBack,
-                            modifier = if (state.isBlockedByParentalControls) {
-                                Modifier.focusRequester(errorBackFocusRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
-                }
-            }
-            else -> {
-                val item = state.item!!
-                val episodes = state.episodes
-                val selectedSourceId = state.selectedMediaSourceId
-                val hasPlayableEpisode = remember(episodes) { episodes.any { it.isAvailableInJellyfin } }
-                val listState = rememberLazyListState()
-                val returnEpisodeFocusRequester = remember { FocusRequester() }
-                // Back from the player: land on the episode that was playing. If it can't take
-                // focus (list changed, episodes still loading), go to the top so the header's
-                // initial-focus effect puts the remote on Play instead of on nothing.
-                LaunchedEffect(Unit) {
-                    if (!focusMemory.initialFocusDone || focusMemory.lastPlayedEpisodeId == null) return@LaunchedEffect
-                    repeat(10) {
-                        delay(EXTENDED_FOCUS_SETTLE_MS)
-                        if (runCatching { returnEpisodeFocusRequester.requestFocus() }.getOrDefault(false)) {
-                            // Kept: coming back again (from a cast member, a related title) lands
-                            // here too. Playing from the header clears it.
-                            return@LaunchedEffect
-                        }
-                    }
-                    focusMemory.lastPlayedEpisodeId = null
-                    focusMemory.initialFocusDone = false
-                    runCatching { listState.scrollToItem(0) }
-                    focusMemory.refocusHeaderRequests++
-                }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 56.dp)
-                ) {
-                    // Header Backdrop + Metadata + Actions + Live Download Progress
-                    item(key = "details_header") {
-                        val resolvePlayTarget: () -> Pair<String, String?>? = {
-                            val playableId = if (item.mediaType == MediaType.SERIES) {
-                                item.jellyfinId ?: episodes.firstOrNull { it.isAvailableInJellyfin }?.id
-                            } else {
-                                item.jellyfinId
-                            }
-                            val sourceId = if (item.mediaType == MediaType.SERIES) null else selectedSourceId
-                            val versionItemId = sourceId?.let { id ->
-                                item.mediaVersions.firstOrNull { it.id == id }?.itemId
-                            }
-                            (versionItemId ?: playableId)?.let { id -> id to sourceId }
-                        }
-                        DetailsHeaderSection(
-                            item = item,
-                            hasPlayableEpisode = hasPlayableEpisode,
-                            isRefining = state.isRefining,
-                            focusMemory = focusMemory,
-                            isSeerrConfigured = state.isSeerrConfigured,
-                            has4kServer = state.has4kServer,
-                            canSubmitRequests = state.canSubmitRequests,
-                            canDeleteItems = !state.isRestrictedProfile,
-                            feedbackBanner = state.feedbackBanner,
-                            feedbackIsError = state.feedbackIsError,
-                            onBack = onBack,
-                            onPlay = {
-                                focusMemory.lastPlayedEpisodeId = null
-                                resolvePlayTarget()?.let { (id, src) -> onPlayItem(id, src) }
-                            },
-                            onShuffleSeries = {
-                                focusMemory.lastPlayedEpisodeId = null
-                                extraActions.onShuffleSeries()
-                            },
-                            onPlayFromBeginning = {
-                                focusMemory.lastPlayedEpisodeId = null
-                                resolvePlayTarget()?.let { (id, src) ->
-                                    extraActions.onPlayWithOptions(id, src, true, null, null)
-                                }
-                            },
-                            onRequestClick = onOpenRequestModal,
-                            onWatchTrailer = {
-                                onPlayTrailer(
-                                    "${item.title} • ${strings.actionTrailer}",
-                                    item.youtubeTrailerKey,
-                                    item.localTrailerItemId
-                                )
-                            },
-                            onToggleMyList = onToggleMyList,
-                            onToggleReminder = onToggleReminder,
-                            onToggleWatched = onToggleWatched,
-                            onOpenExternalPlayer = onOpenExternalPlayer,
-                            onOpenReportIssue = onOpenReportIssue,
-                            onRemoveFromContinueWatching = onRemoveFromContinueWatching,
-                            onCancelRequest = onCancelRequest,
-                            onOpenPlaylistDialog = extraActions.onOpenPlaylistDialog,
-                            onOpenMediaInfo = extraActions.onOpenMediaInfo,
-                            onOpenTrackPicker = {
-                                // The picker lists the first version's streams; for another version
-                                // its indexes would point into a different file, so play that
-                                // version without the picker instead.
-                                if (selectedSourceId == null ||
-                                    selectedSourceId == item.mediaVersions.firstOrNull()?.id
-                                ) {
-                                    extraActions.onOpenTrackPicker()
-                                } else {
-                                    resolvePlayTarget()?.let { (id, src) -> onPlayItem(id, src) }
-                                }
-                            },
-                            onOpenDeleteConfirm = extraActions.onOpenDeleteConfirm,
-                            tasteRating = state.tasteRating,
-                            onOpenRateMenu = extraActions.onOpenRateMenu,
-                            iptvLink = state.iptvLink,
-                            onPlayIptv = extraActions.onPlayIptv
-                        )
-                    }
-
-                    // Seed only: seasons / cast / versions / recommendations aren't known yet.
-                    if (state.isRefining) {
-                        item(key = "refining_skeleton") {
-                            DetailsSectionsSkeleton(isSeries = item.mediaType == MediaType.SERIES)
-                        }
-                    }
-
-                    // Below the header, sections sit behind tabs instead of one long stacked page.
-                    val sections = buildList {
-                        if (item.mediaType == MediaType.SERIES && item.seasons.isNotEmpty()) {
-                            add(
-                                DetailsSection.EPISODES
-                            )
-                        }
-                        if (item.mediaVersions.size > 1) add(DetailsSection.VERSIONS)
-                        if (item.extras.isNotEmpty()) add(DetailsSection.EXTRAS)
-                        if (item.relatedVideos.isNotEmpty()) add(DetailsSection.TRAILERS)
-                        if (item.cast.isNotEmpty()) add(DetailsSection.CAST)
-                        if ((state.collectionSaga?.items?.size ?: 0) > 1) add(DetailsSection.COLLECTION)
-                        if (state.recommendations.isNotEmpty()) add(DetailsSection.MORE_LIKE_THIS)
-                    }
-                    val selected = sections.firstOrNull { it == focusMemory.section } ?: sections.firstOrNull()
-                    if (!state.isRefining && sections.isNotEmpty()) {
-                        item(key = "section_tabs") {
-                            DetailsSectionTabs(
-                                sections = sections,
-                                selected = selected,
-                                onSelect = { focusMemory.section = it }
-                            )
-                        }
-                    }
-
-                    when (selected) {
-                        null -> Unit
-                        DetailsSection.VERSIONS -> item(key = "media_versions") {
-                            MediaVersionsSection(
-                                versions = item.mediaVersions,
-                                selectedId = selectedSourceId ?: item.mediaVersions.firstOrNull()?.id,
-                                onSelectMediaSource = onSelectMediaSource
-                            )
-                        }
-                        DetailsSection.EPISODES -> {
-                            item(key = "seasons_bar") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    // Index-qualified key: Jellyfin-only seasons without an IndexNumber
-                                    // all map to seasonNumber 1, and a duplicate key crashes the row.
-                                    itemsIndexed(
-                                        item.seasons,
-                                        key = { idx, s -> "season_${idx}_${s.seasonNumber}" }
-                                    ) { _, season ->
-                                        SeasonTabChip(
-                                            label = season.name,
-                                            isSelected = state.selectedSeasonKey?.let {
-                                                it == seasonSelectionKey(season)
-                                            }
-                                                ?: (season.seasonNumber == state.selectedSeasonNumber),
-                                            isAvailable = season.isPlayable,
-                                            onClick = { onSelectSeason(season) }
-                                        )
-                                    }
-                                }
-                            }
-
-                            val playableSeasonEps = episodes.filter { it.isAvailableInJellyfin }
-                            if (!state.episodesLoading && playableSeasonEps.isNotEmpty()) {
-                                item(key = "season_actions") {
-                                    val allWatched = playableSeasonEps.all { it.isWatched }
-                                    val queueStrings = AppStrings.current
-                                    val seasonQueue = remember(playableSeasonEps, queueStrings) {
-                                        playableSeasonEps.map { ep ->
-                                            QueueEntry(
-                                                itemId = ep.id,
-                                                title = queueStrings.episodeCodeTitle.format(
-                                                    ep.seasonNumber,
-                                                    ep.episodeNumber,
-                                                    ep.name
-                                                )
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 48.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        HeroPillButton(
-                                            text = strings.actionPlayAll,
-                                            icon = Icons.Filled.PlayArrow,
-                                            isPrimary = false,
-                                            onClick = {
-                                                focusMemory.lastPlayedEpisodeId = null
-                                                extraActions.onPlayQueue(seasonQueue, false)
-                                            }
-                                        )
-                                        HeroPillButton(
-                                            text = strings.actionShuffle,
-                                            icon = Icons.Filled.Shuffle,
-                                            isPrimary = false,
-                                            onClick = {
-                                                focusMemory.lastPlayedEpisodeId = null
-                                                extraActions.onPlayQueue(seasonQueue, true)
-                                            }
-                                        )
-                                        HeroPillButton(
-                                            text = if (allWatched) {
-                                                strings.actionMarkSeasonUnwatched
-                                            } else {
-                                                strings.actionMarkSeasonWatched
-                                            },
-                                            icon = if (allWatched) {
-                                                Icons.Filled.VisibilityOff
-                                            } else {
-                                                Icons.Filled.Visibility
-                                            },
-                                            isPrimary = false,
-                                            onClick = extraActions.onToggleSeasonWatched
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (state.episodesLoading) {
-                                // Static placeholders (no endlessly spinning indicator on a weak SoC).
-                                items(EPISODE_SKELETON_KEYS, key = { it }) {
-                                    EpisodeRowSkeleton(modifier = Modifier.padding(horizontal = 48.dp, vertical = 6.dp))
-                                }
-                            } else {
-                                val activeSeason = state.selectedSeasonIn(item.seasons)
-                                val activeSeasonStatus = when {
-                                    activeSeason == null -> item.overallAvailability
-                                    activeSeason.hdStatus != AvailabilityTier.UNKNOWN -> activeSeason.hdStatus
-                                    activeSeason.uhdStatus != AvailabilityTier.UNKNOWN -> activeSeason.uhdStatus
-                                    else -> item.overallAvailability
-                                }
-                                items(state.episodes, key = { it.id }) { ep ->
-                                    EpisodeRowCard(
-                                        episode = ep,
-                                        seasonStatus = activeSeasonStatus,
-                                        canRequest = state.isSeerrConfigured && state.canSubmitRequests,
-                                        onClick = {
-                                            if (ep.isAvailableInJellyfin) {
-                                                focusMemory.lastPlayedEpisodeId = ep.id
-                                                onPlayItem(ep.id, null)
-                                            } else if (ep.isUnreleased() &&
-                                                activeSeasonStatus.isRequestedOrDownloading
-                                            ) {
-                                                val dateLabel =
-                                                    UpcomingDateFormatter.formatReleaseDateLabel(
-                                                        ep.airDate,
-                                                        strings,
-                                                        isEpisode = true
-                                                    )
-                                                val msg = if (dateLabel != null) {
-                                                    strings.detailsAlreadyRequestedAirs.format(dateLabel)
-                                                } else {
-                                                    strings.detailsAlreadyRequestedSoon
-                                                }
-                                                extraActions.onShowInfoBanner(msg)
-                                            } else {
-                                                onOpenRequestModal()
-                                            }
-                                        },
-                                        onLongClick = if (ep.isAvailableInJellyfin) {
-                                            { extraActions.onOpenEpisodeMenu(ep) }
-                                        } else {
-                                            null
-                                        },
-                                        modifier = Modifier
-                                            .then(
-                                                if (ep.id == focusMemory.lastPlayedEpisodeId) {
-                                                    Modifier.focusRequester(returnEpisodeFocusRequester)
-                                                } else {
-                                                    Modifier
-                                                }
-                                            )
-                                            .padding(horizontal = 48.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
-                        DetailsSection.EXTRAS -> item(key = "extras_and_specials") {
-                            ExtrasSection(
-                                extras = item.extras,
-                                fallbackBackdropUrl = item.backdropUrl ?: item.posterUrl,
-                                onPlayItem = onPlayItem
-                            )
-                        }
-                        DetailsSection.TRAILERS -> item(key = "trailers_and_more") {
-                            RelatedVideosSection(
-                                videos = item.relatedVideos,
-                                fallbackBackdropUrl = item.backdropUrl ?: item.posterUrl,
-                                onPlayTrailer = onPlayTrailer
-                            )
-                        }
-                        DetailsSection.CAST -> item(key = "cast_section") {
-                            CastSection(
-                                cast = item.cast,
-                                onSearchPerson = extraActions.onSearchPerson
-                            )
-                        }
-                        DetailsSection.COLLECTION -> state.collectionSaga?.let { saga ->
-                            item(key = "collection_saga") {
-                                val missingCount = remember(saga.items) {
-                                    saga.items.count { !it.isPlayable && it.canRequestHd }
-                                }
-                                val sagaFirstFocusRequester = remember { FocusRequester() }
-                                Column(modifier = Modifier.padding(top = 4.dp)) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 48.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        // Weighted so a long saga name ellipsizes instead of pushing the
-                                        // completion badge and "Request Missing" button off-screen.
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        ) {
-                                            Text(
-                                                text = strings.detailsPartOf.format(saga.name),
-                                                color = colors.white,
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(4.dp))
-                                                    .background(colors.secondaryButtonBg)
-                                                    .border(1.dp, colors.badgeBorder, RoundedCornerShape(4.dp))
-                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                                            ) {
-                                                Text(
-                                                    text = UpcomingDateFormatter.collectionCompletionLabel(
-                                                        saga.ownedCount,
-                                                        saga.totalCount,
-                                                        AppStrings.current
-                                                    ),
-                                                    color = colors.matchGreen,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-
-                                        if (missingCount > 0 && state.isSeerrConfigured && state.canSubmitRequests) {
-                                            HeroPillButton(
-                                                text = strings.detailsRequestMissing.format(missingCount),
-                                                icon = Icons.Filled.Add,
-                                                isPrimary = false,
-                                                onClick = {
-                                                    onRequestAllMissingInCollection()
-                                                    // The button disappears once nothing is missing;
-                                                    // move focus into the saga row rather than losing it.
-                                                    runCatching { sagaFirstFocusRequester.requestFocus() }
-                                                }
-                                            )
-                                        }
-                                    }
-
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 48.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        items(saga.items, key = { "saga_${it.id}" }) { part ->
-                                            NetflixPosterCard(
-                                                item = part,
-                                                onFocus = {},
-                                                onClick = { onOpenDetails(part) },
-                                                onOptionsMenu = if (!part.isPlayable && part.canRequestHd &&
-                                                    state.isSeerrConfigured &&
-                                                    state.canSubmitRequests
-                                                ) {
-                                                    { onRequestCollectionItem(part) }
-                                                } else {
-                                                    null
-                                                },
-                                                modifier = if (part.id == saga.items.firstOrNull()?.id) {
-                                                    Modifier.focusRequester(sagaFirstFocusRequester)
-                                                } else {
-                                                    Modifier
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        DetailsSection.MORE_LIKE_THIS -> item(key = "more_like_this") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                items(state.recommendations, key = { it.id }) { rec ->
-                                    NetflixPosterCard(
-                                        item = rec,
-                                        onFocus = {},
-                                        onClick = { onOpenDetails(rec) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            state.isLoading -> DetailsLoadingSkeleton()
+            state.errorMessage != null || state.item == null -> DetailsErrorState(
+                errorMessage = state.errorMessage,
+                isBlockedByParentalControls = state.isBlockedByParentalControls,
+                onRetry = onRetry,
+                onBack = onBack,
+                modifier = Modifier.align(Alignment.Center)
+            )
+            else -> DetailsLoadedContent(
+                state = state,
+                item = state.item,
+                focusMemory = focusMemory,
+                callbacks = loadedCallbacks
+            )
         }
     }
 
-    if (state.showRequestModal && state.item != null) {
-        RequestQualityModal(
-            item = state.item!!,
+    val dialogCallbacks = remember(
+        onPlayItem,
+        onCloseRequestModal,
+        onSubmitRequest,
+        onCloseReportIssue,
+        onSubmitIssue,
+        extraActions
+    ) {
+        DetailsDialogCallbacks(
+            onPlayItem = onPlayItem,
+            onCloseRequestModal = onCloseRequestModal,
+            onSubmitRequest = onSubmitRequest,
+            onCloseReportIssue = onCloseReportIssue,
+            onSubmitIssue = onSubmitIssue,
+            extraActions = extraActions
+        )
+    }
+    DetailsDialogHost(state = state, callbacks = dialogCallbacks)
+}
+
+@Composable
+private fun DetailsLoadedContent(
+    state: DetailsUiState,
+    item: UnifiedMediaItem,
+    focusMemory: DetailsFocusMemory,
+    callbacks: DetailsLoadedCallbacks
+) {
+    val episodes = state.episodes
+    val playableSeasonEps = remember(episodes) { episodes.filter { it.isAvailableInJellyfin } }
+    val listState = rememberLazyListState()
+    val returnEpisodeFocusRequester = remember { FocusRequester() }
+
+    ReturnEpisodeFocusEffect(
+        focusMemory = focusMemory,
+        listState = listState,
+        returnEpisodeFocusRequester = returnEpisodeFocusRequester
+    )
+
+    val headerConfig = remember(state, item, playableSeasonEps.isNotEmpty()) {
+        DetailsHeaderActionConfig(
+            item = item,
+            hasPlayableEpisode = playableSeasonEps.isNotEmpty(),
+            isRefining = state.isRefining,
+            isSeerrConfigured = state.isSeerrConfigured,
             has4kServer = state.has4kServer,
-            arrServers = state.arrServers,
-            arrServersLoading = state.arrServersLoading,
-            isSubmitting = state.isSubmittingRequest,
-            onDismiss = onCloseRequestModal,
-            onSubmit = onSubmitRequest
+            canSubmitRequests = state.canSubmitRequests,
+            canDeleteItems = !state.isRestrictedProfile,
+            tasteRating = state.tasteRating,
+            iptvLink = state.iptvLink,
+            feedbackBanner = state.feedbackBanner,
+            feedbackIsError = state.feedbackIsError
         )
     }
+    val headerCallbacks = rememberHeaderActionCallbacks(
+        item = item,
+        episodes = episodes,
+        selectedSourceId = state.selectedMediaSourceId,
+        focusMemory = focusMemory,
+        callbacks = callbacks
+    )
+    val sections = remember(item, state.collectionSaga, state.recommendations) {
+        availableDetailsSections(item, state)
+    }
+    val selected = sections.firstOrNull { it == focusMemory.section } ?: sections.firstOrNull()
+    val onSelectSection: (DetailsSection) -> Unit = remember(focusMemory) {
+        fun(section: DetailsSection) { focusMemory.section = section }
+    }
+    val episodesCallbacks = remember(callbacks) {
+        DetailsEpisodesCallbacks(
+            onSelectSeason = callbacks.onSelectSeason,
+            onPlayItem = callbacks.onPlayItem,
+            onOpenRequestModal = callbacks.onOpenRequestModal,
+            extraActions = callbacks.extraActions
+        )
+    }
+    val episodesParams = DetailsEpisodesParams(
+        state = state,
+        item = item,
+        playableSeasonEps = playableSeasonEps,
+        focusMemory = focusMemory,
+        returnEpisodeFocusRequester = returnEpisodeFocusRequester
+    )
 
-    if (state.showReportIssueModal && state.item != null) {
-        ReportIssueModal(
-            title = state.item!!.title,
-            isSubmitting = state.isReportingIssue,
-            onDismiss = onCloseReportIssue,
-            onSubmit = onSubmitIssue
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 56.dp)
+    ) {
+        item(key = "details_header") {
+            DetailsHeaderSection(
+                config = headerConfig,
+                focusMemory = focusMemory,
+                onBack = callbacks.onBack,
+                callbacks = headerCallbacks
+            )
+        }
+        if (state.isRefining) {
+            item(key = "refining_skeleton") {
+                DetailsSectionsSkeleton(isSeries = item.mediaType == MediaType.SERIES)
+            }
+        }
+        if (!state.isRefining && sections.isNotEmpty()) {
+            item(key = "section_tabs") {
+                DetailsSectionTabs(
+                    sections = sections,
+                    selected = selected,
+                    onSelect = onSelectSection
+                )
+            }
+        }
+        detailsSelectedSectionContent(
+            selected = selected,
+            episodesParams = episodesParams,
+            episodesCallbacks = episodesCallbacks,
+            callbacks = callbacks
         )
     }
+}
 
-    if (state.showRateMenu && state.item != null) {
-        DetailsRateMenu(
-            title = state.item.seriesName ?: state.item.title,
-            current = state.tasteRating,
-            onRate = extraActions.onRate,
-            onNotInterested = extraActions.onNotInterested,
-            onDismiss = extraActions.onDismissRateMenu
-        )
-    }
-    if (state.showPlaylistDialog && state.item != null) {
-        AddToPlaylistDialog(
-            itemTitle = state.item!!.title,
-            playlists = state.playlists,
-            onSelectPlaylist = extraActions.onAddToPlaylist,
-            onCreatePlaylist = extraActions.onCreatePlaylist,
-            onDismiss = extraActions.onDismissPlaylistDialog
-        )
-    }
+private fun availableDetailsSections(
+    item: UnifiedMediaItem,
+    state: DetailsUiState
+): List<DetailsSection> = buildList {
+    if (item.mediaType == MediaType.SERIES && item.seasons.isNotEmpty()) add(DetailsSection.EPISODES)
+    if (item.mediaVersions.size > 1) add(DetailsSection.VERSIONS)
+    if (item.extras.isNotEmpty()) add(DetailsSection.EXTRAS)
+    if (item.relatedVideos.isNotEmpty()) add(DetailsSection.TRAILERS)
+    if (item.cast.isNotEmpty()) add(DetailsSection.CAST)
+    if ((state.collectionSaga?.items?.size ?: 0) > 1) add(DetailsSection.COLLECTION)
+    if (state.recommendations.isNotEmpty()) add(DetailsSection.MORE_LIKE_THIS)
+}
 
-    if (state.showMediaInfoDialog && state.item != null) {
-        MediaInfoDialog(
-            item = state.item!!,
-            onDismiss = extraActions.onDismissMediaInfo
-        )
-    }
-
-    if (state.showTrackPickerDialog && state.item != null) {
-        val currentItem = state.item!!
-        TrackPickerDialog(
-            title = currentItem.title,
-            audioTracks = currentItem.availableAudioTracks,
-            subtitleTracks = currentItem.availableSubtitleTracks,
-            onPlayWithSelection = { audioIdx, subIdx ->
-                extraActions.onDismissTrackPicker()
-                val sourceId = if (currentItem.mediaType == MediaType.SERIES) null else state.selectedMediaSourceId
-                val versionItemId = sourceId?.let { id ->
-                    currentItem.mediaVersions.firstOrNull { it.id == id }?.itemId
-                }
-                // The listed streams are the first version's: their indexes only apply to it.
-                val tracksMatchVersion = sourceId == null || sourceId == currentItem.mediaVersions.firstOrNull()?.id
-                (versionItemId ?: currentItem.jellyfinId)?.let { id ->
-                    extraActions.onPlayWithOptions(
-                        id,
-                        sourceId,
-                        false,
-                        audioIdx.takeIf { tracksMatchVersion },
-                        subIdx.takeIf { tracksMatchVersion }
-                    )
-                }
-            },
-            onDismiss = extraActions.onDismissTrackPicker
-        )
-    }
-
-    if (state.showDeleteConfirmDialog && state.item != null && state.item!!.canDelete) {
-        DeleteConfirmDialog(
-            title = state.item!!.title,
-            onConfirmDelete = extraActions.onConfirmDelete,
-            onDismiss = extraActions.onDismissDeleteConfirm
-        )
-    }
-
-    state.episodeMenuTarget?.let { ep ->
-        EpisodeActionDialog(
-            episode = ep,
+@Composable
+private fun rememberHeaderActionCallbacks(
+    item: UnifiedMediaItem,
+    episodes: List<EpisodeSummary>,
+    selectedSourceId: String?,
+    focusMemory: DetailsFocusMemory,
+    callbacks: DetailsLoadedCallbacks
+): DetailsHeaderActionCallbacks {
+    val strings = AppStrings.current
+    return remember(item, episodes, selectedSourceId, focusMemory, strings, callbacks) {
+        val resolvePlayTarget: () -> Pair<String, String?>? = {
+            val playableId = if (item.mediaType == MediaType.SERIES) {
+                item.jellyfinId ?: episodes.firstOrNull { it.isAvailableInJellyfin }?.id
+            } else {
+                item.jellyfinId
+            }
+            val sourceId = if (item.mediaType == MediaType.SERIES) null else selectedSourceId
+            val versionItemId = sourceId?.let { id ->
+                item.mediaVersions.firstOrNull { it.id == id }?.itemId
+            }
+            (versionItemId ?: playableId)?.let { id -> id to sourceId }
+        }
+        DetailsHeaderActionCallbacks(
             onPlay = {
-                extraActions.onDismissEpisodeMenu()
-                onPlayItem(ep.id, null)
+                focusMemory.lastPlayedEpisodeId = null
+                resolvePlayTarget()?.let { (id, src) -> callbacks.onPlayItem(id, src) }
+            },
+            onShuffleSeries = {
+                focusMemory.lastPlayedEpisodeId = null
+                callbacks.extraActions.onShuffleSeries()
             },
             onPlayFromBeginning = {
-                extraActions.onDismissEpisodeMenu()
-                extraActions.onPlayWithOptions(ep.id, null, true, null, null)
+                focusMemory.lastPlayedEpisodeId = null
+                resolvePlayTarget()?.let { (id, src) ->
+                    callbacks.extraActions.onPlayWithOptions(id, src, true, null, null)
+                }
             },
-            onToggleWatched = { extraActions.onToggleEpisodeWatched(ep) },
-            onDismiss = extraActions.onDismissEpisodeMenu
+            onRequestClick = callbacks.onOpenRequestModal,
+            onWatchTrailer = {
+                callbacks.onPlayTrailer(
+                    "${item.title} • ${strings.actionTrailer}",
+                    item.youtubeTrailerKey,
+                    item.localTrailerItemId
+                )
+            },
+            onToggleMyList = callbacks.onToggleMyList,
+            onToggleReminder = callbacks.onToggleReminder,
+            onToggleWatched = callbacks.onToggleWatched,
+            onOpenExternalPlayer = callbacks.onOpenExternalPlayer,
+            onOpenReportIssue = callbacks.onOpenReportIssue,
+            onRemoveFromContinueWatching = callbacks.onRemoveFromContinueWatching,
+            onCancelRequest = callbacks.onCancelRequest,
+            onOpenPlaylistDialog = callbacks.extraActions.onOpenPlaylistDialog,
+            onOpenMediaInfo = callbacks.extraActions.onOpenMediaInfo,
+            onOpenTrackPicker = {
+                // The picker lists the first version's streams; for another version
+                // its indexes would point into a different file, so play that
+                // version without the picker instead.
+                if (selectedSourceId == null || selectedSourceId == item.mediaVersions.firstOrNull()?.id) {
+                    callbacks.extraActions.onOpenTrackPicker()
+                } else {
+                    resolvePlayTarget()?.let { (id, src) -> callbacks.onPlayItem(id, src) }
+                }
+            },
+            onOpenDeleteConfirm = callbacks.extraActions.onOpenDeleteConfirm,
+            onOpenRateMenu = callbacks.extraActions.onOpenRateMenu,
+            onPlayIptv = callbacks.extraActions.onPlayIptv
         )
     }
 }
 
-/** Holds which header action button currently has focus; deliberately not snapshot state. */
-internal class ActionFocusTracker {
-    var focusedKey: String? = null
-}
-
-/** Initial-focus bookkeeping for one Details screen. */
-internal class DetailsFocusMemory {
-    /** State so the Back button becomes focusable once the primary action has focus. */
-    var initialFocusDone: Boolean by mutableStateOf(false)
-
-    /** The user pressed a D-pad direction since the screen opened (not snapshot state). */
-    var userMovedFocus: Boolean = false
-
-    /** Selected section tab; state so switching tabs recomposes the list. */
-    var section: DetailsSection? by mutableStateOf(null)
-
-    /** The episode last started from the list, so Back from the player lands on it. */
-    var lastPlayedEpisodeId: String? = null
-
-    /** Bumped to make the header put focus on its primary action again. */
-    var refocusHeaderRequests: Int by mutableStateOf(0)
-
-    companion object {
-        val Saver: androidx.compose.runtime.saveable.Saver<DetailsFocusMemory, Any> =
-            androidx.compose.runtime.saveable.listSaver(
-                save = { listOf(it.initialFocusDone, it.section?.name.orEmpty(), it.lastPlayedEpisodeId.orEmpty()) },
-                restore = { saved ->
-                    DetailsFocusMemory().apply {
-                        initialFocusDone = saved[0] as Boolean
-                        section = (saved[1] as String).takeIf { it.isNotEmpty() }
-                            ?.let { name -> DetailsSection.entries.firstOrNull { it.name == name } }
-                        lastPlayedEpisodeId = (saved[2] as String).takeIf { it.isNotEmpty() }
-                    }
-                }
+private fun androidx.compose.foundation.lazy.LazyListScope.detailsSelectedSectionContent(
+    selected: DetailsSection?,
+    episodesParams: DetailsEpisodesParams,
+    episodesCallbacks: DetailsEpisodesCallbacks,
+    callbacks: DetailsLoadedCallbacks
+) {
+    val state = episodesParams.state
+    val item = episodesParams.item
+    when (selected) {
+        null -> Unit
+        DetailsSection.VERSIONS -> item(key = "media_versions") {
+            MediaVersionsSection(
+                versions = item.mediaVersions,
+                selectedId = state.selectedMediaSourceId ?: item.mediaVersions.firstOrNull()?.id,
+                onSelectMediaSource = callbacks.onSelectMediaSource
             )
+        }
+        DetailsSection.EPISODES -> detailsEpisodesSection(
+            params = episodesParams,
+            callbacks = episodesCallbacks
+        )
+        DetailsSection.EXTRAS -> item(key = "extras_and_specials") {
+            ExtrasSection(
+                extras = item.extras,
+                fallbackBackdropUrl = item.backdropUrl ?: item.posterUrl,
+                onPlayItem = callbacks.onPlayItem
+            )
+        }
+        DetailsSection.TRAILERS -> item(key = "trailers_and_more") {
+            RelatedVideosSection(
+                videos = item.relatedVideos,
+                fallbackBackdropUrl = item.backdropUrl ?: item.posterUrl,
+                onPlayTrailer = callbacks.onPlayTrailer
+            )
+        }
+        DetailsSection.CAST -> item(key = "cast_section") {
+            CastSection(
+                cast = item.cast,
+                onSearchPerson = callbacks.extraActions.onSearchPerson
+            )
+        }
+        DetailsSection.COLLECTION -> state.collectionSaga?.let { saga ->
+            item(key = "collection_saga") {
+                DetailsCollectionSection(
+                    saga = saga,
+                    canRequest = state.isSeerrConfigured && state.canSubmitRequests,
+                    onOpenDetails = callbacks.onOpenDetails,
+                    onRequestCollectionItem = callbacks.onRequestCollectionItem,
+                    onRequestAllMissing = callbacks.onRequestAllMissingInCollection
+                )
+            }
+        }
+        DetailsSection.MORE_LIKE_THIS -> item(key = "more_like_this") {
+            DetailsMoreLikeThisSection(
+                recommendations = state.recommendations,
+                onOpenDetails = callbacks.onOpenDetails
+            )
+        }
     }
 }
 
-private val DPAD_DIRECTION_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
-
-internal enum class DetailsSection {
-    EPISODES, VERSIONS, EXTRAS, TRAILERS, CAST, COLLECTION, MORE_LIKE_THIS
-}
-
-internal fun DetailsSection.label(s: UiStrings): String = when (this) {
-    DetailsSection.EPISODES -> s.detailsTabEpisodes
-    DetailsSection.VERSIONS -> s.labelVersions
-    DetailsSection.EXTRAS -> s.labelExtras
-    DetailsSection.TRAILERS -> s.detailsTrailersMore
-    DetailsSection.CAST -> s.detailsCast
-    DetailsSection.COLLECTION -> s.detailsTabCollection
-    DetailsSection.MORE_LIKE_THIS -> s.detailsMoreLikeThis
-}
-
-/**
- * Tabs for the sections under the header. A tab is chosen as soon as it is focused, so moving
- * along the tabs previews each section and Down goes straight into it.
- */
 @Composable
-private fun DetailsSectionTabs(
-    sections: List<DetailsSection>,
-    selected: DetailsSection?,
-    onSelect: (DetailsSection) -> Unit
+private fun ReturnEpisodeFocusEffect(
+    focusMemory: DetailsFocusMemory,
+    listState: LazyListState,
+    returnEpisodeFocusRequester: FocusRequester
+) {
+    // Back from the player: land on the episode that was playing. If it can't take
+    // focus (list changed, episodes still loading), go to the top so the header's
+    // initial-focus effect puts the remote on Play instead of on nothing.
+    LaunchedEffect(Unit) {
+        if (!focusMemory.initialFocusDone || focusMemory.lastPlayedEpisodeId == null) return@LaunchedEffect
+        repeat(RETURN_EPISODE_FOCUS_ATTEMPTS) {
+            delay(EXTENDED_FOCUS_SETTLE_MS)
+            if (runCatching { returnEpisodeFocusRequester.requestFocus() }.getOrDefault(false)) {
+                // Kept: coming back again (from a cast member, a related title) lands
+                // here too. Playing from the header clears it.
+                return@LaunchedEffect
+            }
+        }
+        focusMemory.lastPlayedEpisodeId = null
+        focusMemory.initialFocusDone = false
+        runCatching { listState.scrollToItem(0) }
+        focusMemory.refocusHeaderRequests++
+    }
+}
+
+@Composable
+private fun DetailsErrorState(
+    errorMessage: String?,
+    isBlockedByParentalControls: Boolean,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = SeerflixTokens.colors
     val strings = AppStrings.current
-    if (sections.size == 1) {
-        // A single section needs no tabs: just its heading.
-        Text(
-            text = sections.first().label(strings),
-            color = colors.white,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 48.dp, end = 48.dp, top = 14.dp)
-        )
-        return
+    val errorBackFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(FOCUS_SETTLE_MS)
+        runCatching { errorBackFocusRequester.requestFocus() }
     }
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 8.dp)
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        items(sections, key = { it.name }) { section ->
-            var focused by remember { mutableStateOf(false) }
-            val isSelected = section == selected
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (focused) colors.white else Color.Transparent)
-                    .onFocusChanged {
-                        focused = it.isFocused
-                        if (it.isFocused) onSelect(section)
-                    }
-                    .clickable { onSelect(section) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = section.label(strings),
-                    color = when {
-                        focused -> colors.deepBlack
-                        isSelected -> colors.white
-                        else -> colors.textSecondary
-                    },
-                    fontSize = 16.sp,
-                    fontWeight = if (isSelected || focused) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .width(24.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (isSelected && !focused) colors.accent else Color.Transparent)
+        Text(errorMessage ?: strings.detailsTitleNotFound, color = colors.accent, fontSize = 16.sp)
+        Spacer(Modifier.height(16.dp))
+        // A transient network error used to dead-end here with only "Go Back".
+        // (Parental-control blocks get only "Go Back"; retrying can't help.)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!isBlockedByParentalControls) {
+                HeroPillButton(
+                    text = strings.commonRetry,
+                    icon = Icons.Filled.Refresh,
+                    isPrimary = true,
+                    onClick = onRetry,
+                    modifier = Modifier.focusRequester(errorBackFocusRequester)
                 )
             }
+            HeroPillButton(
+                text = strings.commonGoBack,
+                icon = if (isBlockedByParentalControls) {
+                    Icons.Filled.Lock
+                } else {
+                    Icons.AutoMirrored.Filled.ArrowBack
+                },
+                isPrimary = isBlockedByParentalControls,
+                onClick = onBack,
+                modifier = if (isBlockedByParentalControls) {
+                    Modifier.focusRequester(errorBackFocusRequester)
+                } else {
+                    Modifier
+                }
+            )
         }
     }
 }

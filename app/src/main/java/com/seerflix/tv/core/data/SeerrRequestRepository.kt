@@ -30,16 +30,25 @@ internal class SeerrRequestRepository(
     private fun formatHttpError(err: Throwable, fallback: String): String =
         UnifiedCatalogRepository.formatHttpError(err, fallback, strings)
 
-    private var cachedHas4kMovie: Boolean? = null
-    private var cachedHas4kTv: Boolean? = null
-    private var last4kCheckTimestampMs: Long = 0L
+    private data class CapabilityCacheEntry(
+        val has4k: Boolean,
+        val checkedAtMs: Long,
+        val serverKey: String
+    )
+
+    @Volatile private var cachedMovie4k: CapabilityCacheEntry? = null
+
+    @Volatile private var cachedTv4k: CapabilityCacheEntry? = null
+
+    private fun seerrServerKey(): String = "${prefs.cachedSeerrLocalUrl}|${prefs.cachedSeerrUrl}"
 
     suspend fun has4kServerConfigured(mediaType: MediaType): Boolean = runCatchingCancellable {
         if (!isSeerrEnabled) return@runCatchingCancellable false
         val now = System.currentTimeMillis()
-        if (now - last4kCheckTimestampMs < 300_000L) {
-            val cached = if (mediaType == MediaType.MOVIE) cachedHas4kMovie else cachedHas4kTv
-            if (cached != null) return@runCatchingCancellable cached
+        val serverKey = seerrServerKey()
+        val cached = if (mediaType == MediaType.MOVIE) cachedMovie4k else cachedTv4k
+        if (cached != null && cached.serverKey == serverKey && now - cached.checkedAtMs < CAPABILITY_CACHE_TTL_MS) {
+            return@runCatchingCancellable cached.has4k
         }
         val servers = if (mediaType == MediaType.MOVIE) {
             seerrApi.getRadarrServers()
@@ -47,12 +56,12 @@ internal class SeerrRequestRepository(
             seerrApi.getSonarrServers()
         }
         val has4k = servers.any { it.is4k }
+        val entry = CapabilityCacheEntry(has4k = has4k, checkedAtMs = now, serverKey = serverKey)
         if (mediaType == MediaType.MOVIE) {
-            cachedHas4kMovie = has4k
+            cachedMovie4k = entry
         } else {
-            cachedHas4kTv = has4k
+            cachedTv4k = entry
         }
-        last4kCheckTimestampMs = now
         has4k
     }.getOrDefault(false)
 
@@ -392,6 +401,7 @@ internal class SeerrRequestRepository(
     ): Result<List<SeerrIssueSummary>> = runCatchingCancellable {
         if (!isSeerrEnabled) return@runCatchingCancellable emptyList()
         val page = seerrApi.getIssues(take = take, skip = skip, filter = "all", sort = "added")
+        val today = LocalDate.now()
         val detailPermits = kotlinx.coroutines.sync.Semaphore(8)
         coroutineScope {
             page.results.map { issue ->
@@ -415,28 +425,12 @@ internal class SeerrRequestRepository(
                         backdropPath = cached.backdropPath
                     } else if (tmdbId > 0) {
                         detailPermits.withPermit {
-                            if (type == MediaType.MOVIE) {
-                                runCatchingCancellable {
-                                    seerrApi.getMovieDetails(
-                                        tmdbId,
-                                        language = metaLang
-                                    )
-                                }.getOrNull()?.let { m ->
-                                    title = m.title
-                                    posterPath = m.posterPath
-                                    backdropPath = m.backdropPath
-                                }
-                            } else {
-                                runCatchingCancellable {
-                                    seerrApi.getTvDetails(
-                                        tmdbId,
-                                        language = metaLang
-                                    )
-                                }.getOrNull()?.let { tv ->
-                                    title = tv.name
-                                    posterPath = tv.posterPath
-                                    backdropPath = tv.backdropPath
-                                }
+                            val fetched = fetchTitleInfoForIssue(type, tmdbId, today)
+                            if (fetched != null) {
+                                title = fetched.title
+                                posterPath = fetched.posterPath
+                                backdropPath = fetched.backdropPath
+                                putRequestTitleCache(cacheKey, fetched)
                             }
                         }
                     }
@@ -463,6 +457,39 @@ internal class SeerrRequestRepository(
         }
     }.recoverCatching { throw IllegalStateException(formatHttpError(it, strings.requestsLoadFailed), it) }
 
+    private suspend fun fetchTitleInfoForIssue(
+        type: MediaType,
+        tmdbId: Int,
+        today: LocalDate
+    ): RequestTitleInfo? = if (type == MediaType.MOVIE) {
+        runCatchingCancellable { seerrApi.getMovieDetails(tmdbId, language = metaLang) }.getOrNull()?.let { m ->
+            val isUnreleased = UpcomingDateFormatter.isFutureDate(m.releaseDate, today)
+            RequestTitleInfo(
+                title = m.title,
+                posterPath = m.posterPath,
+                backdropPath = m.backdropPath,
+                releaseDate = m.releaseDate?.takeIf { it.isNotBlank() },
+                homeReleaseDate = MovieReleaseClassifier.homeReleaseDate(m)?.date?.toString(),
+                isUnreleased = isUnreleased,
+                isTheatricalOnly = !isUnreleased && !MovieReleaseClassifier.isAvailableAtHome(m, today),
+                atMs = System.currentTimeMillis()
+            )
+        }
+    } else {
+        runCatchingCancellable { seerrApi.getTvDetails(tmdbId, language = metaLang) }.getOrNull()?.let { tv ->
+            RequestTitleInfo(
+                title = tv.name,
+                posterPath = tv.posterPath,
+                backdropPath = tv.backdropPath,
+                releaseDate = tv.firstAirDate?.takeIf { it.isNotBlank() },
+                homeReleaseDate = null,
+                isUnreleased = UpcomingDateFormatter.isFutureDate(tv.firstAirDate, today),
+                isTheatricalOnly = false,
+                atMs = System.currentTimeMillis()
+            )
+        }
+    }
+
     suspend fun resolveSeerrIssue(issueId: Int): Result<Unit> = runCatchingCancellable {
         check(isSeerrEnabled) { "Seerr is not configured" }
         seerrApi.resolveIssue(issueId)
@@ -476,6 +503,7 @@ internal class SeerrRequestRepository(
     }.recoverCatching { throw IllegalStateException(formatHttpError(it, "Reopen issue failed"), it) }
 
     private companion object {
+        private const val CAPABILITY_CACHE_TTL_MS = 300_000L
         private const val REQUEST_TITLE_TTL_MS = 6L * 60 * 60 * 1000
     }
 }

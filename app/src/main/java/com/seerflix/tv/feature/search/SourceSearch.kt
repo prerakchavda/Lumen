@@ -1,7 +1,6 @@
 package com.seerflix.tv.feature.search
 
 import com.seerflix.tv.core.data.AuthRepository
-import com.seerflix.tv.core.data.UnifiedCatalogRepository
 import com.seerflix.tv.core.iptv.IptvRepository
 import com.seerflix.tv.core.iptv.IptvSection
 import com.seerflix.tv.core.iptv.SOURCE_HIT_LIMIT
@@ -52,10 +51,11 @@ internal data class SourcePolicy(val revision: Int, val hideAdult: Boolean, val 
 internal class SourceSearch(
     private val scope: CoroutineScope,
     private val auth: AuthRepository,
-    private val catalog: UnifiedCatalogRepository,
+    private val loadGuide: suspend (String) -> List<LiveTvChannel>,
     private val iptv: IptvRepository,
     private val state: MutableStateFlow<SearchUiState>
 ) {
+    private val guideLock = Any()
     private var sourceJob: Job? = null
     private var guide: Deferred<List<LiveTvChannel>>? = null
     private var guideUser: String? = null
@@ -81,26 +81,49 @@ internal class SourceSearch(
     fun clear(resetGuide: Boolean = false) {
         input = null
         sourceJob?.cancel()
+        sourceJob = null
         state.update { it.copy(sources = emptyMap()) }
         if (resetGuide) {
-            guide?.cancel()
-            guide = null
-            guideUser = null
+            synchronized(guideLock) {
+                guide?.cancel()
+                guide = null
+                guideUser = null
+                guideTime = 0L
+            }
         }
     }
 
-    private fun guideFor(user: String): Deferred<List<LiveTvChannel>> {
+    private fun clearFailedGuide(failed: Deferred<List<LiveTvChannel>>) {
+        synchronized(guideLock) {
+            if (guide === failed) {
+                guide = null
+                guideUser = null
+                guideTime = 0L
+            }
+        }
+    }
+
+    private fun guideFor(user: String): Deferred<List<LiveTvChannel>> = synchronized(guideLock) {
         val now = System.currentTimeMillis()
         val cached = guide
-        if (cached != null && guideUser == user && now - guideTime in 0L until GUIDE_LIFETIME_MS) return cached
+        val isFresh = cached != null && !cached.isCancelled && guideUser == user
+        if (isFresh && now - guideTime in 0L until GUIDE_LIFETIME_MS) {
+            return@synchronized cached
+        }
         cached?.cancel()
         guideUser = user
         guideTime = now
-        return scope.async(Dispatchers.IO) { catalog.loadLiveTvChannelsAndPrograms(user) }.also { guide = it }
+        val fresh = scope.async(Dispatchers.IO) { loadGuide(user) }
+        guide = fresh
+        fresh.invokeOnCompletion { cause ->
+            if (cause != null) clearFailedGuide(fresh)
+        }
+        fresh
     }
 
     fun search(value: String) {
         input = value
+        sourceJob?.cancel()
         sourceJob = scope.launch {
             delay(SOURCES_PAUSE_MS)
             val profile = auth.activeProfileFlow.first() ?: return@launch

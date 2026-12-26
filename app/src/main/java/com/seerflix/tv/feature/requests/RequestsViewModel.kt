@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +25,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
+
+private const val AUTO_REFRESH_INTERVAL_MS = 15_000L
+private const val SEERR_STATUS_APPROVED = 2
+private const val SEERR_STATUS_DECLINED = 3
 
 enum class RequestFilter(val label: String) {
     ALL("All"),
@@ -51,7 +57,8 @@ data class RequestsUiState(
     val actionMessage: String? = null,
     val actionIsError: Boolean = false,
     val isLoading: Boolean = true,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val issuesErrorMessage: String? = null
 ) {
     // Memoized once per immutable state snapshot so Compose recompositions don't re-filter.
     private val downloadingRequests: List<MediaRequestSummary> =
@@ -103,10 +110,12 @@ class RequestsViewModel @Inject constructor(
     private val strings: UiStrings
         get() = stringsForLanguage(sessionPreferences.cachedUiLanguage)
 
+    private val jobLock = Any()
     private var refreshJob: Job? = null
     private var loadMoreJob: Job? = null
-    private var hasBeenVisible = false
-    private var loadedRawCount = 0
+
+    @Volatile private var hasBeenVisible = false
+    private val loadedRawCount = AtomicInteger(0)
 
     init {
         refresh()
@@ -124,7 +133,7 @@ class RequestsViewModel @Inject constructor(
         }
         hasBeenVisible = true
         while (true) {
-            delay(15_000L)
+            delay(AUTO_REFRESH_INTERVAL_MS)
             refresh(silent = true)
         }
     }
@@ -138,133 +147,98 @@ class RequestsViewModel @Inject constructor(
      * (cancelling a user-triggered load would otherwise leave the spinner up).
      */
     fun refresh(silent: Boolean = false, force: Boolean = !silent) {
-        if (!force && refreshJob?.isActive == true) return
-        refreshJob?.cancel()
-        refreshJob = viewModelScope.launch(Dispatchers.IO) {
-            val profile = authRepository.activeProfileFlow.first()
-            val kidsMode = profile?.kidsMode == true
-            // Approve/Decline are admin actions; never expose them on a kids profile even if the
-            // underlying Jellyfin account is an admin.
-            val isAdmin = profile?.isAdmin == true && !kidsMode
-            val kidsLocked = profile != null && !profile.canSubmitRequests
-            val seerrConfigured = sessionPreferences.isSeerrConfigured
-            val profileName = profile?.name.orEmpty()
-            if (!seerrConfigured || kidsLocked) {
-                _uiState.update {
-                    it.copy(
-                        isAdmin = isAdmin,
-                        currentProfileName = profileName,
-                        isSeerrConfigured = seerrConfigured,
-                        isKidsLocked = kidsLocked,
-                        allRequests = emptyList(),
-                        issues = emptyList(),
-                        hasMoreRequests = false,
-                        isLoading = false,
-                        errorMessage = null
-                    )
-                }
-                return@launch
+        synchronized(jobLock) {
+            if (!force && refreshJob?.isActive == true) return
+            refreshJob?.cancel()
+            loadMoreJob?.cancel()
+            loadMoreJob = null
+            refreshJob = viewModelScope.launch(Dispatchers.IO) {
+                executeRefresh(silent)
             }
-            if (!silent) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = true,
-                        errorMessage = null,
-                        isAdmin = isAdmin,
-                        currentProfileName = profileName,
-                        isSeerrConfigured = true,
-                        isKidsLocked = false
-                    )
-                }
+        }
+    }
+
+    private suspend fun executeRefresh(silent: Boolean) {
+        val profile = authRepository.activeProfileFlow.first()
+        val access = resolveRefreshAccess(profile, sessionPreferences.isSeerrConfigured)
+        if (!access.seerrConfigured || access.kidsLocked) {
+            loadedRawCount.set(0)
+            _uiState.update { it.toDisabledRequestsState(access) }
+            return
+        }
+        _uiState.update { it.toRefreshingRequestsState(silent, access) }
+        val pageTake = loadedRawCount.get().coerceAtLeast(PAGE_SIZE)
+        val (requestsResult, issuesResult) = coroutineScope {
+            val reqDef = async { catalogRepository.loadRequestsHub(take = pageTake, skip = 0) }
+            val issDef = async { catalogRepository.loadSeerrIssues(take = PAGE_SIZE, skip = 0) }
+            reqDef.await() to issDef.await()
+        }
+        // loadRequestsHub() wraps everything (CancellationException included) in a Result, so
+        // bail out here rather than writing a superseded or cancelled result into the state.
+        currentCoroutineContext().ensureActive()
+        requestsResult
+            .onSuccess { list ->
+                loadedRawCount.set(list.size)
+                val batch = RequestsLoadBatch(list, issuesResult, pageTake, silent)
+                _uiState.update { cur -> cur.applyLoadedRequests(batch, access, strings) }
             }
-            val pageTake = loadedRawCount.coerceAtLeast(PAGE_SIZE)
-            val (requestsResult, issuesResult) = coroutineScope {
-                val reqDef = async { catalogRepository.loadRequestsHub(take = pageTake, skip = 0) }
-                val issDef = async { catalogRepository.loadSeerrIssues(take = PAGE_SIZE, skip = 0) }
-                reqDef.await() to issDef.await()
-            }
-            // loadRequestsHub() wraps everything (CancellationException included) in a Result, so
-            // bail out here rather than writing a superseded or cancelled result into the state.
-            ensureActive()
-            requestsResult
-                .onSuccess { list ->
-                    loadedRawCount = list.size
-                    val visible = if (profile?.isRestricted == true) {
-                        list.filter { req -> req.requestedByJellyfinUsername.equals(profile.name, ignoreCase = true) }
-                    } else {
-                        list
-                    }
-                    val issues = issuesResult.getOrElse { _uiState.value.issues }.let { raw ->
-                        if (profile?.isRestricted == true) {
-                            raw.filter { it.reportedByJellyfinUsername.equals(profile.name, ignoreCase = true) }
-                        } else {
-                            raw
-                        }
-                    }
+            .onFailure { err ->
+                // Background polls stay quiet, unless they replaced a load that was showing the
+                // spinner (otherwise it would spin forever).
+                if (!silent || _uiState.value.isLoading) {
                     _uiState.update {
                         it.copy(
-                            allRequests = visible.distinctBy { req -> req.requestId },
-                            issues = issues.distinctBy { iss -> iss.issueId },
-                            isAdmin = isAdmin,
-                            currentProfileName = profileName,
-                            isSeerrConfigured = true,
-                            isKidsLocked = false,
-                            hasMoreRequests = list.size >= pageTake,
                             isLoading = false,
-                            errorMessage = null
+                            isLoadingMore = false,
+                            errorMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsLoadFailed)
                         )
                     }
                 }
-                .onFailure { err ->
-                    // Background polls stay quiet, unless they replaced a load that was showing the
-                    // spinner (otherwise it would spin forever).
-                    if (!silent || _uiState.value.isLoading) {
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                errorMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsLoadFailed)
-                            )
-                        }
-                    }
-                }
-        }
+            }
     }
 
     fun loadMoreRequests() {
         val state = _uiState.value
         if (state.isLoading || state.isLoadingMore || !state.hasMoreRequests) return
-        if (loadMoreJob?.isActive == true) return
-        _uiState.update { it.copy(isLoadingMore = true) }
-        loadMoreJob = viewModelScope.launch(Dispatchers.IO) {
-            val profile = authRepository.activeProfileFlow.first()
-            val skip = loadedRawCount
-            val result = catalogRepository.loadRequestsHub(take = PAGE_SIZE, skip = skip)
-            ensureActive()
-            result
-                .onSuccess { more ->
-                    loadedRawCount = skip + more.size
-                    val visibleMore = if (profile?.isRestricted == true) {
-                        more.filter { req -> req.requestedByJellyfinUsername.equals(profile.name, ignoreCase = true) }
-                    } else {
-                        more
+        synchronized(jobLock) {
+            if (loadMoreJob?.isActive == true || refreshJob?.isActive == true) return
+            _uiState.update { it.copy(isLoadingMore = true) }
+            loadMoreJob = viewModelScope.launch(Dispatchers.IO) {
+                val profile = authRepository.activeProfileFlow.first()
+                val skip = loadedRawCount.get()
+                val result = catalogRepository.loadRequestsHub(take = PAGE_SIZE, skip = skip)
+                ensureActive()
+                result
+                    .onSuccess { more ->
+                        loadedRawCount.set(skip + more.size)
+                        val visibleMore = if (profile?.isRestricted == true) {
+                            more.filter { req ->
+                                req.requestedByJellyfinUsername.equals(profile.name, ignoreCase = true)
+                            }
+                        } else {
+                            more
+                        }
+                        _uiState.update { cur ->
+                            cur.copy(
+                                allRequests = (cur.allRequests + visibleMore).distinctBy { it.requestId },
+                                hasMoreRequests = more.size >= PAGE_SIZE,
+                                isLoadingMore = false
+                            )
+                        }
                     }
-                    _uiState.update { cur ->
-                        cur.copy(
-                            allRequests = (cur.allRequests + visibleMore).distinctBy { it.requestId },
-                            hasMoreRequests = more.size >= PAGE_SIZE,
-                            isLoadingMore = false
-                        )
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                isLoadingMore = false,
+                                actionMessage = UnifiedCatalogRepository.formatHttpError(
+                                    err,
+                                    strings.requestsLoadFailed
+                                ),
+                                actionIsError = true
+                            )
+                        }
                     }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoadingMore = false,
-                            actionMessage = UnifiedCatalogRepository.formatHttpError(err, strings.requestsLoadFailed),
-                            actionIsError = true
-                        )
-                    }
-                }
+            }
         }
     }
 
@@ -286,13 +260,12 @@ class RequestsViewModel @Inject constructor(
                     refresh(silent = true, force = true)
                 }
                 .onFailure { err ->
+                    val s = strings
+                    val reason = UnifiedCatalogRepository.formatHttpError(err, s.commonUnknownError)
                     _uiState.update {
                         it.copy(
                             busyRequestId = null,
-                            actionMessage = UnifiedCatalogRepository.formatHttpError(
-                                err,
-                                strings.requestsDeclineFailed
-                            ),
+                            actionMessage = s.detailsCancelFailed.format(reason),
                             actionIsError = true
                         )
                     }
@@ -316,7 +289,7 @@ class RequestsViewModel @Inject constructor(
                             busyRequestId = null,
                             actionMessage = strings.requestsApproved.format(title),
                             actionIsError = false,
-                            allRequests = it.allRequests.withRequestStatus(requestId, 2)
+                            allRequests = it.allRequests.withRequestStatus(requestId, SEERR_STATUS_APPROVED)
                         )
                     }
                     refresh(silent = true, force = true)
@@ -351,7 +324,7 @@ class RequestsViewModel @Inject constructor(
                             busyRequestId = null,
                             actionMessage = strings.requestsDeclined.format(title),
                             actionIsError = false,
-                            allRequests = it.allRequests.withRequestStatus(requestId, 3)
+                            allRequests = it.allRequests.withRequestStatus(requestId, SEERR_STATUS_DECLINED)
                         )
                     }
                     refresh(silent = true, force = true)
@@ -429,10 +402,110 @@ class RequestsViewModel @Inject constructor(
         }
     }
 
-    private fun List<MediaRequestSummary>.withRequestStatus(requestId: Int, status: Int) =
-        map { if (it.requestId == requestId) it.copy(requestStatus = status) else it }
-
     companion object {
         const val PAGE_SIZE = 50
     }
 }
+
+private data class RequestsRefreshAccess(
+    val isAdmin: Boolean,
+    val kidsLocked: Boolean,
+    val seerrConfigured: Boolean,
+    val profileName: String,
+    val isRestricted: Boolean
+)
+
+private fun resolveRefreshAccess(
+    profile: com.seerflix.tv.core.model.UserProfile?,
+    seerrConfigured: Boolean
+): RequestsRefreshAccess {
+    val kidsMode = profile?.kidsMode == true
+    return RequestsRefreshAccess(
+        isAdmin = profile?.isAdmin == true && !kidsMode,
+        kidsLocked = profile != null && !profile.canSubmitRequests,
+        seerrConfigured = seerrConfigured,
+        profileName = profile?.name.orEmpty(),
+        isRestricted = profile?.isRestricted == true
+    )
+}
+
+private fun RequestsUiState.toDisabledRequestsState(access: RequestsRefreshAccess): RequestsUiState = copy(
+    isAdmin = access.isAdmin,
+    currentProfileName = access.profileName,
+    isSeerrConfigured = access.seerrConfigured,
+    isKidsLocked = access.kidsLocked,
+    allRequests = emptyList(),
+    issues = emptyList(),
+    hasMoreRequests = false,
+    isLoadingMore = false,
+    isLoading = false,
+    errorMessage = null,
+    issuesErrorMessage = null
+)
+
+private fun RequestsUiState.toRefreshingRequestsState(
+    silent: Boolean,
+    access: RequestsRefreshAccess
+): RequestsUiState = if (!silent) {
+    copy(
+        isLoading = true,
+        isLoadingMore = false,
+        errorMessage = null,
+        issuesErrorMessage = null,
+        isAdmin = access.isAdmin,
+        currentProfileName = access.profileName,
+        isSeerrConfigured = true,
+        isKidsLocked = false
+    )
+} else {
+    copy(isLoadingMore = false)
+}
+
+private data class RequestsLoadBatch(
+    val list: List<MediaRequestSummary>,
+    val issuesResult: Result<List<SeerrIssueSummary>>,
+    val pageTake: Int,
+    val silent: Boolean
+)
+
+private fun RequestsUiState.applyLoadedRequests(
+    batch: RequestsLoadBatch,
+    access: RequestsRefreshAccess,
+    strings: UiStrings
+): RequestsUiState {
+    val visible = if (access.isRestricted) {
+        batch.list.filter { req -> req.requestedByJellyfinUsername.equals(access.profileName, ignoreCase = true) }
+    } else {
+        batch.list
+    }
+    val issuesError = batch.issuesResult.exceptionOrNull()?.let { err ->
+        val shouldSurface = !batch.silent || isLoading || filter == RequestFilter.ISSUES
+        if (shouldSurface) {
+            UnifiedCatalogRepository.formatHttpError(err, strings.requestsLoadFailed)
+        } else {
+            issuesErrorMessage
+        }
+    }
+    val rawIssues = batch.issuesResult.getOrElse { issues }
+    val visibleIssues = if (access.isRestricted) {
+        rawIssues.filter { it.reportedByJellyfinUsername.equals(access.profileName, ignoreCase = true) }
+    } else {
+        rawIssues
+    }
+    return copy(
+        allRequests = visible.distinctBy { req -> req.requestId },
+        issues = visibleIssues.distinctBy { iss -> iss.issueId },
+        isAdmin = access.isAdmin,
+        currentProfileName = access.profileName,
+        isSeerrConfigured = true,
+        isKidsLocked = false,
+        hasMoreRequests = batch.list.size >= batch.pageTake,
+        isLoadingMore = false,
+        isLoading = false,
+        errorMessage = null,
+        issuesErrorMessage = issuesError
+    )
+}
+
+private fun List<MediaRequestSummary>.withRequestStatus(requestId: Int, status: Int) =
+    map { if (it.requestId == requestId) it.copy(requestStatus = status) else it }

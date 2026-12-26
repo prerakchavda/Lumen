@@ -98,7 +98,7 @@ internal class CatalogSearchRepository(
                 .distinctBy { it.name.trim().lowercase() }
                 .map { dto ->
                     PersonSearchResult(
-                        id = dto.id.hashCode().let { if (it == 0) 1 else kotlin.math.abs(it) },
+                        id = syntheticJellyfinPersonId(dto.id),
                         name = dto.name.ifBlank { "Person" },
                         department = dto.type.takeIf { it.isNotBlank() && !it.equals("Person", ignoreCase = true) },
                         imageUrl = itemMapper.jellyfinPrimaryUrl(base, dto, maxWidth = 240),
@@ -163,9 +163,9 @@ internal class CatalogSearchRepository(
         val resolvedJfPersonId = jellyfinPersonId?.takeIf { it.isNotBlank() }
             ?: personName?.takeIf { it.isNotBlank() }?.let { name ->
                 runCatchingCancellable {
-                    jellyfinApi.getPersons(searchTerm = name, limit = 5).items
-                        .firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
-                        ?: jellyfinApi.getPersons(searchTerm = name, limit = 1).items.firstOrNull()?.id
+                    val candidates = jellyfinApi.getPersons(searchTerm = name, limit = 5).items
+                    candidates.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
+                        ?: candidates.firstOrNull()?.id
                 }.getOrNull()
             }
             ?: return@coroutineScope emptyList()
@@ -204,5 +204,16 @@ internal class CatalogSearchRepository(
         )
         val mapped = mergedDtos.map { itemMapper.mapJellyfinItem(it) }.distinctBy { it.id }
         ContentRatingHelper.filterForProfile(mapped, activeProfile)
+    }
+
+    internal companion object {
+        /**
+         * Deterministic negative non-zero ID for Jellyfin-only persons so they never collide with
+         * positive TMDB person IDs and never overflow `abs(Int.MIN_VALUE)`.
+         */
+        fun syntheticJellyfinPersonId(jellyfinId: String): Int {
+            val positive = (jellyfinId.hashCode() and Int.MAX_VALUE).let { if (it == 0) 1 else it }
+            return -positive
+        }
     }
 }

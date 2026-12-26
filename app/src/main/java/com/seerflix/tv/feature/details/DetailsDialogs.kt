@@ -3,6 +3,7 @@ package com.seerflix.tv.feature.details
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Visibility
@@ -43,14 +43,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.window.DialogProperties
 import com.seerflix.tv.core.i18n.AppStrings
 import com.seerflix.tv.core.model.EpisodeSummary
 import com.seerflix.tv.core.model.PlaylistSummary
@@ -59,6 +57,7 @@ import com.seerflix.tv.core.model.UnifiedMediaItem
 import com.seerflix.tv.feature.player.PlayerTrackSelection
 import com.seerflix.tv.ui.components.HeroPillButton
 import com.seerflix.tv.ui.theme.SeerflixTokens
+import com.seerflix.tv.ui.theme.focusRing
 import kotlinx.coroutines.delay
 
 @Composable
@@ -184,7 +183,10 @@ internal fun MediaInfoDialog(
     val strings = AppStrings.current
     val shape = RoundedCornerShape(spec.dialogCornerRadiusDp.dp)
     val closeFocus = remember { FocusRequester() }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         LaunchedEffect(Unit) {
             delay(40L)
             runCatching { closeFocus.requestFocus() }
@@ -196,8 +198,7 @@ internal fun MediaInfoDialog(
                 .clip(shape)
                 .background(colors.dialogSurface)
                 .border(1.dp, colors.badgeBorder, shape)
-                .padding(24.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(strings.mediaInfoDialogTitle, color = colors.white, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -209,62 +210,35 @@ internal fun MediaInfoDialog(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(4.dp))
-            item.mediaFilePath?.takeIf { it.isNotBlank() }?.let { path ->
-                MediaInfoRow(strings.mediaInfoFile, path)
-            }
-            item.mediaContainer?.takeIf { it.isNotBlank() }?.let { container ->
-                MediaInfoRow(strings.mediaInfoContainer, container.uppercase())
-            }
-            item.mediaFileSizeBytes?.takeIf { it > 0L }?.let { bytes ->
-                val gb = bytes / (1024.0 * 1024.0 * 1024.0)
-                val formatted = if (gb >= 1.0) {
-                    String.format(java.util.Locale.US, "%.2f GB", gb)
-                } else {
-                    String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item.mediaFilePath?.takeIf { it.isNotBlank() }?.let { path ->
+                    MediaInfoRow(strings.mediaInfoFile, path)
                 }
-                MediaInfoRow(strings.mediaInfoSize, formatted)
-            }
-            item.mediaBitrate?.takeIf { it > 0L }?.let { bps ->
-                MediaInfoRow(
-                    strings.mediaInfoBitrate,
-                    String.format(java.util.Locale.US, "%.1f Mbps", bps / 1_000_000.0)
-                )
-            }
-            if (item.mediaStreamSpecs.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(strings.mediaInfoStreams, color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                item.mediaStreamSpecs.forEach { s ->
-                    val details = listOfNotNull(
-                        s.codec,
-                        s.resolution,
-                        s.hdrFormat,
-                        s.bitDepth?.let { "$it-bit" },
-                        s.channels?.let {
-                            when (it) {
-                                8 -> "7.1"
-                                6 -> "5.1"
-                                2 -> "2.0"
-                                else -> "${it}ch"
-                            }
-                        },
-                        s.language,
-                        s.bitrate?.takeIf { it > 0L }?.let {
-                            if (it >= 1_000_000L) {
-                                String.format(java.util.Locale.US, "%.1f Mbps", it / 1_000_000.0)
-                            } else {
-                                "${it / 1000L} kbps"
-                            }
-                        },
-                        if (s.isForced) strings.playerForcedBadge else null
-                    ).distinct().joinToString(" • ")
-                    // Jellyfin's MediaStream.Type; unknown types (EmbeddedImage, Data, ...) stay as sent.
-                    val typeLabel = when (s.type.lowercase()) {
-                        "video" -> strings.mediaInfoStreamVideo
-                        "audio" -> strings.mediaInfoStreamAudio
-                        "subtitle" -> strings.mediaInfoStreamSubtitle
-                        else -> s.type
+                item.mediaContainer?.takeIf { it.isNotBlank() }?.let { container ->
+                    MediaInfoRow(strings.mediaInfoContainer, container.uppercase())
+                }
+                item.mediaFileSizeBytes?.takeIf { it > 0L }?.let { bytes ->
+                    val gb = bytes / (1024.0 * 1024.0 * 1024.0)
+                    val formatted = if (gb >= 1.0) {
+                        String.format(java.util.Locale.US, "%.2f GB", gb)
+                    } else {
+                        String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
                     }
-                    MediaInfoRow(typeLabel, details.ifBlank { s.title })
+                    MediaInfoRow(strings.mediaInfoSize, formatted)
+                }
+                item.mediaBitrate?.takeIf { it > 0L }?.let { bps ->
+                    MediaInfoRow(
+                        strings.mediaInfoBitrate,
+                        String.format(java.util.Locale.US, "%.1f Mbps", bps / 1_000_000.0)
+                    )
+                }
+                if (item.mediaStreamSpecs.isNotEmpty()) {
+                    MediaStreamSpecsList(item.mediaStreamSpecs)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -280,13 +254,70 @@ internal fun MediaInfoDialog(
 }
 
 @Composable
+private fun MediaStreamSpecsList(specs: List<com.seerflix.tv.core.model.MediaStreamSpec>) {
+    val colors = SeerflixTokens.colors
+    val strings = AppStrings.current
+    Spacer(Modifier.height(6.dp))
+    Text(
+        strings.mediaInfoStreams,
+        color = colors.accent,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold
+    )
+    specs.forEach { s ->
+        val details = listOfNotNull(
+            s.codec,
+            s.resolution,
+            s.hdrFormat,
+            s.bitDepth?.let { "$it-bit" },
+            s.channels?.let {
+                when (it) {
+                    8 -> "7.1"
+                    6 -> "5.1"
+                    2 -> "2.0"
+                    else -> "${it}ch"
+                }
+            },
+            s.language,
+            s.bitrate?.takeIf { it > 0L }?.let {
+                if (it >= 1_000_000L) {
+                    String.format(java.util.Locale.US, "%.1f Mbps", it / 1_000_000.0)
+                } else {
+                    "${it / 1000L} kbps"
+                }
+            },
+            if (s.isForced) strings.playerForcedBadge else null
+        ).distinct().joinToString(" • ")
+        // Jellyfin's MediaStream.Type; unknown types (EmbeddedImage, Data, ...) stay as sent.
+        val typeLabel = when (s.type.lowercase()) {
+            "video" -> strings.mediaInfoStreamVideo
+            "audio" -> strings.mediaInfoStreamAudio
+            "subtitle" -> strings.mediaInfoStreamSubtitle
+            else -> s.type
+        }
+        MediaInfoRow(typeLabel, details.ifBlank { s.title })
+    }
+}
+
+@Composable
 private fun MediaInfoRow(label: String, value: String) {
     val colors = SeerflixTokens.colors
+    val rowCorner = RoundedCornerShape(6.dp)
+    var focused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.surface)
+            .clip(rowCorner)
+            .background(if (focused) colors.surfaceElevated else colors.surface)
+            .then(
+                if (focused) {
+                    Modifier.border(focusRing(1.5.dp), colors.focusBorder, rowCorner)
+                } else {
+                    Modifier
+                }
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -542,69 +573,4 @@ internal fun EpisodeActionDialog(
         },
         onDismiss = onDismiss
     )
-}
-
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@Composable
-internal fun ThemeSongPlayerEffect(
-    themeSongUrl: String?,
-    mediaHttpClient: okhttp3.OkHttpClient,
-    lifecycleOwner: androidx.lifecycle.LifecycleOwner
-) {
-    val context = LocalContext.current
-    val screensaverVisible = com.seerflix.tv.ui.components.LocalScreensaverVisible.current
-    val playerHolder = remember { arrayOfNulls<androidx.media3.exoplayer.ExoPlayer>(1) }
-    androidx.compose.runtime.DisposableEffect(themeSongUrl, lifecycleOwner) {
-        if (themeSongUrl.isNullOrBlank()) {
-            onDispose { }
-        } else {
-            val dataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(mediaHttpClient)
-            val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
-            val player = androidx.media3.exoplayer.ExoPlayer.Builder(context)
-                .setMediaSourceFactory(mediaSourceFactory)
-                .build()
-                .apply {
-                    volume = 0.25f
-                    // Played once per visit, like a title card: a looping song on a TV left on a
-                    // Details page (or under the screensaver) gets old fast.
-                    repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
-                    setMediaItem(androidx.media3.common.MediaItem.fromUri(themeSongUrl))
-                    playWhenReady = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                    prepare()
-                }
-            playerHolder[0] = player
-            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_RESUME -> runCatching {
-                        if (player.playbackState != androidx.media3.common.Player.STATE_ENDED) {
-                            player.playWhenReady = true
-                        }
-                    }
-                    Lifecycle.Event.ON_PAUSE -> runCatching { player.playWhenReady = false }
-                    // Covered by the player or another screen: free the decoder and audio track.
-                    Lifecycle.Event.ON_STOP -> runCatching { player.stop() }
-                    else -> Unit
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose {
-                lifecycleOwner.lifecycle.removeObserver(observer)
-                playerHolder[0] = null
-                runCatching {
-                    player.stop()
-                    player.release()
-                }
-            }
-        }
-    }
-    LaunchedEffect(screensaverVisible) {
-        val player = playerHolder[0] ?: return@LaunchedEffect
-        if (screensaverVisible) {
-            runCatching { player.playWhenReady = false }
-        } else if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-            player.playbackState == androidx.media3.common.Player.STATE_READY
-        ) {
-            runCatching { player.playWhenReady = true }
-        }
-    }
 }
